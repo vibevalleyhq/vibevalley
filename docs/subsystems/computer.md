@@ -58,4 +58,4 @@ flowchart LR
 - `go test -race ./pkg/computer/... ./pkg/agent/plugin/...`
 - `go test ./internal/server ./gui/desktop ./gui/host/island ./gui/components/chat -run 'Computer|DesktopControl|ControlTool'`
 - `make island-test`
-- `go run ./cmd/ward all --strict`
+- `go run ./cmd/cse all --strict`

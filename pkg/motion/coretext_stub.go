@@ -22,6 +22,6 @@ func coreTextAvailable() bool { return false }
 
 func coreTextMeasure(string, string, float64) (float64, bool) { return 0, false }
 
-func coreTextRenderLine(string, string, float64, int, bool, float64, RGBAf, bool, RGBAf, float64) (*ctRenderedLine, bool) {
+func coreTextRenderLine(string, string, float64, int, bool, float64, rgbAf, bool, rgbAf, float64) (*ctRenderedLine, bool) {
 	return nil, false
 }

@@ -8,8 +8,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-func stories03Selection() []StorySpec {
-	return []StorySpec{
+func stories03Selection() []Spec {
+	return []Spec{
 		{
 			ID: "checkbox", Title: "Checkbox", Group: GroupSelection, Ring: 0,
 			GoPath: "gui/design.Checkbox",
@@ -40,7 +40,7 @@ func stories03Selection() []StorySpec {
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				chk := k.Bool("checked", "Checked", true)
 				myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(420)).Children(func() {
-					design.CheckboxCard(chk, FixtureTitle(d), FixtureSubtitle(d), p)
+					design.CheckboxCard(chk, FixtureTitle(d), fixtureSubtitle(d), p)
 				})
 			},
 		},
@@ -57,7 +57,7 @@ func stories03Selection() []StorySpec {
 				sel := k.Enum("choice", "Selected", "fast", "fast", "balanced", "thorough")
 				opts := []design.RadioOption{
 					{Value: "fast", Label: "Fast", Desc: "Lowest latency for quick edits"},
-					{Value: "balanced", Label: "Balanced", Desc: FixtureSubtitle(d)},
+					{Value: "balanced", Label: "Balanced", Desc: fixtureSubtitle(d)},
 					{Value: "thorough", Label: "Thorough", Desc: "Full contract and ward verification"},
 				}
 				myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(380)).Children(func() {
@@ -78,7 +78,7 @@ func stories03Selection() []StorySpec {
 				sel := k.Enum("storage", "Storage", "sqlite", "sqlite", "postgres")
 				myui.RadioGroup(func() {
 					design.RadioCard(sel, "sqlite", "Local SQLite", "Single-file embedded store with zero CGo.", p)
-					design.RadioCard(sel, "postgres", FixtureTitle(d), FixtureSubtitle(d), p)
+					design.RadioCard(sel, "postgres", FixtureTitle(d), fixtureSubtitle(d), p)
 				}).Style(style.Direction(style.Vertical), style.Gap(8), style.Width(style.Percent(100)), style.MaxWidth(420))
 			},
 		},
@@ -116,7 +116,7 @@ func stories03Selection() []StorySpec {
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				onSig := k.Bool("on", "Enabled", true)
 				myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(420)).Children(func() {
-					design.SwitchCard(onSig, FixtureTitle(d), FixtureSubtitle(d), p)
+					design.SwitchCard(onSig, FixtureTitle(d), fixtureSubtitle(d), p)
 				})
 			},
 		},
@@ -136,7 +136,7 @@ func stories03Selection() []StorySpec {
 				opts := []design.SelectOption{
 					{Value: "gemini", Label: "Gemini 4 Neon", Icon: "idea"},
 					{Value: "claude", Label: "Claude Sonnet", Icon: "terminal"},
-					{Value: "codex", Label: FixtureName(d), Icon: "git"},
+					{Value: "codex", Label: fixtureName(d), Icon: "git"},
 				}
 				myui.Box().Style(style.Width(260)).Children(func() {
 					design.Select(sel, open, opts, "Select runtime...", p)
@@ -188,7 +188,7 @@ func stories03Selection() []StorySpec {
 				qSig := k.String("query", "Filter Query", "")
 				ph := "Search runtime..."
 				if d == DataWorstCase {
-					ph = FixtureEmail(d)
+					ph = fixtureEmail(d)
 				}
 				myui.Box().Style(style.Width(280)).Children(func() {
 					design.Combobox(qSig, design.ComboboxOptions{
@@ -204,7 +204,7 @@ func stories03Selection() []StorySpec {
 			Keywords: []string{"标签组", "筛选标签", "tags", "chips", "filter"},
 			Snippet:  "design.TagGroup(items, onToggle, onRemove, \"No tags\", p)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				raw := FixtureTags(d)
+				raw := fixtureTags(d)
 				items := make([]design.TagGroupItem, len(raw))
 				for i, label := range raw {
 					items[i] = design.TagGroupItem{
@@ -314,7 +314,7 @@ func stories03Selection() []StorySpec {
 			Keywords: []string{"频道图标", "channel", "tile", "monogram"},
 			Snippet:  "design.ChannelTile(\"general\", 32, p)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				names := []string{"general", "backend", "design", "ops", FixtureShortName(d)}
+				names := []string{"general", "backend", "design", "ops", fixtureShortName(d)}
 				myui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
 					for _, name := range names {
 						design.ChannelTile(name, 32, p)

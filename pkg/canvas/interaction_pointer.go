@@ -12,7 +12,7 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 	if input.Button == PointerSecondary {
 		c.Mode = InteractionMode{Kind: ModeIdle}
 		c.ActiveGuides = nil
-		hit := HitTest(&c.Doc, c.Lookup, c.Selection, c.Hovered, worldPt, c.hitCfg())
+		hit := hitTest(&c.Doc, c.Lookup, c.Selection, c.Hovered, worldPt, c.hitCfg())
 		targetID := hitElementID(hit)
 		if targetID != nil && !containsElementID(c.Selection, *targetID) {
 			c.Selection = []ElementID{*targetID}
@@ -37,19 +37,19 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 	case ToolPen:
 		c.Mode = InteractionMode{
 			Kind:      ModeDrawingInk,
-			InkPoints: []StrokePoint{NewStrokePoint(worldPt.X, worldPt.Y, input.Pressure)},
+			InkPoints: []StrokePoint{newStrokePoint(worldPt.X, worldPt.Y, input.Pressure)},
 			InkMode:   InkPen,
 		}
 		return effects
 	case ToolHighlighter:
 		c.Mode = InteractionMode{
 			Kind:      ModeDrawingInk,
-			InkPoints: []StrokePoint{NewStrokePoint(worldPt.X, worldPt.Y, 0.7)},
+			InkPoints: []StrokePoint{newStrokePoint(worldPt.X, worldPt.Y, 0.7)},
 			InkMode:   InkHighlighter,
 		}
 		return effects
 	case ToolEraser:
-		hit := StrokesHitByEraser(&c.Doc, []Point2{worldPt}, 14.0/c.Camera.Zoom)
+		hit := strokesHitByEraser(&c.Doc, []Point2{worldPt}, 14.0/c.Camera.Zoom)
 		c.Mode = InteractionMode{
 			Kind:        ModeErasing,
 			ErasePoints: []Point2{worldPt},
@@ -57,7 +57,7 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 		}
 		return effects
 	case ToolArrow:
-		snap, hasSnap := SnapAnchorEndpoint(&c.Doc, c.Lookup, worldPt, nil, 22.0/c.Camera.Zoom)
+		snap, hasSnap := snapAnchorEndpoint(&c.Doc, c.Lookup, worldPt, nil, 22.0/c.Camera.Zoom)
 		var from ArrowEndpoint
 		var snapPtr *AnchorSnapTarget
 		if hasSnap {
@@ -83,7 +83,7 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 			H:       72.0,
 			Sticker: c.Tool.StickerID,
 		})
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
+		res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
 		c.finishCreate(res, &effects)
 		return effects
 	case ToolText, ToolCallout, ToolContainer, ToolCard, ToolSticky, ToolShape, ToolTimeline, ToolTable:
@@ -96,9 +96,9 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 	}
 
 	// Select tool hit-testing.
-	hit := HitTest(&c.Doc, c.Lookup, c.Selection, c.Hovered, worldPt, c.hitCfg())
+	hit := hitTest(&c.Doc, c.Lookup, c.Selection, c.Hovered, worldPt, c.hitCfg())
 	switch hit.Kind {
-	case HitRotateHandle:
+	case hitRotateHandle:
 		if rect, ok := c.Lookup[hit.ID]; ok {
 			if el := c.Doc.Element(hit.ID); el != nil && !el.Locked {
 				center := rect.Center()
@@ -114,7 +114,7 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 				}
 			}
 		}
-	case HitResizeHandle:
+	case hitResizeHandle:
 		if startRect, ok := c.Lookup[hit.ID]; ok {
 			if el := c.Doc.Element(hit.ID); el != nil && !el.Locked {
 				c.Mode = InteractionMode{
@@ -128,13 +128,13 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 				}
 			}
 		}
-	case HitAnchorPort:
+	case hitAnchorPort:
 		c.Mode = InteractionMode{
 			Kind:     ModeConnectingArrow,
 			From:     BoundEndpointSide(hit.ID, hit.Side),
 			CurWorld: worldPt,
 		}
-	case HitArrowEndpoint:
+	case hitArrowEndpoint:
 		if el := c.Doc.Element(hit.ID); el != nil && !el.Locked {
 			c.Mode = InteractionMode{
 				Kind:    ModeDraggingArrowEndpoint,
@@ -143,8 +143,8 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 				OpKey:   c.nextCoalesceKey("arrow-ep"),
 			}
 		}
-	case HitArrowBend:
-	case HitTimelineControl:
+	case hitArrowBend:
+	case hitTimelineControl:
 		if el := c.Doc.Element(hit.ID); el != nil && !el.Locked {
 			c.Mode = InteractionMode{
 				Kind:  ModeDraggingTimelineControl,
@@ -153,7 +153,7 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 				OpKey: c.nextCoalesceKey("tl-ctrl"),
 			}
 		}
-	case HitTimelineMilestone:
+	case hitTimelineMilestone:
 		if el := c.Doc.Element(hit.ID); el != nil && !el.Locked {
 			if input.Clicks >= 2 {
 				idx := hit.Index
@@ -169,7 +169,7 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 				OpKey: c.nextCoalesceKey("tl-ms"),
 			}
 		}
-	case HitContainerHeader, HitElement:
+	case hitContainerHeader, hitElement:
 		if input.Clicks >= 2 {
 			if inline, ok := c.buildInlineTarget(hit.ID, nil); ok {
 				effects = append(effects, ControllerEffect{Kind: EffectOpenInlineEditor, Inline: inline})
@@ -199,7 +199,7 @@ func (c *WhiteboardController) HandlePointerDown(input PointerInput) []Controlle
 				OpKey:      c.nextCoalesceKey("drag"),
 			}
 		}
-	case HitBackground:
+	case hitBackground:
 		if !input.Modifiers.Shift && len(c.Selection) > 0 {
 			c.Selection = nil
 			effects = append(effects, ControllerEffect{Kind: EffectSelectionChanged, Selection: []ElementID{}})
@@ -219,7 +219,7 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 	worldPt := c.Camera.ScreenToWorld(input.ScreenPos)
 
 	if c.Mode.Kind == ModeIdle {
-		hit := HitTest(&c.Doc, c.Lookup, c.Selection, c.Hovered, worldPt, c.hitCfg())
+		hit := hitTest(&c.Doc, c.Lookup, c.Selection, c.Hovered, worldPt, c.hitCfg())
 		c.Hovered = hitElementID(hit)
 		return effects
 	}
@@ -235,7 +235,7 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 		mode.LastScreen = input.ScreenPos
 		c.Mode = mode
 	case ModeMarquee:
-		picked := MarqueeSelect(&c.Doc, &c.Spatial, c.Lookup, mode.StartWorld, worldPt)
+		picked := marqueeSelect(&c.Doc, &c.Spatial, c.Lookup, mode.StartWorld, worldPt)
 		if !elementIDSliceEqual(picked, c.Selection) {
 			c.Selection = picked
 			effects = append(effects, ControllerEffect{Kind: EffectSelectionChanged, Selection: append([]ElementID(nil), c.Selection...)})
@@ -257,7 +257,7 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 			W: mode.AnchorRect.W,
 			H: mode.AnchorRect.H,
 		}
-		snapOffset, guides := ComputeMoveSnap(&c.Doc, c.Lookup, mode.IDs, proposedRect, c.SnapConfig)
+		snapOffset, guides := computeMoveSnap(&c.Doc, c.Lookup, mode.IDs, proposedRect, c.SnapConfig)
 		c.ActiveGuides = guides
 		targetWorld := Point2{
 			X: mode.StartWorld.X + totalDelta.X + snapOffset.X,
@@ -266,13 +266,13 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 		stepDelta := targetWorld.Sub(mode.PrevWorld)
 		didMove := mode.MovedAny || stepDelta.Length() > 0.25
 		if stepDelta.Length() > 1e-4 {
-			deltas := make([]MoveDelta, len(mode.IDs))
+			deltas := make([]moveDelta, len(mode.IDs))
 			for i, id := range mode.IDs {
-				deltas[i] = MoveDelta{ID: id, Delta: stepDelta}
+				deltas[i] = moveDelta{ID: id, Delta: stepDelta}
 			}
 			opKey := mode.OpKey
-			_ = ApplyCommand(&c.Doc, &c.History, BoardCommand{
-				Kind:                     CmdMoveElements,
+			_ = applyCommand(&c.Doc, &c.History, boardCommand{
+				Kind:                     cmdMoveElements,
 				Deltas:                   deltas,
 				IncludeContainerChildren: true,
 			}, &opKey, true)
@@ -284,15 +284,15 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 	case ModeResizing:
 		next := computeResizedRect(mode.StartRect, mode.Handle, worldPt.Sub(mode.StartWorld), input.Modifiers.Shift, input.Modifiers.Alt)
 		if !input.Modifiers.Shift {
-			snapped, guides := ComputeResizeSnap(&c.Doc, c.Lookup, mode.ID, mode.Handle, next, c.SnapConfig)
+			snapped, guides := computeResizeSnap(&c.Doc, c.Lookup, mode.ID, mode.Handle, next, c.SnapConfig)
 			next = snapped
 			c.ActiveGuides = guides
 		} else {
 			c.ActiveGuides = nil
 		}
 		opKey := mode.OpKey
-		_ = ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind: CmdSetBounds, ID: mode.ID, Rect: next,
+		_ = applyCommand(&c.Doc, &c.History, boardCommand{
+			Kind: cmdSetBounds, ID: mode.ID, Rect: next,
 		}, &opKey, true)
 		c.RebuildIndex()
 		mode.Changed = mode.Changed || next != mode.StartRect
@@ -304,9 +304,9 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 			nextRot = math.Round(nextRot/15.0) * 15.0
 		}
 		opKey := mode.OpKey
-		_ = ApplyCommand(&c.Doc, &c.History, BoardCommand{
-			Kind:      CmdSetRotation,
-			Rotations: []RotationChange{{ID: mode.ID, Deg: nextRot}},
+		_ = applyCommand(&c.Doc, &c.History, boardCommand{
+			Kind:      cmdSetRotation,
+			Rotations: []rotationChange{{ID: mode.ID, Deg: nextRot}},
 		}, &opKey, true)
 		c.RebuildIndex()
 		mode.Changed = mode.Changed || math.Abs(nextRot-mode.InitialRotationDeg) > 0.1
@@ -316,12 +316,12 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 		c.Mode = mode
 	case ModeDrawingInk:
 		if len(mode.InkPoints) == 0 || mode.InkPoints[len(mode.InkPoints)-1].Point2().DistanceSq(worldPt) >= 3.0 {
-			mode.InkPoints = append(mode.InkPoints, NewStrokePoint(worldPt.X, worldPt.Y, input.Pressure))
+			mode.InkPoints = append(mode.InkPoints, newStrokePoint(worldPt.X, worldPt.Y, input.Pressure))
 		}
 		c.Mode = mode
 	case ModeErasing:
 		mode.ErasePoints = append(mode.ErasePoints, worldPt)
-		newlyHit := StrokesHitByEraser(&c.Doc, []Point2{worldPt}, 14.0/c.Camera.Zoom)
+		newlyHit := strokesHitByEraser(&c.Doc, []Point2{worldPt}, 14.0/c.Camera.Zoom)
 		for _, hid := range newlyHit {
 			if !containsElementID(mode.ErasedIDs, hid) {
 				mode.ErasedIDs = append(mode.ErasedIDs, hid)
@@ -334,7 +334,7 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 			id := mode.From.ID
 			exclude = &id
 		}
-		snap, hasSnap := SnapAnchorEndpoint(&c.Doc, c.Lookup, worldPt, exclude, 24.0/c.Camera.Zoom)
+		snap, hasSnap := snapAnchorEndpoint(&c.Doc, c.Lookup, worldPt, exclude, 24.0/c.Camera.Zoom)
 		mode.CurWorld = worldPt
 		if hasSnap {
 			cp := snap
@@ -345,7 +345,7 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 		c.Mode = mode
 	case ModeDraggingArrowEndpoint:
 		exclude := mode.ID
-		snap, hasSnap := SnapAnchorEndpoint(&c.Doc, c.Lookup, worldPt, &exclude, 24.0/c.Camera.Zoom)
+		snap, hasSnap := snapAnchorEndpoint(&c.Doc, c.Lookup, worldPt, &exclude, 24.0/c.Camera.Zoom)
 		var nextEP ArrowEndpoint
 		if hasSnap {
 			nextEP = BoundEndpointSide(snap.ID, snap.Side)
@@ -364,7 +364,7 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 					arr.To = nextEP
 				}
 				opKey := mode.OpKey
-				_ = ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdUpdateElement, Updated: &next}, &opKey, true)
+				_ = applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdUpdateElement, Updated: &next}, &opKey, true)
 			}
 		}
 		c.Mode = mode
@@ -374,7 +374,7 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 			if tl, ok := next.Kind.(*TimelineElement); ok && mode.Index >= 0 && mode.Index < len(tl.Points) {
 				tl.Points[mode.Index] = worldPt
 				opKey := mode.OpKey
-				_ = ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdUpdateElement, Updated: &next}, &opKey, true)
+				_ = applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdUpdateElement, Updated: &next}, &opKey, true)
 				c.RebuildIndex()
 			}
 		}
@@ -383,11 +383,11 @@ func (c *WhiteboardController) HandlePointerMove(input PointerInput) []Controlle
 		if orig := c.Doc.Element(mode.ID); orig != nil {
 			next := orig.Clone()
 			if tl, ok := next.Kind.(*TimelineElement); ok && mode.Index >= 0 && mode.Index < len(tl.Milestones) {
-				t := ProjectPointToPolyline(tl.Points, worldPt)
+				t := projectPointToPolyline(tl.Points, worldPt)
 				tl.Milestones[mode.Index].T = &t
 				tl.Milestones[mode.Index].Pos = nil
 				opKey := mode.OpKey
-				_ = ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdUpdateElement, Updated: &next}, &opKey, true)
+				_ = applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdUpdateElement, Updated: &next}, &opKey, true)
 			}
 		}
 		c.Mode = mode

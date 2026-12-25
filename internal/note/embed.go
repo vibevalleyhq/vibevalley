@@ -100,7 +100,7 @@ func isAllDigits(s string) bool {
 
 // ParseEmbedURL parses a URL string and returns normalized offline metadata
 // (YouTube, Bilibili, Twitter, GitHub, Figma, or Web).
-func ParseEmbedURL(rawURL string) (protocol.EmbedMeta, error) {
+func parseEmbedURL(rawURL string) (protocol.EmbedMeta, error) {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return protocol.EmbedMeta{}, invalidInputErr("invalid embed url", err)
@@ -156,11 +156,11 @@ func parseYouTube(parsed *url.URL, host string) protocol.EmbedMeta {
 
 	var startSecs *uint32
 	if rawT, ok := queryParam(parsed, "t"); ok {
-		if s, ok := ParseTimeOffsetSecs(rawT); ok {
+		if s, ok := parseTimeOffsetSecs(rawT); ok {
 			startSecs = &s
 		}
 	} else if rawS, ok := queryParam(parsed, "start"); ok {
-		if s, ok := ParseTimeOffsetSecs(rawS); ok {
+		if s, ok := parseTimeOffsetSecs(rawS); ok {
 			startSecs = &s
 		}
 	}
@@ -235,7 +235,7 @@ func parseBilibili(parsed *url.URL) protocol.EmbedMeta {
 
 	var startSecs *uint32
 	if rawT, ok := queryParam(parsed, "t"); ok {
-		if s, ok := ParseTimeOffsetSecs(rawT); ok {
+		if s, ok := parseTimeOffsetSecs(rawT); ok {
 			startSecs = &s
 		}
 	}
@@ -323,7 +323,7 @@ func parseFigma(parsed *url.URL) protocol.EmbedMeta {
 }
 
 // ParseTimeOffsetSecs parses YouTube/Bilibili timestamp offsets ("90", "90s", "1m30s", "1h2m3s") into seconds.
-func ParseTimeOffsetSecs(raw string) (uint32, bool) {
+func parseTimeOffsetSecs(raw string) (uint32, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return 0, false
@@ -374,7 +374,7 @@ func ParseTimeOffsetSecs(raw string) (uint32, bool) {
 
 // EnrichEmbedFromHTML enriches an existing EmbedMeta with OpenGraph, Twitter Card,
 // `<title>`, and `<link rel="icon">` fields from html.
-func EnrichEmbedFromHTML(meta *protocol.EmbedMeta, baseURL, html string) {
+func enrichEmbedFromHTML(meta *protocol.EmbedMeta, baseURL, html string) {
 	if meta == nil {
 		return
 	}

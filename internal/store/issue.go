@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
+	"cmp"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
@@ -19,29 +19,6 @@ type storedDeliveryEvidence struct {
 	Check        *protocol.ProjectCheckReceipt `json:"check,omitempty"`
 	MergedCommit *string                       `json:"mergedCommit,omitempty"`
 	Receipt      *protocol.DeliveryReceipt     `json:"receipt,omitempty"`
-}
-
-// NewIssueComment is the insert payload for a standalone `issue_comment` row.
-type NewIssueComment struct {
-	ID          string
-	IssueID     string
-	Author      protocol.ActorRef
-	Body        string
-	Mentions    []protocol.ActorRef
-	Attachments []protocol.Attachment
-	SendKey     *string
-	CreatedAt   int64
-}
-
-// BoardProjectionSnapshot holds a consistent read-transaction snapshot of active sessions and board issues.
-type BoardProjectionSnapshot struct {
-	Sessions []protocol.Session
-	Issues   []protocol.Issue
-}
-
-// IssueRepo provides SQLite persistence for board issues (`issue`, `issue_comment`, `issue_activity`).
-type IssueRepo struct {
-	db *Database
 }
 
 func newIssueRepo(d *Database) *IssueRepo {
@@ -388,8 +365,8 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 	}
 	for len(frontier) > 0 {
 		var next []string
-		for start := 0; start < len(frontier); start += MaxSQLBindParams {
-			chunk := frontier[start:min(start+MaxSQLBindParams, len(frontier))]
+		for start := 0; start < len(frontier); start += maxSQLBindParams {
+			chunk := frontier[start:min(start+maxSQLBindParams, len(frontier))]
 			rows, err := q.IssueListClosedByParents(ctx, issueNullStrings(chunk))
 			if err != nil {
 				return nil, wrapErr("issue.board_window.descendants", err)
@@ -418,8 +395,8 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 			missing = append(missing, id)
 		}
 	}
-	for start := 0; start < len(missing); start += MaxSQLBindParams {
-		chunk := missing[start:min(start+MaxSQLBindParams, len(missing))]
+	for start := 0; start < len(missing); start += maxSQLBindParams {
+		chunk := missing[start:min(start+maxSQLBindParams, len(missing))]
 		rows, err := q.IssueListByIDs(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("issue.board_window.include", err)
@@ -437,7 +414,7 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 	for _, iss := range byID {
 		out = append(out, iss)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
+	slices.SortFunc(out, func(a, b protocol.Issue) int { return cmp.Compare(a.Number, b.Number) })
 	if err := hydrateIssueLinks(ctx, exec, out); err != nil {
 		return nil, err
 	}
@@ -580,13 +557,13 @@ func (s *IssueRepo) ListBoardWindow(ctx context.Context, keepClosed int, include
 
 // BoardProjectionSnapshot reads active sessions and the board issue window inside one consistent read transaction.
 func (s *IssueRepo) BoardProjectionSnapshot(ctx context.Context, sessions *SessionRepo, keepClosed int) (BoardProjectionSnapshot, error) {
-	tx, err := s.db.BeginReadTx(ctx)
+	tx, err := s.db.beginReadTx(ctx)
 	if err != nil {
 		return BoardProjectionSnapshot{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	sessList, err := sessions.AllInTx(ctx, tx)
+	sessList, err := sessions.AllInTx(ctx, &Tx{raw: tx})
 	if err != nil {
 		return BoardProjectionSnapshot{}, err
 	}
@@ -625,8 +602,8 @@ func (s *IssueRepo) ResolveIDOrNumber(ctx context.Context, rawRef string) (*stri
 	return &id, nil
 }
 
-func (s *IssueRepo) FindByBodyNoteIDInTx(ctx context.Context, tx *db.Tx, noteID string) (*protocol.Issue, error) {
-	r, err := sqliteQ(tx).IssueFindByBodyNoteID(ctx, noteID)
+func (s *IssueRepo) FindByBodyNoteIDInTx(ctx context.Context, tx *Tx, noteID string) (*protocol.Issue, error) {
+	r, err := sqliteQ(tx.raw).IssueFindByBodyNoteID(ctx, noteID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -679,8 +656,8 @@ func (s *IssueRepo) CountByEffectiveStatus(ctx context.Context) (map[protocol.Is
 // delivered/canceled/closed_at metadata drifted from status.
 func (s *IssueRepo) RepairDriftedStatus(ctx context.Context) (int64, error) {
 	var n int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		cnt, err := sqliteQ(tx).IssueRepairDriftedStatus(ctx)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		cnt, err := sqliteQ(tx.raw).IssueRepairDriftedStatus(ctx)
 		if err != nil {
 			return wrapErr("issue.repair_drifted_status", err)
 		}

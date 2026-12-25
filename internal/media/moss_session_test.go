@@ -12,28 +12,28 @@ import (
 	"github.com/coder/websocket"
 )
 
-func sentFrames(effects []Effect) []string {
+func sentFrames(effects []intEffect) []string {
 	var out []string
 	for _, e := range effects {
-		if e.Kind == EffectSend {
+		if e.Kind == effectSend {
 			out = append(out, e.Frame.ToJSON())
 		}
 	}
 	return out
 }
 
-func sentActions(t *testing.T, effects []Effect) []string {
+func sentActions(t *testing.T, effects []intEffect) []string {
 	t.Helper()
 	var out []string
 	for _, e := range effects {
-		if e.Kind == EffectSend {
+		if e.Kind == effectSend {
 			out = append(out, e.Frame.Action())
 		}
 	}
 	return out
 }
 
-func feedJSON(t *testing.T, s *Session, raw string) []Effect {
+func feedJSON(t *testing.T, s *intSession, raw string) []intEffect {
 	t.Helper()
 	effects, err := s.OnText(raw)
 	if err != nil {
@@ -54,9 +54,9 @@ func sampleSetup(t *testing.T) Setup {
 	return setup
 }
 
-func liveSession(t *testing.T, setup Setup, mediaJSON string) *Session {
+func liveSession(t *testing.T, setup Setup, mediaJSON string) *intSession {
 	t.Helper()
-	s, _, err := NewSession(setup)
+	s, _, err := newSession(setup)
 	if err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
@@ -78,7 +78,7 @@ var pcm100ms = make([]byte, 9600)
 
 func TestSetupOrderAndNegotiatedOutput(t *testing.T) {
 	setup := sampleSetup(t).WithVoice("voice-1").WithTimeZone("Asia/Shanghai")
-	s, first, err := NewSession(setup)
+	s, first, err := newSession(setup)
 	if err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestSetupOrderAndNegotiatedOutput(t *testing.T) {
 		t.Fatalf("unexpected post-negotiation actions: %v", acts)
 	}
 	last := out[len(out)-1]
-	if last.Kind != EffectReady || last.SessionID != "s1" || last.OutputPCMRate == nil || *last.OutputPCMRate != 24_000 {
+	if last.Kind != effectReady || last.SessionID != "s1" || last.OutputPCMRate == nil || *last.OutputPCMRate != 24_000 {
 		t.Fatalf("unexpected Ready effect: %+v", last)
 	}
 	if s.Resume().AttachSessionID() != "s1" {
@@ -115,32 +115,32 @@ func TestSetupOrderAndNegotiatedOutput(t *testing.T) {
 }
 
 func TestSetupFailsWhenMossRefusesOrChangesOptions(t *testing.T) {
-	s, _, _ := NewSession(sampleSetup(t))
+	s, _, _ := newSession(sampleSetup(t))
 	_, err := s.OnText(`{"action":"session_attached","data":{"session_id":"s","memory_scope":"user","delegation":"none"}}`)
-	if kind, _ := SessionErrorKindOf(err); kind != SessionErrRefused {
+	if kind, _ := sessionErrorKindOf(err); kind != sessionErrRefused {
 		t.Fatalf("expected Refused, got %v", err)
 	}
 
-	s, _, _ = NewSession(sampleSetup(t))
+	s, _, _ = newSession(sampleSetup(t))
 	feedJSON(t, s, `{"action":"session_attached","data":{"session_id":"s","memory_scope":"session","delegation":"none"}}`)
 	_, err = s.OnText(`{"action":"session.updated","data":{"error":"bad tools"}}`)
-	if kind, _ := SessionErrorKindOf(err); kind != SessionErrRefused || !strings.Contains(err.Error(), "bad tools") {
+	if kind, _ := sessionErrorKindOf(err); kind != sessionErrRefused || !strings.Contains(err.Error(), "bad tools") {
 		t.Fatalf("expected Refused(bad tools), got %v", err)
 	}
 
-	s, _, _ = NewSession(sampleSetup(t))
+	s, _, _ = newSession(sampleSetup(t))
 	_, err = s.OnText(`{"action":"error","data":{"error":{"code":"invalid_session_option","message":"m"}}}`)
-	if kind, _ := SessionErrorKindOf(err); kind != SessionErrRefused || !strings.Contains(err.Error(), "invalid_session_option") {
+	if kind, _ := sessionErrorKindOf(err); kind != sessionErrRefused || !strings.Contains(err.Error(), "invalid_session_option") {
 		t.Fatalf("expected Refused(invalid_session_option), got %v", err)
 	}
 
-	s, _, _ = NewSession(sampleSetup(t))
+	s, _, _ = newSession(sampleSetup(t))
 	if _, err := s.OnBinary([]byte{0, 0}); err == nil {
 		t.Fatal("expected error for binary before live")
 	}
 
 	user := sampleSetup(t).WithMemoryScope(MemoryScopeUser)
-	if _, _, err := NewSession(user); err == nil {
+	if _, _, err := newSession(user); err == nil {
 		t.Fatal("expected error for user memory_scope without user")
 	}
 }
@@ -149,7 +149,7 @@ func TestReceiptsFollowWhatPlayerReallyRendered(t *testing.T) {
 	s := liveSession(t, sampleSetup(t), `{}`)
 	feedJSON(t, s, audioCtxJSON("r1", "c1"))
 	out, err := s.OnBinary(pcm100ms)
-	if err != nil || len(out) != 1 || out[0].Kind != EffectPlay || out[0].Length != 100*time.Millisecond {
+	if err != nil || len(out) != 1 || out[0].Kind != effectPlay || out[0].Length != 100*time.Millisecond {
 		t.Fatalf("unexpected play effect: %+v, err=%v", out, err)
 	}
 	feedJSON(t, s, audioCtxJSON("r1", "c2"))
@@ -191,7 +191,7 @@ func TestRegressionStoppedReplyReportsHeardAudioAndDropsLateFrames(t *testing.T)
 	assertJSONEqual(t, due[0].ToJSON(), `{"action":"playback.chunk.completed","run_id":"r1","turn_id":"t","chunk_id":"c1"}`)
 
 	out := feedJSON(t, s, `{"action":"response.audio.stop","data":{"run_id":"r1","turn_id":"t"}}`)
-	if len(out) < 2 || out[0].Kind != EffectFlush {
+	if len(out) < 2 || out[0].Kind != effectFlush {
 		t.Fatalf("expected Flush first, got %+v", out)
 	}
 	sf := sentFrames(out)
@@ -213,7 +213,7 @@ func TestRegressionStoppedReplyReportsHeardAudioAndDropsLateFrames(t *testing.T)
 
 	feedJSON(t, s, audioCtxJSON("r2", "c1"))
 	out2, err := s.OnBinary(pcm100ms)
-	if err != nil || len(out2) != 1 || out2[0].Kind != EffectPlay || out2[0].Length != 100*time.Millisecond {
+	if err != nil || len(out2) != 1 || out2[0].Kind != effectPlay || out2[0].Length != 100*time.Millisecond {
 		t.Fatalf("r2 play mismatch: %+v, %v", out2, err)
 	}
 	due2 := s.OnPlayed(230 * time.Millisecond)
@@ -230,7 +230,7 @@ func TestServerPlaybackSendsNoReceiptsAndMP3TailsJoinLastChunk(t *testing.T) {
 		t.Fatalf("first mp3 OnBinary: %v", err)
 	}
 	tail, err := s.OnBinary([]byte{4})
-	if err != nil || len(tail) != 1 || tail[0].Kind != EffectPlay || tail[0].Length != 0 {
+	if err != nil || len(tail) != 1 || tail[0].Kind != effectPlay || tail[0].Length != 0 {
 		t.Fatalf("mp3 tail mismatch: %+v, %v", tail, err)
 	}
 	feedJSON(t, s, `{"action":"response.audio.done","data":{"run_id":"r","turn_id":"t"}}`)
@@ -246,7 +246,7 @@ func TestServerPlaybackSendsNoReceiptsAndMP3TailsJoinLastChunk(t *testing.T) {
 func TestToolCallRunsOnceAndConfirmsBeforeReply(t *testing.T) {
 	s := liveSession(t, sampleSetup(t), `{}`)
 	out := feedJSON(t, s, `{"action":"response.function_call_arguments.done","data":{"call_id":"c1","name":"get_workspace_status","arguments":"{\"question\":\"几张工单\"}"}}`)
-	if len(out) != 1 || out[0].Kind != EffectToolCall || out[0].ToolCall == nil {
+	if len(out) != 1 || out[0].Kind != effectToolCall || out[0].ToolCall == nil {
 		t.Fatalf("expected ToolCall, got %+v", out)
 	}
 	var args struct {
@@ -270,7 +270,7 @@ func TestToolCallRunsOnceAndConfirmsBeforeReply(t *testing.T) {
 
 	if _, _, err := s.ToolOutput("c1", "again"); err == nil {
 		t.Fatal("expected UnknownCall on second ToolOutput")
-	} else if kind, _ := SessionErrorKindOf(err); kind != SessionErrUnknownCall {
+	} else if kind, _ := sessionErrorKindOf(err); kind != sessionErrUnknownCall {
 		t.Fatalf("expected UnknownCall, got %v", err)
 	}
 
@@ -290,7 +290,7 @@ func TestCancelledCallDropsLateResultAndCancelAfterDispatchAck(t *testing.T) {
 	s := liveSession(t, sampleSetup(t), `{}`)
 	feedJSON(t, s, `{"action":"response.function_call_arguments.done","data":{"call_id":"c9","name":"t","arguments":"{}"}}`)
 	out := feedJSON(t, s, `{"action":"response.function_call.cancel_requested","data":{"call_id":"c9","reason":"user"}}`)
-	if len(out) != 1 || out[0].Kind != EffectToolCancelled || out[0].CallID != "c9" {
+	if len(out) != 1 || out[0].Kind != effectToolCancelled || out[0].CallID != "c9" {
 		t.Fatalf("expected ToolCancelled c9, got %+v", out)
 	}
 	if _, ok, err := s.ToolOutput("c9", "late"); err != nil || ok {
@@ -306,7 +306,7 @@ func TestCancelledCallDropsLateResultAndCancelAfterDispatchAck(t *testing.T) {
 		t.Fatalf("dispatch ack failed: %v, ok=%v", err, ok)
 	}
 	out2 := feedJSON(t, s, `{"action":"response.function_call.cancel_requested","data":{"call_id":"c-async","reason":"barge_in"}}`)
-	if len(out2) != 1 || out2[0].Kind != EffectToolCancelled || out2[0].CallID != "c-async" {
+	if len(out2) != 1 || out2[0].Kind != effectToolCancelled || out2[0].CallID != "c-async" {
 		t.Fatalf("expected ToolCancelled c-async, got %+v", out2)
 	}
 	if dup2 := feedJSON(t, s, `{"action":"response.function_call.cancel_requested","data":{"call_id":"c-async","reason":"barge_in"}}`); len(dup2) != 0 {
@@ -326,12 +326,12 @@ func TestCutWhilePendingDoesNotDiscardNextRunsAudio(t *testing.T) {
 
 	feedJSON(t, s, audioCtxJSON("r2", "c1"))
 	played, err := s.OnBinary(pcm100ms)
-	if err != nil || len(played) != 1 || played[0].Kind != EffectPlay || played[0].Length != 100*time.Millisecond {
+	if err != nil || len(played) != 1 || played[0].Kind != effectPlay || played[0].Length != 100*time.Millisecond {
 		t.Fatalf("r2 c1 mismatch: %+v, %v", played, err)
 	}
 	feedJSON(t, s, audioCtxJSON("r2", "c2"))
 	played2, err := s.OnBinary(pcm100ms)
-	if err != nil || len(played2) != 1 || played2[0].Kind != EffectPlay || played2[0].Length != 100*time.Millisecond {
+	if err != nil || len(played2) != 1 || played2[0].Kind != effectPlay || played2[0].Length != 100*time.Millisecond {
 		t.Fatalf("r2 c2 mismatch: %+v, %v", played2, err)
 	}
 }
@@ -346,16 +346,16 @@ func TestCallerFramesCheckedAgainstLimitsAndMutedMicStreamsSilence(t *testing.T)
 	}
 	if _, err := s.AppendCommentary("ev-2", strings.Repeat("x", 2001)); err == nil {
 		t.Fatal("expected Limit error for 2001 chars")
-	} else if kind, _ := SessionErrorKindOf(err); kind != SessionErrLimit {
+	} else if kind, _ := sessionErrorKindOf(err); kind != sessionErrLimit {
 		t.Fatalf("expected SessionErrLimit, got %v", err)
 	}
 
 	bad := sampleSetup(t)
 	rate := uint32(24_000)
 	bad.media = mediaConfig{OutputAudio: &outputAudio{Format: outputFormatOpus, SampleRate: &rate}}
-	if _, _, err := NewSession(bad); err == nil {
+	if _, _, err := newSession(bad); err == nil {
 		t.Fatal("expected Limit error for opus 24kHz")
-	} else if kind, _ := SessionErrorKindOf(err); kind != SessionErrLimit {
+	} else if kind, _ := sessionErrorKindOf(err); kind != sessionErrLimit {
 		t.Fatalf("expected SessionErrLimit, got %v", err)
 	}
 
@@ -389,13 +389,13 @@ func TestCallerFramesCheckedAgainstLimitsAndMutedMicStreamsSilence(t *testing.T)
 func TestClosingEndsSessionAndInvitesResume(t *testing.T) {
 	s := liveSession(t, sampleSetup(t), `{}`)
 	out := feedJSON(t, s, `{"action":"session.closing","data":{"code":4000,"reason":"drain","reconnect":true}}`)
-	if len(out) != 1 || out[0].Kind != EffectClosing || out[0].Reconnect == nil || !*out[0].Reconnect || out[0].CodeOpt == nil || *out[0].CodeOpt != "4000" {
+	if len(out) != 1 || out[0].Kind != effectClosing || out[0].Reconnect == nil || !*out[0].Reconnect || out[0].CodeOpt == nil || *out[0].CodeOpt != "4000" {
 		t.Fatalf("unexpected Closing effect: %+v", out)
 	}
 	if s.IsLive() {
 		t.Fatal("expected session no longer live after closing")
 	}
-	again, first, err := NewSession(s.Resume())
+	again, first, err := newSession(s.Resume())
 	if err != nil {
 		t.Fatalf("resume NewSession: %v", err)
 	}
@@ -410,7 +410,7 @@ func TestClosingEndsSessionAndInvitesResume(t *testing.T) {
 
 func TestClientDelegationRoutesOnSingleSessionAndVideoStateGuard(t *testing.T) {
 	setup := CallSetup(LiveModelLive).WithClientDelegation()
-	s, first, err := NewSession(setup)
+	s, first, err := newSession(setup)
 	if err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
@@ -420,7 +420,7 @@ func TestClientDelegationRoutesOnSingleSessionAndVideoStateGuard(t *testing.T) {
 	attachedEffects := feedJSON(t, s, `{"action":"session_attached","data":{"session_id":"s-del","memory_scope":"session","delegation":"client"}}`)
 	foundAttached := false
 	for _, eff := range attachedEffects {
-		if eff.Kind == EffectDelegationEvent && eff.DelegationEvent != nil &&
+		if eff.Kind == effectDelegationEvent && eff.DelegationEvent != nil &&
 			eff.DelegationEvent.Kind == InboundSessionAttached && eff.DelegationEvent.SessionID == "s-del" {
 			foundAttached = true
 		}
@@ -435,7 +435,7 @@ func TestClientDelegationRoutesOnSingleSessionAndVideoStateGuard(t *testing.T) {
 	}
 
 	created := feedJSON(t, s, `{"action":"session.delegation.created","data":{"delegation":{"id":"d-1","target":"client"},"objective":"inspect repo status","purpose":"task","context":[{"role":"user","content":"check repo"}]}}`)
-	if len(created) != 1 || created[0].Kind != EffectDelegationEvent || created[0].DelegationEvent.Created.DelegationID != "d-1" {
+	if len(created) != 1 || created[0].Kind != effectDelegationEvent || created[0].DelegationEvent.Created.DelegationID != "d-1" {
 		t.Fatalf("unexpected created effect: %+v", created)
 	}
 
@@ -448,12 +448,12 @@ func TestClientDelegationRoutesOnSingleSessionAndVideoStateGuard(t *testing.T) {
 	}
 
 	acked := feedJSON(t, s, `{"action":"session.thinking.appended","data":{"client_event_id":"ev-t1","delegation_id":"d-1"}}`)
-	if len(acked) != 1 || acked[0].Kind != EffectDelegationEvent || acked[0].DelegationEvent.ClientEventID == nil || *acked[0].DelegationEvent.ClientEventID != "ev-t1" {
+	if len(acked) != 1 || acked[0].Kind != effectDelegationEvent || acked[0].DelegationEvent.ClientEventID == nil || *acked[0].DelegationEvent.ClientEventID != "ev-t1" {
 		t.Fatalf("unexpected acked effect: %+v", acked)
 	}
 
 	cancelled := feedJSON(t, s, `{"action":"session.delegation.cancelled","data":{"delegation_id":"d-1","reason":"user_cancelled"}}`)
-	if len(cancelled) != 1 || cancelled[0].Kind != EffectDelegationEvent || cancelled[0].DelegationEvent.DelegationID != "d-1" {
+	if len(cancelled) != 1 || cancelled[0].Kind != effectDelegationEvent || cancelled[0].DelegationEvent.DelegationID != "d-1" {
 		t.Fatalf("unexpected cancelled effect: %+v", cancelled)
 	}
 
@@ -462,13 +462,13 @@ func TestClientDelegationRoutesOnSingleSessionAndVideoStateGuard(t *testing.T) {
 	if sNoVid.VideoStreamNegotiated() {
 		t.Fatal("expected video not negotiated")
 	}
-	if _, err := sNoVid.SetVideoState(VideoSourceCamera, true); err == nil {
+	if _, err := sNoVid.SetVideoState(videoSourceCamera, true); err == nil {
 		t.Fatal("expected Refused when enabling video without negotiation")
 	}
-	if _, err := sNoVid.SetVideoStreamFocus(VideoSourceScreen); err == nil {
+	if _, err := sNoVid.SetVideoStreamFocus(videoSourceScreen); err == nil {
 		t.Fatal("expected Refused when focusing video without negotiation")
 	}
-	offFrame, err := sNoVid.SetVideoState(VideoSourceCamera, false)
+	offFrame, err := sNoVid.SetVideoState(videoSourceCamera, false)
 	if err != nil {
 		t.Fatalf("disabling video should always succeed: %v", err)
 	}
@@ -486,12 +486,12 @@ func TestClientDelegationRoutesOnSingleSessionAndVideoStateGuard(t *testing.T) {
 	if !sVid.VideoStreamNegotiated() {
 		t.Fatal("expected video negotiated")
 	}
-	onFrame, err := sVid.SetVideoState(VideoSourceScreen, true)
+	onFrame, err := sVid.SetVideoState(videoSourceScreen, true)
 	if err != nil {
 		t.Fatalf("SetVideoState(screen, true): %v", err)
 	}
 	assertJSONEqual(t, onFrame.ToJSON(), `{"action":"video.state","source":"screen","enabled":true}`)
-	focusFrame, err := sVid.SetVideoStreamFocus(VideoSourceScreen)
+	focusFrame, err := sVid.SetVideoStreamFocus(videoSourceScreen)
 	if err != nil {
 		t.Fatalf("SetVideoStreamFocus(screen): %v", err)
 	}
@@ -539,14 +539,14 @@ func TestCallOverLoopbackSocketSetsUpPlaysAndReportsReceipts(t *testing.T) {
 	})
 	defer srv.Close()
 
-	session, first, err := NewSession(CallSetup(LiveModelLive))
+	session, first, err := newSession(CallSetup(LiveModelLive))
 	if err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	writer, reader, err := Connect(ctx, srv.WSURL(), "sk-test")
+	writer, reader, err := connect(ctx, srv.WSURL(), "sk-test")
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -557,19 +557,19 @@ func TestCallOverLoopbackSocketSetsUpPlaysAndReportsReceipts(t *testing.T) {
 	}
 
 	var played time.Duration
-	var closed Closed
+	var closed intClosed
 	for {
 		inc, err := reader.Recv(ctx)
 		if err != nil {
 			t.Fatalf("Recv: %v", err)
 		}
-		var effects []Effect
+		var effects []intEffect
 		switch inc.Kind {
-		case IncomingText:
+		case incomingText:
 			effects, err = session.OnText(inc.Text)
-		case IncomingAudio:
+		case incomingAudio:
 			effects, err = session.OnBinary(inc.Audio)
-		case IncomingClosed:
+		case incomingClosed:
 			closed = inc.Closed
 			goto done
 		}
@@ -578,11 +578,11 @@ func TestCallOverLoopbackSocketSetsUpPlaysAndReportsReceipts(t *testing.T) {
 		}
 		for _, eff := range effects {
 			switch eff.Kind {
-			case EffectSend:
+			case effectSend:
 				if err := writer.Send(ctx, eff.Frame); err != nil {
 					t.Fatalf("Send effect: %v", err)
 				}
-			case EffectPlay:
+			case effectPlay:
 				played += eff.Length
 				for _, receipt := range session.OnPlayed(played) {
 					if err := writer.Send(ctx, receipt); err != nil {
@@ -596,7 +596,7 @@ done:
 	if played != 20*time.Millisecond {
 		t.Fatalf("played = %v, want 20ms", played)
 	}
-	if closed.Kind != ClosedRetryLater || closed.Reason != "Session limit" {
+	if closed.Kind != closedRetryLater || closed.Reason != "Session limit" {
 		t.Fatalf("unexpected closed: %+v", closed)
 	}
 	actions := <-actionsCh

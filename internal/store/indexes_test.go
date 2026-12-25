@@ -10,7 +10,6 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestSecondaryIndexesUsedByQueryPlanner(t *testing.T) {
@@ -74,7 +73,7 @@ func TestSecondaryIndexesUsedByQueryPlanner(t *testing.T) {
 		},
 	}
 
-	pool := svc.Pool()
+	pool := store.ExportStorePool(svc)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rows, err := pool.Reader().QueryVal(ctx, "EXPLAIN QUERY PLAN "+tc.query)
@@ -136,7 +135,7 @@ func TestInsertMessageInTxConcurrentContiguousNumbers(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			var num int64
-			err := svc.WriteTxRetry(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+			err := svc.WriteTxRetry(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 				n, err := svc.Channel.InsertMessageInTx(ctx, tx, store.NewMessage{
 					ID:         fmt.Sprintf("msg-%02d", idx),
 					ChannelID:  "ch-conc",

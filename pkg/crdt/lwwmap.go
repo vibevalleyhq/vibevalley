@@ -6,21 +6,21 @@ import (
 )
 
 // MapOpKind discriminates LWW-Element-Map operations.
-type MapOpKind uint8
+type mapOpKind uint8
 
 const (
-	MapOpSet       MapOpKind = 1
-	MapOpDelete    MapOpKind = 2
-	MapOpEnsureMap MapOpKind = 3
+	mapOpSet       mapOpKind = 1
+	mapOpDelete    mapOpKind = 2
+	mapOpEnsureMap mapOpKind = 3
 )
 
 // MapOp is a single field-level LWW-Element-Map operation at Path[Key].
 // Path uses '\x00' as internal path separator (never exposed externally).
-type MapOp struct {
-	Stamp LamportStamp
+type intMapOp struct {
+	Stamp lamportStamp
 	Path  []string // hierarchical map path, e.g. ["entries", "elements/card-1", "style"]
 	Key   string
-	Kind  MapOpKind
+	Kind  mapOpKind
 	Val   Value // valid when Kind == MapOpSet
 }
 
@@ -30,28 +30,28 @@ type mapEntryKey struct {
 }
 
 type mapRegister struct {
-	stamp   LamportStamp
-	kind    MapOpKind
+	stamp   lamportStamp
+	kind    mapOpKind
 	val     Value
-	history []MapOp // ordered by Stamp for selective undo lookup
+	history []intMapOp // ordered by Stamp for selective undo lookup
 }
 
 // LWWMapStore implements nested LWW-Element-Map containers with deterministic
 // (Lamport, Peer, Counter) conflict resolution and ancestor-delete shadowing.
-type LWWMapStore struct {
+type lwwMapStore struct {
 	// maps[encodedPath][key] = winning register
 	maps map[string]map[string]*mapRegister
 	// parentClear[encodedSubPath] = highest stamp where that submap was deleted or
 	// overwritten by a scalar value, shadowing older descendant writes.
-	parentClear map[string]LamportStamp
+	parentClear map[string]lamportStamp
 	seen        map[OpID]struct{}
 }
 
 // NewLWWMapStore creates an empty nested LWW-Element-Map store.
-func NewLWWMapStore() *LWWMapStore {
-	return &LWWMapStore{
+func newLWWMapStore() *lwwMapStore {
+	return &lwwMapStore{
 		maps:        make(map[string]map[string]*mapRegister),
-		parentClear: make(map[string]LamportStamp),
+		parentClear: make(map[string]lamportStamp),
 		seen:        make(map[OpID]struct{}),
 	}
 }
@@ -81,7 +81,7 @@ func joinPath(parent []string, key string) []string {
 }
 
 // Apply integrates a MapOp idempotently into the LWWMapStore.
-func (s *LWWMapStore) Apply(op MapOp) {
+func (s *lwwMapStore) Apply(op intMapOp) {
 	if _, dup := s.seen[op.Stamp.ID]; dup {
 		return
 	}
@@ -95,7 +95,7 @@ func (s *LWWMapStore) Apply(op MapOp) {
 	}
 
 	// Track deletion/scalar-overwrite clears on the child submap path.
-	if op.Kind == MapOpDelete || op.Kind == MapOpSet {
+	if op.Kind == mapOpDelete || op.Kind == mapOpSet {
 		subPath := childMapPath(op.Path, op.Key)
 		prevClear, hasClear := s.parentClear[subPath]
 		if !hasClear || op.Stamp.Compare(prevClear) > 0 {
@@ -109,14 +109,14 @@ func (s *LWWMapStore) Apply(op MapOp) {
 			stamp:   op.Stamp,
 			kind:    op.Kind,
 			val:     op.Val.Clone(),
-			history: []MapOp{cloneMapOp(op)},
+			history: []intMapOp{cloneMapOp(op)},
 		}
 		m[op.Key] = reg
 		return
 	}
 
 	// Maintain sorted history for selective origin undo.
-	idx, _ := slices.BinarySearchFunc(reg.history, op.Stamp, func(e MapOp, target LamportStamp) int {
+	idx, _ := slices.BinarySearchFunc(reg.history, op.Stamp, func(e intMapOp, target lamportStamp) int {
 		return e.Stamp.Compare(target)
 	})
 	reg.history = slices.Insert(reg.history, idx, cloneMapOp(op))
@@ -128,8 +128,8 @@ func (s *LWWMapStore) Apply(op MapOp) {
 	}
 }
 
-func cloneMapOp(op MapOp) MapOp {
-	return MapOp{
+func cloneMapOp(op intMapOp) intMapOp {
+	return intMapOp{
 		Stamp: op.Stamp,
 		Path:  append([]string(nil), op.Path...),
 		Key:   op.Key,
@@ -140,8 +140,8 @@ func cloneMapOp(op MapOp) MapOp {
 
 // minLiveStamp returns the highest ancestor clear stamp along path (strictly
 // greater than any shadowed descendant).
-func (s *LWWMapStore) ancestorClearStamp(path []string) (LamportStamp, bool) {
-	var maxStamp LamportStamp
+func (s *lwwMapStore) ancestorClearStamp(path []string) (lamportStamp, bool) {
+	var maxStamp lamportStamp
 	has := false
 	for i := 1; i <= len(path); i++ {
 		prefix := encodeMapPath(path[:i])
@@ -157,7 +157,7 @@ func (s *LWWMapStore) ancestorClearStamp(path []string) (LamportStamp, bool) {
 
 // GetMap materializes a live nested map at path as map[string]Value.
 // Returns (nil, false) if the map has no live keys and was not explicitly ensured.
-func (s *LWWMapStore) GetMap(path []string) (map[string]Value, bool) {
+func (s *lwwMapStore) GetMap(path []string) (map[string]Value, bool) {
 	encPath := encodeMapPath(path)
 	m := s.maps[encPath]
 	if len(m) == 0 {
@@ -171,13 +171,13 @@ func (s *LWWMapStore) GetMap(path []string) (map[string]Value, bool) {
 			continue
 		}
 		switch reg.kind {
-		case MapOpDelete:
+		case mapOpDelete:
 			// Deleted at reg.stamp; check if a newer submap write revived it.
 			subPath := joinPath(path, k)
 			if subVal, ok := s.GetMap(subPath); ok && len(subVal) > 0 {
 				out[k] = Value{Kind: KindMap, Map: subVal}
 			}
-		case MapOpSet:
+		case mapOpSet:
 			// Scalar/list set at reg.stamp; check if a strictly newer submap write exists.
 			subPath := joinPath(path, k)
 			if subVal, ok := s.GetMap(subPath); ok && len(subVal) > 0 {
@@ -185,7 +185,7 @@ func (s *LWWMapStore) GetMap(path []string) (map[string]Value, bool) {
 			} else {
 				out[k] = reg.val.Clone()
 			}
-		case MapOpEnsureMap:
+		case mapOpEnsureMap:
 			subPath := joinPath(path, k)
 			subVal, _ := s.GetMap(subPath)
 			if subVal == nil {
@@ -201,34 +201,34 @@ func (s *LWWMapStore) GetMap(path []string) (map[string]Value, bool) {
 }
 
 // GetKey resolves a single key inside the map at path.
-func (s *LWWMapStore) GetKey(path []string, key string) (Value, bool) {
+func (s *lwwMapStore) GetKey(path []string, key string) (Value, bool) {
 	encPath := encodeMapPath(path)
 	m := s.maps[encPath]
 	if m == nil {
-		return NullValue(), false
+		return nullValue(), false
 	}
 	reg, ok := m[key]
 	if !ok {
-		return NullValue(), false
+		return nullValue(), false
 	}
 	ancClear, hasAncClear := s.ancestorClearStamp(path)
 	if hasAncClear && reg.stamp.Compare(ancClear) <= 0 {
-		return NullValue(), false
+		return nullValue(), false
 	}
 	switch reg.kind {
-	case MapOpDelete:
+	case mapOpDelete:
 		subPath := joinPath(path, key)
 		if subVal, ok := s.GetMap(subPath); ok && len(subVal) > 0 {
 			return Value{Kind: KindMap, Map: subVal}, true
 		}
-		return NullValue(), false
-	case MapOpSet:
+		return nullValue(), false
+	case mapOpSet:
 		subPath := joinPath(path, key)
 		if subVal, ok := s.GetMap(subPath); ok && len(subVal) > 0 {
 			return Value{Kind: KindMap, Map: subVal}, true
 		}
 		return reg.val.Clone(), true
-	case MapOpEnsureMap:
+	case mapOpEnsureMap:
 		subPath := joinPath(path, key)
 		subVal, _ := s.GetMap(subPath)
 		if subVal == nil {
@@ -236,26 +236,26 @@ func (s *LWWMapStore) GetKey(path []string, key string) (Value, bool) {
 		}
 		return Value{Kind: KindMap, Map: subVal}, true
 	default:
-		return NullValue(), false
+		return nullValue(), false
 	}
 }
 
 // CurrentWinner returns the winning MapOp at (path, key) if any.
-func (s *LWWMapStore) CurrentWinner(path []string, key string) (MapOp, bool) {
+func (s *lwwMapStore) CurrentWinner(path []string, key string) (intMapOp, bool) {
 	encPath := encodeMapPath(path)
 	m := s.maps[encPath]
 	if m == nil {
-		return MapOp{}, false
+		return intMapOp{}, false
 	}
 	reg, ok := m[key]
 	if !ok || len(reg.history) == 0 {
-		return MapOp{}, false
+		return intMapOp{}, false
 	}
 	return cloneMapOp(reg.history[len(reg.history)-1]), true
 }
 
 // History returns all MapOps recorded for (path, key) in ascending stamp order.
-func (s *LWWMapStore) History(path []string, key string) []MapOp {
+func (s *lwwMapStore) History(path []string, key string) []intMapOp {
 	encPath := encodeMapPath(path)
 	m := s.maps[encPath]
 	if m == nil {
@@ -265,7 +265,7 @@ func (s *LWWMapStore) History(path []string, key string) []MapOp {
 	if !ok {
 		return nil
 	}
-	out := make([]MapOp, len(reg.history))
+	out := make([]intMapOp, len(reg.history))
 	for i, op := range reg.history {
 		out[i] = cloneMapOp(op)
 	}
@@ -274,8 +274,8 @@ func (s *LWWMapStore) History(path []string, key string) []MapOp {
 
 // exportShallowOps exports only the winning register per (path, key) plus any
 // active parentClear markers, in deterministic order.
-func (s *LWWMapStore) exportShallowOps() []MapOp {
-	var out []MapOp
+func (s *lwwMapStore) exportShallowOps() []intMapOp {
+	var out []intMapOp
 	paths := make([]string, 0, len(s.maps))
 	for p := range s.maps {
 		paths = append(paths, p)
@@ -296,18 +296,18 @@ func (s *LWWMapStore) exportShallowOps() []MapOp {
 			reg := m[k]
 			// Preserve active parentClear markers when winning op is MapOpEnsureMap,
 			// which does not itself set parentClear on replay.
-			if reg.kind == MapOpEnsureMap {
+			if reg.kind == mapOpEnsureMap {
 				subPath := childMapPath(segs, k)
 				if pcStamp, hasClear := s.parentClear[subPath]; hasClear && pcStamp != reg.stamp {
-					out = append(out, MapOp{
+					out = append(out, intMapOp{
 						Stamp: pcStamp,
 						Path:  segs,
 						Key:   k,
-						Kind:  MapOpDelete,
+						Kind:  mapOpDelete,
 					})
 				}
 			}
-			out = append(out, MapOp{
+			out = append(out, intMapOp{
 				Stamp: reg.stamp,
 				Path:  segs,
 				Key:   k,
@@ -316,7 +316,7 @@ func (s *LWWMapStore) exportShallowOps() []MapOp {
 			})
 		}
 	}
-	slices.SortFunc(out, func(a, b MapOp) int {
+	slices.SortFunc(out, func(a, b intMapOp) int {
 		return a.Stamp.Compare(b.Stamp)
 	})
 	return out

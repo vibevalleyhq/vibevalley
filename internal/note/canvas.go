@@ -13,25 +13,12 @@ import (
 )
 
 // BoardFilePath is the canonical entry file path for NoteTypeCanvas notes.
-const BoardFilePath = "structure/board.json"
+const boardFilePath = "structure/board.json"
 
 var canvasFrameFillCycle = []string{"water", "leaf", "sun", "peach", "berry", "side"}
 
-// ElementPatch records one element-level CRDT mutation on `elements/<id>`.
-type ElementPatch struct {
-	ID  string
-	Raw json.RawMessage
-}
-
-// AllocatedFrame is the result of AllocateFrame.
-type AllocatedFrame struct {
-	FrameID string
-	Bounds  canvas.Rect2
-	Changed []ElementPatch
-}
-
 // CanvasMutation is the result of AddSticky / DrawFlowchart / PinImage.
-type CanvasMutation struct {
+type canvasMutation struct {
 	FrameID    *string
 	CreatedIDs []string
 	Bounds     canvas.Rect2
@@ -39,14 +26,14 @@ type CanvasMutation struct {
 }
 
 // CanvasFrameSummary summarizes one container frame for meeting wrap-up.
-type CanvasFrameSummary struct {
+type canvasFrameSummary struct {
 	ID         string
 	Title      string
 	ChildCount int
 }
 
 // CanvasStickySummary summarizes one categorized sticky note for meeting wrap-up.
-type CanvasStickySummary struct {
+type canvasStickySummary struct {
 	ID       string
 	Category protocol.CanvasStickyCategory
 	Title    string
@@ -55,7 +42,7 @@ type CanvasStickySummary struct {
 }
 
 // CanvasImageSummary summarizes one pinned image card.
-type CanvasImageSummary struct {
+type canvasImageSummary struct {
 	ID      string
 	Alt     *string
 	URI     string
@@ -63,27 +50,27 @@ type CanvasImageSummary struct {
 }
 
 // CanvasFlowEdgeSummary summarizes one bound flowchart arrow.
-type CanvasFlowEdgeSummary struct {
+type canvasFlowEdgeSummary struct {
 	FromTitle string
 	ToTitle   string
 	Label     *string
 }
 
 // CanvasMeetingSummary aggregates board contents into structured meeting minutes data.
-type CanvasMeetingSummary struct {
-	Frames        []CanvasFrameSummary
-	Topics        []CanvasStickySummary
-	Decisions     []CanvasStickySummary
-	Risks         []CanvasStickySummary
-	Todos         []CanvasStickySummary
+type canvasMeetingSummary struct {
+	Frames        []canvasFrameSummary
+	Topics        []canvasStickySummary
+	Decisions     []canvasStickySummary
+	Risks         []canvasStickySummary
+	Todos         []canvasStickySummary
 	FlowNodes     []string
-	FlowEdges     []CanvasFlowEdgeSummary
-	Images        []CanvasImageSummary
+	FlowEdges     []canvasFlowEdgeSummary
+	Images        []canvasImageSummary
 	TotalElements int
 }
 
 // CanvasRectToWire converts a canvas.Rect2 to a protocol.CanvasRect.
-func CanvasRectToWire(r canvas.Rect2) protocol.CanvasRect {
+func canvasRectToWireImpl(r canvas.Rect2) protocol.CanvasRect {
 	return protocol.CanvasRect{
 		X: protocol.JsNumber(canvas.Round1(r.X)),
 		Y: protocol.JsNumber(canvas.Round1(r.Y)),
@@ -127,7 +114,7 @@ func optIDStr(id *canvas.ElementID) *string {
 }
 
 // AllocateFrame allocates a guaranteed non-overlapping Frame container on doc.
-func AllocateFrame(doc *canvas.BoardDoc, req protocol.NoteCanvasAllocateFrameRequest, generatedID string) (AllocatedFrame, error) {
+func allocateFrameImpl(doc *canvas.BoardDoc, req protocol.NoteCanvasAllocateFrameRequest, generatedID string) (AllocatedFrame, error) {
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		return AllocatedFrame{}, invalidInputErr("frame title must not be empty", nil)
@@ -172,10 +159,10 @@ func AllocateFrame(doc *canvas.BoardDoc, req protocol.NoteCanvasAllocateFrameReq
 }
 
 // AddSticky places a categorized sticky note inside a target frame or near an element without overlapping.
-func AddSticky(doc *canvas.BoardDoc, req protocol.NoteCanvasAddStickyRequest, generatedID string) (CanvasMutation, error) {
+func addSticky(doc *canvas.BoardDoc, req protocol.NoteCanvasAddStickyRequest, generatedID string) (canvasMutation, error) {
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		return CanvasMutation{}, invalidInputErr("sticky title must not be empty", nil)
+		return canvasMutation{}, invalidInputErr("sticky title must not be empty", nil)
 	}
 	cat := req.Category
 	if cat == "" {
@@ -187,7 +174,7 @@ func AddSticky(doc *canvas.BoardDoc, req protocol.NoteCanvasAddStickyRequest, ge
 		fid := strings.TrimSpace(*req.FrameId)
 		fr, ok := doc.ElementRect(fid)
 		if !ok {
-			return CanvasMutation{}, noteNotFoundErr(fmt.Sprintf("target frame '%s' not found on board", fid))
+			return canvasMutation{}, noteNotFoundErr(fmt.Sprintf("target frame '%s' not found on board", fid))
 		}
 		parentID = &fid
 		kids := doc.ChildRects(fid)
@@ -211,7 +198,7 @@ func AddSticky(doc *canvas.BoardDoc, req protocol.NoteCanvasAddStickyRequest, ge
 			nid := strings.TrimSpace(*req.NearElementId)
 			anchor, ok := doc.ElementRect(nid)
 			if !ok {
-				return CanvasMutation{}, noteNotFoundErr(fmt.Sprintf("nearElementId '%s' not found on board", nid))
+				return canvasMutation{}, noteNotFoundErr(fmt.Sprintf("nearElementId '%s' not found on board", nid))
 			}
 			cand = canvas.Rect2{X: canvas.Round1(anchor.Right() + canvas.AutoItemGap), Y: anchor.Y, W: canvas.AutoStickyW, H: canvas.AutoStickyH}
 		}
@@ -241,7 +228,7 @@ func AddSticky(doc *canvas.BoardDoc, req protocol.NoteCanvasAddStickyRequest, ge
 	el.ParentID = optElementID(parentID)
 	var changed []ElementPatch
 	upsertCanvasAndPatch(doc, el, &changed)
-	return CanvasMutation{
+	return canvasMutation{
 		FrameID:    parentID,
 		CreatedIDs: []string{generatedID},
 		Bounds:     rect,
@@ -250,18 +237,18 @@ func AddSticky(doc *canvas.BoardDoc, req protocol.NoteCanvasAddStickyRequest, ge
 }
 
 // DrawFlowchart lays out nodes in topological layers and creates bound arrows on doc.
-func DrawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartRequest, nextID func(prefix string) string) (CanvasMutation, error) {
+func drawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartRequest, nextID func(prefix string) string) (canvasMutation, error) {
 	if len(req.Nodes) == 0 {
-		return CanvasMutation{}, invalidInputErr("drawFlowchart requires at least one node", nil)
+		return canvasMutation{}, invalidInputErr("drawFlowchart requires at least one node", nil)
 	}
 	nodeIdx := make(map[string]int, len(req.Nodes))
 	for i, n := range req.Nodes {
 		id := strings.TrimSpace(n.ID)
 		if id == "" {
-			return CanvasMutation{}, invalidInputErr(fmt.Sprintf("flowchart node at index %d has an empty id", i), nil)
+			return canvasMutation{}, invalidInputErr(fmt.Sprintf("flowchart node at index %d has an empty id", i), nil)
 		}
 		if _, dup := nodeIdx[id]; dup {
-			return CanvasMutation{}, invalidInputErr(fmt.Sprintf("duplicate flowchart node id '%s'", id), nil)
+			return canvasMutation{}, invalidInputErr(fmt.Sprintf("duplicate flowchart node id '%s'", id), nil)
 		}
 		nodeIdx[id] = i
 	}
@@ -270,11 +257,11 @@ func DrawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartReq
 	for i, e := range req.Edges {
 		fromIdx, ok := nodeIdx[strings.TrimSpace(e.From)]
 		if !ok {
-			return CanvasMutation{}, invalidInputErr(fmt.Sprintf("flowchart edge %d references unknown 'from' node '%s'", i, e.From), nil)
+			return canvasMutation{}, invalidInputErr(fmt.Sprintf("flowchart edge %d references unknown 'from' node '%s'", i, e.From), nil)
 		}
 		toIdx, ok := nodeIdx[strings.TrimSpace(e.To)]
 		if !ok {
-			return CanvasMutation{}, invalidInputErr(fmt.Sprintf("flowchart edge %d references unknown 'to' node '%s'", i, e.To), nil)
+			return canvasMutation{}, invalidInputErr(fmt.Sprintf("flowchart edge %d references unknown 'to' node '%s'", i, e.To), nil)
 		}
 		adj[fromIdx] = append(adj[fromIdx], toIdx)
 		inDeg[toIdx]++
@@ -322,7 +309,7 @@ func DrawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartReq
 		fid := strings.TrimSpace(*req.FrameId)
 		fr, ok := doc.ElementRect(fid)
 		if !ok {
-			return CanvasMutation{}, noteNotFoundErr(fmt.Sprintf("target frame '%s' not found on board", fid))
+			return canvasMutation{}, noteNotFoundErr(fmt.Sprintf("target frame '%s' not found on board", fid))
 		}
 		frameID = &fid
 		baseX = canvas.Round1(fr.X + canvas.AutoFramePad)
@@ -416,7 +403,7 @@ func DrawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartReq
 		createdIDs = append(createdIDs, arrowID)
 	}
 
-	return CanvasMutation{
+	return canvasMutation{
 		FrameID:    frameID,
 		CreatedIDs: createdIDs,
 		Bounds:     union,
@@ -426,7 +413,7 @@ func DrawFlowchart(doc *canvas.BoardDoc, req protocol.NoteCanvasDrawFlowchartReq
 
 // SyncCanvasPatchesIntoDoc seeds all board elements into CollabDoc entries (`board/meta` + `elements/<id>`)
 // and applies changed elements as property-level LWWMap patches.
-func SyncCanvasPatchesIntoDoc(collab *CollabDoc, doc *canvas.BoardDoc, changed []ElementPatch) error {
+func syncCanvasPatchesIntoDoc(collab *collabDoc, doc *canvas.BoardDoc, changed []ElementPatch) error {
 	if err := patchEntryRaw(collab, "board/meta", canvas.EncodeBoardMetaRaw(doc)); err != nil {
 		return err
 	}
@@ -462,7 +449,7 @@ func SyncCanvasPatchesIntoDoc(collab *CollabDoc, doc *canvas.BoardDoc, changed [
 }
 
 // SyncCanvasFullIntoDoc reconciles all CRDT entries (`board/meta` + `elements/*`) to match doc.
-func SyncCanvasFullIntoDoc(collab *CollabDoc, doc *canvas.BoardDoc) error {
+func syncCanvasFullIntoDoc(collab *collabDoc, doc *canvas.BoardDoc) error {
 	if err := patchEntryRaw(collab, "board/meta", canvas.EncodeBoardMetaRaw(doc)); err != nil {
 		return err
 	}
@@ -488,7 +475,7 @@ func SyncCanvasFullIntoDoc(collab *CollabDoc, doc *canvas.BoardDoc) error {
 	return nil
 }
 
-func patchEntryRaw(collab *CollabDoc, path string, raw json.RawMessage) error {
+func patchEntryRaw(collab *collabDoc, path string, raw json.RawMessage) error {
 	var val crdt.Value
 	if err := json.Unmarshal(raw, &val); err != nil {
 		return err
@@ -497,7 +484,7 @@ func patchEntryRaw(collab *CollabDoc, path string, raw json.RawMessage) error {
 }
 
 // ProjectCanvasFromSnapshot projects a typed *canvas.BoardDoc from a CollabDoc snapshot's `elements/*` + `board/meta`.
-func ProjectCanvasFromSnapshot(snap crdt.DocSnapshot) (*canvas.BoardDoc, bool) {
+func projectCanvasFromSnapshot(snap crdt.DocSnapshot) (*canvas.BoardDoc, bool) {
 	hasElements := false
 	for k := range snap.Entries {
 		if strings.HasPrefix(k, "elements/") {
@@ -562,8 +549,8 @@ func ProjectCanvasFromSnapshot(snap crdt.DocSnapshot) (*canvas.BoardDoc, bool) {
 }
 
 // SummarizeCanvas extracts frames, categorized stickies, flowchart nodes/edges, and pinned images.
-func SummarizeCanvas(doc *canvas.BoardDoc) CanvasMeetingSummary {
-	summary := CanvasMeetingSummary{TotalElements: len(doc.Elements)}
+func summarizeCanvas(doc *canvas.BoardDoc) canvasMeetingSummary {
+	summary := canvasMeetingSummary{TotalElements: len(doc.Elements)}
 	childCounts := make(map[string]int)
 	nodeTitles := make(map[string]string, len(doc.Elements))
 	for i := range doc.Elements {
@@ -581,13 +568,13 @@ func SummarizeCanvas(doc *canvas.BoardDoc) CanvasMeetingSummary {
 		title := el.DisplayTitle()
 		switch k := el.Kind.(type) {
 		case *canvas.ContainerElement:
-			summary.Frames = append(summary.Frames, CanvasFrameSummary{
+			summary.Frames = append(summary.Frames, canvasFrameSummary{
 				ID:         id,
 				Title:      title,
 				ChildCount: childCounts[id],
 			})
 		case *canvas.ImageElement:
-			summary.Images = append(summary.Images, CanvasImageSummary{
+			summary.Images = append(summary.Images, canvasImageSummary{
 				ID:      id,
 				Alt:     cleanOptStr(k.Alt),
 				URI:     strings.TrimSpace(k.URI),
@@ -611,7 +598,7 @@ func SummarizeCanvas(doc *canvas.BoardDoc) CanvasMeetingSummary {
 						lbl = &t
 					}
 				}
-				summary.FlowEdges = append(summary.FlowEdges, CanvasFlowEdgeSummary{
+				summary.FlowEdges = append(summary.FlowEdges, canvasFlowEdgeSummary{
 					FromTitle: fromTitle,
 					ToTitle:   toTitle,
 					Label:     lbl,
@@ -625,7 +612,7 @@ func SummarizeCanvas(doc *canvas.BoardDoc) CanvasMeetingSummary {
 				if t := strings.TrimSpace(k.Body); t != "" {
 					body = &t
 				}
-				sticky := CanvasStickySummary{
+				sticky := canvasStickySummary{
 					ID:       id,
 					Category: cat,
 					Title:    title,
@@ -685,11 +672,11 @@ func inferCanvasStickyCategory(k *canvas.ShapeElement) protocol.CanvasStickyCate
 }
 
 // RenderMeetingMinutesMarkdown renders a structured Markdown meeting minutes document from summary.
-func RenderMeetingMinutesMarkdown(boardTitle, boardNoteID string, summary CanvasMeetingSummary) string {
+func renderMeetingMinutesMarkdown(boardTitle, boardNoteID string, summary canvasMeetingSummary) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s · Meeting Minutes\n\n", boardTitle)
 	fmt.Fprintf(&b, "Source whiteboard: [[note:%s]]\n\n", boardNoteID)
-	writeSection := func(heading string, items []CanvasStickySummary) {
+	writeSection := func(heading string, items []canvasStickySummary) {
 		if len(items) == 0 {
 			return
 		}

@@ -5,10 +5,10 @@ VibeValley 是本机原生 AI 编码 agent 工作台，涵盖纯 Go `mygo` 服�
 ## 目录
 
 ```
-pkg/agent/ · audio/ · browser/ · cache/ · canvas/ · chart/ · computer/ · core/ · crdt/ · db/ · genui/ · gfx/ · js/ · markdown/ · motion/ · nativeabi/ · net/ · oar/ · pele/ · pinyin/ · sessionmodel/ · shiki/ · telemetry/ · vfs/ · voiceio/
+pkg/agent/ · audio/ · browser/ · cache/ · canvas/ · chart/ · computer/ · core/ · crdt/ · cse/ · db/ · genui/ · gfx/ · git/ · js/ · markdown/ · motion/ · nativeabi/ · net/ · oar/ · pele/ · pinyin/ · sessionmodel/ · shiki/ · telemetry/ · vfs/ · voiceio/ · x/
 gui/design/ · engine/ · components/ · state/ · host/ · pages/ · desktop/ · mobile/
 internal/agent/ · cli/ · client/ · connector/ · core/ · env/ · game/ · media/ · note/ · protocol/ · server/ · setting/ · store/
-cmd/vibevalley/ · vibevalley-mobile/ · vibevalley-server/ · vibevalley-cli/ · ward/
+cmd/vibevalley/ · vibevalley-mobile/ · vibevalley-server/ · vibevalley-cli/ · cse/
 apps/island/
 assets/ · design/ · docs/ · locales/ · tests/ · .agents/skills/
 ```
@@ -16,7 +16,7 @@ assets/ · design/ · docs/ · locales/ · tests/ · .agents/skills/
 ## 命令
 
 ```bash
-make check                                 # lint（go vet + mygo i18n/vet + ward all）+ go test ./...
+make check                                 # lint（go vet + mygo i18n/vet + cse all --strict）+ go test ./...
 make lint                                  # 仅跑静态检查（不跑单测）
 make sqlc                                  # 生成 internal/store/sqlite sqlc 代码
 make build                                 # 编译全部 Go 二进制（CGO_ENABLED=0）

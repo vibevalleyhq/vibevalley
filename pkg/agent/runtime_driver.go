@@ -9,8 +9,8 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type trackedToolCall struct {
@@ -68,7 +68,7 @@ func openWorkerDriver(
 	var cmdMu sync.Mutex
 	commands := make(map[string]trackedToolCall)
 
-	observer := func(event AgentEvent) {
+	observer := func(event Event) {
 		switch event.Kind {
 		case EventTextDelta:
 			sc.EmitRoot(oarcore.EventKind{Type: oarcore.EventTextDelta, Text: event.Delta})
@@ -179,21 +179,21 @@ func openWorkerDriver(
 				return err
 			}
 		}
-		state := OarSessionState{
+		state := oarSessionState{
 			RuntimeID:       ID,
 			VendorSessionID: sessionID,
 			Cwd:             cwd,
 			PermissionMode:  workerPermissionModeStr(permMode.Effective()),
 			Status:          "open",
 		}
-		_, err := WriteDoc(tx, OarSessionDoc, ConversationScope, conversation, &state)
+		_, err := writeDoc(tx, oarSessionDoc, conversationScope, conversation, &state)
 		return err
 	}); err != nil {
 		return nil, failedStoreErr(err)
 	}
 
 	var unfinished *durable.Task
-	var pendingApprovals []PendingApproval
+	var pendingApprovals []pendingApproval
 	if err := execution.Store().Read(ctx, func(r *durable.Read) error {
 		tasks, err := r.TasksByConversation(conversation)
 		if err != nil {
@@ -206,7 +206,7 @@ func openWorkerDriver(
 				break
 			}
 		}
-		gov, err := ReadDocOpt(r, GovernanceDoc, ConversationScope, conversation)
+		gov, err := readDocOpt(r, governanceDoc, conversationScope, conversation)
 		if err != nil {
 			return err
 		}
@@ -382,7 +382,7 @@ func (d *workerDriver) StartTurn(ctx context.Context, content []oarcore.ContentB
 	span := d.core.SpanID()
 	key := span
 	if !strings.HasPrefix(key, "work:") {
-		key = kitcore.NewID()
+		key = xid.New()
 	}
 	_, task, _, err := d.execution.Harness.Submit(ctx, Request{
 		Conversation: d.conversation,
@@ -402,9 +402,9 @@ func (d *workerDriver) StartTurn(ctx context.Context, content []oarcore.ContentB
 
 func (d *workerDriver) Steer(ctx context.Context, content []oarcore.ContentBlock) error {
 	prompt := oarcore.RenderText(content)
-	key := kitcore.NewID()
+	key := xid.New()
 	if err := d.execution.Store().Write(ctx, func(tx *durable.Tx) error {
-		_, _, err := SubmitSteer(tx, d.conversation, key, prompt)
+		_, _, err := submitSteer(tx, d.conversation, key, prompt)
 		return err
 	}); err != nil {
 		return failedStoreErr(err)
@@ -438,7 +438,7 @@ func (d *workerDriver) Compact(ctx context.Context) error {
 func (d *workerDriver) RespondPermission(ctx context.Context, requestID string, decision oarcore.PermissionDecision) error {
 	var taskID string
 	if err := d.execution.Store().Read(ctx, func(r *durable.Read) error {
-		gov, err := ReadDocOpt(r, GovernanceDoc, ConversationScope, d.conversation)
+		gov, err := readDocOpt(r, governanceDoc, conversationScope, d.conversation)
 		if err != nil {
 			return err
 		}
@@ -467,7 +467,7 @@ func (d *workerDriver) RespondPermission(ctx context.Context, requestID string, 
 	if decision.Kind == oarcore.DecisionDeny && decision.Message != nil {
 		reason = *decision.Message
 	}
-	if err := Resolve(ctx, d.execution.Store(), d.execution.Scheduler, d.conversation, taskID, Decision{
+	if err := resolve(ctx, d.execution.Store(), d.execution.Scheduler, d.conversation, taskID, intDecision{
 		ToolCallID: requestID,
 		Approved:   approved,
 		Reason:     reason,

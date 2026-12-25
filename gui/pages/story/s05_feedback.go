@@ -11,8 +11,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func stories05Feedback() []StorySpec {
-	return []StorySpec{
+func stories05Feedback() []Spec {
+	return []Spec{
 		{
 			ID: "chip", Title: "Tag", Group: GroupFeedback, Ring: 0,
 			GoPath: "gui/design.Tag",
@@ -44,7 +44,7 @@ func stories05Feedback() []StorySpec {
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				actSig := k.Bool("active", "Active Accent", true)
-				n := FixtureCount(d)
+				n := fixtureCount(d)
 				myui.Dynamic(func() {
 					act := actSig.Get()
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -169,7 +169,7 @@ func stories05Feedback() []StorySpec {
 							OnClick(func() { visSig.Set(true) })
 						return
 					}
-					design.Announcement(FixtureTitle(d), FixtureSubtitle(d), "Inspect", func() {}, func() { visSig.Set(false) }, p)
+					design.Announcement(FixtureTitle(d), fixtureSubtitle(d), "Inspect", func() {}, func() { visSig.Set(false) }, p)
 				})
 			},
 		},
@@ -189,7 +189,7 @@ func stories05Feedback() []StorySpec {
 					myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(420)).Children(func() {
 						design.Notification(design.NotificationOptions{
 							Title:       FixtureTitle(d),
-							Body:        FixtureSubtitle(d),
+							Body:        fixtureSubtitle(d),
 							ActionLabel: "View Details",
 							Tone:        tone,
 							OnAction:    func() {},
@@ -214,10 +214,10 @@ func stories05Feedback() []StorySpec {
 					sz := szSig.Get()
 					myui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
 						design.AgentAvatar("owner", "owner", sz, p)
-						design.AgentAvatar(FixtureName(d), "backend", sz, p)
-						design.AgentAvatar(FixtureShortName(d), "frontend", sz, p)
+						design.AgentAvatar(fixtureName(d), "backend", sz, p)
+						design.AgentAvatar(fixtureShortName(d), "frontend", sz, p)
 						design.AvatarChip("VV", sz, p.Selected, p.Accent)
-						design.AgentPill("BE", FixtureName(d), "backend", p)
+						design.AgentPill("BE", fixtureName(d), "backend", p)
 					})
 				})
 			},
@@ -252,7 +252,7 @@ func stories05Feedback() []StorySpec {
 					myui.Row().Style(style.Gap(8)).Children(func() {
 						design.ActionButton("Push Info Toast", design.ButtonSecondary, p).
 							Label("story-toast-info").
-							OnClick(func() { ts.Push(time.Now(), "Story Toast", FixtureSubtitle(d), design.TagToneInfo, 4*time.Second) })
+							OnClick(func() { ts.Push(time.Now(), "Story Toast", fixtureSubtitle(d), design.TagToneInfo, 4*time.Second) })
 						design.ActionButton("Push Error Toast", design.ButtonDanger, p).
 							Label("story-toast-err").
 							OnClick(func() { ts.Push(time.Now(), "Delivery Failed", FixtureTitle(d), design.TagToneBad, 4*time.Second) })
@@ -276,7 +276,7 @@ func stories05Feedback() []StorySpec {
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				toneSig := k.Enum("tone", "Tone", "info", "neutral", "info", "ok", "wait", "bad")
 				myui.Dynamic(func() {
-					design.NoticeStrip("info", FixtureSubtitle(d), "Inspect", parseTagTone(toneSig.Get()), func() {}, p)
+					design.NoticeStrip("info", fixtureSubtitle(d), "Inspect", parseTagTone(toneSig.Get()), func() {}, p)
 				})
 			},
 		},
@@ -328,7 +328,7 @@ func stories05Feedback() []StorySpec {
 			Keywords: []string{"空状态", "空白页", "empty", "zero"},
 			Snippet:  "design.EmptyCard(\"No issues yet\", \"Create your first issue\", \"New Issue\", \"C\", onNew, p)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				design.EmptyCard(FixtureTitle(d), FixtureSubtitle(d), "New Issue", "C", func() {}, p)
+				design.EmptyCard(FixtureTitle(d), fixtureSubtitle(d), "New Issue", "C", func() {}, p)
 			},
 		},
 		issueListStates(),
@@ -360,11 +360,11 @@ func stories05Feedback() []StorySpec {
 	}
 }
 
-func issueListStates() StorySpec {
+func issueListStates() Spec {
 	state := func(k *Knobs) *myui.Signal[string] {
 		return k.Enum("state", "List state", "empty", "empty", "error", "waiting", "long title")
 	}
-	return StorySpec{
+	return Spec{
 		ID: "issue-list-states", Title: "Issue List States", Group: GroupFeedback, Ring: 0,
 		GoPath: "gui/design.EmptyCard · NoticeStrip · Spinner · Ellipsis",
 		Status: StatusReady, Summary: "Switch list states, retry a failed load or expand a long title at narrow widths.",

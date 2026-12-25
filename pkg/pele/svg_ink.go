@@ -32,14 +32,6 @@ func initColorSets() {
 	})
 }
 
-type InkTone uint8
-
-const (
-	InkNone InkTone = iota
-	InkOnLight
-	InkOnDark
-)
-
 func (t InkTone) Paint(theme *SvgTheme) string {
 	switch t {
 	case InkOnLight:
@@ -222,7 +214,7 @@ func parseCSSFuncArgs(body string, hsl bool) ([]string, bool) {
 	return nil, false
 }
 
-func IsHexColor(value string) bool {
+func isHexColor(value string) bool {
 	digits, ok := strings.CutPrefix(value, "#")
 	if !ok {
 		return false
@@ -232,7 +224,7 @@ func IsHexColor(value string) bool {
 		return false
 	}
 	for i := range n {
-		if !IsHex(rune(digits[i])) {
+		if !isHex(rune(digits[i])) {
 			return false
 		}
 	}
@@ -240,14 +232,14 @@ func IsHexColor(value string) bool {
 }
 
 // ParseHexRGB parses `#rgb` / `#rrggbb` into (r, g, b) bytes.
-func ParseHexRGB(raw string) (uint8, uint8, uint8, bool) {
+func parseHexRGB(raw string) (uint8, uint8, uint8, bool) {
 	value := strings.TrimSpace(raw)
 	digits, ok := strings.CutPrefix(value, "#")
 	if !ok {
 		return 0, 0, 0, false
 	}
 	for i := 0; i < len(digits); i++ {
-		if !IsHex(rune(digits[i])) {
+		if !isHex(rune(digits[i])) {
 			return 0, 0, 0, false
 		}
 	}
@@ -267,11 +259,11 @@ func ParseHexRGB(raw string) (uint8, uint8, uint8, bool) {
 	}
 }
 
-func PlainColor(raw string) bool {
+func plainColor(raw string) bool {
 	initColorSets()
 	value := strings.ToLower(strings.TrimSpace(raw))
 	name := strings.ReplaceAll(value, "grey", "gray")
-	if IsHexColor(value) || value == "transparent" || value == "currentcolor" {
+	if isHexColor(value) || value == "transparent" || value == "currentcolor" {
 		return true
 	}
 	if _, ok := darkSetMap[name]; ok {
@@ -291,7 +283,7 @@ func colorLumAlpha(raw string) (float64, float64, bool) {
 	if _, ok := lightSetMap[name]; ok {
 		return 1.0, 1.0, true
 	}
-	if IsHexColor(value) {
+	if isHexColor(value) {
 		hex := value[1:]
 		digits := hex
 		if len(hex) < 6 {
@@ -378,7 +370,7 @@ func colorLumAlpha(raw string) (float64, float64, bool) {
 	return lum, alpha, true
 }
 
-func ExtractCSSProp(style, prop string) (string, bool) {
+func extractCSSProp(style, prop string) (string, bool) {
 	needle := prop + ":"
 	search := 0
 	for {
@@ -426,12 +418,12 @@ func styleOpacity(shape string) float64 {
 	return product
 }
 
-func InkToneFor(shape, text string) InkTone {
-	fill, ok := ExtractCSSProp(shape, "fill")
+func inkToneFor(shape, text string) InkTone {
+	fill, ok := extractCSSProp(shape, "fill")
 	if !ok {
 		return InkNone
 	}
-	if _, hasTextFill := ExtractCSSProp(text, "fill"); hasTextFill {
+	if _, hasTextFill := extractCSSProp(text, "fill"); hasTextFill {
 		return InkNone
 	}
 	lum, alpha, ok := colorLumAlpha(fill)
@@ -448,16 +440,16 @@ func InkToneFor(shape, text string) InkTone {
 	return InkOnDark
 }
 
-func Ink(shape, text string, theme *SvgTheme) (string, bool) {
-	tone := InkToneFor(shape, text)
+func intInk(shape, text string, theme *SvgTheme) (string, bool) {
+	tone := inkToneFor(shape, text)
 	if tone == InkNone {
 		return "", false
 	}
 	return tone.Paint(theme), true
 }
 
-func Paints(shape string) bool {
-	fill, ok := ExtractCSSProp(shape, "fill")
+func paints(shape string) bool {
+	fill, ok := extractCSSProp(shape, "fill")
 	if !ok {
 		return false
 	}
@@ -476,8 +468,8 @@ func Paints(shape string) bool {
 	return alpha*scale > 0.0
 }
 
-func InkFill(shape, text string, theme *SvgTheme, fallback string) string {
-	color, ok := Ink(shape, text, theme)
+func inkFill(shape, text string, theme *SvgTheme, fallback string) string {
+	color, ok := intInk(shape, text, theme)
 	if !ok {
 		color = fallback
 	}

@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func renderScatter(spec *ChartSpec, scatter *ScatterSpec, isBubble bool, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderScatter(spec *Spec, scatter *ScatterSpec, isBubble bool, ctx drawCtx, sink drawSink) HitMap {
 	colors := make([]string, len(scatter.Series))
 	legendItems := make([]legendItem, len(scatter.Series))
 	for i, s := range scatter.Series {
@@ -56,8 +56,8 @@ func renderScatter(spec *ChartSpec, scatter *ScatterSpec, isBubble bool, ctx dra
 		}
 	}
 
-	xScale := BuildNumericScale(minX, maxX, &spec.XAxis, false, FormatNumber)
-	yScale := BuildNumericScale(minY, maxY, &spec.YAxis, false, FormatNumber)
+	xScale := buildNumericScale(minX, maxX, &spec.XAxis, false, FormatNumber)
+	yScale := buildNumericScale(minY, maxY, &spec.YAxis, false, FormatNumber)
 
 	axes := cartesianAxes{
 		xAxis:  &spec.XAxis,
@@ -93,7 +93,7 @@ func renderScatter(spec *ChartSpec, scatter *ScatterSpec, isBubble bool, ctx dra
 		fillOp = 0.65
 	}
 
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap := newChartHitMap(ctx.width, ctx.height)
 	hitMap.SetPlot(plot)
 
 	sink.openGroup("series")
@@ -118,8 +118,8 @@ func renderScatter(spec *ChartSpec, scatter *ScatterSpec, isBubble bool, ctx dra
 			}
 
 			sink.circle(px, py, r, paintFill(color).withFillOpacity(fillOp).withStroke(color, 1.4))
-			xStr := FormatValue(pt.X, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals)
-			yStr := FormatValue(pt.Y, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+			xStr := formatValue(pt.X, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals)
+			yStr := formatValue(pt.Y, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
 			cat := fmt.Sprintf("x: %s", xStr)
 			if pt.Label != nil && strings.TrimSpace(*pt.Label) != "" {
 				cat = *pt.Label
@@ -129,10 +129,10 @@ func renderScatter(spec *ChartSpec, scatter *ScatterSpec, isBubble bool, ctx dra
 			if pt.Size != nil {
 				sz := *pt.Size
 				delta = &sz
-				fd := fmt.Sprintf("size: %s", FormatValue(sz, FormatNumber, nil, nil))
+				fd := fmt.Sprintf("size: %s", formatValue(sz, FormatNumber, nil, nil))
 				formattedDelta = &fd
 			}
-			hitMap.Points = append(hitMap.Points, ChartPointHit{
+			hitMap.Points = append(hitMap.Points, PointHit{
 				SeriesIndex:    sIdx,
 				SeriesName:     s.Name,
 				Category:       cat,

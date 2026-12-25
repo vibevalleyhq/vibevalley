@@ -14,7 +14,7 @@ type valueLabel struct {
 	txt string
 }
 
-func renderLine(spec *ChartSpec, line *LineSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderLine(spec *Spec, line *LineSpec, ctx drawCtx, sink drawSink) HitMap {
 	colors := make([]string, len(line.Series))
 	legendItems := make([]legendItem, len(line.Series))
 	for i, s := range line.Series {
@@ -36,9 +36,9 @@ func renderLine(spec *ChartSpec, line *LineSpec, ctx drawCtx, sink drawSink) Cha
 	chrome.drawHeader(sink, ctx.tokens)
 
 	minY, maxY := lineExtent(line.Series)
-	yScale := BuildNumericScale(minY, maxY, &spec.YAxis, false, FormatNumber)
+	yScale := buildNumericScale(minY, maxY, &spec.YAxis, false, FormatNumber)
 
-	var xScale *NumericScale
+	var xScale *intNumericScale
 	if len(line.XValues) > 0 {
 		lo := math.Inf(1)
 		hi := math.Inf(-1)
@@ -50,7 +50,7 @@ func renderLine(spec *ChartSpec, line *LineSpec, ctx drawCtx, sink drawSink) Cha
 				hi = x
 			}
 		}
-		s := BuildNumericScale(lo, hi, &spec.XAxis, false, FormatNumber)
+		s := buildNumericScale(lo, hi, &spec.XAxis, false, FormatNumber)
 		xScale = &s
 	}
 
@@ -112,7 +112,7 @@ func renderLine(spec *ChartSpec, line *LineSpec, ctx drawCtx, sink drawSink) Cha
 					sink.circle(p.x, p.y, 3.5, paintFill(color).withStroke(ctx.tokens.background, 1.4))
 				}
 				if line.ShowValues {
-					lbl := FormatValue(p.raw, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+					lbl := formatValue(p.raw, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
 					valLabels = append(valLabels, valueLabel{x: p.x, y: p.y - 8.0, txt: lbl})
 				}
 			}
@@ -146,7 +146,7 @@ func renderLine(spec *ChartSpec, line *LineSpec, ctx drawCtx, sink drawSink) Cha
 	)
 }
 
-func renderArea(spec *ChartSpec, area *AreaSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderArea(spec *Spec, area *AreaSpec, ctx drawCtx, sink drawSink) HitMap {
 	colors := make([]string, len(area.Series))
 	legendItems := make([]legendItem, len(area.Series))
 	for i, s := range area.Series {
@@ -207,9 +207,9 @@ func renderArea(spec *ChartSpec, area *AreaSpec, ctx drawCtx, sink drawSink) Cha
 	}
 
 	includeZero := yAxis.Scale.effective() == AxisScaleLinear
-	yScale := BuildNumericScale(minY, maxY, &yAxis, includeZero, defaultFmt)
+	yScale := buildNumericScale(minY, maxY, &yAxis, includeZero, defaultFmt)
 
-	var xScale *NumericScale
+	var xScale *intNumericScale
 	if len(area.XValues) > 0 {
 		lo := math.Inf(1)
 		hi := math.Inf(-1)
@@ -221,7 +221,7 @@ func renderArea(spec *ChartSpec, area *AreaSpec, ctx drawCtx, sink drawSink) Cha
 				hi = x
 			}
 		}
-		s := BuildNumericScale(lo, hi, &spec.XAxis, false, FormatNumber)
+		s := buildNumericScale(lo, hi, &spec.XAxis, false, FormatNumber)
 		xScale = &s
 	}
 
@@ -398,19 +398,18 @@ func buildLineHitMap(
 	series []LineSeries,
 	colors []string,
 	xCoords []float64,
-	yScale *NumericScale,
-	defaultFmt NumberFormat,
+	yScale *intNumericScale, defaultFmt NumberFormat,
 	yAxis *AxisSpec,
 	stackedY [][]float64,
-) ChartHitMap {
-	hitMap := NewChartHitMap(width, height)
+) HitMap {
+	hitMap := newChartHitMap(width, height)
 	hitMap.SetPlot(plot)
 
 	var labels []string
 	if len(xValues) > 0 {
 		labels = make([]string, len(xValues))
 		for i, v := range xValues {
-			labels[i] = FormatValue(v, FormatNumber, nil, nil)
+			labels[i] = formatValue(v, FormatNumber, nil, nil)
 		}
 	} else {
 		labels = append([]string(nil), categories...)
@@ -428,7 +427,7 @@ func buildLineHitMap(
 		if idx < len(labels) {
 			lbl = labels[idx]
 		}
-		entries := make([]ChartDatumHit, 0, len(series))
+		entries := make([]DatumHit, 0, len(series))
 		for sIdx, s := range series {
 			if idx >= len(s.Data) || s.Data[idx] == nil {
 				continue
@@ -441,7 +440,7 @@ func buildLineHitMap(
 			formattedValue, delta, formattedDelta := formatValueAndDelta(val, prevVals[sIdx], defaultFmt, yAxis)
 			v := val
 			prevVals[sIdx] = &v
-			entries = append(entries, ChartDatumHit{
+			entries = append(entries, DatumHit{
 				SeriesIndex:    sIdx,
 				SeriesName:     s.Name,
 				Color:          colors[sIdx],
@@ -453,7 +452,7 @@ func buildLineHitMap(
 				YNorm:          hitMap.NormY(py),
 			})
 		}
-		hitMap.Columns = append(hitMap.Columns, ChartColumnHit{
+		hitMap.Columns = append(hitMap.Columns, ColumnHit{
 			Index:   idx,
 			Label:   lbl,
 			XNorm:   b.xNorm,
@@ -487,7 +486,7 @@ func lineExtent(series []LineSeries) (float64, float64) {
 	return minV, maxV
 }
 
-func computeXCoords(plot Rect, categories []string, xValues []float64, xScale *NumericScale) []float64 {
+func computeXCoords(plot Rect, categories []string, xValues []float64, xScale *intNumericScale) []float64 {
 	if len(xValues) > 0 && xScale != nil {
 		coords := make([]float64, len(xValues))
 		for i, x := range xValues {
@@ -503,7 +502,7 @@ func computeXCoords(plot Rect, categories []string, xValues []float64, xScale *N
 	return coords
 }
 
-func splitSeriesRuns(data []*float64, xCoords []float64, yScale *NumericScale, plot Rect, connectNulls bool) [][]linePoint {
+func splitSeriesRuns(data []*float64, xCoords []float64, yScale *intNumericScale, plot Rect, connectNulls bool) [][]linePoint {
 	var runs [][]linePoint
 	var current []linePoint
 

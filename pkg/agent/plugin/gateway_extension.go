@@ -143,7 +143,7 @@ func (e *GatewayExtension) OnBeforeTurn(ctx context.Context, hctx *agent.Durable
 }
 
 // OnContext forwards to active plugins.
-func (e *GatewayExtension) OnContext(ctx context.Context, hctx *agent.DurableHookCtx, messages *[]agent.AgentMessage) error {
+func (e *GatewayExtension) OnContext(ctx context.Context, hctx *agent.DurableHookCtx, messages *[]agent.Message) error {
 	if e.manager == nil {
 		return nil
 	}

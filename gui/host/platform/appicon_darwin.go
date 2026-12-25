@@ -34,7 +34,7 @@ func init() {
 // stroke dilation (10–22% heavier ink) in-memory before text rendering initializes,
 // while preserving any explicit user `defaults` or CLI `-AppleFontSmoothing` setting.
 // Mirrors apps/mac/src/platform/host/ops.rs:213-225 using purego/objc (zero CGO).
-func DisableDefaultFontSmoothing() {
+func disableDefaultFontSmoothing() {
 	fontSmoothingOnce.Do(func() {
 		disableDefaultFontSmoothingFor(appleFontSmoothingKey)
 	})

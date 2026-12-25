@@ -1,10 +1,6 @@
-// Package browser implements a pure-Go (CGO_ENABLED=0) Chrome DevTools Protocol
-// (CDP) automation engine with AX-tree short-ref snapshots, snapshot epoch
-// stale-ref protection, and SSRF / self-loopback guards.
 package browser
 
 import (
-	"errors"
 	"fmt"
 	stdnet "net"
 	"net/netip"
@@ -15,35 +11,6 @@ import (
 
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
-
-var (
-	// ErrDisallowedScheme is returned when navigating to a non-http(s) URL (e.g. file://, javascript:).
-	ErrDisallowedScheme = errors.New("browser: only http and https URLs are permitted")
-	// ErrBlockedHostPort is returned when navigating to VibeValley's own loopback port or a forbidden private IP.
-	ErrBlockedHostPort = errors.New("browser: target host or port is blocked by navigation policy")
-	// ErrEvaluateDisabled is returned when browser_evaluate is called without explicit Policy.AllowEvaluate.
-	ErrEvaluateDisabled = errors.New("browser: arbitrary JavaScript evaluation is disabled by policy")
-	// ErrStaleSnapshot is returned when an action references an outdated snapshotId after navigation.
-	ErrStaleSnapshot = errors.New("browser: stale snapshotId; call browser_snapshot to refresh element refs")
-	// ErrUnknownRef is returned when an action references an element ref not present in the active snapshot.
-	ErrUnknownRef = errors.New("browser: element ref not found in active snapshot")
-)
-
-// Policy enforces URL navigation boundaries, SSRF protection, and self-loopback isolation.
-type Policy struct {
-	// BlockedLoopbackPorts dynamically returns local ports that must NEVER be
-	// reachable by the browser (e.g. VibeValley's own loopback /api and /mcp port).
-	BlockedLoopbackPorts func() []int
-	// AllowedLocalPorts lists local development server ports permitted on loopback
-	// (e.g. 3000, 5173, 8080). Ignored for ports returned by BlockedLoopbackPorts.
-	AllowedLocalPorts []int
-	// AllowLocalDev permits any loopback port EXCEPT those in BlockedLoopbackPorts.
-	AllowLocalDev bool
-	// AllowEvaluate permits arbitrary JS execution via Engine.Evaluate (default false).
-	AllowEvaluate bool
-	// SkipDNSResolution disables live DNS lookup in CheckURL (for deterministic unit tests).
-	SkipDNSResolution bool
-}
 
 // CheckURL validates rawURL against scheme, userinfo, self-loopback, local-dev, and SSRF rules.
 func (p Policy) CheckURL(rawURL string) (*url.URL, error) {

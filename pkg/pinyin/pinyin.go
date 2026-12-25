@@ -330,43 +330,11 @@ func matchPinyinDP(text string, qRaw []rune, qPy []uint8, pre, cur []bool) bool 
 			}
 
 			firstB := qPy[k]
-			if numReadings > 0 && firstB != 0 {
-				rem := qPy[k:m]
-				remLen := len(rem)
-				for ri := range numReadings {
-					py, _ := charReadings.Get(ri)
-					if py[0] != firstB {
-						continue
-					}
-					if k+1 == m {
-						return true
-					}
-					cur[k+1] = true
-
-					if remLen <= len(py) {
-						matched := true
-						for i := range remLen {
-							if rem[i] != py[i] {
-								matched = false
-								break
-							}
-						}
-						if matched {
-							return true
-						}
-					} else if len(py) > 1 {
-						matched := true
-						for i := 0; i < len(py); i++ {
-							if rem[i] != py[i] {
-								matched = false
-								break
-							}
-						}
-						if matched {
-							cur[k+len(py)] = true
-						}
-					}
-				}
+			if numReadings == 0 || firstB == 0 {
+				continue
+			}
+			if matchPinyinReadings(charReadings, numReadings, qPy[k:m], cur, k, m) {
+				return true
 			}
 		}
 
@@ -374,6 +342,47 @@ func matchPinyinDP(text string, qRaw []rune, qPy []uint8, pre, cur []bool) bool 
 	}
 
 	return false
+}
+
+func matchPinyinReadings(charReadings Readings, numReadings int, rem []uint8, cur []bool, k, m int) bool {
+	firstB := rem[0]
+	remLen := len(rem)
+	for ri := range numReadings {
+		py, _ := charReadings.Get(ri)
+		if py[0] != firstB {
+			continue
+		}
+		if k+1 == m {
+			return true
+		}
+		cur[k+1] = true
+		if remLen <= len(py) {
+			if hasBytePrefix(py, rem) {
+				return true
+			}
+		} else if len(py) > 1 && hasStringPrefix(rem, py) {
+			cur[k+len(py)] = true
+		}
+	}
+	return false
+}
+
+func hasBytePrefix(s string, prefix []uint8) bool {
+	for i := range len(prefix) {
+		if s[i] != prefix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func hasStringPrefix(s []uint8, prefix string) bool {
+	for i := range len(prefix) {
+		if s[i] != prefix[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func containsIgnoreCase(text, query string) bool {
@@ -403,7 +412,6 @@ func isASCII(s string) bool {
 	}
 	return true
 }
-
 
 func pinyinASCIIByte(r rune) (uint8, bool) {
 	if r >= 'a' && r <= 'z' {

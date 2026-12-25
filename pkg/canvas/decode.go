@@ -7,7 +7,7 @@ import (
 )
 
 // DecodeBoardEntries decodes a list of store entries into a sorted BoardDoc.
-func DecodeBoardEntries(entries []WhiteboardEntry, seq int64) BoardDoc {
+func decodeBoardEntries(entries []WhiteboardEntry, seq int64) BoardDoc {
 	doc := DefaultBoardDoc()
 	doc.Seq = seq
 
@@ -19,12 +19,12 @@ func DecodeBoardEntries(entries []WhiteboardEntry, seq int64) BoardDoc {
 		raw := *entry.Value
 		switch {
 		case entry.Path == "board/meta":
-			if meta, err := DecodeMeta(raw); err == nil {
+			if meta, err := decodeMeta(raw); err == nil {
 				doc.Meta = meta
 			}
 		case strings.HasPrefix(entry.Path, "elements/"):
 			pathID := strings.TrimPrefix(entry.Path, "elements/")
-			if el, err := DecodeElement(pathID, entry.Rev, raw); err == nil {
+			if el, err := decodeElement(pathID, entry.Rev, raw); err == nil {
 				if el.Z == 0 {
 					el.Z = int32(len(doc.Elements) + 1)
 				}
@@ -32,7 +32,7 @@ func DecodeBoardEntries(entries []WhiteboardEntry, seq int64) BoardDoc {
 			}
 		case strings.HasPrefix(entry.Path, "presence/"):
 			pathID := strings.TrimPrefix(entry.Path, "presence/")
-			if p, err := DecodePresence(pathID, entry.Rev, raw); err == nil {
+			if p, err := decodePresence(pathID, entry.Rev, raw); err == nil {
 				doc.Presences = append(doc.Presences, p)
 			}
 		}
@@ -42,10 +42,10 @@ func DecodeBoardEntries(entries []WhiteboardEntry, seq int64) BoardDoc {
 }
 
 // DecodeMeta parses board/meta JSON into BoardMeta.
-func DecodeMeta(raw string) (BoardMeta, error) {
+func decodeMeta(raw string) (BoardMeta, error) {
 	var wire wireMeta
 	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
-		return BoardMeta{}, &CodecError{Kind: "json", Msg: err.Error()}
+		return BoardMeta{}, &codecError{Kind: "json", Msg: err.Error()}
 	}
 	grid := GridStyleFromRaw(wire.Grid)
 	title := ""
@@ -98,7 +98,7 @@ func isValidHexColor(raw string) bool {
 	return true
 }
 
-func presenceFromWire(fallbackID string, rev int64, wire WirePresence, defaultX, defaultY float64) (Presence, bool) {
+func presenceFromWire(fallbackID string, rev int64, wire wirePresence, defaultX, defaultY float64) (Presence, bool) {
 	id := fallbackID
 	if wire.ID != nil && strings.TrimSpace(*wire.ID) != "" {
 		id = *wire.ID
@@ -112,7 +112,7 @@ func presenceFromWire(fallbackID string, rev int64, wire WirePresence, defaultX,
 	}
 	kind := PresenceKindCursor
 	if wire.Kind != nil {
-		kind = PresenceKindFromWire(*wire.Kind)
+		kind = presenceKindFromWire(*wire.Kind)
 	}
 	var rawX, rawY, rawW, rawH *float64
 	if wire.X != nil && isFinite(*wire.X) {
@@ -169,7 +169,7 @@ func presenceFromWire(fallbackID string, rev int64, wire WirePresence, defaultX,
 			customColor = &c
 		}
 	}
-	color := PresenceColorFromWire(colorRaw)
+	color := presenceColorFromWire(colorRaw)
 
 	var status *string
 	if wire.Status != nil {
@@ -203,20 +203,20 @@ func presenceFromWire(fallbackID string, rev int64, wire WirePresence, defaultX,
 }
 
 // DecodePresence decodes a single presence JSON string.
-func DecodePresence(fallbackID string, rev int64, raw string) (Presence, error) {
-	var wire WirePresence
+func decodePresence(fallbackID string, rev int64, raw string) (Presence, error) {
+	var wire wirePresence
 	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
-		return Presence{}, &CodecError{Kind: "json", Msg: err.Error()}
+		return Presence{}, &codecError{Kind: "json", Msg: err.Error()}
 	}
 	p, ok := presenceFromWire(fallbackID, rev, wire, 0.0, 0.0)
 	if !ok {
-		return Presence{}, &CodecError{Kind: "missing_id", Msg: fallbackID}
+		return Presence{}, &codecError{Kind: "missing_id", Msg: fallbackID}
 	}
 	return p, nil
 }
 
 // DecodePresencesWire normalizes and deduplicates live collaborator presences by ID (keeping newer UpdatedAt).
-func DecodePresencesWire(items []WirePresence) []Presence {
+func decodePresencesWire(items []wirePresence) []Presence {
 	out := make([]Presence, 0, len(items))
 	for _, wire := range items {
 		p, ok := presenceFromWire("", 0, wire, 120.0, 120.0)
@@ -245,19 +245,19 @@ func DecodePresencesWire(items []WirePresence) []Presence {
 }
 
 // DecodePresencesJSON decodes a JSON array of live collaborator presences, deduplicating by ID.
-func DecodePresencesJSON(raw string) []Presence {
+func decodePresencesJSON(raw string) []Presence {
 	if strings.TrimSpace(raw) == "" {
 		return nil
 	}
-	var items []WirePresence
+	var items []wirePresence
 	if err := json.Unmarshal([]byte(raw), &items); err != nil {
 		return nil
 	}
-	return DecodePresencesWire(items)
+	return decodePresencesWire(items)
 }
 
 // MergeLivePresences merges live presence updates into doc.Presences, preserving SelectedIDs if omitted.
-func MergeLivePresences(doc *BoardDoc, live []Presence) {
+func mergeLivePresences(doc *BoardDoc, live []Presence) {
 	for _, p := range live {
 		merged := false
 		for i := range doc.Presences {
@@ -277,15 +277,15 @@ func MergeLivePresences(doc *BoardDoc, live []Presence) {
 }
 
 // DecodeElement decodes a JSON string into an ElementRecord.
-func DecodeElement(fallbackID string, rev int64, raw string) (ElementRecord, error) {
+func decodeElement(fallbackID string, rev int64, raw string) (ElementRecord, error) {
 	return DecodeElementRaw(fallbackID, rev, json.RawMessage(raw))
 }
 
 // DecodeElementRaw decodes raw JSON bytes into an ElementRecord, preserving unknown extra fields.
-func DecodeElementRaw(fallbackID string, rev int64, raw json.RawMessage) (ElementRecord, error) {
+func decodeElementRawImpl(fallbackID string, rev int64, raw json.RawMessage) (ElementRecord, error) {
 	var wire wireElement
 	if err := json.Unmarshal(raw, &wire); err != nil {
-		return ElementRecord{}, &CodecError{Kind: "json", Msg: err.Error()}
+		return ElementRecord{}, &codecError{Kind: "json", Msg: err.Error()}
 	}
 	var rawMap map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &rawMap); err == nil {
@@ -345,10 +345,10 @@ func decodeWireElement(fallbackID string, rev int64, wire *wireElement) (Element
 		idStr = *wire.ID
 	}
 	if idStr == "" {
-		return ElementRecord{}, &CodecError{Kind: "missing_id", Msg: fallbackID}
+		return ElementRecord{}, &codecError{Kind: "missing_id", Msg: fallbackID}
 	}
 
-	align := ParseAlign(wire.Align)
+	align := parseAlign(wire.Align)
 	fill := FillDefault
 	if wire.Fill != nil {
 		fill = WbFillFromWire(*wire.Fill)
@@ -361,13 +361,13 @@ func decodeWireElement(fallbackID string, rev int64, wire *wireElement) (Element
 	if rawStyle == nil {
 		rawStyle = wire.StrokeStyle
 	}
-	strokeStyle := ParseStrokeStyle(rawStyle)
+	strokeStyle := parseStrokeStyle(rawStyle)
 	typeKey := strings.ToLower(strings.TrimSpace(wire.KindName))
 
 	var kind ElementKind
 	switch typeKey {
 	case "text", "callout":
-		variant := ParseTextVariant(wire.Variant)
+		variant := parseTextVariant(wire.Variant)
 		if typeKey == "callout" {
 			variant = TextCallout
 		}
@@ -377,7 +377,7 @@ func decodeWireElement(fallbackID string, rev int64, wire *wireElement) (Element
 		}
 		textAlign := TextAlignLeft
 		if wire.Align != nil {
-			textAlign = ParseAlign(wire.Align)
+			textAlign = parseAlign(wire.Align)
 		}
 		var optFill *WbFill
 		if wire.Fill != nil {
@@ -477,7 +477,7 @@ func decodeWireElement(fallbackID string, rev int64, wire *wireElement) (Element
 			From:        from,
 			To:          to,
 			Bends:       bends,
-			Curve:       ParseArrowCurve(wire.Curve),
+			Curve:       parseArrowCurve(wire.Curve),
 			Style:       strokeStyle,
 			StartHead:   startHead,
 			EndHead:     endHead,

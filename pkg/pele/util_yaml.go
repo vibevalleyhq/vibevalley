@@ -12,31 +12,7 @@ import (
 	"github.com/goccy/go-yaml/parser"
 )
 
-// YamlKind identifies the variant of a YamlValue.
-type YamlKind uint8
-
-const (
-	YamlNull YamlKind = iota
-	YamlBool
-	YamlNumber
-	YamlString
-	YamlSeq
-	YamlMapKind
-)
-
-// YamlEntry is one ordered key/value pair in a YamlMap.
-type YamlEntry struct {
-	Key   string
-	Value YamlValue
-}
-
-// YamlMap preserves insertion order like Rust's IndexMap<String, YamlValue>.
-type YamlMap struct {
-	Entries []YamlEntry
-	index   map[string]int
-}
-
-func NewYamlMap() *YamlMap {
+func newYamlMap() *YamlMap {
 	return &YamlMap{index: make(map[string]int)}
 }
 
@@ -85,29 +61,19 @@ func (m *YamlMap) Clone() *YamlMap {
 	if m == nil {
 		return nil
 	}
-	out := NewYamlMap()
+	out := newYamlMap()
 	for _, e := range m.Entries {
 		out.Set(e.Key, e.Value.Clone())
 	}
 	return out
 }
 
-// YamlValue is the boundary representation for YAML front matter and `@{ ... }` metadata.
-type YamlValue struct {
-	Kind   YamlKind
-	Bool   bool
-	Number float64
-	Str    string
-	Seq    []YamlValue
-	Map    *YamlMap
-}
-
-func YamlNullVal() YamlValue             { return YamlValue{Kind: YamlNull} }
-func YamlBoolVal(b bool) YamlValue       { return YamlValue{Kind: YamlBool, Bool: b} }
-func YamlNumVal(n float64) YamlValue     { return YamlValue{Kind: YamlNumber, Number: n} }
-func YamlStrVal(s string) YamlValue      { return YamlValue{Kind: YamlString, Str: s} }
-func YamlSeqVal(s []YamlValue) YamlValue { return YamlValue{Kind: YamlSeq, Seq: s} }
-func YamlMapVal(m *YamlMap) YamlValue    { return YamlValue{Kind: YamlMapKind, Map: m} }
+func yamlNullVal() YamlValue             { return YamlValue{Kind: YamlNull} }
+func yamlBoolVal(b bool) YamlValue       { return YamlValue{Kind: YamlBool, Bool: b} }
+func yamlNumVal(n float64) YamlValue     { return YamlValue{Kind: YamlNumber, Number: n} }
+func yamlStrVal(s string) YamlValue      { return YamlValue{Kind: YamlString, Str: s} }
+func yamlSeqVal(s []YamlValue) YamlValue { return YamlValue{Kind: YamlSeq, Seq: s} }
+func yamlMapVal(m *YamlMap) YamlValue    { return YamlValue{Kind: YamlMapKind, Map: m} }
 
 func (v YamlValue) Clone() YamlValue {
 	switch v.Kind {
@@ -116,9 +82,9 @@ func (v YamlValue) Clone() YamlValue {
 		for i, item := range v.Seq {
 			cp[i] = item.Clone()
 		}
-		return YamlSeqVal(cp)
+		return yamlSeqVal(cp)
 	case YamlMapKind:
-		return YamlMapVal(v.Map.Clone())
+		return yamlMapVal(v.Map.Clone())
 	default:
 		return v
 	}
@@ -191,7 +157,7 @@ func (v YamlValue) IsTruthy() bool {
 }
 
 // ParseJSONToYAML decodes strict JSON into a typed YamlValue without map[string]any.
-func ParseJSONToYAML(src string) (YamlValue, error) {
+func parseJSONToYAML(src string) (YamlValue, error) {
 	dec := json.NewDecoder(strings.NewReader(src))
 	dec.UseNumber()
 	return decodeJSONToken(dec)
@@ -200,69 +166,69 @@ func ParseJSONToYAML(src string) (YamlValue, error) {
 func decodeJSONToken(dec *json.Decoder) (YamlValue, error) {
 	tok, err := dec.Token()
 	if err != nil {
-		return YamlNullVal(), err
+		return yamlNullVal(), err
 	}
 	switch t := tok.(type) {
 	case nil:
-		return YamlNullVal(), nil
+		return yamlNullVal(), nil
 	case bool:
-		return YamlBoolVal(t), nil
+		return yamlBoolVal(t), nil
 	case json.Number:
 		f, err := t.Float64()
 		if err != nil {
-			return YamlNullVal(), err
+			return yamlNullVal(), err
 		}
-		return YamlNumVal(f), nil
+		return yamlNumVal(f), nil
 	case string:
-		return YamlStrVal(t), nil
+		return yamlStrVal(t), nil
 	case json.Delim:
 		if t == '[' {
 			var seq []YamlValue
 			for dec.More() {
 				item, err := decodeJSONToken(dec)
 				if err != nil {
-					return YamlNullVal(), err
+					return yamlNullVal(), err
 				}
 				seq = append(seq, item)
 			}
 			_, err := dec.Token() // ']'
-			return YamlSeqVal(seq), err
+			return yamlSeqVal(seq), err
 		}
 		if t == '{' {
-			m := NewYamlMap()
+			m := newYamlMap()
 			for dec.More() {
 				ktok, err := dec.Token()
 				if err != nil {
-					return YamlNullVal(), err
+					return yamlNullVal(), err
 				}
 				key, ok := ktok.(string)
 				if !ok {
-					return YamlNullVal(), errors.New("JSON object key must be string")
+					return yamlNullVal(), errors.New("JSON object key must be string")
 				}
 				val, err := decodeJSONToken(dec)
 				if err != nil {
-					return YamlNullVal(), err
+					return yamlNullVal(), err
 				}
 				m.Set(key, val)
 			}
 			_, err := dec.Token() // '}'
-			return YamlMapVal(m), err
+			return yamlMapVal(m), err
 		}
 	}
-	return YamlNullVal(), errors.New("unexpected JSON token")
+	return yamlNullVal(), errors.New("unexpected JSON token")
 }
 
 const yamlMaxDepth = 64
 
 // ParseYAML parses a YAML 1.2 document into an ordered YamlValue tree using goccy/go-yaml.
-func ParseYAML(src string) (YamlValue, error) {
-	norm := NormalizeLineBreaks(src)
+func parseYAML(src string) (YamlValue, error) {
+	norm := normalizeLineBreaks(src)
 	if strings.TrimSpace(norm) == "" {
-		return YamlNullVal(), nil
+		return yamlNullVal(), nil
 	}
 	file, err := parser.ParseBytes([]byte(norm), 0)
 	if err != nil {
-		return YamlNullVal(), err
+		return yamlNullVal(), err
 	}
 	var root ast.Node
 	for _, doc := range file.Docs {
@@ -270,50 +236,50 @@ func ParseYAML(src string) (YamlValue, error) {
 			continue
 		}
 		if root != nil {
-			return YamlNullVal(), errors.New("YAML: end of the stream or a document separator is expected")
+			return yamlNullVal(), errors.New("YAML: end of the stream or a document separator is expected")
 		}
 		root = doc.Body
 	}
 	if root == nil {
-		return YamlNullVal(), nil
+		return yamlNullVal(), nil
 	}
 	return astNodeToYamlValue(root, 0)
 }
 
 func astNodeToYamlValue(node ast.Node, depth int) (YamlValue, error) {
 	if depth > yamlMaxDepth {
-		return YamlNullVal(), errors.New("YAML: nesting is too deep")
+		return yamlNullVal(), errors.New("YAML: nesting is too deep")
 	}
 	if node == nil {
-		return YamlNullVal(), nil
+		return yamlNullVal(), nil
 	}
 	switch n := node.(type) {
 	case *ast.NullNode:
-		return YamlNullVal(), nil
+		return yamlNullVal(), nil
 	case *ast.BoolNode:
-		return YamlBoolVal(n.Value), nil
+		return yamlBoolVal(n.Value), nil
 	case *ast.IntegerNode:
 		switch v := n.Value.(type) {
 		case int64:
-			return YamlNumVal(float64(v)), nil
+			return yamlNumVal(float64(v)), nil
 		case uint64:
-			return YamlNumVal(float64(v)), nil
+			return yamlNumVal(float64(v)), nil
 		default:
-			return YamlStrVal(n.String()), nil
+			return yamlStrVal(n.String()), nil
 		}
 	case *ast.FloatNode:
-		return YamlNumVal(n.Value), nil
+		return yamlNumVal(n.Value), nil
 	case *ast.InfinityNode:
-		return YamlNumVal(n.Value), nil
+		return yamlNumVal(n.Value), nil
 	case *ast.NanNode:
-		return YamlNumVal(math.NaN()), nil
+		return yamlNumVal(math.NaN()), nil
 	case *ast.StringNode:
-		return YamlStrVal(n.Value), nil
+		return yamlStrVal(n.Value), nil
 	case *ast.LiteralNode:
 		if n.Value == nil {
-			return YamlStrVal(""), nil
+			return yamlStrVal(""), nil
 		}
-		return YamlStrVal(n.Value.Value), nil
+		return yamlStrVal(n.Value.Value), nil
 	case *ast.AnchorNode:
 		return astNodeToYamlValue(n.Value, depth+1)
 	case *ast.AliasNode:
@@ -325,30 +291,30 @@ func astNodeToYamlValue(node ast.Node, depth int) (YamlValue, error) {
 		for _, item := range n.Values {
 			v, err := astNodeToYamlValue(item, depth+1)
 			if err != nil {
-				return YamlNullVal(), err
+				return yamlNullVal(), err
 			}
 			seq = append(seq, v)
 		}
-		return YamlSeqVal(seq), nil
+		return yamlSeqVal(seq), nil
 	case *ast.MappingNode:
-		m := NewYamlMap()
+		m := newYamlMap()
 		for _, entry := range n.Values {
 			if err := applyMappingEntry(m, entry, depth+1); err != nil {
-				return YamlNullVal(), err
+				return yamlNullVal(), err
 			}
 		}
-		return YamlMapVal(m), nil
+		return yamlMapVal(m), nil
 	case *ast.MappingValueNode:
-		m := NewYamlMap()
+		m := newYamlMap()
 		if err := applyMappingEntry(m, n, depth+1); err != nil {
-			return YamlNullVal(), err
+			return yamlNullVal(), err
 		}
-		return YamlMapVal(m), nil
+		return yamlMapVal(m), nil
 	default:
 		// Fallback: decode any exotic node via yaml.UnmarshalWithOptions into ordered MapSlice/any.
 		var raw any
 		if err := yaml.NodeToValue(node, &raw, yaml.UseOrderedMap(), yaml.AllowDuplicateMapKey()); err != nil {
-			return YamlNullVal(), err
+			return yamlNullVal(), err
 		}
 		return decodedAnyToYamlValue(raw, depth+1)
 	}
@@ -372,54 +338,54 @@ func applyMappingEntry(m *YamlMap, entry *ast.MappingValueNode, depth int) error
 
 func decodedAnyToYamlValue(raw any, depth int) (YamlValue, error) {
 	if depth > yamlMaxDepth {
-		return YamlNullVal(), errors.New("YAML: nesting is too deep")
+		return yamlNullVal(), errors.New("YAML: nesting is too deep")
 	}
 	switch v := raw.(type) {
 	case nil:
-		return YamlNullVal(), nil
+		return yamlNullVal(), nil
 	case bool:
-		return YamlBoolVal(v), nil
+		return yamlBoolVal(v), nil
 	case int:
-		return YamlNumVal(float64(v)), nil
+		return yamlNumVal(float64(v)), nil
 	case int64:
-		return YamlNumVal(float64(v)), nil
+		return yamlNumVal(float64(v)), nil
 	case uint64:
-		return YamlNumVal(float64(v)), nil
+		return yamlNumVal(float64(v)), nil
 	case float64:
-		return YamlNumVal(v), nil
+		return yamlNumVal(v), nil
 	case string:
-		return YamlStrVal(v), nil
+		return yamlStrVal(v), nil
 	case []any:
 		seq := make([]YamlValue, 0, len(v))
 		for _, item := range v {
 			el, err := decodedAnyToYamlValue(item, depth+1)
 			if err != nil {
-				return YamlNullVal(), err
+				return yamlNullVal(), err
 			}
 			seq = append(seq, el)
 		}
-		return YamlSeqVal(seq), nil
+		return yamlSeqVal(seq), nil
 	case yaml.MapSlice:
-		m := NewYamlMap()
+		m := newYamlMap()
 		for _, item := range v {
 			k, err := decodedAnyToYamlValue(item.Key, depth+1)
 			if err != nil {
-				return YamlNullVal(), err
+				return yamlNullVal(), err
 			}
 			val, err := decodedAnyToYamlValue(item.Value, depth+1)
 			if err != nil {
-				return YamlNullVal(), err
+				return yamlNullVal(), err
 			}
 			m.Set(k.ToDisplayString(), val)
 		}
-		return YamlMapVal(m), nil
+		return yamlMapVal(m), nil
 	default:
-		return YamlStrVal(""), nil
+		return yamlStrVal(""), nil
 	}
 }
 
 // MergeYAMLMaps deeply merges source into target, skipping prototype-pollution keys.
-func MergeYAMLMaps(target, source *YamlMap) {
+func mergeYAMLMaps(target, source *YamlMap) {
 	if target == nil || source == nil {
 		return
 	}
@@ -429,11 +395,11 @@ func MergeYAMLMaps(target, source *YamlMap) {
 		}
 		if srcMap, ok := entry.Value.AsMap(); ok {
 			if existing := target.GetPtr(entry.Key); existing != nil && existing.Kind == YamlMapKind && existing.Map != nil {
-				MergeYAMLMaps(existing.Map, srcMap)
+				mergeYAMLMaps(existing.Map, srcMap)
 			} else {
-				cloned := NewYamlMap()
-				MergeYAMLMaps(cloned, srcMap)
-				target.Set(entry.Key, YamlMapVal(cloned))
+				cloned := newYamlMap()
+				mergeYAMLMaps(cloned, srcMap)
+				target.Set(entry.Key, yamlMapVal(cloned))
 			}
 		} else {
 			target.Set(entry.Key, entry.Value.Clone())

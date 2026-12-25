@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +17,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/store"
 )
 
 func bootTestApp(t *testing.T, debugEnabled bool) (*App, string) {
@@ -144,7 +142,7 @@ func TestHomeLockConflictReturnsAlreadyRunning(t *testing.T) {
 
 func TestSQLite37TableSchemaZeroDriftAndOrchestration(t *testing.T) {
 	t.Parallel()
-	app, dir := bootTestApp(t, false)
+	app, _ := bootTestApp(t, false)
 	ctx := context.Background()
 	bridge := app.InProc()
 
@@ -180,8 +178,7 @@ func TestSQLite37TableSchemaZeroDriftAndOrchestration(t *testing.T) {
 	}
 
 	// Verify 37-table SQLite schema still passes VerifySchema with ZERO drift!
-	dbPath := filepath.Join(dir, "server.db")
-	if err := store.VerifySchema(ctx, app.SQL().Database.Pool(), dbPath); err != nil {
+	if err := app.SQL().VerifySchema(ctx); err != nil {
 		t.Fatalf("VerifySchema detected drift after live server mutations: %v", err)
 	}
 }

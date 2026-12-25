@@ -66,7 +66,7 @@ func TestMountRepoNameConflictAndLogicalProject(t *testing.T) {
 		}
 	}
 
-	project := BuildLogicalProjectEntry(protocol.Project{Id: "p2", Name: "Launch", Repositories: []string{"website"}}, nil)
+	project := buildLogicalProjectEntry(protocol.Project{Id: "p2", Name: "Launch", Repositories: []string{"website"}}, nil)
 	pg.Repos = []*RepoEntry{project}
 	pg.mountRepoPath(sh, dir)
 	if len(pg.Repos) != 1 || project.Path != dir || pg.ActiveRepoID != project.ID || pg.MountError != "" || !slices.Contains(stub.ops, protocol.OpRepoMount.Op()) {

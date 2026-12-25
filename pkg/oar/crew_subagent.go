@@ -4,26 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
-
-// ManagedSubagent wraps one child Session inside a Crew.
-type ManagedSubagent struct {
-	crew      *Crew
-	id        string
-	name      string
-	runtimeID string
-	logPath   string
-	session   core.Session
-
-	mu       sync.Mutex
-	state    SubagentState
-	turns    int
-	disposed bool
-	obs      subagentObserveState
-}
 
 func newManagedSubagent(crew *Crew, id, name, runtimeID, logPath string, sess core.Session) *ManagedSubagent {
 	return &ManagedSubagent{

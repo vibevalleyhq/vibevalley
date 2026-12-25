@@ -11,7 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
@@ -86,7 +85,7 @@ func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
 
 	// 4. Seed 505 note_change rows for one note so PruneExcessNoteChangesBatch trims 5.
 	noteID := "note-prune-1"
-	if _, _, err := db.RunTx(ctx, app.store.SQL.Pool(), func(tx *db.Tx) (struct{}, error) {
+	if err := app.store.SQL.WriteTx(ctx, 0, nil, func(tx *store.Tx) error {
 		if err := app.store.SQL.Note.AddInTx(ctx, tx, store.NewNote{
 			ID:        noteID,
 			Title:     "Prune Test",
@@ -97,14 +96,14 @@ func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
 			Version:   1,
 			CreatedAt: oldTime,
 		}); err != nil {
-			return struct{}{}, err
+			return err
 		}
 		for seq := int64(1); seq <= 505; seq++ {
 			if err := app.store.SQL.Note.AddFileChangeInTx(ctx, tx, noteID, seq, "user", nil, []string{"doc.md"}, nil, oldTime+seq); err != nil {
-				return struct{}{}, err
+				return err
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	}); err != nil {
 		t.Fatalf("seed note changes: %v", err)
 	}

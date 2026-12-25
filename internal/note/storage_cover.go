@@ -34,21 +34,13 @@ type storedCoverMeta struct {
 	UpdatedAt int64    `json:"updatedAt"`
 }
 
-// CoverMutation is the result of a directory-aware cover mutation (set or clear).
-type CoverMutation struct {
-	Cover            *protocol.NoteCover
-	WrittenFiles     []protocol.NoteFileMeta
-	DeletedFiles     []string
-	TouchedDirectory bool
-}
-
 type coverCacheEntry struct {
 	present bool
 	cover   *protocol.NoteCover
 }
 
 // ValidateImageBytes validates image magic bytes and decodes dimensions (PNG, JPEG, WebP, optional GIF).
-func ValidateImageBytes(data []byte, allowGIF bool) (mime string, ext string, width uint32, height uint32, err error) {
+func validateImageBytesImpl(data []byte, allowGIF bool) (mime string, ext string, width uint32, height uint32, err error) {
 	if len(data) == 0 {
 		return "", "", 0, 0, noteRefusedErr("image data is empty")
 	}
@@ -133,8 +125,8 @@ func isSafeCoverFile(rel string) bool {
 	if strings.HasPrefix(rel, ".cover-") && !strings.ContainsRune(rel, '/') {
 		return true
 	}
-	zone, err := ValidateNotePath(rel)
-	return err == nil && zone == NotePathZoneAsset
+	zone, err := validateNotePath(rel)
+	return err == nil && zone == notePathZoneAsset
 }
 
 func coverWire(noteID, absPath string, stored storedCoverMeta) protocol.NoteCover {
@@ -170,14 +162,14 @@ func clampFocalY(raw *protocol.JsNumber) (*float64, error) {
 	return &v, nil
 }
 
-func (s *NoteStorage) setCoverCache(noteID string, cover *protocol.NoteCover) {
+func (s *Storage) setCoverCache(noteID string, cover *protocol.NoteCover) {
 	s.mu.Lock()
 	s.coverCache.Insert(noteID, coverCacheEntry{present: true, cover: cover})
 	s.mu.Unlock()
 }
 
 // Cover reads the canonical cover metadata for noteID from `.cover.json`.
-func (s *NoteStorage) Cover(noteID string) *protocol.NoteCover {
+func (s *Storage) Cover(noteID string) *protocol.NoteCover {
 	s.mu.Lock()
 	if entry, ok := s.coverCache.Get(noteID); ok {
 		s.mu.Unlock()
@@ -190,7 +182,7 @@ func (s *NoteStorage) Cover(noteID string) *protocol.NoteCover {
 	return cover
 }
 
-func (s *NoteStorage) readCoverFromDisk(noteID string) *protocol.NoteCover {
+func (s *Storage) readCoverFromDisk(noteID string) *protocol.NoteCover {
 	root, rootDir, err := s.openNoteRoot(noteID)
 	if err != nil {
 		return nil
@@ -225,7 +217,7 @@ func cleanupDotCoverFiles(root *os.Root, keep string) {
 
 func cleanupAssetCoverFiles(root *os.Root, keepRel string) []string {
 	var deleted []string
-	entries, err := fs.ReadDir(root.FS(), AssetDir)
+	entries, err := fs.ReadDir(root.FS(), intAssetDir)
 	if err != nil {
 		return deleted
 	}
@@ -233,7 +225,7 @@ func cleanupAssetCoverFiles(root *os.Root, keepRel string) []string {
 		name := e.Name()
 		if strings.HasPrefix(name, "cover.") {
 			if rel := "asset/" + name; rel != keepRel {
-				_ = root.Remove(filepath.Join(AssetDir, name))
+				_ = root.Remove(filepath.Join(intAssetDir, name))
 				deleted = append(deleted, rel)
 			}
 		}
@@ -254,7 +246,7 @@ func overrideDims(inferredW, inferredH uint32, reqW, reqH *uint32) (*uint32, *ui
 }
 
 // MutateCover sets, repositions, or clears a note cover image (`asset/cover.<hash>.<ext>` or `.cover-*` capture).
-func (s *NoteStorage) MutateCover(
+func (s *Storage) MutateCover(
 	noteID string,
 	noteType protocol.NoteType,
 	title string,
@@ -348,7 +340,7 @@ func (s *NoteStorage) MutateCover(
 	return CoverMutation{Cover: &wire}, nil
 }
 
-func (s *NoteStorage) setCoverFromAsset(
+func (s *Storage) setCoverFromAsset(
 	noteID string, noteType protocol.NoteType, title string, currentSeq int64,
 	req protocol.NoteCoverSetRequest, focalY *float64, source, prompt *string,
 ) (CoverMutation, error) {
@@ -363,8 +355,8 @@ func (s *NoteStorage) setCoverFromAsset(
 		}
 		return s.persistDirectoryCover(noteID, noteType, title, currentSeq+1, presetData, "image/png", "png", &w, &h, focalY, source, prompt)
 	}
-	zone, err := ValidateNotePath(rawAP)
-	if err != nil || zone != NotePathZoneAsset {
+	zone, err := validateNotePath(rawAP)
+	if err != nil || zone != notePathZoneAsset {
 		return CoverMutation{}, noteRefusedErr("cover assetPath must reside under asset/")
 	}
 	root, _, err := s.openNoteRoot(noteID)
@@ -379,8 +371,8 @@ func (s *NoteStorage) setCoverFromAsset(
 	if err != nil {
 		return CoverMutation{}, noteNotFoundErr(fmt.Sprintf("file %q not found in note %q", rawAP, title))
 	}
-	if len(data) > AssetFileMaxBytes {
-		return CoverMutation{}, noteRefusedErr(fmt.Sprintf("cover exceeds %d byte limit", AssetFileMaxBytes))
+	if len(data) > assetFileMaxBytes {
+		return CoverMutation{}, noteRefusedErr(fmt.Sprintf("cover exceeds %d byte limit", assetFileMaxBytes))
 	}
 	m, e, w, h, err := ValidateImageBytes(data, false)
 	if err != nil {
@@ -393,7 +385,7 @@ func (s *NoteStorage) setCoverFromAsset(
 	return s.persistDirectoryCover(noteID, noteType, title, currentSeq+1, data, m, e, width, height, focalY, source, prompt)
 }
 
-func (s *NoteStorage) clearCover(noteID string, noteType protocol.NoteType, title string) (CoverMutation, error) {
+func (s *Storage) clearCover(noteID string, noteType protocol.NoteType, title string) (CoverMutation, error) {
 	root, _, err := s.openNoteRoot(noteID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -426,7 +418,7 @@ func (s *NoteStorage) clearCover(noteID string, noteType protocol.NoteType, titl
 	}, nil
 }
 
-func (s *NoteStorage) repositionCover(noteID string, focalY *float64) (CoverMutation, error) {
+func (s *Storage) repositionCover(noteID string, focalY *float64) (CoverMutation, error) {
 	if focalY == nil {
 		return CoverMutation{}, noteRefusedErr("note.cover.set requires clear, focalY, assetPath, or data/mime")
 	}
@@ -453,7 +445,7 @@ func (s *NoteStorage) repositionCover(noteID string, focalY *float64) (CoverMuta
 	return CoverMutation{Cover: &wire}, nil
 }
 
-func (s *NoteStorage) persistDirectoryCover(
+func (s *Storage) persistDirectoryCover(
 	noteID string, noteType protocol.NoteType, title string, nextSeq int64,
 	data []byte, canonicalMIME, ext string, width, height *uint32, focalY *float64, source, prompt *string,
 ) (CoverMutation, error) {
@@ -463,7 +455,7 @@ func (s *NoteStorage) persistDirectoryCover(
 	}
 	defer root.Close()
 
-	if err := root.MkdirAll(AssetDir, 0o755); err != nil {
+	if err := root.MkdirAll(intAssetDir, 0o755); err != nil {
 		return CoverMutation{}, internalErr("mkdir asset dir", err)
 	}
 	nowAt := s.clock.NowMS()
@@ -473,8 +465,8 @@ func (s *NoteStorage) persistDirectoryCover(
 	if err != nil {
 		return CoverMutation{}, internalErr("scan files for cover limit", err)
 	}
-	if _, exists := filesMap[rel]; !exists && len(filesMap) >= FileMaxCount {
-		return CoverMutation{}, noteRefusedErr(fmt.Sprintf("note exceeds %d file limit", FileMaxCount))
+	if _, exists := filesMap[rel]; !exists && len(filesMap) >= fileMaxCount {
+		return CoverMutation{}, noteRefusedErr(fmt.Sprintf("note exceeds %d file limit", fileMaxCount))
 	}
 	if err := writeRootAtomic(root, rel, data); err != nil {
 		return CoverMutation{}, internalErr("write directory cover", err)

@@ -10,8 +10,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-func stories08Artifacts() []StorySpec {
-	return []StorySpec{
+func stories08Artifacts() []Spec {
+	return []Spec{
 		{
 			ID: "markdown", Title: "VvMarkdown", Group: GroupArtifacts, Ring: 2,
 			GoPath: "gui/components/rich.VvMarkdown",
@@ -20,7 +20,7 @@ func stories08Artifacts() []StorySpec {
 			Snippet:  "rich.VvMarkdown(p, rich.VvMarkdownProps{Source: src, Width: 560})",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				rich.VvMarkdown(p, rich.VvMarkdownProps{
-					Source: FixtureMarkdown(d),
+					Source: fixtureMarkdown(d),
 					Width:  540,
 				})
 			},
@@ -41,7 +41,7 @@ func stories08Artifacts() []StorySpec {
 				myui.Dynamic(func() {
 					design.CodeBlock(p, design.CodeBlockOptions{
 						Language:        "go",
-						Code:            FixtureCode(d),
+						Code:            fixtureCode(d),
 						ShowLineNumbers: lnSig.Get(),
 						Wrap:            wrapSig.Get(),
 						Highlight:       design.ShikiHighlight,
@@ -60,7 +60,7 @@ func stories08Artifacts() []StorySpec {
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				modeSig := k.Enum("mode", "Diff Mode", "unified", "unified", "split")
-				oldText, newText := FixtureDiffPair(d)
+				oldText, newText := fixtureDiffPair(d)
 				lines := design.ComputeLineDiff(oldText, newText)
 				myui.Dynamic(func() {
 					mode := design.DiffUnified
@@ -82,7 +82,7 @@ func stories08Artifacts() []StorySpec {
 			Keywords: []string{"块编辑器", "笔记", "editor", "blocks", "notes"},
 			Snippet:  "editor.View(&editor.State{Buffer: editor.NewBuffer(text), SoftWrap: true})",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				buf := editor.NewBuffer(FixtureTitle(d) + "\n\n" + FixtureSubtitle(d) + "\n- Zero-rebuild Run-Once MyGo 1.0 primitives")
+				buf := editor.NewBuffer(FixtureTitle(d) + "\n\n" + fixtureSubtitle(d) + "\n- Zero-rebuild Run-Once MyGo 1.0 primitives")
 				st := &editor.State{
 					Buffer:          buf,
 					Font:            editor.Font{Family: design.DefaultTypography.Sans, Size: 13},
@@ -124,7 +124,7 @@ func stories08Artifacts() []StorySpec {
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				cmpSig := k.Bool("compact", "Compact Chip", false)
-				issues := FixtureSampleIssues(d)
+				issues := fixtureSampleIssues(d)
 				entries := make([]rich.IssueEntry, len(issues))
 				for i, iss := range issues {
 					entries[i] = rich.IssueEntry{Number: iss.Number, Title: iss.Title, Status: string(iss.Status)}
@@ -164,9 +164,9 @@ func stories08Artifacts() []StorySpec {
 			Snippet:  "sharecard.RenderShareCardView(cfg, nil, 0, 0)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				sharecard.RenderShareCardView(sharecard.ShareCardConfig{
-					Text:        FixtureSubtitle(d),
+					Text:        fixtureSubtitle(d),
 					SourceLabel: FixtureTitle(d),
-					AuthorLabel: FixtureName(d),
+					AuthorLabel: fixtureName(d),
 					ModelLabel:  "VibeValley Story",
 					Timestamp:   "2026.12.09 17:30",
 					Style:       sharecard.ShareCardStylePaper,
@@ -182,13 +182,13 @@ func stories08Artifacts() []StorySpec {
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				msgSig := myui.NewSignal("feat(story): add component catalog")
 				wSig := myui.NewSignal[float32](220)
-				oldText, newText := FixtureDiffPair(d)
+				oldText, newText := fixtureDiffPair(d)
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(240)).Children(func() {
 					ide.ChangesPane(p, ide.ChangesPaneProps{
 						Zh:               true,
 						CommitMsg:        msgSig,
 						ListWidth:        wSig,
-						Changes:          FixtureGitChanges(d),
+						Changes:          fixtureGitChanges(d),
 						CommitsCount:     4,
 						DiffMode:         design.DiffUnified,
 						SelectedDiffPath: "gui/desktop/shell.go",
@@ -210,7 +210,7 @@ func stories08Artifacts() []StorySpec {
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(200)).Children(func() {
 					ide.FilesPane(p, ide.FilesPaneProps{
 						RepoName:       "vibevalley",
-						Tree:           FixtureFileTree(d),
+						Tree:           fixtureFileTree(d),
 						ExpandedDirs:   map[string]bool{"gui": true, "gui/pages": true},
 						OpenFiles:      []ide.OpenFileTab{{Path: "gui/pages/story/view.go", Title: "view.go"}},
 						ActiveOpenFile: "gui/pages/story/view.go",

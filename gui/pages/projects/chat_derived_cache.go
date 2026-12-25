@@ -37,7 +37,7 @@ func computeSessionDerivedSnapshot(events []protocol.SessionEvent, sig string) *
 	}
 	merged := MergeSessionToolResults(events)
 	feedEntries := BuildChatFeedEntries(merged)
-	toolChildren := BuildToolCallChildren(merged)
+	toolChildren := buildToolCallChildren(merged)
 	deniedSeqs := ComputeDeniedToolSeqs(merged)
 	turnDurations := ComputeTurnDurations(merged)
 	stepDurations := ComputeStepDurations(merged)

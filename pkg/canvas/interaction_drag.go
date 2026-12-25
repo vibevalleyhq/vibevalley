@@ -21,7 +21,7 @@ func (c *WhiteboardController) HandlePointerUp(input PointerInput) []ControllerE
 			writes := make([]WhiteboardWriteInput, 0, len(mode.IDs))
 			for _, id := range mode.IDs {
 				if el := c.Doc.Element(id); el != nil {
-					writes = append(writes, EncodeElementWrite(el, true))
+					writes = append(writes, encodeElementWrite(el, true))
 				}
 			}
 			effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: writes})
@@ -30,13 +30,13 @@ func (c *WhiteboardController) HandlePointerUp(input PointerInput) []ControllerE
 	case ModeResizing, ModeRotating:
 		if mode.Changed {
 			if el := c.Doc.Element(mode.ID); el != nil {
-				effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: []WhiteboardWriteInput{EncodeElementWrite(el, true)}})
+				effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: []WhiteboardWriteInput{encodeElementWrite(el, true)}})
 				c.pushHistoryEffect(&effects)
 			}
 		}
 	case ModeDraggingArrowEndpoint, ModeDraggingTimelineControl, ModeDraggingTimelineMilestone:
 		if el := c.Doc.Element(mode.ID); el != nil {
-			effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: []WhiteboardWriteInput{EncodeElementWrite(el, true)}})
+			effects = append(effects, ControllerEffect{Kind: EffectFlushBatch, Writes: []WhiteboardWriteInput{encodeElementWrite(el, true)}})
 			c.pushHistoryEffect(&effects)
 		}
 	case ModeDrawingBox:
@@ -62,7 +62,7 @@ func (c *WhiteboardController) HandlePointerUp(input PointerInput) []ControllerE
 		createdTool := c.Tool
 		if el, ok := c.buildNewElementInBox(createdTool, rect); ok {
 			createdID := el.ID
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
+			res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
 			c.finishCreate(res, &effects)
 			if createdTool.Kind == ToolText || createdTool.Kind == ToolCard || createdTool.Kind == ToolSticky || createdTool.Kind == ToolCallout {
 				if inline, ok := c.buildInlineTarget(createdID, nil); ok {
@@ -73,9 +73,9 @@ func (c *WhiteboardController) HandlePointerUp(input PointerInput) []ControllerE
 	case ModeDrawingInk:
 		pts := mode.InkPoints
 		if len(pts) == 1 {
-			pts = append(pts, NewStrokePoint(worldPt.X+1.0, worldPt.Y+1.0, input.Pressure))
+			pts = append(pts, newStrokePoint(worldPt.X+1.0, worldPt.Y+1.0, input.Pressure))
 		}
-		simplified := SimplifyStrokePoints(pts, 1.8)
+		simplified := simplifyStrokePoints(pts, 1.8)
 		id := c.freshID("p")
 		stroke := c.ActiveInkColor
 		width := c.ActiveStrokeWidth
@@ -89,83 +89,91 @@ func (c *WhiteboardController) HandlePointerUp(input PointerInput) []ControllerE
 			StrokeWidth: width,
 			Mode:        mode.InkMode,
 		})
-		res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
+		res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
 		c.finishCreate(res, &effects)
 	case ModeErasing:
 		if len(mode.ErasedIDs) > 0 {
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdDeleteElements, IDs: mode.ErasedIDs}, nil, true)
+			res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdDeleteElements, IDs: mode.ErasedIDs}, nil, true)
 			c.emitApplyEffects(res, &effects)
 		}
 	case ModeConnectingArrow:
-		var to ArrowEndpoint
-		if mode.SnapTarget != nil {
-			to = BoundEndpointSide(mode.SnapTarget.ID, mode.SnapTarget.Side)
-		} else {
-			to = FreeEndpoint(mode.CurWorld)
-		}
-		quickAdd := false
-		if mode.From.Bound && mode.From.Side != nil && !to.Bound {
-			if srcRect, ok := c.Lookup[mode.From.ID]; ok {
-				zoom := math.Max(c.Camera.Zoom, 0.1)
-				if to.Point.Distance(AnchorPortPos(srcRect, *mode.From.Side, 14.0/zoom)) < 14.0/zoom {
-					quickAdd = true
-					newW, newH := 184.0, 108.0
-					shape := ShapeCard
-					fill := c.ActiveFill
-					if srcEl := c.Doc.Element(mode.From.ID); srcEl != nil {
-						if sh, ok := srcEl.Kind.(*ShapeElement); ok {
-							newW, newH, shape, fill = sh.W, sh.H, sh.Shape, sh.Fill
-						}
-					}
-					const gap = 76.0
-					var nx, ny float64
-					var targetSide AnchorSide
-					switch *mode.From.Side {
-					case AnchorE:
-						nx, ny, targetSide = srcRect.Right()+gap, srcRect.Center().Y-newH*0.5, AnchorW
-					case AnchorW:
-						nx, ny, targetSide = srcRect.X-gap-newW, srcRect.Center().Y-newH*0.5, AnchorE
-					case AnchorS:
-						nx, ny, targetSide = srcRect.Center().X-newW*0.5, srcRect.Bottom()+gap, AnchorN
-					case AnchorN:
-						nx, ny, targetSide = srcRect.Center().X-newW*0.5, srcRect.Y-gap-newH, AnchorS
-					}
-					nodeID := c.freshID("n")
-					arrowID := c.freshID("a")
-					nodeEl := NewElementRecord(nodeID, &ShapeElement{
-						X: math.Round(nx), Y: math.Round(ny), W: newW, H: newH,
-						Shape: shape, Fill: fill, StrokeStyle: StrokeSolid, Align: TextAlignLeft,
-					})
-					arrowEl := NewElementRecord(arrowID, &ArrowElement{
-						From: mode.From.Clone(), To: BoundEndpointSide(nodeID, targetSide),
-						Curve: ArrowSmooth, Style: StrokeSolid,
-						StartHead: ArrowHeadNone, EndHead: ArrowHeadArrow, StrokeWidth: 1.75,
-					})
-					res := ApplyCommand(&c.Doc, &c.History, BoardCommand{
-						Kind: CmdCreateElements, Elements: []ElementRecord{nodeEl, arrowEl},
-					}, nil, false)
-					c.emitApplyEffects(res, &effects)
-					c.Selection = []ElementID{nodeID}
-					effects = append(effects, ControllerEffect{Kind: EffectSelectionChanged, Selection: []ElementID{nodeID}})
-					if inline, ok := c.buildInlineTarget(nodeID, nil); ok {
-						effects = append(effects, ControllerEffect{Kind: EffectOpenInlineEditor, Inline: inline})
-					}
-				}
-			}
-		}
-		if !quickAdd && !isTinyFreeArrow(mode.From, to) {
-			id := c.freshID("a")
-			el := NewElementRecord(id, &ArrowElement{
-				From: mode.From.Clone(), To: to,
-				Curve: ArrowSmooth, Style: StrokeSolid,
-				StartHead: ArrowHeadNone, EndHead: ArrowHeadArrow, StrokeWidth: 1.75,
-			})
-			res := ApplyCommand(&c.Doc, &c.History, BoardCommand{Kind: CmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
-			c.finishCreate(res, &effects)
-		}
+		c.finishConnectArrow(mode, &effects)
 	}
 
 	return effects
+}
+
+func (c *WhiteboardController) finishConnectArrow(mode InteractionMode, effects *[]ControllerEffect) {
+	to := FreeEndpoint(mode.CurWorld)
+	if mode.SnapTarget != nil {
+		to = BoundEndpointSide(mode.SnapTarget.ID, mode.SnapTarget.Side)
+	}
+	if c.tryQuickAddConnectedNode(mode.From, to, effects) {
+		return
+	}
+	if isTinyFreeArrow(mode.From, to) {
+		return
+	}
+	el := NewElementRecord(c.freshID("a"), &ArrowElement{
+		From: mode.From.Clone(), To: to,
+		Curve: ArrowSmooth, Style: StrokeSolid,
+		StartHead: ArrowHeadNone, EndHead: ArrowHeadArrow, StrokeWidth: 1.75,
+	})
+	res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
+	c.finishCreate(res, effects)
+}
+
+func (c *WhiteboardController) tryQuickAddConnectedNode(from, to ArrowEndpoint, effects *[]ControllerEffect) bool {
+	if !from.Bound || from.Side == nil || to.Bound {
+		return false
+	}
+	srcRect, ok := c.Lookup[from.ID]
+	if !ok {
+		return false
+	}
+	zoom := math.Max(c.Camera.Zoom, 0.1)
+	if to.Point.Distance(AnchorPortPos(srcRect, *from.Side, 14.0/zoom)) >= 14.0/zoom {
+		return false
+	}
+	newW, newH, shape, fill := 184.0, 108.0, ShapeCard, c.ActiveFill
+	if srcEl := c.Doc.Element(from.ID); srcEl != nil {
+		if sh, ok := srcEl.Kind.(*ShapeElement); ok {
+			newW, newH, shape, fill = sh.W, sh.H, sh.Shape, sh.Fill
+		}
+	}
+	const gap = 76.0
+	var nx, ny float64
+	var targetSide AnchorSide
+	switch *from.Side {
+	case AnchorE:
+		nx, ny, targetSide = srcRect.Right()+gap, srcRect.Center().Y-newH*0.5, AnchorW
+	case AnchorW:
+		nx, ny, targetSide = srcRect.X-gap-newW, srcRect.Center().Y-newH*0.5, AnchorE
+	case AnchorS:
+		nx, ny, targetSide = srcRect.Center().X-newW*0.5, srcRect.Bottom()+gap, AnchorN
+	case AnchorN:
+		nx, ny, targetSide = srcRect.Center().X-newW*0.5, srcRect.Y-gap-newH, AnchorS
+	}
+	nodeID, arrowID := c.freshID("n"), c.freshID("a")
+	nodeEl := NewElementRecord(nodeID, &ShapeElement{
+		X: math.Round(nx), Y: math.Round(ny), W: newW, H: newH,
+		Shape: shape, Fill: fill, StrokeStyle: StrokeSolid, Align: TextAlignLeft,
+	})
+	arrowEl := NewElementRecord(arrowID, &ArrowElement{
+		From: from.Clone(), To: BoundEndpointSide(nodeID, targetSide),
+		Curve: ArrowSmooth, Style: StrokeSolid,
+		StartHead: ArrowHeadNone, EndHead: ArrowHeadArrow, StrokeWidth: 1.75,
+	})
+	res := applyCommand(&c.Doc, &c.History, boardCommand{
+		Kind: cmdCreateElements, Elements: []ElementRecord{nodeEl, arrowEl},
+	}, nil, false)
+	c.emitApplyEffects(res, effects)
+	c.Selection = []ElementID{nodeID}
+	*effects = append(*effects, ControllerEffect{Kind: EffectSelectionChanged, Selection: []ElementID{nodeID}})
+	if inline, ok := c.buildInlineTarget(nodeID, nil); ok {
+		*effects = append(*effects, ControllerEffect{Kind: EffectOpenInlineEditor, Inline: inline})
+	}
+	return true
 }
 
 // HandleWheel handles trackpad/mouse pan and accel+wheel zoom anchored at screenPos.
@@ -290,13 +298,13 @@ func (c *WhiteboardController) HandleKeyDown(key string, modifiers Modifiers) []
 		}
 		return c.RunAction(BoardAction{Kind: ActionReorder, ZDir: dir})
 	case "arrowleft", "left":
-		return c.nudgeSelection(-NudgeStep(modifiers.Shift), 0)
+		return c.nudgeSelection(-nudgeStep(modifiers.Shift), 0)
 	case "arrowright", "right":
-		return c.nudgeSelection(NudgeStep(modifiers.Shift), 0)
+		return c.nudgeSelection(nudgeStep(modifiers.Shift), 0)
 	case "arrowup", "up":
-		return c.nudgeSelection(0, -NudgeStep(modifiers.Shift))
+		return c.nudgeSelection(0, -nudgeStep(modifiers.Shift))
 	case "arrowdown", "down":
-		return c.nudgeSelection(0, NudgeStep(modifiers.Shift))
+		return c.nudgeSelection(0, nudgeStep(modifiers.Shift))
 	case "v":
 		return c.SetTool(SelectTool())
 	case "h":
@@ -304,7 +312,7 @@ func (c *WhiteboardController) HandleKeyDown(key string, modifiers Modifiers) []
 	case "t":
 		return c.SetTool(TextTool())
 	case "f":
-		return c.SetTool(ContainerTool())
+		return c.SetTool(containerTool())
 	case "c":
 		return c.SetTool(CardTool())
 	case "s":
@@ -336,8 +344,8 @@ func (c *WhiteboardController) HandleKeyDown(key string, modifiers Modifiers) []
 	}
 }
 
-func hitElementID(hit HitTarget) *ElementID {
-	if hit.Kind == HitBackground {
+func hitElementID(hit hitTarget) *ElementID {
+	if hit.Kind == hitBackground {
 		return nil
 	}
 	id := hit.ID
@@ -466,19 +474,19 @@ func computeResizedRect(start Rect2, handle ResizeHandle8, delta Vec2, keepAspec
 }
 
 // LiveAnchorPoint resolves ep against lookup for live arrow preview rendering.
-func LiveAnchorPoint(ep ArrowEndpoint, lookup map[ElementID]Rect2) (Point2, bool) {
+func liveAnchorPointImpl(ep ArrowEndpoint, lookup map[ElementID]Rect2) (Point2, bool) {
 	if !ep.Bound {
 		return ep.Point, true
 	}
 	r, ok := lookup[ep.ID]
 	if !ok {
-		return ZeroPoint, false
+		return zeroPoint, false
 	}
 	side := AnchorE
 	if ep.Side != nil {
 		side = *ep.Side
 	}
-	return AnchorPoint(r, side), true
+	return anchorPoint(r, side), true
 }
 
 func containsElementID(list []ElementID, id ElementID) bool { return slices.Contains(list, id) }

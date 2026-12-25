@@ -5,11 +5,12 @@ package world3d
 import (
 	"image"
 	"math"
-	"sort"
 	"unsafe"
 
+	"cmp"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo/ui"
+	"slices"
 )
 
 type s3dPreparedDraw struct {
@@ -239,28 +240,20 @@ func renderMetal(spec *SceneSpec, outW, outH int, raster LayerRasterizer) *ui.Bi
 		}
 	}
 
-	sort.SliceStable(opaque, func(i, j int) bool {
-		a, b := opaque[i], opaque[j]
-		if a.order != b.order {
-			return a.order < b.order
-		}
-		if a.matID != b.matID {
-			return a.matID < b.matID
-		}
-		if a.z != b.z {
-			return a.z < b.z
-		}
-		return a.id < b.id
+	slices.SortStableFunc(opaque, func(a, b s3dPreparedDraw) int {
+		return cmp.Or(
+			cmp.Compare(a.order, b.order),
+			cmp.Compare(a.matID, b.matID),
+			cmp.Compare(a.z, b.z),
+			cmp.Compare(a.id, b.id),
+		)
 	})
-	sort.SliceStable(transparent, func(i, j int) bool {
-		a, b := transparent[i], transparent[j]
-		if a.order != b.order {
-			return a.order < b.order
-		}
-		if a.z != b.z {
-			return a.z > b.z
-		}
-		return a.id < b.id
+	slices.SortStableFunc(transparent, func(a, b s3dPreparedDraw) int {
+		return cmp.Or(
+			cmp.Compare(a.order, b.order),
+			cmp.Compare(b.z, a.z),
+			cmp.Compare(a.id, b.id),
+		)
 	})
 
 	// Shadow light check.

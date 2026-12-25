@@ -9,7 +9,7 @@ type comboLineLabel struct {
 	color string
 }
 
-func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderCombo(spec *Spec, combo *ComboSpec, ctx drawCtx, sink drawSink) HitMap {
 	barColors := make([]string, len(combo.Bars))
 	lineColors := make([]string, len(combo.Lines))
 	legendItems := make([]legendItem, 0, len(combo.Bars)+len(combo.Lines))
@@ -95,12 +95,12 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 			yAxis.Max = new(1.0)
 		}
 	}
-	yScale := BuildNumericScale(leftMin, leftMax, &yAxis, len(combo.Bars) > 0 && yAxis.Scale.effective() == AxisScaleLinear, defaultLeftFmt)
+	yScale := buildNumericScale(leftMin, leftMax, &yAxis, len(combo.Bars) > 0 && yAxis.Scale.effective() == AxisScaleLinear, defaultLeftFmt)
 
-	var y2Scale *NumericScale
+	var y2Scale *intNumericScale
 	var y2AxisPtr *AxisSpec
 	if hasRight {
-		s2 := BuildNumericScale(rightMin, rightMax, &spec.Y2Axis, false, FormatNumber)
+		s2 := buildNumericScale(rightMin, rightMax, &spec.Y2Axis, false, FormatNumber)
 		y2Scale = &s2
 		y2AxisPtr = &spec.Y2Axis
 	}
@@ -187,7 +187,7 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 						sink.circle(p.x, p.y, 3.6, paintFill(color).withStroke(ctx.tokens.background, 1.5))
 					}
 					if combo.ShowValues {
-						txt := FormatValue(p.raw, axisSpec.Format, axisSpec.CurrencySymbol, axisSpec.Decimals)
+						txt := formatValue(p.raw, axisSpec.Format, axisSpec.CurrencySymbol, axisSpec.Decimals)
 						labels = append(labels, comboLineLabel{
 							x:     p.x,
 							y:     math.Max(p.y-8.0, plot.Y+8.0),
@@ -221,7 +221,7 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 	drawAnnotationsFront(sink, plot, spec.Annotations, &annScales, ctx)
 	chrome.drawLegend(sink, ctx.tokens)
 
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap := newChartHitMap(ctx.width, ctx.height)
 	hitMap.SetPlot(plot)
 	hitMap.Categories = append([]string(nil), combo.Categories...)
 	for i, b := range combo.Bars {
@@ -242,7 +242,7 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 
 	for cIdx, cat := range combo.Categories {
 		b := bands[cIdx]
-		entries := make([]ChartDatumHit, 0, len(combo.Bars)+len(combo.Lines))
+		entries := make([]DatumHit, 0, len(combo.Bars)+len(combo.Lines))
 		for sIdx, bs := range combo.Bars {
 			rec := findBarRecord(barRecords, sIdx, cIdx)
 			if rec == nil {
@@ -251,8 +251,8 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 			formattedValue, delta, formattedDelta := formatValueAndDelta(rec.val, prevBar[sIdx], defaultLeftFmt, &yAxis)
 			v := rec.val
 			prevBar[sIdx] = &v
-			nr := NormRectFromSVG(rec.rect, ctx.width, ctx.height)
-			entries = append(entries, ChartDatumHit{
+			nr := normRectFromSVG(rec.rect, ctx.width, ctx.height)
+			entries = append(entries, DatumHit{
 				SeriesIndex:    sIdx,
 				SeriesName:     bs.Name,
 				Color:          barColors[sIdx],
@@ -282,7 +282,7 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 			formattedValue, delta, formattedDelta := formatValueAndDelta(val, prevLine[lIdx], FormatNumber, axisSpec)
 			v := val
 			prevLine[lIdx] = &v
-			entries = append(entries, ChartDatumHit{
+			entries = append(entries, DatumHit{
 				SeriesIndex:    lineOffset + lIdx,
 				SeriesName:     ls.Name,
 				Color:          lineColors[lIdx],
@@ -294,7 +294,7 @@ func renderCombo(spec *ChartSpec, combo *ComboSpec, ctx drawCtx, sink drawSink) 
 				YNorm:          hitMap.NormY(py),
 			})
 		}
-		hitMap.Columns = append(hitMap.Columns, ChartColumnHit{
+		hitMap.Columns = append(hitMap.Columns, ColumnHit{
 			Index:   cIdx,
 			Label:   cat,
 			XNorm:   b.xNorm,

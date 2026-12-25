@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	AuthFile = "auth.json"
+	authFile = "auth.json"
 )
 
 // AuthConfig is the persisted remote authentication record stored at $VIBEVALLEY_HOME/auth.json (0600 on Unix).
-type AuthConfig struct {
+type authConfig struct {
 	Server     string          `json:"server"`
 	Token      protocol.Secret `json:"token"`
 	DeviceId   string          `json:"device_id"`
@@ -27,14 +27,14 @@ type AuthConfig struct {
 }
 
 // ParsedPairURL holds the fields parsed from vibevalley://pair?url=<server>&code=<code>[&scope=<scope>].
-type ParsedPairURL struct {
+type parsedPairURL struct {
 	Server string
 	Code   string
 	Scope  *string
 }
 
-func AuthPath(home string) string {
-	return filepath.Join(home, AuthFile)
+func intAuthPath(home string) string {
+	return filepath.Join(home, authFile)
 }
 
 func hasScheme(raw string) bool {
@@ -59,7 +59,7 @@ func hasScheme(raw string) bool {
 
 // NormalizeServerURL trims, adds http:// when no scheme is present, validates http/https + host,
 // rejects embedded credentials/query/fragment, canonicalizes default ports and host casing, and strips trailing slashes.
-func NormalizeServerURL(raw string) (string, error) {
+func normalizeServerURL(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", fmt.Errorf("server URL must not be empty")
@@ -102,54 +102,54 @@ func NormalizeServerURL(raw string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
-func NormalizeServerURLLossy(raw string) string {
-	if s, err := NormalizeServerURL(raw); err == nil {
+func normalizeServerURLLossy(raw string) string {
+	if s, err := normalizeServerURL(raw); err == nil {
 		return s
 	}
 	return strings.TrimRight(strings.TrimSpace(raw), "/")
 }
 
-func ParsePairURL(raw string) (ParsedPairURL, error) {
+func parsePairURL(raw string) (parsedPairURL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return ParsedPairURL{}, fmt.Errorf("pair URL must not be empty")
+		return parsedPairURL{}, fmt.Errorf("pair URL must not be empty")
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		return ParsedPairURL{}, fmt.Errorf("invalid pair URL: %w", err)
+		return parsedPairURL{}, fmt.Errorf("invalid pair URL: %w", err)
 	}
 	if !strings.EqualFold(u.Scheme, "vibevalley") {
-		return ParsedPairURL{}, fmt.Errorf("invalid pair URL scheme %q (expected vibevalley://pair?...)", u.Scheme)
+		return parsedPairURL{}, fmt.Errorf("invalid pair URL scheme %q (expected vibevalley://pair?...)", u.Scheme)
 	}
 	if !strings.EqualFold(u.Host, "pair") {
-		return ParsedPairURL{}, fmt.Errorf("pair URL must use vibevalley://pair?...")
+		return parsedPairURL{}, fmt.Errorf("pair URL must use vibevalley://pair?...")
 	}
 	if u.Path != "" && u.Path != "/" {
-		return ParsedPairURL{}, fmt.Errorf("pair URL must not contain an extra path")
+		return parsedPairURL{}, fmt.Errorf("pair URL must not contain an extra path")
 	}
 	q := u.Query()
 	rawServer := strings.TrimSpace(q.Get("url"))
 	if rawServer == "" {
-		return ParsedPairURL{}, fmt.Errorf("pair URL is missing required `url` query parameter")
+		return parsedPairURL{}, fmt.Errorf("pair URL is missing required `url` query parameter")
 	}
-	server, err := NormalizeServerURL(rawServer)
+	server, err := normalizeServerURL(rawServer)
 	if err != nil {
-		return ParsedPairURL{}, err
+		return parsedPairURL{}, err
 	}
 	code := strings.TrimSpace(q.Get("code"))
 	if code == "" {
-		return ParsedPairURL{}, fmt.Errorf("pair URL is missing required `code` query parameter")
+		return parsedPairURL{}, fmt.Errorf("pair URL is missing required `code` query parameter")
 	}
 	var scope *string
 	if sc := strings.TrimSpace(q.Get("scope")); sc != "" {
 		scope = &sc
 	}
-	return ParsedPairURL{Server: server, Code: code, Scope: scope}, nil
+	return parsedPairURL{Server: server, Code: code, Scope: scope}, nil
 }
 
 // LoadAuth loads $VIBEVALLEY_HOME/auth.json, returning (nil, nil) when absent.
-func LoadAuth(home string) (*AuthConfig, error) {
-	path := AuthPath(home)
+func loadAuth(home string) (*authConfig, error) {
+	path := intAuthPath(home)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -157,17 +157,17 @@ func LoadAuth(home string) (*AuthConfig, error) {
 		}
 		return nil, err
 	}
-	var cfg AuthConfig
+	var cfg authConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", path, err)
 	}
-	cfg.Server = NormalizeServerURLLossy(cfg.Server)
+	cfg.Server = normalizeServerURLLossy(cfg.Server)
 	return &cfg, nil
 }
 
 // SaveAuth atomically writes auth.json with 0600 permissions.
-func SaveAuth(home string, cfg AuthConfig) (string, error) {
-	normalized, err := NormalizeServerURL(cfg.Server)
+func saveAuth(home string, cfg authConfig) (string, error) {
+	normalized, err := normalizeServerURL(cfg.Server)
 	if err != nil {
 		return "", err
 	}
@@ -177,16 +177,16 @@ func SaveAuth(home string, cfg AuthConfig) (string, error) {
 		return "", err
 	}
 	body = append(body, '\n')
-	path := AuthPath(home)
-	if err := atomicWriteFile0600(home, AuthFile, body); err != nil {
+	path := intAuthPath(home)
+	if err := atomicWriteFile0600(home, authFile, body); err != nil {
 		return "", err
 	}
 	return path, nil
 }
 
 // RemoveAuth deletes auth.json, returning (false, nil) if already absent.
-func RemoveAuth(home string) (bool, error) {
-	err := os.Remove(AuthPath(home))
+func removeAuth(home string) (bool, error) {
+	err := os.Remove(intAuthPath(home))
 	if err == nil {
 		return true, nil
 	}

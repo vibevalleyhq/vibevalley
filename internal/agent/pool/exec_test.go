@@ -66,7 +66,7 @@ func TestRemoteMachineExecRoundTrip(t *testing.T) {
 	defer rm.Close()
 
 	done := make(chan struct{})
-	go func() { //ward:allow bare-go
+	go func() { //cse:allow bare-go
 		defer close(done)
 		frame := <-outgoing
 		if frame.Type != machineproto.MachineWireFrameTypeMachineExec || frame.MachineExec == nil {

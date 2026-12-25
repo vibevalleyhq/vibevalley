@@ -8,7 +8,7 @@ import (
 )
 
 // ExportBounds computes the padded world bounding box enclosing all elements, container titles, and presences.
-func ExportBounds(doc *BoardDoc) Rect2 {
+func exportBoundsImpl(doc *BoardDoc) Rect2 {
 	raw, ok := doc.ContentBounds()
 	if !ok {
 		raw = Rect2{X: 0, Y: 0, W: 960, H: 540}
@@ -51,7 +51,7 @@ func ExportBounds(doc *BoardDoc) Rect2 {
 }
 
 // ExportJSON exports doc to a pretty-printed JSON payload matching v-whiteboard's export_json.
-func ExportJSON(doc *BoardDoc) (string, error) {
+func exportJSONImpl(doc *BoardDoc) (string, error) {
 	elements := make([]json.RawMessage, 0, len(doc.Elements))
 	for i := range doc.Elements {
 		raw := EncodeElementRaw(&doc.Elements[i])

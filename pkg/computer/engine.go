@@ -11,32 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 const defaultMaxScreenshotEdge = 1280
 
-// Options configures a desktop Computer Use Engine.
-type Options struct {
-	Driver Driver
-	Policy Policy
-}
-
-// Engine coordinates desktop observation and input actions behind four mandatory
-// safety gates: KillSwitch, OS TCC Permissions, AllowedApps Scope Jail, and SecureInput Fuse.
-type Engine struct {
-	driver Driver
-	kill   KillSwitch
-
-	mu     sync.RWMutex
-	policy Policy
-}
-
-// NewEngine creates a Computer Use Engine using opts.Driver (defaults to NewNativeDriver()).
-func NewEngine(opts Options) *Engine {
+func newEngine(opts Options) *Engine {
 	drv := opts.Driver
 	if drv == nil {
-		drv = NewNativeDriver()
+		drv = newNativeDriver()
 	}
 	pol := opts.Policy
 	if pol.MaxScreenshotEdge <= 0 {
@@ -116,8 +98,7 @@ func (e *Engine) AXSnapshot(ctx context.Context, maxNodes int) (AXSnapshot, erro
 	return e.driver.AXSnapshot(maxNodes)
 }
 
-// FormatAXSnapshot renders controls into a compact indentation-structured text block.
-func FormatAXSnapshot(app string, controls []AXControl) AXSnapshot {
+func formatAXSnapshot(app string, controls []AXControl) AXSnapshot {
 	var b strings.Builder
 	fmt.Fprintf(&b, "app=%q controls=%d\n", app, len(controls))
 	actionable := 0

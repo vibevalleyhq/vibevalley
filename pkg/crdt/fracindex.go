@@ -23,7 +23,7 @@ func init() {
 
 // IsValidOrderKey reports whether key is a non-empty base62 fractional index
 // without trailing zero digits (canonical form).
-func IsValidOrderKey(key string) bool {
+func isValidOrderKey(key string) bool {
 	if len(key) == 0 {
 		return false
 	}
@@ -37,27 +37,27 @@ func IsValidOrderKey(key string) bool {
 }
 
 // InitialOrderKey returns the deterministic midpoint key for the first child.
-func InitialOrderKey() string {
+func initialOrderKey() string {
 	return string(base62Digits[base62Mid])
 }
 
 // OrderKeyBetween computes a deterministic, jitter-free base62 fractional index
 // strictly between left and right (left < result < right lexicographically).
 // Empty left means -infinity; empty right means +infinity.
-func OrderKeyBetween(left, right string) (string, error) {
-	if left != "" && !IsValidOrderKey(left) {
-		return "", newErr(ErrInvalidArg, "invalid left order key %q", left)
+func orderKeyBetween(left, right string) (string, error) {
+	if left != "" && !isValidOrderKey(left) {
+		return "", newErr(errInvalidArg, "invalid left order key %q", left)
 	}
-	if right != "" && !IsValidOrderKey(right) {
-		return "", newErr(ErrInvalidArg, "invalid right order key %q", right)
+	if right != "" && !isValidOrderKey(right) {
+		return "", newErr(errInvalidArg, "invalid right order key %q", right)
 	}
 	if left != "" && right != "" && left >= right {
-		return "", newErr(ErrInvalidArg, "left order key %q must be strictly less than right %q", left, right)
+		return "", newErr(errInvalidArg, "left order key %q must be strictly less than right %q", left, right)
 	}
 
 	// Both empty: return midpoint.
 	if left == "" && right == "" {
-		return InitialOrderKey(), nil
+		return initialOrderKey(), nil
 	}
 
 	// Compute fractional midpoint digit-by-digit treating missing trailing digits

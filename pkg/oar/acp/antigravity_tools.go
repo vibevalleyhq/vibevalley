@@ -326,12 +326,13 @@ func (t *BackgroundTracker) OnToolUpdate(id, title, kind string, rawInput json.R
 	}
 	daemon := isDaemonInput(rawInput)
 	trackable := (!daemon && (kind == "execute" || isScheduleTitle(title))) || isAsyncChildTool(title)
-	if trackable {
-		if t.open == nil {
-			t.open = make(map[string]struct{})
-		}
-		t.open[id] = struct{}{}
+	if !trackable {
+		return
 	}
+	if t.open == nil {
+		t.open = make(map[string]struct{})
+	}
+	t.open[id] = struct{}{}
 }
 
 // HasOpen reports whether any background continuation tool is currently active.
@@ -488,94 +489,7 @@ func (t *ChildActivityTracker) OnToolUpdate(parentSessionID string, update json.
 
 	switch state.tool {
 	case childToolSwarm:
-		action, hasAction := firstNonEmptyStr(inObj, "action")
-		if !state.emittedStart && hasAction {
-			state.emittedStart = true
-			switch action {
-			case "add":
-				baseName, okName := firstNonEmptyStr(inObj, "name")
-				if !okName {
-					baseName = callID
-				}
-				var brief *string
-				if b, okB := firstNonEmptyStr(inObj, "brief"); okB {
-					trunc := truncateUTF8Head(stripInlineDataImages(b), 1024)
-					brief = &trunc
-				}
-				tasksArr := decodeJSONArray(inObj["tasks"])
-				count := uint64(1)
-				if nVal, okN := decodeJSONUint64(inObj["n"]); okN {
-					count = nVal
-				}
-				type spawnedWorker struct {
-					name string
-					task *string
-				}
-				var spawned []spawnedWorker
-				if len(tasksArr) > 0 {
-					for idx, item := range tasksArr {
-						worker := fmt.Sprintf("%s-%d", baseName, idx+1)
-						sliceTask := ""
-						if s, okS := decodeJSONString(item); okS {
-							sliceTask = strings.TrimSpace(s)
-						}
-						var task *string
-						switch {
-						case sliceTask != "" && brief != nil:
-							v := truncateUTF8Head(sliceTask+": "+*brief, 1024)
-							task = &v
-						case sliceTask != "":
-							v := sliceTask
-							task = &v
-						case brief != nil:
-							v := *brief
-							task = &v
-						}
-						spawned = append(spawned, spawnedWorker{name: worker, task: task})
-					}
-				} else if count > 1 {
-					limit := min(count, 16)
-					for i := uint64(1); i <= limit; i++ {
-						var task *string
-						if brief != nil {
-							v := *brief
-							task = &v
-						}
-						spawned = append(spawned, spawnedWorker{
-							name: fmt.Sprintf("%s-%d", baseName, i),
-							task: task,
-						})
-					}
-				} else {
-					spawned = append(spawned, spawnedWorker{name: baseName, task: brief})
-				}
-				for _, w := range spawned {
-					agentName := w.name
-					events = append(events,
-						core.EventKind{
-							Type:           core.EventSubagentSpawned,
-							ParentThreadID: parentSessionID,
-							ThreadID:       w.name,
-							Task:           w.task,
-							AgentName:      &agentName,
-						},
-						core.EventKind{
-							Type:     core.EventSubagentStatusChanged,
-							ThreadID: w.name,
-							Status:   core.SubagentRunning,
-						},
-					)
-				}
-			case "kill":
-				if target, okT := firstNonEmptyStr(inObj, "name"); okT {
-					events = append(events, core.EventKind{
-						Type:     core.EventSubagentStatusChanged,
-						ThreadID: target,
-						Status:   core.SubagentShutdown,
-					})
-				}
-			}
-		}
+		events = swarmToolUpdateEvents(parentSessionID, callID, inObj, state)
 	case childToolInvokeSubagent:
 		hasInput := !isJSONNull(state.input)
 		if !state.emittedStart && (hasInput || status == "in_progress" || terminal) {
@@ -663,3 +577,105 @@ func (t *ChildActivityTracker) OnToolUpdate(parentSessionID string, update json.
 	return true, events
 }
 
+type spawnedSwarmWorker struct {
+	name string
+	task *string
+}
+
+func swarmToolUpdateEvents(parentSessionID, callID string, inObj map[string]json.RawMessage, state *childCallState) []core.EventKind {
+	action, hasAction := firstNonEmptyStr(inObj, "action")
+	if state.emittedStart || !hasAction {
+		return nil
+	}
+	state.emittedStart = true
+	switch action {
+	case "add":
+		return buildSwarmAddEvents(parentSessionID, callID, inObj)
+	case "kill":
+		if target, okT := firstNonEmptyStr(inObj, "name"); okT {
+			return []core.EventKind{{
+				Type:     core.EventSubagentStatusChanged,
+				ThreadID: target,
+				Status:   core.SubagentShutdown,
+			}}
+		}
+	}
+	return nil
+}
+
+func buildSwarmAddEvents(parentSessionID, callID string, inObj map[string]json.RawMessage) []core.EventKind {
+	baseName, okName := firstNonEmptyStr(inObj, "name")
+	if !okName {
+		baseName = callID
+	}
+	var brief *string
+	if b, okB := firstNonEmptyStr(inObj, "brief"); okB {
+		trunc := truncateUTF8Head(stripInlineDataImages(b), 1024)
+		brief = &trunc
+	}
+	spawned := spawnedSwarmWorkers(baseName, brief, inObj)
+	events := make([]core.EventKind, 0, len(spawned)*2)
+	for _, w := range spawned {
+		agentName := w.name
+		events = append(events,
+			core.EventKind{
+				Type:           core.EventSubagentSpawned,
+				ParentThreadID: parentSessionID,
+				ThreadID:       w.name,
+				Task:           w.task,
+				AgentName:      &agentName,
+			},
+			core.EventKind{
+				Type:     core.EventSubagentStatusChanged,
+				ThreadID: w.name,
+				Status:   core.SubagentRunning,
+			},
+		)
+	}
+	return events
+}
+
+func spawnedSwarmWorkers(baseName string, brief *string, inObj map[string]json.RawMessage) []spawnedSwarmWorker {
+	tasksArr := decodeJSONArray(inObj["tasks"])
+	if len(tasksArr) > 0 {
+		out := make([]spawnedSwarmWorker, 0, len(tasksArr))
+		for idx, item := range tasksArr {
+			sliceTask := ""
+			if s, okS := decodeJSONString(item); okS {
+				sliceTask = strings.TrimSpace(s)
+			}
+			var task *string
+			switch {
+			case sliceTask != "" && brief != nil:
+				v := truncateUTF8Head(sliceTask+": "+*brief, 1024)
+				task = &v
+			case sliceTask != "":
+				v := sliceTask
+				task = &v
+			case brief != nil:
+				v := *brief
+				task = &v
+			}
+			out = append(out, spawnedSwarmWorker{name: fmt.Sprintf("%s-%d", baseName, idx+1), task: task})
+		}
+		return out
+	}
+	count := uint64(1)
+	if nVal, okN := decodeJSONUint64(inObj["n"]); okN {
+		count = nVal
+	}
+	if count > 1 {
+		limit := min(count, 16)
+		out := make([]spawnedSwarmWorker, 0, limit)
+		for i := uint64(1); i <= limit; i++ {
+			var task *string
+			if brief != nil {
+				v := *brief
+				task = &v
+			}
+			out = append(out, spawnedSwarmWorker{name: fmt.Sprintf("%s-%d", baseName, i), task: task})
+		}
+		return out
+	}
+	return []spawnedSwarmWorker{{name: baseName, task: brief}}
+}

@@ -225,7 +225,7 @@ func (pg *Page) renderMcpSettingsPanel(s *state.App, p design.Palette, data mcpA
 	zh := isZhLocale(s)
 	myui.Column().Label("settings-mcp-panel").Style(style.Gap(20)).Children(func() {
 		// Group 1: Bridge Endpoint & Repository Scope
-		Group(p, tr(zh, "Bridge Endpoint", "桥接端点"), "", func() {
+		group(p, tr(zh, "Bridge Endpoint", "桥接端点"), "", func() {
 			myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
 					settingsSectionTitle(p, tr(zh, "Local MCP Bridge", "本机桥接"), locales.SettingsMcpEndpointDesc())
@@ -262,7 +262,7 @@ func (pg *Page) renderMcpSettingsPanel(s *state.App, p design.Palette, data mcpA
 		})
 
 		// Group 2: External Coding Hosts with Brand EngineLogos
-		Group(p, tr(zh, "Coding Hosts", "宿主同步"), tr(zh, "Inject VibeValley MCP into local agents", "一键注入外部编码宿主"), func() {
+		group(p, tr(zh, "Coding Hosts", "宿主同步"), tr(zh, "Inject VibeValley MCP into local agents", "一键注入外部编码宿主"), func() {
 			myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
 				hosts := make([]protocol.McpHostInfo, 0, len(protocol.AllMcpHostIds))
 				if mcpList != nil && len(mcpList.Hosts) > 0 {
@@ -345,7 +345,7 @@ func (pg *Page) renderMcpSettingsPanel(s *state.App, p design.Palette, data mcpA
 		})
 
 		// Group 3: Third-Party MCP Servers per Host
-		Group(p, tr(zh, "Custom Servers", "外部服务"), "", func() {
+		group(p, tr(zh, "Custom Servers", "外部服务"), "", func() {
 			myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
 					settingsSectionTitle(p, tr(zh, "Host Servers", "第三方服务"), locales.SettingsMcpServersDesc())

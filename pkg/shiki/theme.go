@@ -8,23 +8,6 @@ import (
 	"github.com/alecthomas/chroma/v2/styles"
 )
 
-const (
-	// ThemeWarmLight is the name of VibeValley's built-in warm light syntax theme.
-	ThemeWarmLight = "vibevalley-warm-light"
-	// ThemeWarmDark is the name of VibeValley's built-in warm dark syntax theme.
-	ThemeWarmDark = "vibevalley-warm-dark"
-	// ThemeVitesseDark is the built-in Vitesse Dark syntax theme used by code motion scenes.
-	ThemeVitesseDark = "vitesse-dark"
-)
-
-// ThemeMode distinguishes light and dark themes.
-type ThemeMode uint8
-
-const (
-	ModeLight ThemeMode = iota
-	ModeDark
-)
-
 // String returns "light" or "dark".
 func (m ThemeMode) String() string {
 	if m == ModeDark {
@@ -33,35 +16,8 @@ func (m ThemeMode) String() string {
 	return "light"
 }
 
-// ThemePalette defines the semantic token colors matching VibeValley's ShikiThemeColors
-// in v/component/src/theme.rs.
-type ThemePalette struct {
-	Name           string
-	DisplayName    string
-	Mode           ThemeMode
-	EditorFg       string
-	EditorBg       string
-	Comment        string
-	Keyword        string
-	Operator       string
-	String         string
-	Escape         string
-	Constant       string
-	Function       string
-	Type           string
-	Tag            string
-	Attribute      string
-	LanguageVar    string
-	MarkupText     string
-	MarkupCode     string
-	MarkupInserted string
-	MarkupDeleted  string
-	MarkupChanged  string
-	Invalid        string
-}
-
 // WarmLightPalette returns VibeValley's warm light syntax palette synchronized with v/component/src/theme.rs.
-func WarmLightPalette() ThemePalette {
+func warmLightPalette() ThemePalette {
 	return ThemePalette{
 		Name:           ThemeWarmLight,
 		DisplayName:    "VibeValley Warm Light",
@@ -89,9 +45,9 @@ func WarmLightPalette() ThemePalette {
 }
 
 // WarmDarkPalette returns VibeValley's warm dark syntax palette synchronized with v/component/src/theme.rs.
-func WarmDarkPalette() ThemePalette {
+func warmDarkPalette() ThemePalette {
 	return ThemePalette{
-		Name:           ThemeWarmDark,
+		Name:           themeWarmDark,
 		DisplayName:    "VibeValley Warm Dark",
 		Mode:           ModeDark,
 		EditorFg:       "#ecebe8",
@@ -117,7 +73,7 @@ func WarmDarkPalette() ThemePalette {
 }
 
 // VitesseDarkPalette returns the Vitesse Dark syntax palette.
-func VitesseDarkPalette() ThemePalette {
+func vitesseDarkPalette() ThemePalette {
 	return ThemePalette{
 		Name:           ThemeVitesseDark,
 		DisplayName:    "Vitesse Dark",
@@ -144,16 +100,6 @@ func VitesseDarkPalette() ThemePalette {
 	}
 }
 
-// Theme is a compiled syntax highlighting theme backed by a chroma.Style.
-type Theme struct {
-	Name        string
-	DisplayName string
-	Mode        ThemeMode
-	Foreground  RGBA
-	Background  RGBA
-	style       *chroma.Style
-}
-
 // ResolveTokenStyle resolves the color, optional background, and FontStyle for a chroma.TokenType.
 func (t *Theme) ResolveTokenStyle(ct chroma.TokenType) (fg RGBA, hasFg bool, bg RGBA, hasBg bool, fs FontStyle) {
 	if t == nil || t.style == nil {
@@ -176,18 +122,18 @@ func (t *Theme) ResolveTokenStyle(ct chroma.TokenType) (fg RGBA, hasFg bool, bg 
 }
 
 // NewThemeFromPalette compiles a ThemePalette into a Theme backed by chroma.Style.
-func NewThemeFromPalette(p ThemePalette) (*Theme, error) {
+func newThemeFromPalette(p ThemePalette) (*Theme, error) {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
-		return nil, &Error{Kind: ErrKindInvalidTheme, Detail: "theme name is required"}
+		return nil, &intError{Kind: errKindInvalidTheme, Detail: "theme name is required"}
 	}
-	fg, ok := ParseHex(p.EditorFg)
+	fg, ok := parseHex(p.EditorFg)
 	if !ok {
-		return nil, &Error{Kind: ErrKindInvalidColor, Detail: "editor_fg: " + p.EditorFg}
+		return nil, &intError{Kind: errKindInvalidColor, Detail: "editor_fg: " + p.EditorFg}
 	}
-	bg, ok := ParseHex(p.EditorBg)
+	bg, ok := parseHex(p.EditorBg)
 	if !ok {
-		return nil, &Error{Kind: ErrKindInvalidColor, Detail: "editor_bg: " + p.EditorBg}
+		return nil, &intError{Kind: errKindInvalidColor, Detail: "editor_bg: " + p.EditorBg}
 	}
 
 	// Fill any omitted token colors with sensible defaults from EditorFg.
@@ -278,7 +224,7 @@ func NewThemeFromPalette(p ThemePalette) (*Theme, error) {
 
 	style, err := chroma.NewStyle(name, entries)
 	if err != nil {
-		return nil, &Error{Kind: ErrKindInvalidTheme, Detail: name, Cause: err}
+		return nil, &intError{Kind: errKindInvalidTheme, Detail: name, Cause: err}
 	}
 	display := p.DisplayName
 	if display == "" {
@@ -295,7 +241,7 @@ func NewThemeFromPalette(p ThemePalette) (*Theme, error) {
 }
 
 // NewThemeFromChroma wraps an existing chroma.Style as a VibeValley Theme.
-func NewThemeFromChroma(style *chroma.Style, mode ThemeMode) *Theme {
+func newThemeFromChroma(style *chroma.Style, mode ThemeMode) *Theme {
 	if style == nil {
 		return nil
 	}
@@ -305,17 +251,17 @@ func NewThemeFromChroma(style *chroma.Style, mode ThemeMode) *Theme {
 		if textFg, ok := rgbaFromChroma(style.Get(chroma.Text).Colour); ok {
 			fg = textFg
 		} else if mode == ModeDark {
-			fg = RGB(0xec, 0xeb, 0xe8)
+			fg = rgb(0xec, 0xeb, 0xe8)
 		} else {
-			fg = RGB(0x1c, 0x19, 0x17)
+			fg = rgb(0x1c, 0x19, 0x17)
 		}
 	}
 	bg, hasBg := rgbaFromChroma(bgEntry.Background)
 	if !hasBg {
 		if mode == ModeDark {
-			bg = RGB(0x1d, 0x1c, 0x1a)
+			bg = rgb(0x1d, 0x1c, 0x1a)
 		} else {
-			bg = RGB(0xf3, 0xf1, 0xee)
+			bg = rgb(0xf3, 0xf1, 0xee)
 		}
 	}
 	return &Theme{
@@ -336,28 +282,28 @@ var (
 
 func init() {
 	var err error
-	builtinWarmLight, err = NewThemeFromPalette(WarmLightPalette())
+	builtinWarmLight, err = newThemeFromPalette(warmLightPalette())
 	if err != nil {
 		panic("shiki: invalid built-in warm light theme: " + err.Error())
 	}
-	builtinWarmDark, err = NewThemeFromPalette(WarmDarkPalette())
+	builtinWarmDark, err = newThemeFromPalette(warmDarkPalette())
 	if err != nil {
 		panic("shiki: invalid built-in warm dark theme: " + err.Error())
 	}
-	builtinVitesseDark, err = NewThemeFromPalette(VitesseDarkPalette())
+	builtinVitesseDark, err = newThemeFromPalette(vitesseDarkPalette())
 	if err != nil {
 		panic("shiki: invalid built-in vitesse-dark theme: " + err.Error())
 	}
 }
 
 // WarmLightTheme returns VibeValley's built-in warm light Theme.
-func WarmLightTheme() *Theme { return builtinWarmLight }
+func warmLightTheme() *Theme { return builtinWarmLight }
 
 // WarmDarkTheme returns VibeValley's built-in warm dark Theme.
-func WarmDarkTheme() *Theme { return builtinWarmDark }
+func warmDarkTheme() *Theme { return builtinWarmDark }
 
 // ThemeForMode returns WarmDarkTheme() when dark is true and WarmLightTheme() otherwise.
-func ThemeForMode(dark bool) *Theme {
+func themeForMode(dark bool) *Theme {
 	if dark {
 		return builtinWarmDark
 	}
@@ -367,12 +313,12 @@ func ThemeForMode(dark bool) *Theme {
 // ResolveBuiltinTheme resolves VibeValley's built-in themes ("vibevalley-warm-light",
 // "vibevalley-warm-dark", "light", "dark") as well as any built-in Chroma style name
 // (e.g. "github", "github-dark", "monokai", "nord", "dracula").
-func ResolveBuiltinTheme(name string) (*Theme, bool) {
+func resolveBuiltinTheme(name string) (*Theme, bool) {
 	lower := strings.ToLower(strings.TrimSpace(name))
 	switch lower {
 	case "", ThemeWarmLight, "light", "warm-light":
 		return builtinWarmLight, true
-	case ThemeWarmDark, "dark", "warm-dark":
+	case themeWarmDark, "dark", "warm-dark":
 		return builtinWarmDark, true
 	case ThemeVitesseDark:
 		return builtinVitesseDark, true
@@ -382,7 +328,7 @@ func ResolveBuiltinTheme(name string) (*Theme, bool) {
 		if st.Mode() == chroma.Dark {
 			mode = ModeDark
 		}
-		return NewThemeFromChroma(st, mode), true
+		return newThemeFromChroma(st, mode), true
 	}
 	return nil, false
 }

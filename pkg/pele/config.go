@@ -4,69 +4,7 @@ import "maps"
 
 import "math"
 
-type FlowchartConfig struct {
-	Curve         *string
-	NodeSpacing   *float64
-	RankSpacing   *float64
-	WrappingWidth *float64
-	InheritDir    bool
-	UseMaxWidth   *bool
-}
-
-type MessageAlign int
-
-const (
-	MessageAlignCenter MessageAlign = iota
-	MessageAlignLeft
-	MessageAlignRight
-)
-
-type SequenceConfig struct {
-	Wrap                   bool
-	MirrorActors           *bool
-	RightAngles            bool
-	ActorMargin            *float64
-	Width                  *float64
-	Height                 *float64
-	MessageMargin          *float64
-	NoteMargin             *float64
-	BoxMargin              *float64
-	MessageAlign           *MessageAlign
-	ShowSequenceNumbers    bool
-	HideUnusedParticipants bool
-	UseMaxWidth            *bool
-}
-
-type PieConfig struct {
-	TextPosition   *float64
-	DonutHole      *float64
-	LegendPosition *string
-	UseMaxWidth    *bool
-}
-
-type GanttConfig struct {
-	DisplayMode *string
-	UseMaxWidth *bool
-}
-
-type ThemeVariables struct {
-	Values             map[string]string
-	XYPlotColorPalette *string
-}
-
-// DiagramConfig holds typed configuration decoded once at the front-matter / directive boundary.
-type DiagramConfig struct {
-	Wrap                 *bool
-	Flowchart            FlowchartConfig
-	Sequence             SequenceConfig
-	Pie                  PieConfig
-	Gantt                GanttConfig
-	ThemeVariables       ThemeVariables
-	UseMaxWidthBySection map[string]bool
-	Sections             map[string]*YamlMap
-}
-
-func DiagramConfigFromYAMLMap(m *YamlMap) DiagramConfig {
+func diagramConfigFromYAMLMap(m *YamlMap) DiagramConfig {
 	var cfg DiagramConfig
 	cfg.ApplyYAMLMap(m)
 	return cfg
@@ -270,10 +208,10 @@ func (c *DiagramConfig) MergeOver(ov *DiagramConfig) {
 		for sec, entries := range ov.Sections {
 			target, ok := c.Sections[sec]
 			if !ok || target == nil {
-				target = NewYamlMap()
+				target = newYamlMap()
 				c.Sections[sec] = target
 			}
-			MergeYAMLMaps(target, entries)
+			mergeYAMLMaps(target, entries)
 		}
 	}
 }
@@ -311,56 +249,7 @@ func (c *DiagramConfig) ApplyYAMLMap(m *YamlMap) {
 	}
 	if v, ok := m.Get("sequence"); ok {
 		if seq, ok := v.AsMap(); ok {
-			if b, ok := getMapBool(seq, "wrap"); ok {
-				c.Sequence.Wrap = b
-			}
-			if b, ok := getMapBool(seq, "mirrorActors"); ok {
-				c.Sequence.MirrorActors = &b
-			}
-			if b, ok := getMapBool(seq, "rightAngles"); ok {
-				c.Sequence.RightAngles = b
-			}
-			if f, ok := getMapFloat(seq, "actorMargin"); ok {
-				c.Sequence.ActorMargin = &f
-			}
-			if f, ok := getMapFloat(seq, "width"); ok {
-				c.Sequence.Width = &f
-			}
-			if f, ok := getMapFloat(seq, "height"); ok {
-				c.Sequence.Height = &f
-			}
-			if f, ok := getMapFloat(seq, "messageMargin"); ok {
-				c.Sequence.MessageMargin = &f
-			}
-			if f, ok := getMapFloat(seq, "noteMargin"); ok {
-				c.Sequence.NoteMargin = &f
-			}
-			if f, ok := getMapFloat(seq, "boxMargin"); ok {
-				c.Sequence.BoxMargin = &f
-			}
-			if s, ok := getMapStr(seq, "messageAlign"); ok {
-				var a MessageAlign
-				switch s {
-				case "left":
-					a = MessageAlignLeft
-					c.Sequence.MessageAlign = &a
-				case "right":
-					a = MessageAlignRight
-					c.Sequence.MessageAlign = &a
-				case "center":
-					a = MessageAlignCenter
-					c.Sequence.MessageAlign = &a
-				}
-			}
-			if b, ok := getMapBool(seq, "showSequenceNumbers"); ok {
-				c.Sequence.ShowSequenceNumbers = b
-			}
-			if b, ok := getMapBool(seq, "hideUnusedParticipants"); ok {
-				c.Sequence.HideUnusedParticipants = b
-			}
-			if b, ok := getMapBool(seq, "useMaxWidth"); ok {
-				c.Sequence.UseMaxWidth = &b
-			}
+			c.applySequenceYAML(seq)
 		}
 	}
 	if v, ok := m.Get("pie"); ok {
@@ -391,39 +280,99 @@ func (c *DiagramConfig) ApplyYAMLMap(m *YamlMap) {
 	}
 	if v, ok := m.Get("themeVariables"); ok {
 		if tv, ok := v.AsMap(); ok {
-			for _, e := range tv.Entries {
-				if e.Key == "xyChart" {
-					if xy, ok := e.Value.AsMap(); ok {
-						if pal, ok := getMapStr(xy, "plotColorPalette"); ok {
-							c.ThemeVariables.XYPlotColorPalette = &pal
-						}
-					}
-				} else if s, ok := e.Value.AsStr(); ok {
-					if c.ThemeVariables.Values == nil {
-						c.ThemeVariables.Values = make(map[string]string)
-					}
-					c.ThemeVariables.Values[e.Key] = s
-				}
-			}
+			c.applyThemeVarsYAML(tv)
 		}
 	}
 	for _, e := range m.Entries {
-		if sub, ok := e.Value.AsMap(); ok {
-			if umw, ok := getMapBool(sub, "useMaxWidth"); ok {
-				if c.UseMaxWidthBySection == nil {
-					c.UseMaxWidthBySection = make(map[string]bool)
+		sub, ok := e.Value.AsMap()
+		if !ok {
+			continue
+		}
+		if umw, ok := getMapBool(sub, "useMaxWidth"); ok {
+			if c.UseMaxWidthBySection == nil {
+				c.UseMaxWidthBySection = make(map[string]bool)
+			}
+			c.UseMaxWidthBySection[e.Key] = umw
+		}
+		if c.Sections == nil {
+			c.Sections = make(map[string]*YamlMap)
+		}
+		target, ok := c.Sections[e.Key]
+		if !ok || target == nil {
+			target = newYamlMap()
+			c.Sections[e.Key] = target
+		}
+		mergeYAMLMaps(target, sub)
+	}
+}
+
+func (c *DiagramConfig) applySequenceYAML(seq *YamlMap) {
+	if b, ok := getMapBool(seq, "wrap"); ok {
+		c.Sequence.Wrap = b
+	}
+	if b, ok := getMapBool(seq, "mirrorActors"); ok {
+		c.Sequence.MirrorActors = &b
+	}
+	if b, ok := getMapBool(seq, "rightAngles"); ok {
+		c.Sequence.RightAngles = b
+	}
+	if f, ok := getMapFloat(seq, "actorMargin"); ok {
+		c.Sequence.ActorMargin = &f
+	}
+	if f, ok := getMapFloat(seq, "width"); ok {
+		c.Sequence.Width = &f
+	}
+	if f, ok := getMapFloat(seq, "height"); ok {
+		c.Sequence.Height = &f
+	}
+	if f, ok := getMapFloat(seq, "messageMargin"); ok {
+		c.Sequence.MessageMargin = &f
+	}
+	if f, ok := getMapFloat(seq, "noteMargin"); ok {
+		c.Sequence.NoteMargin = &f
+	}
+	if f, ok := getMapFloat(seq, "boxMargin"); ok {
+		c.Sequence.BoxMargin = &f
+	}
+	if s, ok := getMapStr(seq, "messageAlign"); ok {
+		switch s {
+		case "left":
+			a := MessageAlignLeft
+			c.Sequence.MessageAlign = &a
+		case "right":
+			a := MessageAlignRight
+			c.Sequence.MessageAlign = &a
+		case "center":
+			a := MessageAlignCenter
+			c.Sequence.MessageAlign = &a
+		}
+	}
+	if b, ok := getMapBool(seq, "showSequenceNumbers"); ok {
+		c.Sequence.ShowSequenceNumbers = b
+	}
+	if b, ok := getMapBool(seq, "hideUnusedParticipants"); ok {
+		c.Sequence.HideUnusedParticipants = b
+	}
+	if b, ok := getMapBool(seq, "useMaxWidth"); ok {
+		c.Sequence.UseMaxWidth = &b
+	}
+}
+
+func (c *DiagramConfig) applyThemeVarsYAML(tv *YamlMap) {
+	for _, e := range tv.Entries {
+		if e.Key == "xyChart" {
+			if xy, ok := e.Value.AsMap(); ok {
+				if pal, ok := getMapStr(xy, "plotColorPalette"); ok {
+					c.ThemeVariables.XYPlotColorPalette = &pal
 				}
-				c.UseMaxWidthBySection[e.Key] = umw
 			}
-			if c.Sections == nil {
-				c.Sections = make(map[string]*YamlMap)
+			continue
+		}
+		if s, ok := e.Value.AsStr(); ok {
+			if c.ThemeVariables.Values == nil {
+				c.ThemeVariables.Values = make(map[string]string)
 			}
-			target, ok := c.Sections[e.Key]
-			if !ok || target == nil {
-				target = NewYamlMap()
-				c.Sections[e.Key] = target
-			}
-			MergeYAMLMaps(target, sub)
+			c.ThemeVariables.Values[e.Key] = s
 		}
 	}
 }

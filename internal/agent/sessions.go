@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func (a *Service) SessionList(ctx context.Context, req protocol.SessionListInput) []protocol.Session {
@@ -144,7 +145,7 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 	}
 	// Always mint VibeValley's own internal session ID ("sess_...") for new sessions;
 	// external runtime conversation/thread IDs stay isolated in SessionExtra.AgentSession.
-	id := core.PrefixedID("sess")
+	id := xid.Prefixed("sess")
 	name := rt
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
 		name = strings.TrimSpace(*req.Title)
@@ -255,7 +256,7 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 	if req.SendKey != nil {
 		sendKey = strings.TrimSpace(*req.SendKey)
 	}
-	runID := core.PrefixedID("run")
+	runID := xid.Prefixed("run")
 	var nextSeq int64
 	s, err := a.sessionRepo.AppendTurn(ctx, req.Id, sendKey, func(s *protocol.Session, seq int64) ([]protocol.SessionEvent, error) {
 		// A retry of the current turn succeeds even while the runtime is busy.
@@ -338,7 +339,7 @@ func (a *Service) startTurn(
 	if prof != nil {
 		maps.Copy(envVars, prof.Env)
 	}
-	appendSys := sessionInstructions(prof, req.InteractiveUI)
+	appendSys := sessionInstructions(prof, req.InteractiveUI, a.interactivePrompt)
 	machineID := protocol.LocalMachineId
 	if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
 		machineID = strings.TrimSpace(*s.Machine)
@@ -573,7 +574,7 @@ func (a *Service) SessionCompact(ctx context.Context, id string) (protocol.Sessi
 // SessionEvalCreate persists a session evaluation fixture to `<home>/evals/<id>.json`.
 func (a *Service) SessionEvalCreate(ctx context.Context, req protocol.SessionEvalRequest) (protocol.SessionEval, *protocol.ApiError) {
 	_ = ctx
-	id := core.PrefixedID("eval")
+	id := xid.Prefixed("eval")
 	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
 		id = strings.TrimSpace(*req.Id)
 	}
@@ -612,6 +613,6 @@ func (a *Service) MachineList(ctx context.Context) []protocol.Machine {
 		JoinedAt: a.startedAt,
 		Platform: &plat,
 		Status:   &st,
-		Runtimes: append([]string(nil), LoadRuntimePresets("zh").RuntimeIDs...),
+		Runtimes: append([]string(nil), loadRuntimePresets("zh").RuntimeIDs...),
 	}}
 }

@@ -2,16 +2,8 @@ package chart
 
 import "math"
 
-// NormRect is a normalized `[0.0, 1.0]` rectangle relative to the rendered chart viewport `(width, height)`.
-type NormRect struct {
-	X      float64
-	Y      float64
-	Width  float64
-	Height float64
-}
-
 // NormRectFromSVG converts a pixel-space Rect to a normalized NormRect.
-func NormRectFromSVG(r Rect, width, height float64) NormRect {
+func normRectFromSVG(r Rect, width, height float64) NormRect {
 	w := math.Max(width, 1.0)
 	h := math.Max(height, 1.0)
 	return NormRect{
@@ -27,98 +19,22 @@ func (r NormRect) Contains(nx, ny float64) bool {
 	return nx >= r.X && nx <= r.X+r.Width && ny >= r.Y && ny <= r.Y+r.Height
 }
 
-// ChartSeriesMeta preserves series metadata for interactive legends and tooltips.
-type ChartSeriesMeta struct {
-	Index int
-	Name  string
-	Color string
-}
-
-// ChartDatumHit is a single datum coordinate and formatted telemetry inside a vertical column.
-type ChartDatumHit struct {
-	SeriesIndex    int
-	SeriesName     string
-	Color          string
-	Value          *float64
-	FormattedValue string
-	Delta          *float64
-	FormattedDelta *string
-	XNorm          float64
-	YNorm          float64
-	RectNorm       *NormRect
-}
-
-// ChartColumnHit groups all series values at one X category/coordinate for vertical crosshairs.
-type ChartColumnHit struct {
-	Index   int
-	Label   string
-	XNorm   float64
-	BandX0  float64
-	BandX1  float64
-	Entries []ChartDatumHit
-}
-
-// PieSectorGeometry holds polar sector metadata for pie/donut slice hit testing.
-type PieSectorGeometry struct {
-	CXNorm     float64
-	CYNorm     float64
-	InnerRNorm float64
-	OuterRNorm float64
-	StartRad   float64
-	EndRad     float64
-	Percent    float64
-}
-
-// ChartPointHit is an individual 2D hit target (horizontal bars, scatter/bubble, pie/donut, heatmap, stats).
-type ChartPointHit struct {
-	SeriesIndex    int
-	SeriesName     string
-	Category       string
-	Color          string
-	Value          float64
-	FormattedValue string
-	Delta          *float64
-	FormattedDelta *string
-	XNorm          float64
-	YNorm          float64
-	RectNorm       *NormRect
-	PieSector      *PieSectorGeometry
-}
-
-// ChartHoverTarget is the result of hit-testing a normalized `(nx, ny)` cursor position.
-type ChartHoverTarget struct {
-	Title          string
-	CrosshairXNorm *float64
-	Entries        []ChartDatumHit
-}
-
-// ChartHitMap holds structured hit-test geometry emitted alongside rendered chart output.
-type ChartHitMap struct {
-	Width      float64
-	Height     float64
-	Plot       NormRect
-	Categories []string
-	Series     []ChartSeriesMeta
-	Columns    []ChartColumnHit
-	Points     []ChartPointHit
-}
-
-// NewChartHitMap creates a ChartHitMap for the given viewport dimensions.
-func NewChartHitMap(width, height float64) ChartHitMap {
-	return ChartHitMap{
+// NewChartHitMap creates a HitMap for the given viewport dimensions.
+func newChartHitMap(width, height float64) HitMap {
+	return HitMap{
 		Width:  math.Max(width, 1.0),
 		Height: math.Max(height, 1.0),
 	}
 }
 
 // SetPlot records the normalized plot bounding box.
-func (m *ChartHitMap) SetPlot(plot Rect) {
-	m.Plot = NormRectFromSVG(plot, m.Width, m.Height)
+func (m *HitMap) SetPlot(plot Rect) {
+	m.Plot = normRectFromSVG(plot, m.Width, m.Height)
 }
 
 // PushSeries appends a series metadata entry.
-func (m *ChartHitMap) PushSeries(index int, name, color string) {
-	m.Series = append(m.Series, ChartSeriesMeta{
+func (m *HitMap) PushSeries(index int, name, color string) {
+	m.Series = append(m.Series, SeriesMeta{
 		Index: index,
 		Name:  name,
 		Color: color,
@@ -126,23 +42,23 @@ func (m *ChartHitMap) PushSeries(index int, name, color string) {
 }
 
 // NormX normalizes an X pixel coordinate into `[0.0, 1.0]`.
-func (m *ChartHitMap) NormX(x float64) float64 {
+func (m *HitMap) NormX(x float64) float64 {
 	return clampFloat(x/m.Width, 0.0, 1.0)
 }
 
 // NormY normalizes a Y pixel coordinate into `[0.0, 1.0]`.
-func (m *ChartHitMap) NormY(y float64) float64 {
+func (m *HitMap) NormY(y float64) float64 {
 	return clampFloat(y/m.Height, 0.0, 1.0)
 }
 
 // NormRect converts pixel coordinates to a normalized NormRect.
-func (m *ChartHitMap) NormRect(x, y, w, h float64) NormRect {
-	return NormRectFromSVG(Rect{X: x, Y: y, Width: w, Height: h}, m.Width, m.Height)
+func (m *HitMap) NormRect(x, y, w, h float64) NormRect {
+	return normRectFromSVG(Rect{X: x, Y: y, Width: w, Height: h}, m.Width, m.Height)
 }
 
 // HitTest resolves the hovered column or point at normalized coordinates `(nx, ny)` in `[0.0, 1.0]`.
 // hiddenSeries may be nil when no series are hidden.
-func (m *ChartHitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *ChartHoverTarget {
+func (m *HitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *HoverTarget {
 	if !isFinite(nx) || !isFinite(ny) || nx < 0.0 || nx > 1.0 || ny < 0.0 || ny > 1.0 {
 		return nil
 	}
@@ -162,7 +78,7 @@ func (m *ChartHitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *Ch
 	}
 
 	if len(m.Columns) > 0 {
-		var col *ChartColumnHit
+		var col *ColumnHit
 		for i := range m.Columns {
 			c := &m.Columns[i]
 			if nx >= c.BandX0 && nx <= c.BandX1 {
@@ -184,7 +100,7 @@ func (m *ChartHitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *Ch
 		if col == nil {
 			return nil
 		}
-		var entries []ChartDatumHit
+		var entries []DatumHit
 		for _, e := range col.Entries {
 			if !isHidden(e.SeriesIndex) && e.Value != nil {
 				entries = append(entries, e)
@@ -194,7 +110,7 @@ func (m *ChartHitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *Ch
 			return nil
 		}
 		cx := col.XNorm
-		return &ChartHoverTarget{
+		return &HoverTarget{
 			Title:          col.Label,
 			CrosshairXNorm: &cx,
 			Entries:        entries,
@@ -218,7 +134,7 @@ func (m *ChartHitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *Ch
 
 		// Nearest scatter/bubble point in aspect-adjusted distance.
 		aspect := m.Width / m.Height
-		var best *ChartPointHit
+		var best *PointHit
 		bestDist := math.Inf(1)
 		for i := range m.Points {
 			p := &m.Points[i]
@@ -242,12 +158,12 @@ func (m *ChartHitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *Ch
 	return nil
 }
 
-func pointToTarget(pt *ChartPointHit, crosshairXNorm *float64) *ChartHoverTarget {
+func pointToTarget(pt *PointHit, crosshairXNorm *float64) *HoverTarget {
 	val := pt.Value
-	return &ChartHoverTarget{
+	return &HoverTarget{
 		Title:          pt.Category,
 		CrosshairXNorm: crosshairXNorm,
-		Entries: []ChartDatumHit{
+		Entries: []DatumHit{
 			{
 				SeriesIndex:    pt.SeriesIndex,
 				SeriesName:     pt.SeriesName,
@@ -291,7 +207,7 @@ func formatValueAndDelta(val float64, prevVal *float64, fmtKind NumberFormat, ax
 	if effFmt == FormatNumber {
 		effFmt = fmtKind.effective()
 	}
-	formattedValue := FormatValue(val, effFmt, axis.CurrencySymbol, axis.Decimals)
+	formattedValue := formatValue(val, effFmt, axis.CurrencySymbol, axis.Decimals)
 	if prevVal == nil {
 		return formattedValue, nil, nil
 	}
@@ -303,7 +219,7 @@ func formatValueAndDelta(val float64, prevVal *float64, fmtKind NumberFormat, ax
 	if d > 0.0 {
 		sign = "+"
 	}
-	body := FormatValue(d, effFmt, axis.CurrencySymbol, axis.Decimals)
+	body := formatValue(d, effFmt, axis.CurrencySymbol, axis.Decimals)
 	formattedDelta := sign + body
 	return formattedValue, &d, &formattedDelta
 }

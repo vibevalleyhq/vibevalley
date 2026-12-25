@@ -46,7 +46,7 @@ func stripChildrenForCompare(block protocol.DocBlock) protocol.DocBlock {
 }
 
 // WithPrimaryText returns a detached copy, preserving children and block metadata.
-func WithPrimaryText(block protocol.DocBlock, text string) protocol.DocBlock {
+func withPrimaryTextImpl(block protocol.DocBlock, text string) protocol.DocBlock {
 	cp := deepCloneDocBlock(block)
 	if slot := cp.Kind.PrimaryTextPtr(); slot != nil {
 		*slot = text
@@ -103,7 +103,7 @@ func computeUnicodeTextDiff(blockID, prevText, nextText string) *protocol.DocMut
 }
 
 // ComputeDocMutationOps computes minimal DocMutationOps turning prevBlocks into nextBlocks.
-func ComputeDocMutationOps(prevBlocks, nextBlocks []protocol.DocBlock) []protocol.DocMutationOp {
+func computeDocMutationOpsImpl(prevBlocks, nextBlocks []protocol.DocBlock) []protocol.DocMutationOp {
 	prevMap, prevOrder := indexBlocksForDiff(prevBlocks)
 	nextMap, nextOrder := indexBlocksForDiff(nextBlocks)
 	ops := make([]protocol.DocMutationOp, 0)
@@ -183,7 +183,7 @@ func ComputeDocMutationOps(prevBlocks, nextBlocks []protocol.DocBlock) []protoco
 }
 
 // ApplyDocMutationOps applies a sequence of DocMutationOps to blocks.
-func ApplyDocMutationOps(blocks []protocol.DocBlock, ops []protocol.DocMutationOp) []protocol.DocBlock {
+func applyDocMutationOpsImpl(blocks []protocol.DocBlock, ops []protocol.DocMutationOp) []protocol.DocBlock {
 	cur := deepCloneDocBlocks(blocks)
 	for _, op := range ops {
 		switch op.Op {
@@ -192,39 +192,10 @@ func ApplyDocMutationOps(blocks []protocol.DocBlock, ops []protocol.DocMutationO
 				continue
 			}
 			ins := op.InsertBlock
-			cleaned := FindAndRemoveBlock(cur, ins.Block.ID).Blocks
+			cleaned := findAndRemoveBlock(cur, ins.Block.ID).Blocks
 			if ins.ParentId != nil {
 				cur = ReplaceBlockByID(cleaned, *ins.ParentId, func(parent *protocol.DocBlock) protocol.DocBlock {
-					updated := deepCloneDocBlock(*parent)
-					var children []protocol.DocBlock
-					if updated.Children != nil {
-						children = append(children, *updated.Children...)
-					}
-					if ins.AfterBlockId != nil {
-						pos := -1
-						for i := range children {
-							if children[i].ID == *ins.AfterBlockId {
-								pos = i
-								break
-							}
-						}
-						if pos >= 0 {
-							rebuilt := make([]protocol.DocBlock, 0, len(children)+1)
-							rebuilt = append(rebuilt, children[:pos+1]...)
-							rebuilt = append(rebuilt, deepCloneDocBlock(ins.Block))
-							rebuilt = append(rebuilt, children[pos+1:]...)
-							children = rebuilt
-						} else {
-							children = append(children, deepCloneDocBlock(ins.Block))
-						}
-					} else {
-						rebuilt := make([]protocol.DocBlock, 0, len(children)+1)
-						rebuilt = append(rebuilt, deepCloneDocBlock(ins.Block))
-						rebuilt = append(rebuilt, children...)
-						children = rebuilt
-					}
-					updated.Children = &children
-					return updated
+					return insertChildIntoParent(parent, ins.Block, ins.AfterBlockId)
 				})
 			} else if ins.AfterBlockId != nil {
 				cur = InsertBlockAfter(cleaned, ins.AfterBlockId, ins.Block)
@@ -249,7 +220,7 @@ func ApplyDocMutationOps(blocks []protocol.DocBlock, ops []protocol.DocMutationO
 				continue
 			}
 			mv := op.MoveBlock
-			removed := FindAndRemoveBlock(cur, mv.BlockId)
+			removed := findAndRemoveBlock(cur, mv.BlockId)
 			if removed.Removed != nil {
 				cur = ApplyDocMutationOps(removed.Blocks, []protocol.DocMutationOp{{
 					Op: protocol.DocMutationOpInsertBlock,
@@ -294,7 +265,7 @@ func ApplyDocMutationOps(blocks []protocol.DocBlock, ops []protocol.DocMutationO
 
 // FilterSlashCommandIndices filters slash command candidate field slices using matcher(field, loweredQuery),
 // returning matching 0-based indices.
-func FilterSlashCommandIndices(candidates [][]string, query string, matcher func(field, query string) bool) []uint32 {
+func filterSlashCommandIndices(candidates [][]string, query string, matcher func(field, query string) bool) []uint32 {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
 		out := make([]uint32, len(candidates))
@@ -313,4 +284,37 @@ func FilterSlashCommandIndices(candidates [][]string, query string, matcher func
 		}
 	}
 	return out
+}
+
+func insertChildIntoParent(parent *protocol.DocBlock, blk protocol.DocBlock, afterID *string) protocol.DocBlock {
+	updated := deepCloneDocBlock(*parent)
+	var children []protocol.DocBlock
+	if updated.Children != nil {
+		children = append(children, *updated.Children...)
+	}
+	if afterID == nil {
+		rebuilt := make([]protocol.DocBlock, 0, len(children)+1)
+		rebuilt = append(rebuilt, deepCloneDocBlock(blk))
+		rebuilt = append(rebuilt, children...)
+		updated.Children = &rebuilt
+		return updated
+	}
+	pos := -1
+	for i := range children {
+		if children[i].ID == *afterID {
+			pos = i
+			break
+		}
+	}
+	if pos < 0 {
+		children = append(children, deepCloneDocBlock(blk))
+		updated.Children = &children
+		return updated
+	}
+	rebuilt := make([]protocol.DocBlock, 0, len(children)+1)
+	rebuilt = append(rebuilt, children[:pos+1]...)
+	rebuilt = append(rebuilt, deepCloneDocBlock(blk))
+	rebuilt = append(rebuilt, children[pos+1:]...)
+	updated.Children = &rebuilt
+	return updated
 }

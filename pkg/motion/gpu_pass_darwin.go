@@ -83,10 +83,10 @@ type motionGPUPass struct {
 // motionGPUHost manages live Metal targets and user-authored MSL fragment passes
 // for vv:motion, draw.shader, and grainGradient on macOS (CGO_ENABLED=0).
 type motionGPUHost struct {
-	mu      sync.Mutex
-	device  objc.ID
-	queue   objc.ID
-	nextID  int
+	mu              sync.Mutex
+	device          objc.ID
+	queue           objc.ID
+	nextID          int
 	targets         map[int]*motionGPUTarget
 	passes          map[int]*motionGPUPass
 	buffers         map[int]objc.ID
@@ -102,52 +102,52 @@ type motionGPUHost struct {
 	uploadPipes     map[uintptr]objc.ID
 	readbackPipe    objc.ID
 
-	selAlloc              objc.SEL
-	selInit               objc.SEL
-	selRelease            objc.SEL
-	selStringUTF8         objc.SEL
-	selUTF8String         objc.SEL
-	selLocalizedDesc      objc.SEL
-	selNewCmdQueue        objc.SEL
-	selNewLibWithSrc      objc.SEL
-	selNewFnWithName      objc.SEL
-	selNewRenderPipe      objc.SEL
-	selSetVertexFn        objc.SEL
-	selSetFragFn          objc.SEL
-	selColorAttachments   objc.SEL
-	selObjAtIdx           objc.SEL
-	selSetPixelFormat     objc.SEL
-	selSetBlendEnabled    objc.SEL
-	selSetRGBBlendOp      objc.SEL
-	selSetAlphaBlendOp    objc.SEL
-	selSetSrcRGBFactor    objc.SEL
-	selSetDstRGBFactor    objc.SEL
-	selSetSrcAlphaFactor  objc.SEL
-	selSetDstAlphaFactor  objc.SEL
-	selTex2DDesc          objc.SEL
-	selSetUsage           objc.SEL
-	selSetStorageMode     objc.SEL
-	selNewTexWithDesc     objc.SEL
-	selReplaceRegion      objc.SEL
-	selGetBytes           objc.SEL
-	selCmdBuffer          objc.SEL
-	selRenderPassDesc     objc.SEL
-	selSetTexture         objc.SEL
-	selSetLoadAction      objc.SEL
-	selSetStoreAction     objc.SEL
-	selSetClearColor      objc.SEL
-	selRenderCmdEncoder   objc.SEL
-	selSetRenderPipe      objc.SEL
-	selSetFragBytes       objc.SEL
-	selSetFragTexture     objc.SEL
-	selDrawPrimitives     objc.SEL
-	selEndEncoding        objc.SEL
-	selCommit             objc.SEL
-	selWaitCompleted      objc.SEL
-	clsNSString           objc.Class
-	clsTexDesc            objc.Class
-	clsRenderPassDesc     objc.Class
-	clsRenderPipeDesc     objc.Class
+	selAlloc             objc.SEL
+	selInit              objc.SEL
+	selRelease           objc.SEL
+	selStringUTF8        objc.SEL
+	selUTF8String        objc.SEL
+	selLocalizedDesc     objc.SEL
+	selNewCmdQueue       objc.SEL
+	selNewLibWithSrc     objc.SEL
+	selNewFnWithName     objc.SEL
+	selNewRenderPipe     objc.SEL
+	selSetVertexFn       objc.SEL
+	selSetFragFn         objc.SEL
+	selColorAttachments  objc.SEL
+	selObjAtIdx          objc.SEL
+	selSetPixelFormat    objc.SEL
+	selSetBlendEnabled   objc.SEL
+	selSetRGBBlendOp     objc.SEL
+	selSetAlphaBlendOp   objc.SEL
+	selSetSrcRGBFactor   objc.SEL
+	selSetDstRGBFactor   objc.SEL
+	selSetSrcAlphaFactor objc.SEL
+	selSetDstAlphaFactor objc.SEL
+	selTex2DDesc         objc.SEL
+	selSetUsage          objc.SEL
+	selSetStorageMode    objc.SEL
+	selNewTexWithDesc    objc.SEL
+	selReplaceRegion     objc.SEL
+	selGetBytes          objc.SEL
+	selCmdBuffer         objc.SEL
+	selRenderPassDesc    objc.SEL
+	selSetTexture        objc.SEL
+	selSetLoadAction     objc.SEL
+	selSetStoreAction    objc.SEL
+	selSetClearColor     objc.SEL
+	selRenderCmdEncoder  objc.SEL
+	selSetRenderPipe     objc.SEL
+	selSetFragBytes      objc.SEL
+	selSetFragTexture    objc.SEL
+	selDrawPrimitives    objc.SEL
+	selEndEncoding       objc.SEL
+	selCommit            objc.SEL
+	selWaitCompleted     objc.SEL
+	clsNSString          objc.Class
+	clsTexDesc           objc.Class
+	clsRenderPassDesc    objc.Class
+	clsRenderPipeDesc    objc.Class
 }
 
 var (

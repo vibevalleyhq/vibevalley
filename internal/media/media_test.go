@@ -45,29 +45,29 @@ func makeTestWAV(rate uint32, channels uint16, durationMs int) []byte {
 
 func TestValidPNGDimensionsCRCAndFraming(t *testing.T) {
 	data := makeTestPNG(t, 256, 256)
-	if !ValidPNG(data, 256, 256) {
+	if !validPNG(data, 256, 256) {
 		t.Fatalf("valid 256x256 PNG rejected")
 	}
-	if ValidPNG(data, 512, 256) {
+	if validPNG(data, 512, 256) {
 		t.Fatalf("wrong dimensions accepted")
 	}
-	if ValidPNG(data[:len(data)-1], 256, 256) {
+	if validPNG(data[:len(data)-1], 256, 256) {
 		t.Fatalf("truncated PNG accepted")
 	}
 	trailing := append(append([]byte{}, data...), []byte("trailing")...)
-	if ValidPNG(trailing, 256, 256) {
+	if validPNG(trailing, 256, 256) {
 		t.Fatalf("PNG with trailing bytes accepted")
 	}
 	corrupt := append([]byte{}, data...)
 	corrupt[len(corrupt)-10] ^= 0xff
-	if ValidPNG(corrupt, 256, 256) {
+	if validPNG(corrupt, 256, 256) {
 		t.Fatalf("corrupted CRC PNG accepted")
 	}
 }
 
 func TestAudioProbing(t *testing.T) {
 	wav := makeTestWAV(16000, 1, 500)
-	facts, err := ProbeAudioFacts(wav, "audio/wav")
+	facts, err := probeAudioFacts(wav, "audio/wav")
 	if err != nil {
 		t.Fatalf("ProbeAudioFacts WAV: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestAudioProbing(t *testing.T) {
 
 	badWav := append([]byte{}, wav...)
 	badWav[4] ^= 0x01
-	if _, err := ProbeAudioFacts(badWav, "audio/wav"); err == nil {
+	if _, err := probeAudioFacts(badWav, "audio/wav"); err == nil {
 		t.Fatalf("corrupt RIFF size WAV accepted")
 	}
 }
@@ -154,7 +154,7 @@ func TestVendorSSEMultibyteUTF8AndMultipartSanitization(t *testing.T) {
 		t.Fatal("missing CJK bytes")
 	}
 	chunks := [][]byte{full[:idx+1], full[idx+1:]}
-	moss := Moss{
+	moss := intMoss{
 		Fetch: FetchFunc(func(_ context.Context, _ HTTPRequest) (*HTTPResponse, error) {
 			return &HTTPResponse{
 				Status:  200,
@@ -163,12 +163,12 @@ func TestVendorSSEMultibyteUTF8AndMultipartSanitization(t *testing.T) {
 			}, nil
 		}),
 	}
-	body, verr := PrepareTranscription("moss-transcribe-diarize-pro", "file_1", nil, nil)
+	body, verr := prepareTranscription("moss-transcribe-diarize-pro", "file_1", nil, nil)
 	if verr != nil {
 		t.Fatalf("PrepareTranscription: %v", verr)
 	}
-	var got []TranscriptionVendorEvent
-	serr := moss.TranscriptionStream(context.Background(), "sk-test", body, NewStop(context.Background()), func(ev TranscriptionVendorEvent) error {
+	var got []transcriptionVendorEvent
+	serr := moss.TranscriptionStream(context.Background(), "sk-test", body, newStop(context.Background()), func(ev transcriptionVendorEvent) error {
 		got = append(got, ev)
 		return nil
 	})
@@ -179,7 +179,7 @@ func TestVendorSSEMultibyteUTF8AndMultipartSanitization(t *testing.T) {
 		t.Fatalf("unexpected events: %+v", got)
 	}
 
-	ct, reader := BuildMultipart([]MultipartPart{
+	ct, reader := buildMultipart([]multipartPart{
 		{Name: "pur\"pose\r\nx: 1", Body: strings.NewReader("audio")},
 		{Name: "file", Filename: "bad\"name\r\nEvil: 1.wav", Kind: "audio/wav\r\nX-Injected: yes", Body: strings.NewReader("RIFF")},
 	})
@@ -203,7 +203,7 @@ func TestUnderstandingApprovalExpiryWithManualClock(t *testing.T) {
 	host := NewFakeMediaHost(dir, clock, nil, nil)
 	host.BindScene(protocol.ProviderSceneUnderstanding, "moss", 1, "moss-vl-1.0", "test-key")
 
-	jobs, err := OpenWithHost(ctx, host)
+	jobs, err := openWithHost(ctx, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestUnderstandingApprovalExpiryWithManualClock(t *testing.T) {
 	if job.Phase != protocol.MediaUnderstandingPhaseAuthorized {
 		t.Fatalf("phase = %s, want authorized", job.Phase)
 	}
-	if job.Authorization == nil || job.Authorization.ExpiresAt != 1_700_000_000_000+UnderstandingApprovalMillis {
+	if job.Authorization == nil || job.Authorization.ExpiresAt != 1_700_000_000_000+understandingApprovalMillis {
 		t.Fatalf("unexpected authorization: %+v", job.Authorization)
 	}
 	inState, _ := host.GetInput(ctx, reserved.Id)
@@ -247,7 +247,7 @@ func TestUnderstandingApprovalExpiryWithManualClock(t *testing.T) {
 		t.Fatalf("input should be pinned while authorized")
 	}
 
-	clock.Advance(UnderstandingApprovalMillis - 1)
+	clock.Advance(understandingApprovalMillis - 1)
 	jobs.ExpireApprovals(ctx)
 	rec, _ := jobs.found(ctx, "approval-clock-test")
 	if rec.Phase != PhaseAuthorized {
@@ -310,7 +310,7 @@ func TestImageJobEndToEndRetryDownloadAndRestartRecovery(t *testing.T) {
 	host := NewFakeMediaHost(dir, clock, httpFetcher, dlFetcher)
 	host.BindScene(protocol.ProviderSceneImage, "moss", 1, "moss-image-base-1.0", "sk-key")
 
-	jobs, err := OpenWithHost(ctx, host)
+	jobs, err := openWithHost(ctx, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost: %v", err)
 	}
@@ -394,7 +394,7 @@ func TestSpeechClaimGoneCancelsAsynchronously(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	host := NewFakeMediaHost(dir, NewManualClock(1_700_000_000_000), nil, nil)
-	jobs, err := OpenWithHost(ctx, host)
+	jobs, err := openWithHost(ctx, host)
 	if err != nil {
 		t.Fatalf("OpenWithHost: %v", err)
 	}

@@ -9,25 +9,7 @@ import (
 	"sync"
 )
 
-// DrawStyle captures resolved visual styling for vector primitives in the dual rendering IR.
-type DrawStyle struct {
-	Fill          string
-	Stroke        string
-	StrokeWidth   float64
-	Opacity       float64
-	FillOpacity   float64
-	StrokeOpacity float64
-	DashArray     []float64
-	LineCap       string
-	LineJoin      string
-	FontSize      float64
-	FontWeight    string
-	FontStyle     string
-	FontFamily    string
-	TextAnchor    string
-}
-
-func DefaultDrawStyle() DrawStyle {
+func defaultDrawStyle() DrawStyle {
 	return DrawStyle{
 		Fill:          "#1f1f1f",
 		Stroke:        "none",
@@ -38,58 +20,6 @@ func DefaultDrawStyle() DrawStyle {
 		FontSize:      14.0,
 		TextAnchor:    "start",
 	}
-}
-
-type DrawOpKind uint8
-
-const (
-	OpRect DrawOpKind = iota
-	OpCircle
-	OpEllipse
-	OpLine
-	OpPolygon
-	OpPath
-	OpText
-	OpPushGroup
-	OpPopGroup
-)
-
-// DrawOp is a strongly typed 2D vector drawing instruction in the Scene IR.
-type DrawOp struct {
-	Kind      DrawOpKind
-	X, Y      float64
-	W, H      float64
-	RX, RY    float64
-	X2, Y2    float64
-	Points    [][2]float64
-	Closed    bool
-	PathData  string
-	Text      string
-	ClassName string
-	DataID    string
-	Style     DrawStyle
-}
-
-// RenderTarget is the dual rendering backend interface implemented by SceneRecorder, SVGTarget, and MyGoPainterTarget.
-type RenderTarget interface {
-	Begin(width, height float64, bg string)
-	DrawRect(x, y, w, h, rx, ry float64, style DrawStyle)
-	DrawCircle(cx, cy, r float64, style DrawStyle)
-	DrawEllipse(cx, cy, rx, ry float64, style DrawStyle)
-	DrawLine(x1, y1, x2, y2 float64, style DrawStyle)
-	DrawPolygon(points [][2]float64, closed bool, style DrawStyle)
-	DrawPath(d string, style DrawStyle)
-	DrawText(x, y float64, text string, style DrawStyle)
-	PushGroup(tx, ty float64, className, dataID string, style DrawStyle)
-	PopGroup()
-}
-
-// Scene is a retained sequence of 2D vector primitives that can replay into any RenderTarget (SVG or mygo/ui Painter).
-type Scene struct {
-	Width  float64
-	Height float64
-	Bg     string
-	Ops    []DrawOp
 }
 
 func (s *Scene) Replay(target RenderTarget) {
@@ -122,140 +52,140 @@ func (s *Scene) Replay(target RenderTarget) {
 }
 
 // SceneRecorder records RenderTarget calls into a reusable *Scene.
-type SceneRecorder struct {
+type sceneRecorder struct {
 	Scene Scene
 }
 
-func NewSceneRecorder() *SceneRecorder {
-	return &SceneRecorder{}
+func newSceneRecorder() *sceneRecorder {
+	return &sceneRecorder{}
 }
 
-func (r *SceneRecorder) Begin(width, height float64, bg string) {
+func (r *sceneRecorder) Begin(width, height float64, bg string) {
 	r.Scene = Scene{Width: width, Height: height, Bg: bg}
 }
 
-func (r *SceneRecorder) DrawRect(x, y, w, h, rx, ry float64, style DrawStyle) {
+func (r *sceneRecorder) DrawRect(x, y, w, h, rx, ry float64, style DrawStyle) {
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpRect, X: x, Y: y, W: w, H: h, RX: rx, RY: ry, Style: style})
 }
 
-func (r *SceneRecorder) DrawCircle(cx, cy, rVal float64, style DrawStyle) {
+func (r *sceneRecorder) DrawCircle(cx, cy, rVal float64, style DrawStyle) {
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpCircle, X: cx, Y: cy, RX: rVal, RY: rVal, Style: style})
 }
 
-func (r *SceneRecorder) DrawEllipse(cx, cy, rx, ry float64, style DrawStyle) {
+func (r *sceneRecorder) DrawEllipse(cx, cy, rx, ry float64, style DrawStyle) {
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpEllipse, X: cx, Y: cy, RX: rx, RY: ry, Style: style})
 }
 
-func (r *SceneRecorder) DrawLine(x1, y1, x2, y2 float64, style DrawStyle) {
+func (r *sceneRecorder) DrawLine(x1, y1, x2, y2 float64, style DrawStyle) {
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpLine, X: x1, Y: y1, X2: x2, Y2: y2, Style: style})
 }
 
-func (r *SceneRecorder) DrawPolygon(points [][2]float64, closed bool, style DrawStyle) {
+func (r *sceneRecorder) DrawPolygon(points [][2]float64, closed bool, style DrawStyle) {
 	cp := make([][2]float64, len(points))
 	copy(cp, points)
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpPolygon, Points: cp, Closed: closed, Style: style})
 }
 
-func (r *SceneRecorder) DrawPath(d string, style DrawStyle) {
+func (r *sceneRecorder) DrawPath(d string, style DrawStyle) {
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpPath, PathData: d, Style: style})
 }
 
-func (r *SceneRecorder) DrawText(x, y float64, text string, style DrawStyle) {
+func (r *sceneRecorder) DrawText(x, y float64, text string, style DrawStyle) {
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpText, X: x, Y: y, Text: text, Style: style})
 }
 
-func (r *SceneRecorder) PushGroup(tx, ty float64, className, dataID string, style DrawStyle) {
+func (r *sceneRecorder) PushGroup(tx, ty float64, className, dataID string, style DrawStyle) {
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpPushGroup, X: tx, Y: ty, ClassName: className, DataID: dataID, Style: style})
 }
 
-func (r *SceneRecorder) PopGroup() {
+func (r *sceneRecorder) PopGroup() {
 	r.Scene.Ops = append(r.Scene.Ops, DrawOp{Kind: OpPopGroup})
 }
 
 // SVGTarget renders a Scene directly into standalone SVG XML markup.
-type SVGTarget struct {
+type intSVGTarget struct {
 	width  float64
 	height float64
 	bg     string
 	buf    strings.Builder
 }
 
-func NewSVGTarget() *SVGTarget {
-	return &SVGTarget{}
+func newSVGTarget() *intSVGTarget {
+	return &intSVGTarget{}
 }
 
-func (t *SVGTarget) Begin(width, height float64, bg string) {
+func (t *intSVGTarget) Begin(width, height float64, bg string) {
 	t.width = width
 	t.height = height
 	t.bg = bg
 	t.buf.Reset()
 	if bg != "" && bg != "none" && bg != "transparent" {
-		t.buf.WriteString(fmt.Sprintf(`<rect x="0" y="0" width="%s" height="%s" fill="%s"/>`, Num(width), Num(height), Esc(bg)))
+		t.buf.WriteString(fmt.Sprintf(`<rect x="0" y="0" width="%s" height="%s" fill="%s"/>`, intNum(width), intNum(height), intEsc(bg)))
 	}
 }
 
 func svgStyleAttrs(s DrawStyle) string {
 	var b strings.Builder
 	if s.Fill != "" {
-		b.WriteString(fmt.Sprintf(` fill="%s"`, Esc(s.Fill)))
+		b.WriteString(fmt.Sprintf(` fill="%s"`, intEsc(s.Fill)))
 	}
 	if s.Stroke != "" && s.Stroke != "none" {
-		b.WriteString(fmt.Sprintf(` stroke="%s"`, Esc(s.Stroke)))
+		b.WriteString(fmt.Sprintf(` stroke="%s"`, intEsc(s.Stroke)))
 		if s.StrokeWidth > 0 && math.Abs(s.StrokeWidth-1.0) > 1e-6 {
-			b.WriteString(fmt.Sprintf(` stroke-width="%s"`, Num(s.StrokeWidth)))
+			b.WriteString(fmt.Sprintf(` stroke-width="%s"`, intNum(s.StrokeWidth)))
 		}
 	}
 	if len(s.DashArray) > 0 {
 		parts := make([]string, len(s.DashArray))
 		for i, v := range s.DashArray {
-			parts[i] = Num(v)
+			parts[i] = intNum(v)
 		}
 		b.WriteString(fmt.Sprintf(` stroke-dasharray="%s"`, strings.Join(parts, ",")))
 	}
 	if s.Opacity > 0 && s.Opacity < 1.0 {
-		b.WriteString(fmt.Sprintf(` opacity="%s"`, Num(s.Opacity)))
+		b.WriteString(fmt.Sprintf(` opacity="%s"`, intNum(s.Opacity)))
 	}
 	if s.FillOpacity > 0 && s.FillOpacity < 1.0 {
-		b.WriteString(fmt.Sprintf(` fill-opacity="%s"`, Num(s.FillOpacity)))
+		b.WriteString(fmt.Sprintf(` fill-opacity="%s"`, intNum(s.FillOpacity)))
 	}
 	if s.StrokeOpacity > 0 && s.StrokeOpacity < 1.0 {
-		b.WriteString(fmt.Sprintf(` stroke-opacity="%s"`, Num(s.StrokeOpacity)))
+		b.WriteString(fmt.Sprintf(` stroke-opacity="%s"`, intNum(s.StrokeOpacity)))
 	}
 	return b.String()
 }
 
-func (t *SVGTarget) DrawRect(x, y, w, h, rx, ry float64, style DrawStyle) {
+func (t *intSVGTarget) DrawRect(x, y, w, h, rx, ry float64, style DrawStyle) {
 	rxAttr := ""
 	if rx > 0 {
-		rxAttr = fmt.Sprintf(` rx="%s"`, Num(rx))
+		rxAttr = fmt.Sprintf(` rx="%s"`, intNum(rx))
 	}
 	if ry > 0 && math.Abs(ry-rx) > 1e-6 {
-		rxAttr += fmt.Sprintf(` ry="%s"`, Num(ry))
+		rxAttr += fmt.Sprintf(` ry="%s"`, intNum(ry))
 	}
-	t.buf.WriteString(fmt.Sprintf(`<rect %s%s%s/>`, RectBox(x, y, w, h), rxAttr, svgStyleAttrs(style)))
+	t.buf.WriteString(fmt.Sprintf(`<rect %s%s%s/>`, rectBox(x, y, w, h), rxAttr, svgStyleAttrs(style)))
 }
 
-func (t *SVGTarget) DrawCircle(cx, cy, r float64, style DrawStyle) {
-	t.buf.WriteString(fmt.Sprintf(`<circle %s%s/>`, CircleBox(cx, cy, r), svgStyleAttrs(style)))
+func (t *intSVGTarget) DrawCircle(cx, cy, r float64, style DrawStyle) {
+	t.buf.WriteString(fmt.Sprintf(`<circle %s%s/>`, circleBox(cx, cy, r), svgStyleAttrs(style)))
 }
 
-func (t *SVGTarget) DrawEllipse(cx, cy, rx, ry float64, style DrawStyle) {
-	t.buf.WriteString(fmt.Sprintf(`<ellipse cx="%s" cy="%s" rx="%s" ry="%s"%s/>`, Num(cx), Num(cy), Num(rx), Num(ry), svgStyleAttrs(style)))
+func (t *intSVGTarget) DrawEllipse(cx, cy, rx, ry float64, style DrawStyle) {
+	t.buf.WriteString(fmt.Sprintf(`<ellipse cx="%s" cy="%s" rx="%s" ry="%s"%s/>`, intNum(cx), intNum(cy), intNum(rx), intNum(ry), svgStyleAttrs(style)))
 }
 
-func (t *SVGTarget) DrawLine(x1, y1, x2, y2 float64, style DrawStyle) {
-	t.buf.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s"%s/>`, Num(x1), Num(y1), Num(x2), Num(y2), svgStyleAttrs(style)))
+func (t *intSVGTarget) DrawLine(x1, y1, x2, y2 float64, style DrawStyle) {
+	t.buf.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s"%s/>`, intNum(x1), intNum(y1), intNum(x2), intNum(y2), svgStyleAttrs(style)))
 }
 
-func (t *SVGTarget) DrawPolygon(points [][2]float64, closed bool, style DrawStyle) {
+func (t *intSVGTarget) DrawPolygon(points [][2]float64, closed bool, style DrawStyle) {
 	var pts strings.Builder
 	for i, p := range points {
 		if i > 0 {
 			pts.WriteByte(' ')
 		}
-		pts.WriteString(Num(p[0]))
+		pts.WriteString(intNum(p[0]))
 		pts.WriteByte(',')
-		pts.WriteString(Num(p[1]))
+		pts.WriteString(intNum(p[1]))
 	}
 	tag := "polyline"
 	if closed {
@@ -264,61 +194,61 @@ func (t *SVGTarget) DrawPolygon(points [][2]float64, closed bool, style DrawStyl
 	t.buf.WriteString(fmt.Sprintf(`<%s points="%s"%s/>`, tag, pts.String(), svgStyleAttrs(style)))
 }
 
-func (t *SVGTarget) DrawPath(d string, style DrawStyle) {
-	t.buf.WriteString(fmt.Sprintf(`<path d="%s"%s/>`, Esc(d), svgStyleAttrs(style)))
+func (t *intSVGTarget) DrawPath(d string, style DrawStyle) {
+	t.buf.WriteString(fmt.Sprintf(`<path d="%s"%s/>`, intEsc(d), svgStyleAttrs(style)))
 }
 
-func (t *SVGTarget) DrawText(x, y float64, text string, style DrawStyle) {
+func (t *intSVGTarget) DrawText(x, y float64, text string, style DrawStyle) {
 	anchor := style.TextAnchor
 	if anchor == "" {
 		anchor = "start"
 	}
 	extra := ""
 	if style.FontSize > 0 {
-		extra += fmt.Sprintf(` font-size="%s"`, Num(style.FontSize))
+		extra += fmt.Sprintf(` font-size="%s"`, intNum(style.FontSize))
 	}
 	if style.FontWeight != "" {
-		extra += fmt.Sprintf(` font-weight="%s"`, Esc(style.FontWeight))
+		extra += fmt.Sprintf(` font-weight="%s"`, intEsc(style.FontWeight))
 	}
 	t.buf.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="%s"%s%s>%s</text>`,
-		Num(x), Num(y), Esc(anchor), extra, svgStyleAttrs(style), Esc(text)))
+		intNum(x), intNum(y), intEsc(anchor), extra, svgStyleAttrs(style), intEsc(text)))
 }
 
-func (t *SVGTarget) PushGroup(tx, ty float64, className, dataID string, style DrawStyle) {
+func (t *intSVGTarget) PushGroup(tx, ty float64, className, dataID string, style DrawStyle) {
 	var attrs strings.Builder
 	if className != "" {
-		attrs.WriteString(fmt.Sprintf(` class="%s"`, Esc(className)))
+		attrs.WriteString(fmt.Sprintf(` class="%s"`, intEsc(className)))
 	}
 	if dataID != "" {
-		attrs.WriteString(fmt.Sprintf(` data-id="%s"`, Esc(dataID)))
+		attrs.WriteString(fmt.Sprintf(` data-id="%s"`, intEsc(dataID)))
 	}
 	if tx != 0 || ty != 0 {
-		attrs.WriteString(" " + TranslateAttr(tx, ty))
+		attrs.WriteString(" " + translateAttr(tx, ty))
 	}
 	attrs.WriteString(svgStyleAttrs(style))
 	t.buf.WriteString(fmt.Sprintf("<g%s>", attrs.String()))
 }
 
-func (t *SVGTarget) PopGroup() {
+func (t *intSVGTarget) PopGroup() {
 	t.buf.WriteString("</g>")
 }
 
-func (t *SVGTarget) SVG() string {
+func (t *intSVGTarget) SVG() string {
 	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %s %s" width="%s" height="%s">%s</svg>`,
-		Num(t.width), Num(t.height), Num(t.width), Num(t.height), t.buf.String())
+		intNum(t.width), intNum(t.height), intNum(t.width), intNum(t.height), t.buf.String())
 }
 
 // ParseSceneFromSVG converts any Pele-rendered SVG document into a typed Scene IR
 // so all 33 Mermaid diagrams can paint directly onto mygo/ui Painter or inspect geometry.
-func ParseSceneFromSVG(svg string, width, height float64, theme *SvgTheme) *Scene {
+func parseSceneFromSVG(svg string, width, height float64, theme *SvgTheme) *Scene {
 	if theme == nil {
-		theme = NewSvgTheme(ThemeModeLight(), "", "")
+		theme = newSvgTheme(ThemeModeLight(), "", "")
 	}
 	pal := theme.Palette()
-	rec := NewSceneRecorder()
+	rec := newSceneRecorder()
 	rec.Begin(width, height, pal.Bg)
 
-	base := DefaultDrawStyle()
+	base := defaultDrawStyle()
 	base.Fill = pal.Fg
 	base.Stroke = "none"
 	base.FontSize = 14.0
@@ -386,37 +316,37 @@ func ParseSceneFromSVG(svg string, width, height float64, theme *SvgTheme) *Scen
 			s.TextAnchor = v
 		}
 		if styleStr := xmlAttrValue(tag, "style"); styleStr != "" {
-			if v, ok := ExtractCSSProp(styleStr, "fill"); ok {
+			if v, ok := extractCSSProp(styleStr, "fill"); ok {
 				s.Fill = resolvePaint(v)
 			}
-			if v, ok := ExtractCSSProp(styleStr, "stroke"); ok {
+			if v, ok := extractCSSProp(styleStr, "stroke"); ok {
 				s.Stroke = resolvePaint(v)
 			}
-			if v, ok := ExtractCSSProp(styleStr, "stroke-width"); ok {
+			if v, ok := extractCSSProp(styleStr, "stroke-width"); ok {
 				v = strings.TrimSuffix(strings.TrimSpace(v), "px")
 				if f, err := strconv.ParseFloat(v, 64); err == nil {
 					s.StrokeWidth = f
 				}
 			}
-			if v, ok := ExtractCSSProp(styleStr, "opacity"); ok {
+			if v, ok := extractCSSProp(styleStr, "opacity"); ok {
 				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
 					s.Opacity *= f
 				}
 			}
-			if v, ok := ExtractCSSProp(styleStr, "fill-opacity"); ok {
+			if v, ok := extractCSSProp(styleStr, "fill-opacity"); ok {
 				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
 					s.FillOpacity *= f
 				}
 			}
-			if v, ok := ExtractCSSProp(styleStr, "stroke-opacity"); ok {
+			if v, ok := extractCSSProp(styleStr, "stroke-opacity"); ok {
 				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
 					s.StrokeOpacity *= f
 				}
 			}
-			if v, ok := ExtractCSSProp(styleStr, "stroke-dasharray"); ok && strings.TrimSpace(v) != "none" {
+			if v, ok := extractCSSProp(styleStr, "stroke-dasharray"); ok && strings.TrimSpace(v) != "none" {
 				s.DashArray = parseNumberList(v)
 			}
-			if v, ok := ExtractCSSProp(styleStr, "font-size"); ok {
+			if v, ok := extractCSSProp(styleStr, "font-size"); ok {
 				v = strings.TrimSuffix(strings.TrimSpace(v), "px")
 				if f, err := strconv.ParseFloat(v, 64); err == nil {
 					s.FontSize = f
@@ -550,7 +480,7 @@ func ParseSceneFromSVG(svg string, width, height float64, theme *SvgTheme) *Scen
 	return &rec.Scene
 }
 
-func parseTspansIntoScene(rec *SceneRecorder, inner string, baseX, baseY float64, baseStyle DrawStyle, applyStyle func(DrawStyle, string) DrawStyle) {
+func parseTspansIntoScene(rec *sceneRecorder, inner string, baseX, baseY float64, baseStyle DrawStyle, applyStyle func(DrawStyle, string) DrawStyle) {
 	pos := 0
 	curX, curY := baseX, baseY
 	for pos < len(inner) {
@@ -651,7 +581,7 @@ func (r *RenderResult) Scene() *Scene {
 	}
 	peleSceneMu.RUnlock()
 
-	sc := ParseSceneFromSVG(r.SVG, r.Width, r.Height, r.Theme)
+	sc := parseSceneFromSVG(r.SVG, r.Width, r.Height, r.Theme)
 	peleSceneMu.Lock()
 	if len(peleSceneCache) >= 128 {
 		clear(peleSceneCache)

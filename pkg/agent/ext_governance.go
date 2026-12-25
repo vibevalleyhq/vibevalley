@@ -11,42 +11,42 @@ import (
 
 const (
 	// Scope is the durable document scope holding GovernanceDoc records.
-	Scope = ConversationScope
+	intScope = conversationScope
 )
 
 // Policy controls how a tool category or named tool is governed.
-type Policy string
+type intPolicy string
 
 const (
-	PolicyAlwaysAllow Policy = "always_allow"
-	PolicyAlwaysAsk   Policy = "always_ask"
-	PolicyAuto        Policy = "auto"
+	policyAlwaysAllow intPolicy = "always_allow"
+	policyAlwaysAsk   intPolicy = "always_ask"
+	policyAuto        intPolicy = "auto"
 )
 
-func (p Policy) String() string {
+func (p intPolicy) String() string {
 	return string(p)
 }
 
 // Permissions configures default and per-tool governance policies.
-type Permissions struct {
-	BuiltinDefault Policy
-	MCPDefault     Policy
-	Overrides      map[string]Policy
+type intPermissions struct {
+	BuiltinDefault intPolicy
+	MCPDefault     intPolicy
+	Overrides      map[string]intPolicy
 }
 
 // DefaultPermissions returns builtin=always_allow, mcp=always_ask, with empty overrides.
-func DefaultPermissions() Permissions {
-	return Permissions{
-		BuiltinDefault: PolicyAlwaysAllow,
-		MCPDefault:     PolicyAlwaysAsk,
-		Overrides:      make(map[string]Policy),
+func defaultPermissions() intPermissions {
+	return intPermissions{
+		BuiltinDefault: policyAlwaysAllow,
+		MCPDefault:     policyAlwaysAsk,
+		Overrides:      make(map[string]intPolicy),
 	}
 }
 
-func (p Permissions) clone() Permissions {
-	overrides := make(map[string]Policy, len(p.Overrides))
+func (p intPermissions) clone() intPermissions {
+	overrides := make(map[string]intPolicy, len(p.Overrides))
 	maps.Copy(overrides, p.Overrides)
-	return Permissions{
+	return intPermissions{
 		BuiltinDefault: p.BuiltinDefault,
 		MCPDefault:     p.MCPDefault,
 		Overrides:      overrides,
@@ -54,29 +54,29 @@ func (p Permissions) clone() Permissions {
 }
 
 // Verdict is the outcome produced by governance policy/classifier evaluation.
-type Verdict string
+type intVerdict string
 
 const (
-	VerdictAllow Verdict = "allow"
-	VerdictAsk   Verdict = "ask"
-	VerdictDeny  Verdict = "deny"
+	verdictAllow intVerdict = "allow"
+	verdictAsk   intVerdict = "ask"
+	verdictDeny  intVerdict = "deny"
 )
 
-func (v Verdict) String() string {
+func (v intVerdict) String() string {
 	return string(v)
 }
 
 // Evaluation captures the full governance decision for a tool invocation.
-type Evaluation struct {
-	ToolName          string  `json:"toolName"`
-	Policy            Policy  `json:"policy"`
-	Verdict           Verdict `json:"verdict"`
-	Reason            string  `json:"reason"`
-	ClientOverridable bool    `json:"clientOverridable"`
+type evaluation struct {
+	ToolName          string     `json:"toolName"`
+	Policy            intPolicy  `json:"policy"`
+	Verdict           intVerdict `json:"verdict"`
+	Reason            string     `json:"reason"`
+	ClientOverridable bool       `json:"clientOverridable"`
 }
 
 // Classification provides context to a Classifier evaluating a PolicyAuto tool call.
-type Classification struct {
+type classification struct {
 	ToolName    string
 	Args        json.RawMessage
 	Intents     []string
@@ -84,13 +84,13 @@ type Classification struct {
 }
 
 // Classifier evaluates PolicyAuto tool calls into an Allow/Ask/Deny Verdict.
-type Classifier interface {
-	Evaluate(input *Classification) (Verdict, string, error)
+type intClassifier interface {
+	Evaluate(input *classification) (intVerdict, string, error)
 }
 
 // DefaultClassifier allows read-only builtins and benign web fetches, denies
 // high-risk patterns absent from trusted user intent, and asks otherwise.
-type DefaultClassifier struct{}
+type defaultClassifier struct{}
 
 var highRiskPatterns = []string{
 	"delete production db",
@@ -107,38 +107,38 @@ var highRiskPatterns = []string{
 	"shutdown",
 }
 
-func (DefaultClassifier) Evaluate(input *Classification) (Verdict, string, error) {
+func (defaultClassifier) Evaluate(input *classification) (intVerdict, string, error) {
 	switch input.ToolName {
 	case "read", "grep", "find", "ls", "load_skill", "oar_list", "todo_list", "todo_write",
 		"read_file", "list_dir", "search", "glob", "vv_list_tools", "web_search", "deep_search":
-		return VerdictAllow, "readonly_builtin", nil
+		return verdictAllow, "readonly_builtin", nil
 	}
 	args := strings.ToLower(string(input.Args))
 	trusted := strings.ToLower(strings.Join(input.Intents, "\n"))
 	for _, pattern := range highRiskPatterns {
 		if strings.Contains(args, pattern) && !strings.Contains(trusted, pattern) {
-			return VerdictDeny, fmt.Sprintf("high_risk pattern %q not present in trusted user intent", strings.TrimSpace(pattern)), nil
+			return verdictDeny, fmt.Sprintf("high_risk pattern %q not present in trusted user intent", strings.TrimSpace(pattern)), nil
 		}
 	}
 	if input.ToolName == "web_fetch" && !strings.Contains(args, "metadata") && !strings.Contains(args, "169.254.169.254") {
-		return VerdictAllow, "benign_web_fetch", nil
+		return verdictAllow, "benign_web_fetch", nil
 	}
 	if input.ToolName == "vv_call_tool" {
 		return classifyGatewayToolCall(input.Args)
 	}
 	if input.ToolName == "bash" && isReadOnlyBashArgs(input.Args) {
-		return VerdictAllow, "readonly_shell", nil
+		return verdictAllow, "readonly_shell", nil
 	}
-	return VerdictAsk, "requires_user_confirmation", nil
+	return verdictAsk, "requires_user_confirmation", nil
 }
 
-func classifyGatewayToolCall(raw json.RawMessage) (Verdict, string, error) {
+func classifyGatewayToolCall(raw json.RawMessage) (intVerdict, string, error) {
 	var call struct {
 		Namespace string `json:"namespace"`
 		Tool      string `json:"tool"`
 	}
 	if err := json.Unmarshal(raw, &call); err != nil {
-		return VerdictAsk, "invalid_gateway_tool_args", nil
+		return verdictAsk, "invalid_gateway_tool_args", nil
 	}
 	ns := strings.ToLower(strings.TrimSpace(call.Namespace))
 	tool := strings.ToLower(strings.TrimSpace(call.Tool))
@@ -146,23 +146,23 @@ func classifyGatewayToolCall(raw json.RawMessage) (Verdict, string, error) {
 		ns, tool = tool[:idx], tool[idx+1:]
 	}
 	if tool == "" {
-		return VerdictAsk, "missing_gateway_tool_name", nil
+		return verdictAsk, "missing_gateway_tool_name", nil
 	}
 	for _, suffix := range []string{"_delete", "_remove", "_destroy", "_drop"} {
 		if strings.HasSuffix(tool, suffix) {
-			return VerdictAsk, "destructive_gateway_tool", nil
+			return verdictAsk, "destructive_gateway_tool", nil
 		}
 	}
 	if ns == "computer" || strings.HasPrefix(tool, "computer_") {
 		switch tool {
 		case "computer_permissions", "computer_displays", "computer_windows",
 			"computer_ax_snapshot", "computer_screenshot", "computer_kill_switch":
-			return VerdictAllow, "readonly_computer_tool", nil
+			return verdictAllow, "readonly_computer_tool", nil
 		default:
-			return VerdictAsk, "computer_control_requires_confirmation", nil
+			return verdictAsk, "computer_control_requires_confirmation", nil
 		}
 	}
-	return VerdictAllow, "safe_gateway_tool", nil
+	return verdictAllow, "safe_gateway_tool", nil
 }
 
 func isReadOnlyBashArgs(raw json.RawMessage) bool {
@@ -272,7 +272,7 @@ func trustedText(e durable.Entry) (string, bool) {
 }
 
 // Evaluate applies permissions and classifier to a tool call against the conversation transcript.
-func Evaluate(permissions Permissions, classifier Classifier, entries []durable.Entry, name string, args json.RawMessage, isMCP bool) Evaluation {
+func evaluate(permissions intPermissions, classifier intClassifier, entries []durable.Entry, name string, args json.RawMessage, isMCP bool) evaluation {
 	policy, hasOverride := permissions.Overrides[name]
 	if !hasOverride {
 		if isMCP || strings.HasPrefix(name, "mcp:") || strings.HasPrefix(name, "mcp_") {
@@ -282,16 +282,16 @@ func Evaluate(permissions Permissions, classifier Classifier, entries []durable.
 		}
 	}
 
-	var verdict Verdict
+	var verdict intVerdict
 	var reason string
 	switch policy {
-	case PolicyAlwaysAllow:
-		verdict = VerdictAllow
+	case policyAlwaysAllow:
+		verdict = verdictAllow
 		reason = "policy_always_allow"
-	case PolicyAlwaysAsk:
-		verdict = VerdictAsk
+	case policyAlwaysAsk:
+		verdict = verdictAsk
 		reason = "policy_always_ask"
-	case PolicyAuto:
+	case policyAuto:
 		var intents []string
 		for _, e := range entries {
 			if txt, ok := trustedText(e); ok {
@@ -317,32 +317,32 @@ func Evaluate(permissions Permissions, classifier Classifier, entries []durable.
 			}
 		}
 		if classifier == nil {
-			classifier = DefaultClassifier{}
+			classifier = defaultClassifier{}
 		}
-		v, r, err := classifier.Evaluate(&Classification{
+		v, r, err := classifier.Evaluate(&classification{
 			ToolName:    name,
 			Args:        args,
 			Intents:     intents,
 			RecentCalls: recentCalls,
 		})
 		if err != nil {
-			verdict = VerdictAsk
+			verdict = verdictAsk
 			reason = "classifier_error_fallback_ask"
 		} else {
 			verdict = v
 			reason = r
 		}
 	default:
-		verdict = VerdictAsk
+		verdict = verdictAsk
 		reason = "requires_user_confirmation"
 	}
 
-	return Evaluation{
+	return evaluation{
 		ToolName:          name,
 		Policy:            policy,
 		Verdict:           verdict,
 		Reason:            reason,
-		ClientOverridable: verdict != VerdictDeny,
+		ClientOverridable: verdict != verdictDeny,
 	}
 }
 
@@ -352,17 +352,17 @@ type permissionParkAlertPayload struct {
 	ConversationID string          `json:"conversationId"`
 	Title          string          `json:"title"`
 	Message        string          `json:"message"`
-	Payload        PendingApproval `json:"payload"`
+	Payload        pendingApproval `json:"payload"`
 	CreatedAtMS    int64           `json:"createdAtMs"`
 }
 
 // RecordEvaluation persists hard denials and pending approvals in GovernanceDoc and emits
 // a permission_park alert when human approval is required.
-func RecordEvaluation(tx *durable.Tx, conv, taskID, callID string, args json.RawMessage, eval Evaluation) error {
-	if eval.ClientOverridable && eval.Verdict != VerdictAsk {
+func recordEvaluation(tx *durable.Tx, conv, taskID, callID string, args json.RawMessage, eval evaluation) error {
+	if eval.ClientOverridable && eval.Verdict != verdictAsk {
 		return nil
 	}
-	evalDoc := PermissionEvaluation{
+	evalDoc := permissionEvaluation{
 		ToolName:          eval.ToolName,
 		Policy:            eval.Policy.String(),
 		Verdict:           eval.Verdict.String(),
@@ -370,24 +370,24 @@ func RecordEvaluation(tx *durable.Tx, conv, taskID, callID string, args json.Raw
 		ClientOverridable: eval.ClientOverridable,
 	}
 	nowMS := tx.NowMS
-	var pendingAlert *PendingApproval
+	var pendingAlert *pendingApproval
 
-	if _, err := UpdateDoc(tx, GovernanceDoc, Scope, conv, func(gov *GovernanceState) error {
+	if _, err := updateDoc(tx, governanceDoc, intScope, conv, func(gov *governanceState) error {
 		if !eval.ClientOverridable {
 			if gov.HardDeniedCalls == nil {
 				gov.HardDeniedCalls = make(map[string]bool)
 			}
 			gov.HardDeniedCalls[callID] = true
 		}
-		if eval.Verdict == VerdictAsk {
+		if eval.Verdict == verdictAsk {
 			if gov.PendingPermissions == nil {
-				gov.PendingPermissions = make(map[string]PendingApproval)
+				gov.PendingPermissions = make(map[string]pendingApproval)
 			}
 			argsCopy := append(json.RawMessage(nil), args...)
 			if len(argsCopy) == 0 {
 				argsCopy = json.RawMessage("null")
 			}
-			pending := PendingApproval{
+			pending := pendingApproval{
 				TaskID:        taskID,
 				ToolCallID:    callID,
 				ToolName:      eval.ToolName,
@@ -425,7 +425,7 @@ func RecordEvaluation(tx *durable.Tx, conv, taskID, callID string, args json.Raw
 }
 
 // Decision is a user's approval or rejection for a parked permission request.
-type Decision struct {
+type intDecision struct {
 	ToolCallID string `json:"toolCallId"`
 	Approved   bool   `json:"approved"`
 	Reason     string `json:"reason"`
@@ -433,9 +433,9 @@ type Decision struct {
 
 // Resolve idempotently records a permission Decision, signals the parked task,
 // and removes the pending approval from GovernanceDoc.
-func Resolve(ctx context.Context, store *durable.Store, _ *durable.Scheduler, conv, taskID string, decision Decision) error {
+func resolve(ctx context.Context, store *durable.Store, _ *durable.Scheduler, conv, taskID string, decision intDecision) error {
 	return store.Write(ctx, func(tx *durable.Tx) error {
-		gov, err := ReadDoc(tx.Read, GovernanceDoc, Scope, conv)
+		gov, err := readDoc(tx.Read, governanceDoc, intScope, conv)
 		if err != nil {
 			return err
 		}
@@ -458,8 +458,8 @@ func Resolve(ctx context.Context, store *durable.Store, _ *durable.Scheduler, co
 			return err
 		}
 		for _, sig := range existingSignals {
-			if sig.SignalName == PermissionSignal && sig.SignalKey == key {
-				var prior Decision
+			if sig.SignalName == permissionSignal && sig.SignalKey == key {
+				var prior intDecision
 				if err := json.Unmarshal(sig.Payload, &prior); err == nil && prior == decision {
 					return nil
 				}
@@ -478,33 +478,33 @@ func Resolve(ctx context.Context, store *durable.Store, _ *durable.Scheduler, co
 			return durable.NewError(durable.ErrInvalid, "permission decision belongs to another call")
 		}
 
-		if _, _, err := tx.SendSignal(taskID, PermissionSignal, key, signalBytes); err != nil {
+		if _, _, err := tx.SendSignal(taskID, permissionSignal, key, signalBytes); err != nil {
 			return err
 		}
 		delete(gov.PendingPermissions, taskID)
-		_, err = WriteDoc(tx, GovernanceDoc, Scope, conv, &gov)
+		_, err = writeDoc(tx, governanceDoc, intScope, conv, &gov)
 		return err
 	})
 }
 
 // PermissionsForMode adapts base Permissions to a session permission mode ("bypass", "accept_edits", "ask", "plan").
-func PermissionsForMode(mode string, base Permissions) Permissions {
+func permissionsForMode(mode string, base intPermissions) intPermissions {
 	switch mode {
 	case "bypass":
 		cp := base.clone()
-		cp.BuiltinDefault = PolicyAlwaysAllow
-		cp.MCPDefault = PolicyAlwaysAllow
+		cp.BuiltinDefault = policyAlwaysAllow
+		cp.MCPDefault = policyAlwaysAllow
 		return cp
 	case "accept_edits":
 		cp := base.clone()
 		for _, tool := range []string{"read", "write", "edit", "grep", "find", "ls", "load_skill", "todo_list"} {
-			cp.Overrides[tool] = PolicyAlwaysAllow
+			cp.Overrides[tool] = policyAlwaysAllow
 		}
-		cp.BuiltinDefault = PolicyAuto
+		cp.BuiltinDefault = policyAuto
 		return cp
 	case "ask", "plan":
 		cp := base.clone()
-		cp.BuiltinDefault = PolicyAuto
+		cp.BuiltinDefault = policyAuto
 		return cp
 	default:
 		return base.clone()
@@ -520,7 +520,7 @@ func sessionPermissionMode(r *durable.Read, conv string) (string, error) {
 		}
 		seen[cur] = struct{}{}
 
-		oarDoc, err := ReadDocOpt(r, OarSessionDoc, Scope, cur)
+		oarDoc, err := readDocOpt(r, oarSessionDoc, intScope, cur)
 		if err != nil {
 			return "", err
 		}
@@ -542,65 +542,65 @@ func sessionPermissionMode(r *durable.Read, conv string) (string, error) {
 }
 
 // GovernanceExtension enforces tool permissions and interactive approval parking before tool execution.
-type GovernanceExtension struct {
+type governanceExtension struct {
 	BaseExtension
-	Permissions Permissions
-	Classifier  Classifier
+	Permissions intPermissions
+	Classifier  intClassifier
 }
 
 // NewGovernanceExtension creates a GovernanceExtension with DefaultClassifier.
-func NewGovernanceExtension(permissions Permissions) *GovernanceExtension {
-	return &GovernanceExtension{
+func newGovernanceExtension(permissions intPermissions) *governanceExtension {
+	return &governanceExtension{
 		Permissions: permissions.clone(),
-		Classifier:  DefaultClassifier{},
+		Classifier:  defaultClassifier{},
 	}
 }
 
 // DefaultGovernanceExtension returns a GovernanceExtension with DefaultPermissions and DefaultClassifier.
-func DefaultGovernanceExtension() *GovernanceExtension {
-	return NewGovernanceExtension(DefaultPermissions())
+func defaultGovernanceExtension() *governanceExtension {
+	return newGovernanceExtension(defaultPermissions())
 }
 
-func (g *GovernanceExtension) effectivePermissions(ctx context.Context, store *durable.Store, conv string) (Permissions, error) {
+func (g *governanceExtension) effectivePermissions(ctx context.Context, store *durable.Store, conv string) (intPermissions, error) {
 	var mode string
 	if err := store.Read(ctx, func(r *durable.Read) error {
 		var err error
 		mode, err = sessionPermissionMode(r, conv)
 		return err
 	}); err != nil {
-		return Permissions{}, err
+		return intPermissions{}, err
 	}
 	if mode != "" {
-		return PermissionsForMode(mode, g.Permissions), nil
+		return permissionsForMode(mode, g.Permissions), nil
 	}
 	return g.Permissions.clone(), nil
 }
 
-func (*GovernanceExtension) Name() string {
+func (*governanceExtension) Name() string {
 	return "governance"
 }
 
-func (g *GovernanceExtension) OnBeforeTool(ctx context.Context, tctx *ToolCallHookCtx) (HookOutcome, error) {
+func (g *governanceExtension) OnBeforeTool(ctx context.Context, tctx *ToolCallHookCtx) (HookOutcome, error) {
 	perms, err := g.effectivePermissions(ctx, tctx.Hook.Store, tctx.Hook.ConversationID)
 	if err != nil {
 		return HookOutcome{}, err
 	}
-	eval := Evaluate(perms, g.Classifier, tctx.Entries, tctx.ToolName, tctx.Args, tctx.IsMCP)
-	if !eval.ClientOverridable || eval.Verdict == VerdictAsk {
+	eval := evaluate(perms, g.Classifier, tctx.Entries, tctx.ToolName, tctx.Args, tctx.IsMCP)
+	if !eval.ClientOverridable || eval.Verdict == verdictAsk {
 		if err := tctx.Hook.Store.Write(ctx, func(tx *durable.Tx) error {
-			return RecordEvaluation(tx, tctx.Hook.ConversationID, tctx.Hook.TaskID, tctx.ToolCallID, tctx.Args, eval)
+			return recordEvaluation(tx, tctx.Hook.ConversationID, tctx.Hook.TaskID, tctx.ToolCallID, tctx.Args, eval)
 		}); err != nil {
 			return HookOutcome{}, err
 		}
 	}
 
 	switch eval.Verdict {
-	case VerdictAllow:
+	case verdictAllow:
 		return OutcomeContinue(), nil
-	case VerdictDeny:
+	case verdictDeny:
 		return OutcomeDeny(eval.Reason, eval.ClientOverridable), nil
-	case VerdictAsk:
-		tctx.Hook.Emit(AgentEvent{
+	case verdictAsk:
+		tctx.Hook.Emit(Event{
 			Kind:       EventPermissionRequested,
 			TaskID:     tctx.Hook.TaskID,
 			ToolCallID: tctx.ToolCallID,
@@ -608,7 +608,7 @@ func (g *GovernanceExtension) OnBeforeTool(ctx context.Context, tctx *ToolCallHo
 			Arguments:  string(tctx.Args),
 			Reason:     eval.Reason,
 		})
-		return OutcomePark(PermissionSignal, nil), nil
+		return OutcomePark(permissionSignal, nil), nil
 	default:
 		return OutcomeContinue(), nil
 	}

@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/gui/design"
@@ -198,14 +197,6 @@ func FormatByteSize(n int) string {
 	return design.FormatHumanBytes(int64(n))
 }
 
-// FormatEventClock formats a Unix-millisecond timestamp into `15:04`.
-func FormatEventClock(ms int64) string {
-	if ms <= 0 {
-		return ""
-	}
-	return time.UnixMilli(ms).Format("15:04")
-}
-
 // StripANSI removes terminal ANSI color/cursor escape sequences.
 func StripANSI(s string) string {
 	if !strings.Contains(s, "\x1b") {
@@ -332,8 +323,8 @@ func wrapUnbrokenTokens(line string, limit int) string {
 
 func scanProtectedInlineSpan(line string, start int) (int, bool) {
 	if line[start] == '`' {
-		if closeRel := strings.IndexByte(line[start+1:], '`'); closeRel >= 0 {
-			return start + 1 + closeRel + 1, true
+		if rel := strings.IndexByte(line[start+1:], '`'); rel >= 0 {
+			return start + rel + 2, true
 		}
 	}
 	linkStart := start
@@ -341,44 +332,39 @@ func scanProtectedInlineSpan(line string, start int) (int, bool) {
 		linkStart = start + 1
 	}
 	if line[linkStart] == '[' {
-		if closeBracket := strings.IndexByte(line[linkStart+1:], ']'); closeBracket >= 0 {
-			parenStart := linkStart + 1 + closeBracket + 1
-			if parenStart < len(line) && line[parenStart] == '(' {
-				depth := 1
-				for j := parenStart + 1; j < len(line); j++ {
-					switch line[j] {
-					case '(':
-						depth++
-					case ')':
-						depth--
-						if depth == 0 {
-							return j + 1, true
-						}
-					}
-				}
-			}
+		if end, ok := scanMarkdownLinkEnd(line, linkStart); ok {
+			return end, true
 		}
 	}
-	// Protect bare URLs (scheme://...) and local paths (/..., ./..., ../...) up to next space or CJK rune.
-	if strings.HasPrefix(line[start:], "http://") ||
-		strings.HasPrefix(line[start:], "https://") ||
-		strings.HasPrefix(line[start:], "file://") ||
-		strings.HasPrefix(line[start:], "./") ||
-		strings.HasPrefix(line[start:], "../") ||
-		(line[start] == '/' && start+1 < len(line) && line[start+1] != ' ') {
-		j := start
-		for j < len(line) {
-			if line[j] == ' ' || line[j] == '\t' {
-				break
-			}
-			r, sz := utf8.DecodeRuneInString(line[j:])
-			if r >= 0x2E80 {
-				break
-			}
-			j += sz
+	rest := line[start:]
+	if !strings.HasPrefix(rest, "http://") && !strings.HasPrefix(rest, "https://") &&
+		!strings.HasPrefix(rest, "file://") && !strings.HasPrefix(rest, "./") &&
+		!strings.HasPrefix(rest, "../") && !(line[start] == '/' && start+1 < len(line) && line[start+1] != ' ') {
+		return 0, false
+	}
+	j := start
+	for j < len(line) && line[j] != ' ' && line[j] != '\t' {
+		r, sz := utf8.DecodeRuneInString(line[j:])
+		if r >= 0x2E80 {
+			break
 		}
-		if j > start {
-			return j, true
+		j += sz
+	}
+	return j, j > start
+}
+
+func scanMarkdownLinkEnd(line string, linkStart int) (int, bool) {
+	cb := strings.IndexByte(line[linkStart+1:], ']')
+	if cb < 0 || linkStart+cb+2 >= len(line) || line[linkStart+cb+2] != '(' {
+		return 0, false
+	}
+	for j, depth := linkStart+cb+3, 1; j < len(line); j++ {
+		if line[j] == '(' {
+			depth++
+		} else if line[j] == ')' {
+			if depth--; depth == 0 {
+				return j + 1, true
+			}
 		}
 	}
 	return 0, false

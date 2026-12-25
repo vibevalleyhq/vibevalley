@@ -59,7 +59,7 @@ func BenchmarkBuildComposerSnapshot3000Files(b *testing.B) {
 			Status: protocol.IssueStatusInProgress,
 		}
 	}
-	opts := ChatComposerOptions{
+	opts := chatComposerOptions{
 		SessionID:     "sess-bench-1",
 		Repo:          repo,
 		ActiveRuntime: "claude",

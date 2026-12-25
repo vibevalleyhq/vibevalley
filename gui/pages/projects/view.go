@@ -253,7 +253,7 @@ func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 				}
 				// Optional collapsible multi-agent SwarmPanel
 				if snap.SwarmOpen && snap.Swarm != nil {
-					SwarmPanel(p, s, pg, snap.ActiveSessionID, snap.Swarm)
+					swarmPanel(p, s, pg, snap.ActiveSessionID, snap.Swarm)
 				}
 			})
 
@@ -278,7 +278,7 @@ func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 							state.TrackLocal(pg.domains.FeedRev, pg.domains.ComposerRev)
 						}
 						snap := pg.snapshotSessionPane(s)
-						FloatingTaskHud(p, s, pg, snap.ComposerOpts)
+						floatingTaskHud(p, s, pg, snap.ComposerOpts)
 					})
 
 					chat.SessionDropOverlay(p, sessionDropOver.Get, zh)
@@ -306,7 +306,7 @@ func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 					dockCol.Children(func() {
 						renderChatContextTelemetryDock(p, s, pg)
 						renderSessionCrewDock(p, s, pg)
-						ChatPromptDock(p, s, pg)
+						chatPromptDock(p, s, pg)
 						ChatComposer(p, s, pg)
 					})
 				})

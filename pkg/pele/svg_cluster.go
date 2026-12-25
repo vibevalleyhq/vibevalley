@@ -7,16 +7,16 @@ import (
 	"vibevalley.dev/vibevalley/pkg/pele/layout"
 )
 
-type Crossings map[int64][]float64
+type intCrossings map[int64][]float64
 
-func MarkCrossings(crossings Crossings, route []float64) {
+func markCrossings(crossings intCrossings, route []float64) {
 	for k := 0; k+2 < len(route); k += 3 {
 		key := int64(math.Round(route[k+1]))
 		crossings[key] = append(crossings[key], route[k])
 	}
 }
 
-func ClusterTitleX(c *layout.CNode, width float64, crossings Crossings, pad float64) float64 {
+func clusterTitleX(c *layout.CNode, width float64, crossings intCrossings, pad float64) float64 {
 	if width == 0 {
 		return c.X
 	}
@@ -51,7 +51,7 @@ func ClusterTitleX(c *layout.CNode, width float64, crossings Crossings, pad floa
 	return best
 }
 
-func TitleCrossed(c *layout.CNode, width, x float64, crossings Crossings) bool {
+func titleCrossed(c *layout.CNode, width, x float64, crossings intCrossings) bool {
 	if width <= 0 {
 		return false
 	}
@@ -68,7 +68,7 @@ func TitleCrossed(c *layout.CNode, width, x float64, crossings Crossings) bool {
 	return false
 }
 
-func StruckTitle(label *Label, x, y float64, attrs, id string, nodes []layout.CNode, index int, theme *SvgTheme, icons IconResolver) string {
+func struckTitle(label *intLabel, x, y float64, attrs, id string, nodes []layout.CNode, index int, theme *SvgTheme, icons IconResolver) string {
 	depth := 1
 	p := nodes[index].Parent
 	for p >= 0 && depth < 8 {
@@ -79,7 +79,7 @@ func StruckTitle(label *Label, x, y float64, attrs, id string, nodes []layout.CN
 	outlineAttrs := fmt.Sprintf(` fill="none" stroke="%s" stroke-width="5" stroke-linejoin="round"`, halo)
 	return fmt.Sprintf(`<g class="pele-cluster-title" data-id="%s">%s%s</g>`,
 		id,
-		LabelSVG(label, x, y, outlineAttrs, theme, icons),
-		LabelSVG(label, x, y, attrs, theme, icons),
+		labelSVG(label, x, y, outlineAttrs, theme, icons),
+		labelSVG(label, x, y, attrs, theme, icons),
 	)
 }

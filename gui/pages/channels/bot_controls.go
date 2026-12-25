@@ -10,7 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // SendChannelBotCommand posts a zero-token channel slash command (e.g. /mode, /approve, /deny, /stop, /reset)
@@ -20,7 +20,7 @@ func (pg *Page) SendChannelBotCommand(s *state.App, channelID, cmd string) error
 	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || trimmed == "" {
 		return nil
 	}
-	sk := kitcore.PrefixedID("ui-cmd")
+	sk := xid.Prefixed("ui-cmd")
 	req := protocol.SayRequest{
 		Id:      strings.TrimSpace(channelID),
 		Text:    trimmed,
@@ -69,7 +69,7 @@ func resolveChannelLivePermMode(activeCh *protocol.Channel, sessions []protocol.
 	var boundMode protocol.SessionPermissionMode
 	isWorking := false
 	isWaiting := false
-	for _, sv := range FilterSessionsForChannel(sessions, activeCh.Id) {
+	for _, sv := range filterSessionsForChannel(sessions, activeCh.Id) {
 		if sv.Policy.PermissionMode != "" {
 			boundMode = sv.Policy.PermissionMode
 		}

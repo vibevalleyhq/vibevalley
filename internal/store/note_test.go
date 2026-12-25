@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestNoteServicePruneExcessNoteChangesBatch(t *testing.T) {
 	ctx := context.Background()
 	svc := openTestStore(t)
 
-	err := svc.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	err := svc.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		for _, id := range []string{"note-a", "note-b"} {
 			if err := svc.Note.AddInTx(ctx, tx, NewNote{
 				ID:        id,

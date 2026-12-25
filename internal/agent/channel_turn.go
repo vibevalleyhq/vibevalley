@@ -9,25 +9,9 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
-
-// ChannelResidentSessionSpec configures opening or reusing a channel's resident agent session.
-type ChannelResidentSessionSpec struct {
-	ExistingSessionID string
-	ChannelID         string
-	ChannelTitle      string
-	RepoName          string
-	Cwd               string
-	MachineID         string
-	Agent             protocol.Agent
-}
-
-// ChannelTurnCallbacks optionally observes live events during a channel turn.
-type ChannelTurnCallbacks struct {
-	OnPermissionRequest func(req protocol.SessionPermissionRequest)
-}
 
 func defaultChannelPermissionMode(cwd string) protocol.SessionPermissionMode {
 	if strings.TrimSpace(cwd) != "" {
@@ -44,7 +28,7 @@ func (a *Service) defaultChannelRuntime() string {
 	if rt == nil {
 		return "antigravity"
 	}
-	defaultSettings := LoadRuntimePresets("zh").DefaultSettings
+	defaultSettings := loadRuntimePresets("zh").DefaultSettings
 	for _, cand := range []string{"claude", "codex", "antigravity", "vivian"} {
 		settings := defaultSettings
 		if saved, ok := settingsSnap[cand]; ok {
@@ -255,7 +239,7 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 		}
 	}
 
-	id := core.PrefixedID("sess")
+	id := xid.Prefixed("sess")
 	role := spec.Agent.Role
 	if role == "" {
 		role = protocol.AgentRoleWorker
@@ -344,7 +328,7 @@ func (a *Service) RunChannelTurnSync(
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	now := a.nowMS()
-	runID := core.PrefixedID("run")
+	runID := xid.Prefixed("run")
 	nextSeq := maxSeq + 1
 	userEv := protocol.NewSessionEvent(nextSeq, 1, now, protocol.SessionEventTypeUserMessage, prompt)
 	userEv.Run = &runID

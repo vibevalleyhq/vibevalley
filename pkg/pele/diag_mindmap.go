@@ -6,10 +6,10 @@ import (
 )
 
 func registerDiag_mindmap() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramMindmap,
 		Section: "mindmap",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseMindmapModel(src, ctx)
 		},
 	})
@@ -52,7 +52,7 @@ func mmParseLabelShape(raw string) (label, shape string) {
 	return strings.Trim(s, `"`), "plain"
 }
 
-func parseMindmapModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseMindmapModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &mindmapModel{title: ctx.Title}
 	started := false
 	type stackEntry struct {
@@ -71,16 +71,16 @@ func parseMindmapModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramMindmap, src, 0, "Expected mindmap header", false, ctx.Origin)
+			return nil, syntaxError(DiagramMindmap, src, 0, "Expected mindmap header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(tr, "accTitle") {
-			if v := AccTitleValue(tr); v != "" {
+			if v := accTitleValue(tr); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(tr, "accDescr") {
-			if v := AccDescrValue(tr); v != "" {
+			if v := accDescrValue(tr); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -118,17 +118,17 @@ func parseMindmapModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 		stack = append(stack, stackEntry{indent: indent, node: node})
 	}
 	if !started {
-		return nil, SyntaxError(DiagramMindmap, src, 0, "Expected mindmap header", false, ctx.Origin)
+		return nil, syntaxError(DiagramMindmap, src, 0, "Expected mindmap header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *mindmapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *mindmapModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.5)
 	pad := spOptFloat(ctx.Options.Padding, 22.0)
 
 	if m.root == nil {
-		return ctx.Finish("mindmap", 200, 100, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
+		return ctx.Finish("mindmap", 200, 100, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
 	}
 
 	const hGap = 44.0
@@ -246,7 +246,7 @@ func (m *mindmapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			}
 			mx := (sx + ex) / 2.0
 			edgesOut.WriteString(fmt.Sprintf(`<path d="M %s %s C %s %s, %s %s, %s %s" fill="none" stroke="%s" stroke-width="2"/>`,
-				Num(sx), Num(n.y), Num(mx), Num(n.y), Num(mx), Num(ch.y), Num(ex), Num(ch.y), col))
+				intNum(sx), intNum(n.y), intNum(mx), intNum(n.y), intNum(mx), intNum(ch.y), intNum(ex), intNum(ch.y), col))
 			draw(ch, depth+1)
 		}
 
@@ -262,25 +262,25 @@ func (m *mindmapModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		switch n.shape {
 		case "circle":
 			nodesOut.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="2"/>`,
-				Num(n.x), Num(n.y), Num(n.w/2.0), col, op, col))
+				intNum(n.x), intNum(n.y), intNum(n.w/2.0), col, op, col))
 		case "rect":
 			nodesOut.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="1.6"/>`,
-				Num(n.x-n.w/2), Num(n.y-n.h/2), Num(n.w), Num(n.h), col, op, col))
+				intNum(n.x-n.w/2), intNum(n.y-n.h/2), intNum(n.w), intNum(n.h), col, op, col))
 		default:
 			nodesOut.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="12" fill="%s" fill-opacity="%s" stroke="%s" stroke-width="1.6"/>`,
-				Num(n.x-n.w/2), Num(n.y-n.h/2), Num(n.w), Num(n.h), col, op, col))
+				intNum(n.x-n.w/2), intNum(n.y-n.h/2), intNum(n.w), intNum(n.h), col, op, col))
 		}
 		weight := ""
 		if depth <= 1 {
 			weight = ` font-weight="700"`
 		}
 		nodesOut.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s"%s fill="%s">%s</text></g>`,
-			Num(n.x), Num(n.y), Num(size), weight, ctx.Theme.Fg(), EscText(n.label)))
+			intNum(n.x), intNum(n.y), intNum(size), weight, ctx.Theme.Fg(), escText(n.label)))
 	}
 	draw(m.root, 0)
 
 	totalW := (maxX - minX) + pad*2
 	totalH := (maxY - minY) + pad*2
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, edgesOut.String()+nodesOut.String(), ctx.Theme)
-	return ctx.Finish("mindmap", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, edgesOut.String()+nodesOut.String(), ctx.Theme)
+	return ctx.Finish("mindmap", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

@@ -10,10 +10,10 @@ import (
 )
 
 func registerDiag_sankey() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramSankey,
 		Section: "sankey",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseSankeyModel(src, ctx)
 		},
 	})
@@ -33,21 +33,21 @@ type sankeyModel struct {
 
 func (m *sankeyModel) DiagramType() DiagramType { return DiagramSankey }
 
-func (m *sankeyModel) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(m.nodes))
+func (m *sankeyModel) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(m.nodes))
 	for _, name := range m.nodes {
-		nodes[name] = ModelNodeMeta{ID: name, Label: name}
+		nodes[name] = modelNodeMeta{ID: name, Label: name}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(m.links))
+	edges := make([]modelEdgeMeta, 0, len(m.links))
 	for _, l := range m.links {
-		edges = append(edges, ModelEdgeMeta{
+		edges = append(edges, modelEdgeMeta{
 			ID:     l.src + "->" + l.dst,
 			FromID: l.src,
 			ToID:   l.dst,
-			Label:  Num(l.value),
+			Label:  intNum(l.value),
 		})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
 func (m *sankeyModel) ensureNode(name string) int {
@@ -60,7 +60,7 @@ func (m *sankeyModel) ensureNode(name string) int {
 	return idx
 }
 
-func parseSankeyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseSankeyModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &sankeyModel{
 		title:   ctx.Title,
 		nodeIdx: map[string]int{},
@@ -78,16 +78,16 @@ func parseSankeyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramSankey, src, 0, "Expected sankey header", false, ctx.Origin)
+			return nil, syntaxError(DiagramSankey, src, 0, "Expected sankey header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(tr, "accTitle") {
-			if v := AccTitleValue(tr); v != "" {
+			if v := accTitleValue(tr); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(tr, "accDescr") {
-			if v := AccDescrValue(tr); v != "" {
+			if v := accDescrValue(tr); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -95,7 +95,7 @@ func parseSankeyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 		csvLines = append(csvLines, rawLine)
 	}
 	if !started {
-		return nil, SyntaxError(DiagramSankey, src, 0, "Expected sankey header", false, ctx.Origin)
+		return nil, syntaxError(DiagramSankey, src, 0, "Expected sankey header", false, ctx.Origin)
 	}
 
 	r := csv.NewReader(strings.NewReader(strings.Join(csvLines, "\n")))
@@ -107,7 +107,7 @@ func parseSankeyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 			break
 		}
 		if err != nil {
-			return nil, SyntaxError(DiagramSankey, src, 0, "Invalid CSV row: "+err.Error(), false, ctx.Origin)
+			return nil, syntaxError(DiagramSankey, src, 0, "Invalid CSV row: "+err.Error(), false, ctx.Origin)
 		}
 		if len(rec) < 3 {
 			continue
@@ -130,7 +130,7 @@ func parseSankeyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 	for _, l := range m.links {
 		u, v := m.nodeIdx[l.src], m.nodeIdx[l.dst]
 		if u == v {
-			return nil, NewPeleError("self-loop cycle in sankey diagram: "+l.src, ErrorSemantic).WithDiagramType(DiagramSankey)
+			return nil, newError("self-loop cycle in sankey diagram: "+l.src, ErrorSemantic).WithDiagramType(DiagramSankey)
 		}
 		adj[u] = append(adj[u], v)
 		inDeg[v]++
@@ -154,19 +154,19 @@ func parseSankeyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) 
 		}
 	}
 	if visited != n {
-		return nil, NewPeleError("cycle detected in sankey diagram", ErrorSemantic).WithDiagramType(DiagramSankey)
+		return nil, newError("cycle detected in sankey diagram", ErrorSemantic).WithDiagramType(DiagramSankey)
 	}
 	return m, nil
 }
 
-func (m *sankeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *sankeyModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.85
 	pad := spOptFloat(ctx.Options.Padding, 20.0)
 
 	n := len(m.nodes)
 	if n == 0 {
-		return ctx.Finish("sankey", 200, 100, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
+		return ctx.Finish("sankey", 200, 100, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
 	}
 
 	// Compute node layers (longest path from sources) and flows
@@ -263,20 +263,20 @@ func (m *sankeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		mx := (sx + tx) / 2.0
 		col := ctx.Theme.SeriesColor(u, ctx.Palette)
 		d := fmt.Sprintf("M%s,%s C%s,%s %s,%s %s,%s L%s,%s C%s,%s %s,%s %s,%s Z",
-			Num(sx), Num(sy0), Num(mx), Num(sy0), Num(mx), Num(ty0), Num(tx), Num(ty0),
-			Num(tx), Num(ty1), Num(mx), Num(ty1), Num(mx), Num(sy1), Num(sx), Num(sy1))
+			intNum(sx), intNum(sy0), intNum(mx), intNum(sy0), intNum(mx), intNum(ty0), intNum(tx), intNum(ty0),
+			intNum(tx), intNum(ty1), intNum(mx), intNum(ty1), intNum(mx), intNum(sy1), intNum(sx), intNum(sy1))
 		linksOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-sankey-link" data-id="%s-&gt;%s"><path d="%s" fill="%s"/></g>`,
-			EscText(l.src), EscText(l.dst), d, col))
+			escText(l.src), escText(l.dst), d, col))
 	}
 
 	for i, name := range m.nodes {
 		b := boxes[i]
 		col := ctx.Theme.SeriesColor(i, ctx.Palette)
 		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-sankey-node" data-id="%s"><rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" stroke="%s" stroke-width="1"/></g>`,
-			EscText(name), Num(b.x), Num(b.y), Num(b.w), Num(b.h), col, ctx.Theme.Border()))
+			escText(name), intNum(b.x), intNum(b.y), intNum(b.w), intNum(b.h), col, ctx.Theme.Border()))
 
 		val := max(inFlow[i], outFlow[i])
-		lblText := fmt.Sprintf("%s (%s)", name, Num(val))
+		lblText := fmt.Sprintf("%s (%s)", name, intNum(val))
 		lx := b.x + b.w + 6.0
 		anchor := "start"
 		if layer[i] == maxLayer && maxLayer > 0 {
@@ -284,7 +284,7 @@ func (m *sankeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			anchor = "end"
 		}
 		labelsOut.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="%s" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-			Num(lx), Num(b.y+b.h/2.0), anchor, Num(small), ctx.Theme.Fg(), EscText(lblText)))
+			intNum(lx), intNum(b.y+b.h/2.0), anchor, intNum(small), ctx.Theme.Fg(), escText(lblText)))
 	}
 
 	var content strings.Builder
@@ -292,6 +292,6 @@ func (m *sankeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	content.WriteString(fmt.Sprintf(`<g class="pele-sankey-nodes">%s</g>`, nodesOut.String()))
 	content.WriteString(fmt.Sprintf(`<g class="pele-sankey-labels">%s</g>`, labelsOut.String()))
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, plotW+pad*2, plotH+pad*2, content.String(), ctx.Theme)
-	return ctx.Finish("sankey", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, plotW+pad*2, plotH+pad*2, content.String(), ctx.Theme)
+	return ctx.Finish("sankey", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

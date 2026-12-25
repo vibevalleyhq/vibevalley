@@ -7,7 +7,7 @@ import (
 )
 
 // EvalLimits bounds expression/template compilation and runtime evaluation.
-type EvalLimits struct {
+type evalLimits struct {
 	MaxSteps         int
 	MaxDepth         int
 	MaxCollectionLen int
@@ -15,8 +15,8 @@ type EvalLimits struct {
 }
 
 // DefaultEvalLimits returns the standard GenUI evaluation limits.
-func DefaultEvalLimits() EvalLimits {
-	return EvalLimits{
+func defaultEvalLimits() evalLimits {
+	return evalLimits{
 		MaxSteps:         10_000,
 		MaxDepth:         64,
 		MaxCollectionLen: 4_096,
@@ -32,26 +32,26 @@ type subProgram struct {
 }
 
 // Expr is a compiled GenUI expression backed by github.com/expr-lang/expr.
-type Expr struct {
+type intExpr struct {
 	prog     *vm.Program
 	subProgs []subProgram
 	freeKeys []string
 }
 
 // TemplatePart is either a literal text segment or a compiled ${...} expression.
-type TemplatePart struct {
+type templatePart struct {
 	IsExpr bool
 	Text   string
-	Expr   *Expr
+	Expr   *intExpr
 }
 
 // Template is a compiled `${...}` interpolation template.
-type Template struct {
-	Parts []TemplatePart
+type intTemplate struct {
+	Parts []templatePart
 }
 
 // ReferencedKeys returns the sorted list of free state variable names referenced by expr.
-func ReferencedKeys(expr *Expr) []string {
+func referencedKeys(expr *intExpr) []string {
 	if expr == nil || len(expr.freeKeys) == 0 {
 		return nil
 	}
@@ -59,7 +59,7 @@ func ReferencedKeys(expr *Expr) []string {
 }
 
 // TemplateReferencedKeys returns the sorted list of free state variable names referenced by template.
-func TemplateReferencedKeys(template *Template) []string {
+func templateReferencedKeys(template *intTemplate) []string {
 	if template == nil {
 		return nil
 	}

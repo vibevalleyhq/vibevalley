@@ -50,25 +50,25 @@ func (m *claudeModes) observe(mode core.PermissionMode) {
 }
 
 type claudeShared struct {
-	core       *core.SessionCore
-	proc       *core.ChildProcess
-	projMu     sync.Mutex
-	projector  *ClaudeProjector
-	pending    *core.PendingTable[claudePendingPermission]
-	asksMu     sync.Mutex
-	asks       map[string]*claudePendingAsk
+	core               *core.SessionCore
+	proc               *core.ChildProcess
+	projMu             sync.Mutex
+	projector          *claudeProjector
+	pending            *core.PendingTable[claudePendingPermission]
+	asksMu             sync.Mutex
+	asks               map[string]*claudePendingAsk
 	modesMu            sync.Mutex
 	modes              claudeModes
 	inheritPermissions bool
 	hostQuestions      bool
-	control            *core.PendingRPCCalls[string, ClaudeControlResult]
-	steersMu   sync.Mutex
-	steers     []string
-	opened     atomic.Bool
-	cwd        string
-	timeout    time.Duration
-	secretsMu  sync.Mutex
-	secretsDir string
+	control            *core.PendingRPCCalls[string, claudeControlResult]
+	steersMu           sync.Mutex
+	steers             []string
+	opened             atomic.Bool
+	cwd                string
+	timeout            time.Duration
+	secretsMu          sync.Mutex
+	secretsDir         string
 }
 
 func (s *claudeShared) cleanupSecrets() {
@@ -85,7 +85,7 @@ func (s *claudeShared) child() (*core.LineChild, error) {
 	return s.proc.Require(claudeID)
 }
 
-func (s *claudeShared) sendControlRequest(request any) (<-chan ClaudeControlResult, func(), error) {
+func (s *claudeShared) sendControlRequest(request any) (<-chan claudeControlResult, func(), error) {
 	id := fmt.Sprintf("vibevalley-%d", s.control.NextSeq())
 	ch, cleanup := s.control.Register(id)
 	chChild, err := s.child()
@@ -186,7 +186,7 @@ func (s *claudeShared) onLine(line string) {
 
 	for _, item := range outs {
 		switch item.Kind {
-		case ClaudeOutRootActivity:
+		case claudeOutRootActivity:
 			if s.opened.Load() && !s.core.TurnActive() {
 				s.steersMu.Lock()
 				steer := strings.Join(s.steers, "\n")
@@ -194,7 +194,7 @@ func (s *claudeShared) onLine(line string) {
 				s.steersMu.Unlock()
 				_ = s.core.BeginTurn(steer)
 			}
-		case ClaudeOutEvent:
+		case claudeOutEvent:
 			finished := len(item.AgentPath) == 0 && item.Event.Type == core.EventTurnFinished
 			if finished {
 				s.pending.Clear()
@@ -212,9 +212,9 @@ func (s *claudeShared) onLine(line string) {
 				s.modesMu.Unlock()
 			}
 			guard.Emit(item.AgentPath, item.Event)
-		case ClaudeOutControlResponse:
+		case claudeOutControlResponse:
 			s.control.Resolve(item.RequestID, item.ControlResult)
-		case ClaudeOutPermission:
+		case claudeOutPermission:
 			if s.inheritPermissions {
 				declinedPerms = append(declinedPerms, item.RequestID)
 				continue
@@ -232,7 +232,7 @@ func (s *claudeShared) onLine(line string) {
 				Input:     item.Input,
 				Summary:   item.Summary,
 			})
-		case ClaudeOutAsk:
+		case claudeOutAsk:
 			if len(item.Questions) == 0 || !s.hostQuestions {
 				declinedAsks = append(declinedAsks, item.RequestID)
 				continue
@@ -249,7 +249,7 @@ func (s *claudeShared) onLine(line string) {
 			}
 			s.asksMu.Unlock()
 			guard.Emit(append([]string(nil), item.AgentPath...), core.NewQuestionRequestedEvent(prompt))
-		case ClaudeOutPlan:
+		case claudeOutPlan:
 			s.pending.Insert(item.RequestID, claudePendingPermission{
 				tool:      claudeExitPlan,
 				input:     item.Input,
@@ -260,7 +260,7 @@ func (s *claudeShared) onLine(line string) {
 				RequestID: item.RequestID,
 				Plan:      item.Plan,
 			})
-		case ClaudeOutPermissionCancelled:
+		case claudeOutPermissionCancelled:
 			s.pending.WithdrawPermission(item.RequestID, s.core, func(p claudePendingPermission) []string {
 				return p.agentPath
 			}, "withdrawn by claude")
@@ -295,8 +295,8 @@ func (s *claudeShared) onExit(code *int, stderr string) {
 	s.core.ObserveExit(c, sig, ok)
 	s.cleanupSecrets()
 	message := core.FormatExitMessage(s.core.RuntimeID(), code, stderr)
-	s.control.ResolveAllWith(func(string) ClaudeControlResult {
-		return ClaudeControlResult{Err: message}
+	s.control.ResolveAllWith(func(string) claudeControlResult {
+		return claudeControlResult{Err: message}
 	})
 	s.proc.RecordExit(message)
 	var sc *core.SessionCore
@@ -307,7 +307,7 @@ func (s *claudeShared) onExit(code *int, stderr string) {
 }
 
 // ClaudeUserContent encodes ContentBlocks into Claude API user message blocks.
-func ClaudeUserContent(cwd string, content []core.ContentBlock) ([]json.RawMessage, error) {
+func claudeUserContent(cwd string, content []core.ContentBlock) ([]json.RawMessage, error) {
 	out := make([]json.RawMessage, 0, len(content))
 	for _, blk := range content {
 		switch blk.Kind {
@@ -377,7 +377,7 @@ func (d *claudeDriver) sendUser(content []core.ContentBlock) error {
 	if allText {
 		msgContent = core.RenderText(content)
 	} else {
-		blocks, err := ClaudeUserContent(d.shared.cwd, content)
+		blocks, err := claudeUserContent(d.shared.cwd, content)
 		if err != nil {
 			return err
 		}
@@ -418,7 +418,7 @@ func (d *claudeDriver) CheckContent(content []core.ContentBlock) error {
 			}
 		}
 	}
-	_, err := ClaudeUserContent(d.shared.cwd, content)
+	_, err := claudeUserContent(d.shared.cwd, content)
 	return err
 }
 
@@ -547,7 +547,7 @@ func (d *claudeDriver) AnswerQuestion(_ context.Context, requestID string, answe
 			Message  string `json:"message"`
 		}{Behavior: "deny", Message: msg})
 	}
-	allowInput, err := ClaudeAnsweredInput(ask.input, ask.prompt, answer)
+	allowInput, err := claudeAnsweredInput(ask.input, ask.prompt, answer)
 	if err != nil {
 		d.shared.asksMu.Unlock()
 		return nil, err

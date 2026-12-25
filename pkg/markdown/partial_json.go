@@ -12,7 +12,7 @@ import (
 //
 // Returns (repairedJSON, true) when raw can be healed into a syntactically valid JSON object or array,
 // or ("", false) otherwise.
-func HealPartialJSON(raw string) (string, bool) {
+func healPartialJSON(raw string) (string, bool) {
 	trimmed := strings.TrimLeft(raw, " \t\r\n")
 	if len(trimmed) == 0 || (trimmed[0] != '{' && trimmed[0] != '[') {
 		return "", false
@@ -85,13 +85,13 @@ func HealPartialJSON(raw string) (string, bool) {
 }
 
 // ClosePartialJSON is an alias for HealPartialJSON.
-func ClosePartialJSON(raw string) (string, bool) {
-	return HealPartialJSON(raw)
+func closePartialJSON(raw string) (string, bool) {
+	return healPartialJSON(raw)
 }
 
 // RepairPartialJSON is an alias for HealPartialJSON matching v/markdown::repair_partial_json.
-func RepairPartialJSON(raw string) (string, bool) {
-	return HealPartialJSON(raw)
+func repairPartialJSONImpl(raw string) (string, bool) {
+	return healPartialJSON(raw)
 }
 
 // trimIncompleteUnicodeEscape strips a truncated \u, \uX, \uXX, or \uXXX escape at the end

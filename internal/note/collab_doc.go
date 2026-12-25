@@ -13,68 +13,68 @@ import (
 // CollabDoc wraps kit/crdt.Doc with Note-specific 1:1 DocBlock projections,
 // structure/doc.json <-> CRDT synchronization, DocMutationOp execution, and
 // seamless cold-boot seeding from existing on-disk Rust note directories.
-type CollabDoc struct {
+type collabDoc struct {
 	doc *crdt.Doc
 }
 
 // NewCollabDoc creates a new empty CollabDoc with a random PeerID.
-func NewCollabDoc() *CollabDoc {
-	return &CollabDoc{doc: crdt.NewDoc()}
+func newCollabDoc() *collabDoc {
+	return &collabDoc{doc: crdt.NewDoc()}
 }
 
 // CollabDocFromSnapshot hydrates a CollabDoc from binary snapshot bytes.
-func CollabDocFromSnapshot(bytes []byte) (*CollabDoc, error) {
+func collabDocFromSnapshot(bytes []byte) (*collabDoc, error) {
 	d, err := crdt.DocFromSnapshot(bytes)
 	if err != nil {
 		return nil, err
 	}
-	return &CollabDoc{doc: d}, nil
+	return &collabDoc{doc: d}, nil
 }
 
 // Raw returns the underlying *crdt.Doc.
-func (c *CollabDoc) Raw() *crdt.Doc { return c.doc }
+func (c *collabDoc) Raw() *crdt.Doc { return c.doc }
 
 // VersionVector returns the current VersionVector.
-func (c *CollabDoc) VersionVector() crdt.VersionVector { return c.doc.VersionVector() }
+func (c *collabDoc) VersionVector() crdt.VersionVector { return c.doc.VersionVector() }
 
 // Frontiers returns the current Frontiers.
-func (c *CollabDoc) Frontiers() crdt.Frontiers { return c.doc.Frontiers() }
+func (c *collabDoc) Frontiers() crdt.Frontiers { return c.doc.Frontiers() }
 
 // Commit flushes pending operations with CommitMeta.
-func (c *CollabDoc) Commit(meta crdt.CommitMeta) error {
+func (c *collabDoc) Commit(meta crdt.CommitMeta) error {
 	_, err := c.doc.Commit(meta)
 	return err
 }
 
 // ExportSnapshot exports the full binary CRDT snapshot.
-func (c *CollabDoc) ExportSnapshot() ([]byte, error) { return c.doc.ExportSnapshot() }
+func (c *collabDoc) ExportSnapshot() ([]byte, error) { return c.doc.ExportSnapshot() }
 
 // ExportSyncSince exports an incremental update or falls back to a snapshot.
-func (c *CollabDoc) ExportSyncSince(from *crdt.VersionVector) (crdt.SyncExport, error) {
+func (c *collabDoc) ExportSyncSince(from *crdt.VersionVector) (crdt.SyncExport, error) {
 	return c.doc.ExportSyncSince(from)
 }
 
 // CompactShallowSnapshot compacts history into a shallow snapshot at the current frontiers.
-func (c *CollabDoc) CompactShallowSnapshot() ([]byte, error) {
+func (c *collabDoc) CompactShallowSnapshot() ([]byte, error) {
 	return c.doc.CompactShallowSnapshot()
 }
 
 // ProjectSnapshot materializes the current CRDT state.
-func (c *CollabDoc) ProjectSnapshot() crdt.DocSnapshot { return c.doc.ProjectSnapshot() }
+func (c *collabDoc) ProjectSnapshot() crdt.DocSnapshot { return c.doc.ProjectSnapshot() }
 
 // CheckoutSnapshot materializes the historical CRDT state at target Frontiers.
-func (c *CollabDoc) CheckoutSnapshot(target crdt.Frontiers) (crdt.DocSnapshot, error) {
+func (c *collabDoc) CheckoutSnapshot(target crdt.Frontiers) (crdt.DocSnapshot, error) {
 	return c.doc.CheckoutSnapshot(target)
 }
 
 // RestoreTo restores the document to target Frontiers as a forward commit.
-func (c *CollabDoc) RestoreTo(target crdt.Frontiers, meta crdt.CommitMeta) error {
+func (c *collabDoc) RestoreTo(target crdt.Frontiers, meta crdt.CommitMeta) error {
 	_, err := c.doc.RestoreTo(target, meta)
 	return err
 }
 
 // History returns commit metadata entries (newest-first, bounded by limit when > 0).
-func (c *CollabDoc) History(limit int) []crdt.HistoryEntry {
+func (c *collabDoc) History(limit int) []crdt.HistoryEntry {
 	entries, err := c.doc.History()
 	if err != nil || len(entries) == 0 {
 		return nil
@@ -91,13 +91,13 @@ func (c *CollabDoc) History(limit int) []crdt.HistoryEntry {
 
 // UndoOrigin generates compensating CRDT ops that undo commits matching targetOrigin
 // without clobbering concurrent edits from other origins.
-func (c *CollabDoc) UndoOrigin(targetOrigin string, meta crdt.CommitMeta) (bool, error) {
+func (c *collabDoc) UndoOrigin(targetOrigin string, meta crdt.CommitMeta) (bool, error) {
 	reverted, err := c.doc.UndoOrigin(targetOrigin, meta)
 	return reverted > 0, err
 }
 
 // UpsertStoreEntry writes a structured file entry into the CRDT entries/entry_meta containers.
-func (c *CollabDoc) UpsertStoreEntry(path, kind, mime, content string) error {
+func (c *collabDoc) UpsertStoreEntry(path, kind, mime, content string) error {
 	if err := c.doc.EntryPutText(path, mime, content); err != nil {
 		return err
 	}
@@ -108,13 +108,13 @@ func (c *CollabDoc) UpsertStoreEntry(path, kind, mime, content string) error {
 }
 
 // DeleteStoreEntry deletes a structured file entry from the CRDT containers.
-func (c *CollabDoc) DeleteStoreEntry(path string) error {
+func (c *collabDoc) DeleteStoreEntry(path string) error {
 	return c.doc.EntryDelete(path)
 }
 
 // SyncDocBlocks reconciles the CRDT "tree" + "texts" containers with a complete DocBlock slice.
 // Preserves existing TreeIDs by logical block ID so concurrent edits on sibling blocks merge cleanly.
-func (c *CollabDoc) SyncDocBlocks(blocks []protocol.DocBlock) error {
+func (c *collabDoc) SyncDocBlocks(blocks []protocol.DocBlock) error {
 	liveByLogical := make(map[string]crdt.OpID)
 	for _, tid := range c.doc.TreeLiveNodes() {
 		meta, ok := c.doc.TreeMetaGet(tid)
@@ -186,12 +186,12 @@ func (c *CollabDoc) SyncDocBlocks(blocks []protocol.DocBlock) error {
 }
 
 // ExportDocBlocks reconstructs the typed hierarchical []protocol.DocBlock from the current CRDT state.
-func (c *CollabDoc) ExportDocBlocks() []protocol.DocBlock {
-	return DocBlocksFromSnapshot(c.doc.ProjectSnapshot())
+func (c *collabDoc) ExportDocBlocks() []protocol.DocBlock {
+	return docBlocksFromSnapshot(c.doc.ProjectSnapshot())
 }
 
 // DocBlocksFromSnapshot reconstructs []protocol.DocBlock deterministically from any historical DocSnapshot.
-func DocBlocksFromSnapshot(snap crdt.DocSnapshot) []protocol.DocBlock {
+func docBlocksFromSnapshot(snap crdt.DocSnapshot) []protocol.DocBlock {
 	if len(snap.Blocks) == 0 {
 		return []protocol.DocBlock{}
 	}
@@ -227,7 +227,7 @@ func DocBlocksFromSnapshot(snap crdt.DocSnapshot) []protocol.DocBlock {
 }
 
 // ApplyDocOps applies granular DocMutationOps directly onto the CRDT "tree" and "texts" containers.
-func (c *CollabDoc) ApplyDocOps(ops []protocol.DocMutationOp) error {
+func (c *collabDoc) ApplyDocOps(ops []protocol.DocMutationOp) error {
 	for _, op := range ops {
 		switch op.Op {
 		case protocol.DocMutationOpInsertBlock:
@@ -276,7 +276,7 @@ func (c *CollabDoc) ApplyDocOps(ops []protocol.DocMutationOp) error {
 	return nil
 }
 
-func (c *CollabDoc) resolveInsertParent(parentID *string) (crdt.TreeParent, error) {
+func (c *collabDoc) resolveInsertParent(parentID *string) (crdt.TreeParent, error) {
 	if parentID == nil || strings.TrimSpace(*parentID) == "" {
 		return crdt.RootParent(), nil
 	}
@@ -287,7 +287,7 @@ func (c *CollabDoc) resolveInsertParent(parentID *string) (crdt.TreeParent, erro
 	return crdt.NodeParent(pid), nil
 }
 
-func (c *CollabDoc) applyInsertBlock(ins protocol.DocMutationInsertBlock) error {
+func (c *collabDoc) applyInsertBlock(ins protocol.DocMutationInsertBlock) error {
 	parent, err := c.resolveInsertParent(ins.ParentId)
 	if err != nil {
 		return err
@@ -327,7 +327,7 @@ func (c *CollabDoc) applyInsertBlock(ins protocol.DocMutationInsertBlock) error 
 	return nil
 }
 
-func (c *CollabDoc) insertBlockChildren(parentTID crdt.OpID, children []protocol.DocBlock) error {
+func (c *collabDoc) insertBlockChildren(parentTID crdt.OpID, children []protocol.DocBlock) error {
 	parent := crdt.NodeParent(parentTID)
 	for _, child := range children {
 		tid, err := c.doc.TreeCreateRaw(parent, nil)
@@ -346,7 +346,7 @@ func (c *CollabDoc) insertBlockChildren(parentTID crdt.OpID, children []protocol
 	return nil
 }
 
-func (c *CollabDoc) applyUpdateBlock(block protocol.DocBlock) error {
+func (c *collabDoc) applyUpdateBlock(block protocol.DocBlock) error {
 	tid, ok := c.doc.TreeFindID(block.ID)
 	if !ok {
 		return noteNotFoundErr(fmt.Sprintf("block `%s` not found", block.ID))
@@ -354,7 +354,7 @@ func (c *CollabDoc) applyUpdateBlock(block protocol.DocBlock) error {
 	return c.writeBlockPayload(tid, block)
 }
 
-func (c *CollabDoc) applyMoveBlock(mv protocol.DocMutationMoveBlock) error {
+func (c *collabDoc) applyMoveBlock(mv protocol.DocMutationMoveBlock) error {
 	tid, ok := c.doc.TreeFindID(mv.BlockId)
 	if !ok {
 		return noteNotFoundErr(fmt.Sprintf("block `%s` not found", mv.BlockId))
@@ -373,7 +373,7 @@ func (c *CollabDoc) applyMoveBlock(mv protocol.DocMutationMoveBlock) error {
 	return c.doc.TreeMoveTo(tid, parent, 0)
 }
 
-func (c *CollabDoc) writeBlockPayload(tid crdt.OpID, block protocol.DocBlock) error {
+func (c *collabDoc) writeBlockPayload(tid crdt.OpID, block protocol.DocBlock) error {
 	if err := c.doc.TreeMetaSet(tid, "id", crdt.StringValue(block.ID)); err != nil {
 		return err
 	}
@@ -456,13 +456,13 @@ func blockFromSnapshotNode(node crdt.BlockNodeSnapshot) (protocol.DocBlock, bool
 // SeedCollabDocFromFiles cold-boots a CollabDoc from an existing on-disk Rust/Go note directory
 // (manifest.json + structure/* files). Used seamlessly when SQLite lacks a VVCR v1 snapshot or
 // holds a legacy Rust Loro binary blob that cannot be decoded by kit/crdt.
-func SeedCollabDocFromFiles(
+func seedCollabDocFromFiles(
 	noteType protocol.NoteType,
 	files map[string][]byte,
 	author string,
 	nowMS int64,
-) (*CollabDoc, error) {
-	cd := NewCollabDoc()
+) (*collabDoc, error) {
+	cd := newCollabDoc()
 
 	// Sort paths deterministically for reproducible seeding.
 	paths := make([]string, 0, len(files))
@@ -476,8 +476,8 @@ func SeedCollabDocFromFiles(
 		if p == ManifestFile || strings.HasPrefix(p, ".") {
 			continue
 		}
-		mime := InferMIME(p)
-		if !IsTextFile(mime, p) {
+		mime := inferMIME(p)
+		if !isTextFile(mime, p) {
 			continue
 		}
 		raw := string(files[p])
@@ -503,7 +503,7 @@ func SeedCollabDocFromFiles(
 
 	if noteType == protocol.NoteTypeDoc && !docSeeded {
 		if mdBytes, ok := files["structure/note.md"]; ok {
-			blocks := MarkdownToBlocks(string(mdBytes))
+			blocks := markdownToBlocks(string(mdBytes))
 			if len(blocks) == 0 {
 				blocks = []protocol.DocBlock{{
 					ID:   "b1",

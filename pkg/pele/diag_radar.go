@@ -8,10 +8,10 @@ import (
 )
 
 func registerDiag_radar() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramRadar,
 		Section: "radar",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseRadarModel(src, ctx)
 		},
 	})
@@ -54,7 +54,7 @@ func radarParseIDLabel(tok string) (id, label string) {
 	return id, id
 }
 
-func parseRadarModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseRadarModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &radarModel{
 		title:      ctx.Title,
 		ticks:      5,
@@ -73,16 +73,16 @@ func parseRadarModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramRadar, src, 0, "Expected radar header", false, ctx.Origin)
+			return nil, syntaxError(DiagramRadar, src, 0, "Expected radar header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -103,21 +103,9 @@ func parseRadarModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				}
 			}
 		case "curve":
-			// `c1["Go"]{90, 95, 88, 92, 85}` (or multiple comma-separated curves on one line)
-			if lb := strings.Index(rest, "{"); lb >= 0 {
-				if rb := strings.LastIndex(rest, "}"); rb > lb {
-					id, lbl := radarParseIDLabel(rest[:lb])
-					var vals []float64
-					for p := range strings.SplitSeq(rest[lb+1:rb], ",") {
-						if _, after, hasCol := strings.Cut(p, ":"); hasCol {
-							p = after
-						}
-						if v, err := strconv.ParseFloat(strings.TrimSpace(p), 64); err == nil {
-							vals = append(vals, v)
-						}
-					}
-					m.curves = append(m.curves, radarCurve{id: id, label: lbl, values: vals})
-				}
+			// `c1["Go"]{90, 95, 88, 92, 85}`
+			if curve, ok := parseRadarCurve(rest); ok {
+				m.curves = append(m.curves, curve)
 			}
 		case "max":
 			if v, err := strconv.ParseFloat(rest, 64); err == nil {
@@ -138,19 +126,41 @@ func parseRadarModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramRadar, src, 0, "Expected radar header", false, ctx.Origin)
+		return nil, syntaxError(DiagramRadar, src, 0, "Expected radar header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *radarModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func parseRadarCurve(rest string) (radarCurve, bool) {
+	lb := strings.Index(rest, "{")
+	if lb < 0 {
+		return radarCurve{}, false
+	}
+	rb := strings.LastIndex(rest, "}")
+	if rb <= lb {
+		return radarCurve{}, false
+	}
+	id, lbl := radarParseIDLabel(rest[:lb])
+	var vals []float64
+	for p := range strings.SplitSeq(rest[lb+1:rb], ",") {
+		if _, after, hasCol := strings.Cut(p, ":"); hasCol {
+			p = after
+		}
+		if v, err := strconv.ParseFloat(strings.TrimSpace(p), 64); err == nil {
+			vals = append(vals, v)
+		}
+	}
+	return radarCurve{id: id, label: lbl, values: vals}, true
+}
+
+func (m *radarModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.85
 	pad := spOptFloat(ctx.Options.Padding, 20.0)
 
 	nAxes := len(m.axes)
 	if nAxes < 3 {
-		return ctx.Finish("radar", 200, 120, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
+		return ctx.Finish("radar", 200, 120, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, "", nil), nil
 	}
 
 	minV, maxV := 0.0, 100.0
@@ -182,12 +192,12 @@ func (m *radarModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		r := radius * float64(t) / float64(m.ticks)
 		if m.graticule == "circle" {
 			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="%s" fill="none" stroke="%s" stroke-opacity="0.35" stroke-width="1"/>`,
-				Num(cx), Num(cy), Num(r), ctx.Theme.Border()))
+				intNum(cx), intNum(cy), intNum(r), ctx.Theme.Border()))
 		} else {
 			var pts strings.Builder
 			for i := range nAxes {
 				a := angleOf(i)
-				pts.WriteString(fmt.Sprintf("%s,%s ", Num(cx+r*math.Cos(a)), Num(cy+r*math.Sin(a))))
+				pts.WriteString(fmt.Sprintf("%s,%s ", intNum(cx+r*math.Cos(a)), intNum(cy+r*math.Sin(a))))
 			}
 			out.WriteString(fmt.Sprintf(`<polygon points="%s" fill="none" stroke="%s" stroke-opacity="0.35" stroke-width="1"/>`,
 				strings.TrimSpace(pts.String()), ctx.Theme.Border()))
@@ -199,7 +209,7 @@ func (m *radarModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		a := angleOf(i)
 		ex, ey := cx+radius*math.Cos(a), cy+radius*math.Sin(a)
 		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.45" stroke-width="1"/>`,
-			Num(cx), Num(cy), Num(ex), Num(ey), ctx.Theme.Border()))
+			intNum(cx), intNum(cy), intNum(ex), intNum(ey), ctx.Theme.Border()))
 		lx, ly := cx+(radius+22)*math.Cos(a), cy+(radius+20)*math.Sin(a)
 		anchor := "middle"
 		if math.Cos(a) > 0.25 {
@@ -208,7 +218,7 @@ func (m *radarModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			anchor = "end"
 		}
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="%s" dominant-baseline="central" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-			Num(lx), Num(ly), anchor, Num(small), ctx.Theme.Fg(), EscText(ax.label)))
+			intNum(lx), intNum(ly), anchor, intNum(small), ctx.Theme.Fg(), escText(ax.label)))
 	}
 
 	// Curves
@@ -224,12 +234,12 @@ func (m *radarModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			f := min(1.0, max(0.0, (v-minV)/(maxV-minV)))
 			a := angleOf(i)
 			px, py := cx+radius*f*math.Cos(a), cy+radius*f*math.Sin(a)
-			pts.WriteString(fmt.Sprintf("%s,%s ", Num(px), Num(py)))
+			pts.WriteString(fmt.Sprintf("%s,%s ", intNum(px), intNum(py)))
 			dots.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="3.5" fill="%s" stroke="%s" stroke-width="1.2"/>`,
-				Num(px), Num(py), col, ctx.Theme.Bg()))
+				intNum(px), intNum(py), col, ctx.Theme.Bg()))
 		}
 		out.WriteString(fmt.Sprintf(`<g class="pele-radar-curve" data-id="%s"><polygon points="%s" fill="%s" fill-opacity="0.24" stroke="%s" stroke-width="2"/>%s</g>`,
-			EscText(c.id), strings.TrimSpace(pts.String()), col, col, dots.String()))
+			escText(c.id), strings.TrimSpace(pts.String()), col, col, dots.String()))
 	}
 
 	// Optional legend below chart
@@ -240,15 +250,15 @@ func (m *radarModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		lx := pad + 24.0
 		for ci, c := range m.curves {
 			col := ctx.Theme.SeriesColor(ci, ctx.Palette)
-			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="12" height="12" rx="2" fill="%s"/>`, Num(lx), Num(ly-6), col))
+			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="12" height="12" rx="2" fill="%s"/>`, intNum(lx), intNum(ly-6), col))
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-				Num(lx+18), Num(ly), Num(small), ctx.Theme.Fg(), EscText(c.label)))
+				intNum(lx+18), intNum(ly), intNum(small), ctx.Theme.Fg(), escText(c.label)))
 			lx += 28.0 + ctx.Measurer.Width(c.label, small, TextStyleNone) + 16.0
 		}
 	}
 
 	totalW := cx + radius + 84.0 + pad
 	totalH := cy + radius + 36.0 + legendH + pad
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("radar", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("radar", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

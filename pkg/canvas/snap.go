@@ -1,50 +1,13 @@
 package canvas
 
 import (
+	"cmp"
 	"math"
 	"slices"
-	"sort"
 )
-
-// SnapAxis identifies the X (vertical line) or Y (horizontal line) alignment axis.
-type SnapAxis uint8
-
-const (
-	SnapAxisX SnapAxis = iota
-	SnapAxisY
-)
-
-// SnapGuideKind differentiates alignment lines from equal-spacing measurement guides.
-type SnapGuideKind uint8
-
-const (
-	SnapGuideAlign SnapGuideKind = iota
-	SnapGuideSpacing
-)
-
-// SnapGuide describes a visual snapping guide drawn during move/resize drags.
-type SnapGuide struct {
-	Kind       SnapGuideKind
-	Axis       SnapAxis
-	Coord      float64 // Align: snapped coordinate; Spacing: unused
-	SpanMin    float64 // Align: min cross coordinate
-	SpanMax    float64 // Align: max cross coordinate
-	CrossCoord float64 // Spacing: cross axis coordinate
-	Start      float64 // Spacing: gap start
-	End        float64 // Spacing: gap end
-	Gap        float64 // Spacing: rounded gap distance
-}
-
-// SnapConfig configures object and grid snapping behavior.
-type SnapConfig struct {
-	SnapToGrid     bool
-	GridStep       float64
-	SnapToObjects  bool
-	ThresholdWorld float64
-}
 
 // DefaultSnapConfig returns the default snapping configuration.
-func DefaultSnapConfig() SnapConfig {
+func defaultSnapConfig() SnapConfig {
 	return SnapConfig{
 		SnapToGrid:     false,
 		GridStep:       24.0,
@@ -54,7 +17,7 @@ func DefaultSnapConfig() SnapConfig {
 }
 
 // SnapScalar rounds v to the nearest multiple of step.
-func SnapScalar(v, step float64) float64 {
+func snapScalar(v, step float64) float64 {
 	if step <= 0 || !isFinite(v) {
 		return v
 	}
@@ -62,7 +25,7 @@ func SnapScalar(v, step float64) float64 {
 }
 
 // ComputeMoveSnap computes a snap offset and visual guides for dragging movingIDs to proposedRect.
-func ComputeMoveSnap(doc *BoardDoc, lookup map[ElementID]Rect2, movingIDs []ElementID, proposedRect Rect2, cfg SnapConfig) (Vec2, []SnapGuide) {
+func computeMoveSnap(doc *BoardDoc, lookup map[ElementID]Rect2, movingIDs []ElementID, proposedRect Rect2, cfg SnapConfig) (Vec2, []SnapGuide) {
 	moving := make(map[ElementID]struct{}, len(movingIDs))
 	for _, id := range movingIDs {
 		moving[id] = struct{}{}
@@ -152,10 +115,10 @@ func ComputeMoveSnap(doc *BoardDoc, lookup map[ElementID]Rect2, movingIDs []Elem
 
 	if cfg.SnapToGrid {
 		if dx == 0 {
-			dx = SnapScalar(proposedRect.X, cfg.GridStep) - proposedRect.X
+			dx = snapScalar(proposedRect.X, cfg.GridStep) - proposedRect.X
 		}
 		if dy == 0 {
-			dy = SnapScalar(proposedRect.Y, cfg.GridStep) - proposedRect.Y
+			dy = snapScalar(proposedRect.Y, cfg.GridStep) - proposedRect.Y
 		}
 	}
 
@@ -177,7 +140,7 @@ func detectSpacingGuides(doc *BoardDoc, lookup map[ElementID]Rect2, moving map[E
 			horizOthers = append(horizOthers, r)
 		}
 	}
-	sort.Slice(horizOthers, func(i, j int) bool { return horizOthers[i].X < horizOthers[j].X })
+	slices.SortFunc(horizOthers, func(a, b Rect2) int { return cmp.Compare(a.X, b.X) })
 
 	leftIdx := -1
 	for i, horizOther := range slices.Backward(horizOthers) {
@@ -240,7 +203,7 @@ func detectSpacingGuides(doc *BoardDoc, lookup map[ElementID]Rect2, moving map[E
 }
 
 // ComputeResizeSnap snaps the moving edge(s) of a resize operation against other objects or the grid.
-func ComputeResizeSnap(doc *BoardDoc, lookup map[ElementID]Rect2, id ElementID, handle ResizeHandle8, proposed Rect2, cfg SnapConfig) (Rect2, []SnapGuide) {
+func computeResizeSnap(doc *BoardDoc, lookup map[ElementID]Rect2, id ElementID, handle ResizeHandle8, proposed Rect2, cfg SnapConfig) (Rect2, []SnapGuide) {
 	var guides []SnapGuide
 	touchesLeft := handle == HandleNw || handle == HandleW || handle == HandleSw
 	touchesRight := handle == HandleNe || handle == HandleE || handle == HandleSe
@@ -324,44 +287,24 @@ func ComputeResizeSnap(doc *BoardDoc, lookup map[ElementID]Rect2, id ElementID, 
 
 	if cfg.SnapToGrid {
 		if touchesRight {
-			proposed.W = math.Max(SnapScalar(proposed.Right(), cfg.GridStep)-proposed.X, 24.0)
+			proposed.W = math.Max(snapScalar(proposed.Right(), cfg.GridStep)-proposed.X, 24.0)
 		}
 		if touchesBottom {
-			proposed.H = math.Max(SnapScalar(proposed.Bottom(), cfg.GridStep)-proposed.Y, 24.0)
+			proposed.H = math.Max(snapScalar(proposed.Bottom(), cfg.GridStep)-proposed.Y, 24.0)
 		}
 	}
 
 	return proposed, guides
 }
 
-// AlignOp identifies a multi-selection alignment operation.
-type AlignOp uint8
-
-const (
-	AlignLeft AlignOp = iota
-	AlignCenterH
-	AlignRight
-	AlignTop
-	AlignCenterV
-	AlignBottom
-)
-
-// DistributeAxis identifies horizontal or vertical equal-gap distribution.
-type DistributeAxis uint8
-
-const (
-	DistributeHorizontal DistributeAxis = iota
-	DistributeVertical
-)
-
 // MoveDelta pairs an element ID with a world-space translation delta.
-type MoveDelta struct {
+type moveDelta struct {
 	ID    ElementID
 	Delta Vec2
 }
 
 // ComputeAlignDeltas computes per-element deltas to align unlocked elements in ids.
-func ComputeAlignDeltas(doc *BoardDoc, ids []ElementID, op AlignOp) []MoveDelta {
+func computeAlignDeltas(doc *BoardDoc, ids []ElementID, op AlignOp) []moveDelta {
 	if len(ids) < 2 {
 		return nil
 	}
@@ -395,7 +338,7 @@ func ComputeAlignDeltas(doc *BoardDoc, ids []ElementID, op AlignOp) []MoveDelta 
 	midX := (minX + maxR) * 0.5
 	midY := (minY + maxB) * 0.5
 
-	out := make([]MoveDelta, len(rects))
+	out := make([]moveDelta, len(rects))
 	for i, it := range rects {
 		var d Vec2
 		switch op {
@@ -412,13 +355,13 @@ func ComputeAlignDeltas(doc *BoardDoc, ids []ElementID, op AlignOp) []MoveDelta 
 		case AlignBottom:
 			d = Vec2{Y: maxB - it.rect.Bottom()}
 		}
-		out[i] = MoveDelta{ID: it.id, Delta: d}
+		out[i] = moveDelta{ID: it.id, Delta: d}
 	}
 	return out
 }
 
 // ComputeDistributeDeltas computes per-element deltas to evenly space 3+ unlocked elements.
-func ComputeDistributeDeltas(doc *BoardDoc, ids []ElementID, axis DistributeAxis) []MoveDelta {
+func computeDistributeDeltas(doc *BoardDoc, ids []ElementID, axis DistributeAxis) []moveDelta {
 	if len(ids) < 3 {
 		return nil
 	}
@@ -441,9 +384,9 @@ func ComputeDistributeDeltas(doc *BoardDoc, ids []ElementID, axis DistributeAxis
 		return nil
 	}
 
-	out := make([]MoveDelta, len(items))
+	out := make([]moveDelta, len(items))
 	if axis == DistributeHorizontal {
-		sort.Slice(items, func(i, j int) bool { return items[i].rect.X < items[j].rect.X })
+		slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.rect.X, b.rect.X) })
 		startX := items[0].rect.X
 		endRight := items[len(items)-1].rect.Right()
 		totalW := 0.0
@@ -453,13 +396,13 @@ func ComputeDistributeDeltas(doc *BoardDoc, ids []ElementID, axis DistributeAxis
 		gap := ((endRight - startX) - totalW) / float64(len(items)-1)
 		cursor := startX
 		for i, it := range items {
-			out[i] = MoveDelta{ID: it.id, Delta: Vec2{X: cursor - it.rect.X}}
+			out[i] = moveDelta{ID: it.id, Delta: Vec2{X: cursor - it.rect.X}}
 			cursor += it.rect.W + gap
 		}
 		return out
 	}
 
-	sort.Slice(items, func(i, j int) bool { return items[i].rect.Y < items[j].rect.Y })
+	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.rect.Y, b.rect.Y) })
 	startY := items[0].rect.Y
 	endBottom := items[len(items)-1].rect.Bottom()
 	totalH := 0.0
@@ -469,14 +412,14 @@ func ComputeDistributeDeltas(doc *BoardDoc, ids []ElementID, axis DistributeAxis
 	gap := ((endBottom - startY) - totalH) / float64(len(items)-1)
 	cursor := startY
 	for i, it := range items {
-		out[i] = MoveDelta{ID: it.id, Delta: Vec2{Y: cursor - it.rect.Y}}
+		out[i] = moveDelta{ID: it.id, Delta: Vec2{Y: cursor - it.rect.Y}}
 		cursor += it.rect.H + gap
 	}
 	return out
 }
 
 // ComputeTidyGridDeltas arranges 2+ unlocked non-arrow elements into a neat grid.
-func ComputeTidyGridDeltas(doc *BoardDoc, ids []ElementID, gap float64) []MoveDelta {
+func computeTidyGridDeltas(doc *BoardDoc, ids []ElementID, gap float64) []moveDelta {
 	if len(ids) < 2 {
 		return nil
 	}
@@ -499,11 +442,8 @@ func ComputeTidyGridDeltas(doc *BoardDoc, ids []ElementID, gap float64) []MoveDe
 		return nil
 	}
 
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].rect.Y != items[j].rect.Y {
-			return items[i].rect.Y < items[j].rect.Y
-		}
-		return items[i].rect.X < items[j].rect.X
+	slices.SortFunc(items, func(a, b item) int {
+		return cmp.Or(cmp.Compare(a.rect.Y, b.rect.Y), cmp.Compare(a.rect.X, b.rect.X))
 	})
 	cols := int(math.Max(math.Ceil(math.Sqrt(float64(len(items)))), 1.0))
 	originX, originY := math.Inf(1), math.Inf(1)
@@ -515,19 +455,19 @@ func ComputeTidyGridDeltas(doc *BoardDoc, ids []ElementID, gap float64) []MoveDe
 		cellH = math.Max(cellH, it.rect.H)
 	}
 
-	out := make([]MoveDelta, len(items))
+	out := make([]moveDelta, len(items))
 	for idx, it := range items {
 		col := idx % cols
 		row := idx / cols
 		targetX := originX + float64(col)*(cellW+gap)
 		targetY := originY + float64(row)*(cellH+gap)
-		out[idx] = MoveDelta{ID: it.id, Delta: Vec2{X: targetX - it.rect.X, Y: targetY - it.rect.Y}}
+		out[idx] = moveDelta{ID: it.id, Delta: Vec2{X: targetX - it.rect.X, Y: targetY - it.rect.Y}}
 	}
 	return out
 }
 
 // NudgeStep returns 10.0 when shift is held, or 1.0 otherwise.
-func NudgeStep(shift bool) float64 {
+func nudgeStep(shift bool) float64 {
 	if shift {
 		return 10.0
 	}

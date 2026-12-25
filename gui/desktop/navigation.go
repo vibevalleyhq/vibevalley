@@ -30,18 +30,7 @@ func (w *Workbench) bindTargets(s *Shell) {
 		case state.RouteBoard:
 			return w.Board.LocateIssue(s.App, protocol.IssueId(id))
 		case state.RouteChannels:
-			if s.Store.Collab != nil {
-				if c := s.Store.Collab.Peek(); c.Chat != nil {
-					for _, channel := range c.Chat.Channels {
-						if channel.Id == id && channel.Archived == nil {
-							if w.Channels.SelectedChannel() != id || s.CurrentRoute() == state.RouteChannels {
-								w.Channels.LocateChannel(s.App, id)
-							}
-							return true
-						}
-					}
-				}
-			}
+			return w.selectChannelTarget(s, id)
 		case state.RouteProjects:
 			return w.Projects.LocateRepo(s.App, id)
 		case state.RouteNotes:
@@ -51,6 +40,26 @@ func (w *Workbench) bindTargets(s *Shell) {
 		}
 		return false
 	}
+}
+
+func (w *Workbench) selectChannelTarget(s *Shell, id string) bool {
+	if s.Store.Collab == nil {
+		return false
+	}
+	c := s.Store.Collab.Peek()
+	if c.Chat == nil {
+		return false
+	}
+	for _, channel := range c.Chat.Channels {
+		if channel.Id != id || channel.Archived != nil {
+			continue
+		}
+		if w.Channels.SelectedChannel() != id || s.CurrentRoute() == state.RouteChannels {
+			w.Channels.LocateChannel(s.App, id)
+		}
+		return true
+	}
+	return false
 }
 
 func (w *Workbench) openSessionInContext(s *Shell, sessionID string) bool {

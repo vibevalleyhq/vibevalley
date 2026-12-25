@@ -6,7 +6,7 @@ import (
 )
 
 type chartCommonWire struct {
-	Type        ChartType      `json:"type"`
+	Type        Type           `json:"type"`
 	Title       *string        `json:"title,omitempty"`
 	Subtitle    *string        `json:"subtitle,omitempty"`
 	Width       *float64       `json:"width,omitempty"`
@@ -57,8 +57,8 @@ func unmarshalChartVariant[T any](data []byte, dst **T) error {
 	return nil
 }
 
-// MarshalJSON serializes ChartSpec in the flattened Rust serde format (`{"type": "...", ...}`).
-func (s ChartSpec) MarshalJSON() ([]byte, error) {
+// MarshalJSON serializes Spec in the flattened Rust serde format (`{"type": "...", ...}`).
+func (s Spec) MarshalJSON() ([]byte, error) {
 	cw := chartCommonWire{
 		Type: s.Kind.Type, Title: s.Title, Subtitle: s.Subtitle,
 		Width: s.Width, Height: s.Height, Legend: s.Legend.effective(),
@@ -95,8 +95,8 @@ func (s ChartSpec) MarshalJSON() ([]byte, error) {
 	}
 }
 
-// UnmarshalJSON parses a flattened Rust serde ChartSpec JSON object.
-func (s *ChartSpec) UnmarshalJSON(data []byte) error {
+// UnmarshalJSON parses a flattened Rust serde Spec JSON object.
+func (s *Spec) UnmarshalJSON(data []byte) error {
 	var cw chartCommonWire
 	if err := json.Unmarshal(data, &cw); err != nil {
 		return err
@@ -104,10 +104,10 @@ func (s *ChartSpec) UnmarshalJSON(data []byte) error {
 	if cw.Type == "" {
 		return fmt.Errorf("missing chart `type` field")
 	}
-	out := ChartSpec{
+	out := Spec{
 		Title: cw.Title, Subtitle: cw.Subtitle, Width: cw.Width, Height: cw.Height,
 		Legend: cw.Legend.effective(), Palette: cw.Palette, Annotations: cw.Annotations,
-		Kind: ChartKind{Type: cw.Type},
+		Kind: Kind{Type: cw.Type},
 	}
 	if cw.XAxis != nil {
 		out.XAxis = *cw.XAxis

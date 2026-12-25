@@ -6,35 +6,8 @@ import (
 	"unicode"
 )
 
-// HighlightSpan describes the split and background pill box for a highlighted substring.
-type HighlightSpan struct {
-	Before      string
-	Highlighted string
-	After       string
-	BoxOffsetX  float64
-	BoxWidth    float64
-}
-
-// CardTextLayout holds wrapped title/body lines and vertical anchor positions inside a card.
-type CardTextLayout struct {
-	TitleLines      []string
-	BodyLines       []string
-	TitleY          float64
-	BodyY           float64
-	LineHeightTitle float64
-	LineHeightBody  float64
-}
-
-// TableLayout holds computed column and row metrics for a TableElement.
-type TableLayout struct {
-	ColCount     int
-	ColWidth     float64
-	HeaderHeight float64
-	RowHeight    float64
-}
-
 // MeasureTextSpan estimates advance width of mixed CJK + Latin text for consistent SVG and canvas alignment.
-func MeasureTextSpan(text string, fontSize float64, bold bool) float64 {
+func measureTextSpanImpl(text string, fontSize float64, bold bool) float64 {
 	boldScale := 1.0
 	if bold {
 		boldScale = 1.04
@@ -58,7 +31,7 @@ func MeasureTextSpan(text string, fontSize float64, bold bool) float64 {
 }
 
 // WrapText wraps text into at most maxLines lines within maxWidth, avoiding CJK orphans and adding ellipsis when truncated.
-func WrapText(text string, maxWidth, fontSize float64, bold bool, maxLines int) []string {
+func wrapTextImpl(text string, maxWidth, fontSize float64, bold bool, maxLines int) []string {
 	if strings.TrimSpace(text) == "" || maxWidth <= fontSize {
 		return nil
 	}
@@ -166,7 +139,7 @@ func WrapText(text string, maxWidth, fontSize float64, bold bool, maxLines int) 
 }
 
 // LocateHighlightSpan splits text around highlight and computes the pill offset and width.
-func LocateHighlightSpan(text, highlight string, fontSize, totalBoxW float64, align TextAlign) (HighlightSpan, bool) {
+func locateHighlightSpanImpl(text, highlight string, fontSize, totalBoxW float64, align TextAlign) (HighlightSpan, bool) {
 	hl := strings.TrimSpace(highlight)
 	if hl == "" {
 		return HighlightSpan{}, false
@@ -197,7 +170,7 @@ func LocateHighlightSpan(text, highlight string, fontSize, totalBoxW float64, al
 }
 
 // LayoutCard lays out title and body text inside rect, accounting for optional perched top stickers.
-func LayoutCard(rect Rect2, title, body string, hasTopSticker bool) CardTextLayout {
+func layoutCardImpl(rect Rect2, title, body string, hasTopSticker bool) CardTextLayout {
 	noBody := strings.TrimSpace(body) == ""
 	isCompact := rect.H <= 44.0
 	innerW := math.Max(rect.W-24.0, 48.0)
@@ -250,7 +223,7 @@ func LayoutCard(rect Rect2, title, body string, hasTopSticker bool) CardTextLayo
 }
 
 // LayoutTable computes column count, width, header height, and row height for a TableElement.
-func LayoutTable(rect Rect2, headers []string, rows [][]string) TableLayout {
+func layoutTableImpl(rect Rect2, headers []string, rows [][]string) TableLayout {
 	rowMax := 0
 	for _, r := range rows {
 		if len(r) > rowMax {
@@ -314,7 +287,7 @@ func arrowLabelCandidates(geom *ArrowGeometry) []Point2 {
 }
 
 // ResolveArrowLabelPositions resolves non-overlapping world positions for all labeled arrows in doc.
-func ResolveArrowLabelPositions(doc *BoardDoc, lookup map[ElementID]Rect2) map[ElementID]Point2 {
+func resolveArrowLabelPositionsImpl(doc *BoardDoc, lookup map[ElementID]Rect2) map[ElementID]Point2 {
 	resolved := make(map[ElementID]Point2)
 	var placed []Rect2
 	const pad = 4.0

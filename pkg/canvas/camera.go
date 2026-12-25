@@ -6,20 +6,8 @@ import (
 	"strings"
 )
 
-const (
-	MinZoom = 0.1
-	MaxZoom = 4.0
-)
-
-// Camera maps between screen pixels and infinite whiteboard world coordinates.
-type Camera struct {
-	PanX float64 `json:"panX"`
-	PanY float64 `json:"panY"`
-	Zoom float64 `json:"zoom"`
-}
-
 // DefaultCamera returns the default whiteboard camera clearing the top-left HUD band.
-func DefaultCamera() Camera {
+func defaultCamera() Camera {
 	return Camera{
 		PanX: 36.0,
 		PanY: 64.0,
@@ -65,7 +53,7 @@ func (c *Camera) SetZoomCentered(viewportW, viewportH, nextZoom float64) {
 
 // VisibleWorldRect returns the world-space rectangle visible in a viewport of size (viewportW, viewportH).
 func (c Camera) VisibleWorldRect(viewportW, viewportH float64) Rect2 {
-	tl := c.ScreenToWorld(ZeroPoint)
+	tl := c.ScreenToWorld(zeroPoint)
 	br := c.ScreenToWorld(Point2{X: math.Max(viewportW, 1.0), Y: math.Max(viewportH, 1.0)})
 	return Rect2FromCorners(tl, br)
 }
@@ -82,14 +70,6 @@ func (c *Camera) FitBounds(bounds Rect2, viewportW, viewportH, padding, maxZoom 
 	center := bounds.Center()
 	c.PanX = vw*0.5 - center.X*c.Zoom
 	c.PanY = vh*0.5 - center.Y*c.Zoom
-}
-
-// CubicSegment is a 2D cubic Bezier curve segment.
-type CubicSegment struct {
-	P0 Point2
-	C1 Point2
-	C2 Point2
-	P3 Point2
 }
 
 // Eval evaluates the cubic Bezier at t in [0, 1].
@@ -151,7 +131,7 @@ func (s CubicSegment) SplitPrefix(t float64) CubicSegment {
 }
 
 // CatmullRomCubics converts control points into a chain of Catmull-Rom cubic Bezier segments.
-func CatmullRomCubics(points []Point2, tension float64) []CubicSegment {
+func catmullRomCubicsImpl(points []Point2, tension float64) []CubicSegment {
 	if len(points) < 2 {
 		return nil
 	}
@@ -184,7 +164,7 @@ func CatmullRomCubics(points []Point2, tension float64) []CubicSegment {
 }
 
 // CubicsToSVGPath formats cubic segments as an SVG path "d" attribute.
-func CubicsToSVGPath(segments []CubicSegment) string {
+func cubicsToSVGPath(segments []CubicSegment) string {
 	if len(segments) == 0 {
 		return ""
 	}
@@ -201,9 +181,9 @@ func CubicsToSVGPath(segments []CubicSegment) string {
 }
 
 // SamplePolyline samples a Catmull-Rom spline (3+ pts) or polyline along normalized arc length t in [0, 1].
-func SamplePolyline(points []Point2, t float64) Point2 {
+func samplePolylineImpl(points []Point2, t float64) Point2 {
 	if len(points) == 0 {
-		return ZeroPoint
+		return zeroPoint
 	}
 	if len(points) == 1 {
 		return points[0]

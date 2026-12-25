@@ -9,15 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// BoardLaneGap and BoardPadX mirror apps/mac/ui/features/issue/views/Board.tsx layout constants.
-const (
-	BoardLaneGap      float32 = 10
-	BoardPadX         float32 = 12
-	BoardLaneMinWidth float32 = 288
-)
-
 // BoardLaneOrder defines the canonical board lane progression for keyboard & FSM navigation.
-var BoardLaneOrder = []protocol.IssueStatus{
+var boardLaneOrder = []protocol.IssueStatus{
 	protocol.IssueStatusBacklog,
 	protocol.IssueStatusTodo,
 	protocol.IssueStatusInProgress,
@@ -26,9 +19,9 @@ var BoardLaneOrder = []protocol.IssueStatus{
 	protocol.IssueStatusCanceled,
 }
 
-// BoardLaneWidth computes responsive lane width matching boardFsm.test.ts:
+// LaneWidth computes responsive lane width matching boardFsm.test.ts:
 // fits all 6 lanes cleanly at 1920px and preserves >= 288px minimum width with horizontal scroll at 1440px/1280px.
-func BoardLaneWidth(availW float32, laneCount int) float32 {
+func boardLaneWidthImpl(availW float32, laneCount int) float32 {
 	if laneCount <= 0 {
 		return BoardLaneMinWidth
 	}
@@ -40,45 +33,18 @@ func BoardLaneWidth(availW float32, laneCount int) float32 {
 	return float32(math.Floor(float64(w)))
 }
 
-// IssueOverlayKind models the mutually exclusive overlay state machine from IssuesPage.tsx.
-type IssueOverlayKind string
-
-const (
-	OverlayNone      IssueOverlayKind = "none"
-	OverlayPeeking   IssueOverlayKind = "peeking"
-	OverlayNew       IssueOverlayKind = "new"
-	OverlayReopening IssueOverlayKind = "reopening"
-)
-
-// IssueOverlayState represents the current active modal/peek overlay on /board.
-type IssueOverlayState struct {
-	Kind         IssueOverlayKind
-	IssueID      protocol.IssueId
-	Repo         string
-	TargetLane   protocol.IssueStatus
-	ReturnPeekID protocol.IssueId
-}
-
-// IssueOverlayEvent drives pure transitions of IssueOverlayState.
-type IssueOverlayEvent struct {
-	Kind       string // "peek" | "openNew" | "openReopen" | "dismiss"
-	IssueID    protocol.IssueId
-	Repo       string
-	TargetLane protocol.IssueStatus
-}
-
 // InitialIssueOverlay returns the idle overlay state.
-func InitialIssueOverlay() IssueOverlayState {
+func initialIssueOverlayImpl() IssueOverlayState {
 	return IssueOverlayState{Kind: OverlayNone}
 }
 
 // IsIssueOverlayBlocking reports whether an overlay currently intercepts board shortcuts.
-func IsIssueOverlayBlocking(st IssueOverlayState) bool {
+func isIssueOverlayBlockingImpl(st IssueOverlayState) bool {
 	return st.Kind != OverlayNone
 }
 
 // IssueOverlayTransition advances the mutually-exclusive overlay FSM matching boardFsm.test.ts.
-func IssueOverlayTransition(cur IssueOverlayState, ev IssueOverlayEvent) IssueOverlayState {
+func issueOverlayTransitionImpl(cur IssueOverlayState, ev IssueOverlayEvent) IssueOverlayState {
 	switch ev.Kind {
 	case "peek":
 		if ev.IssueID == "" {
@@ -109,7 +75,7 @@ func IssueOverlayTransition(cur IssueOverlayState, ev IssueOverlayEvent) IssueOv
 }
 
 // EffectiveIssueOverlay reconciles local overlay state with active sub-route and full-detail selection.
-func EffectiveIssueOverlay(cur IssueOverlayState, subRoute, defaultRepo string, fullIssueID protocol.IssueId) IssueOverlayState {
+func effectiveIssueOverlayImpl(cur IssueOverlayState, subRoute, defaultRepo string, fullIssueID protocol.IssueId) IssueOverlayState {
 	if subRoute == "new" || subRoute == "/new" {
 		return IssueOverlayState{Kind: OverlayNew, Repo: defaultRepo}
 	}
@@ -119,89 +85,16 @@ func EffectiveIssueOverlay(cur IssueOverlayState, subRoute, defaultRepo string, 
 	return cur
 }
 
-// BoardDragPhase identifies the 3 phases of the pointer drag FSM.
-type BoardDragPhase string
-
-const (
-	BoardDragPhaseIdle      BoardDragPhase = "idle"
-	BoardDragPhaseMeasuring BoardDragPhase = "measuring"
-	BoardDragPhaseDragging  BoardDragPhase = "dragging"
-)
-
-// BoardPoint is a logical 2D coordinate for pointer drag hit-testing.
-type BoardPoint struct {
-	X float32
-	Y float32
-}
-
-// BoardRect is an axis-aligned rectangle used for lane and card hit-testing.
-type BoardRect struct {
-	X, Y, W, H float32
-}
-
-func (r BoardRect) contains(pt BoardPoint) bool {
+func (r Rect) contains(pt Point) bool {
 	return pt.X >= r.X && pt.X <= r.X+r.W && pt.Y >= r.Y && pt.Y <= r.Y+r.H
 }
 
-// BoardLaneRect pairs a lane status with its measured bounding rect.
-type BoardLaneRect struct {
-	Lane protocol.IssueStatus
-	Rect BoardRect
-}
-
-// BoardCardRect pairs an issue card ID with its measured bounding rect and lane.
-type BoardCardRect struct {
-	ID   protocol.IssueId
-	Lane protocol.IssueStatus
-	Rect BoardRect
-}
-
-// BoardDragTargets holds measured lane & card hitboxes captured at drag start.
-type BoardDragTargets struct {
-	LaneRects []BoardLaneRect
-	CardRects []BoardCardRect
-	BoardRect BoardRect
-}
-
-// BoardDragFSMState models the epoch-fenced pointer drag FSM from boardFsm.test.ts.
-type BoardDragFSMState struct {
-	Phase    BoardDragPhase
-	Epoch    int
-	CardID   protocol.IssueId
-	FromLane protocol.IssueStatus
-	Title    string
-	At       BoardPoint
-	Over     protocol.IssueStatus
-	Before   protocol.IssueId
-	Targets  BoardDragTargets
-}
-
-// BoardDragFSMEvent drives BoardDragFSMTransition.
-type BoardDragFSMEvent struct {
-	Kind        string // "start" | "measured" | "move" | "end"
-	Epoch       int
-	CardID      protocol.IssueId
-	FromLane    protocol.IssueStatus
-	Title       string
-	At          BoardPoint
-	Targets     BoardDragTargets
-	IsPlaceable func(protocol.IssueId) bool
-}
-
-// BoardDropOutcome is the pure result produced when releasing a drag.
-type BoardDropOutcome struct {
-	Kind   string // "none" | "place" | "drop"
-	CardID protocol.IssueId
-	Lane   protocol.IssueStatus
-	Before protocol.IssueId
-}
-
 // InitialBoardDragFSM returns an idle drag state at epoch 0.
-func InitialBoardDragFSM() BoardDragFSMState {
-	return BoardDragFSMState{Phase: BoardDragPhaseIdle, Epoch: 0}
+func initialBoardDragFSMImpl() DragFSMState {
+	return DragFSMState{Phase: BoardDragPhaseIdle, Epoch: 0}
 }
 
-func hitTestDragTargets(targets BoardDragTargets, cardID protocol.IssueId, pt BoardPoint, isPlaceable func(protocol.IssueId) bool) (protocol.IssueStatus, protocol.IssueId) {
+func hitTestDragTargets(targets DragTargets, cardID protocol.IssueId, pt Point, isPlaceable func(protocol.IssueId) bool) (protocol.IssueStatus, protocol.IssueId) {
 	var over protocol.IssueStatus
 	for _, lr := range targets.LaneRects {
 		if lr.Rect.contains(pt) {
@@ -232,11 +125,11 @@ func hitTestDragTargets(targets BoardDragTargets, cardID protocol.IssueId, pt Bo
 	return over, before
 }
 
-// BoardDragFSMTransition transitions idle -> measuring -> dragging -> idle while fencing stale measure() callbacks via Epoch.
-func BoardDragFSMTransition(cur BoardDragFSMState, ev BoardDragFSMEvent) BoardDragFSMState {
+// DragFSMTransition transitions idle -> measuring -> dragging -> idle while fencing stale measure() callbacks via Epoch.
+func boardDragFSMTransitionImpl(cur DragFSMState, ev DragFSMEvent) DragFSMState {
 	switch ev.Kind {
 	case "start":
-		return BoardDragFSMState{
+		return DragFSMState{
 			Phase:    BoardDragPhaseMeasuring,
 			Epoch:    cur.Epoch + 1,
 			CardID:   ev.CardID,
@@ -274,7 +167,7 @@ func BoardDragFSMTransition(cur BoardDragFSMState, ev BoardDragFSMEvent) BoardDr
 		if cur.Phase == BoardDragPhaseIdle {
 			return cur
 		}
-		return BoardDragFSMState{
+		return DragFSMState{
 			Phase: BoardDragPhaseIdle,
 			Epoch: cur.Epoch + 1,
 		}
@@ -283,20 +176,20 @@ func BoardDragFSMTransition(cur BoardDragFSMState, ev BoardDragFSMEvent) BoardDr
 	}
 }
 
-// BoardDragDropOutcome computes the pure drop action for a dragging state.
-func BoardDragDropOutcome(cur BoardDragFSMState, canDrop bool) BoardDropOutcome {
+// DragDropOutcome computes the pure drop action for a dragging state.
+func boardDragDropOutcomeImpl(cur DragFSMState, canDrop bool) DropOutcome {
 	if cur.Phase != BoardDragPhaseDragging || !canDrop || cur.Over == "" {
-		return BoardDropOutcome{Kind: "none"}
+		return DropOutcome{Kind: "none"}
 	}
 	if cur.Over == cur.FromLane {
-		return BoardDropOutcome{
+		return DropOutcome{
 			Kind:   "place",
 			CardID: cur.CardID,
 			Lane:   cur.Over,
 			Before: cur.Before,
 		}
 	}
-	return BoardDropOutcome{
+	return DropOutcome{
 		Kind:   "drop",
 		CardID: cur.CardID,
 		Lane:   cur.Over,
@@ -304,30 +197,8 @@ func BoardDragDropOutcome(cur BoardDragFSMState, canDrop bool) BoardDropOutcome 
 	}
 }
 
-// BoardKeyResult reports side-effects triggered by HandleBoardKey.
-type BoardKeyResult struct {
-	Handled         bool
-	MovedIssueID    protocol.IssueId
-	MoveToStatus    protocol.IssueStatus
-	PriorityIssueID protocol.IssueId
-	NewPriority     protocol.Priority
-	OpenCreate      bool
-	OpenDetail      bool
-	OpenEdit        bool
-	ShowHelp        bool
-}
-
-// BoardKeyboardState tracks keyboard focus, overlays, and searchable status/priority menu state on /board.
-type BoardKeyboardState struct {
-	FocusedID        protocol.IssueId
-	Overlay          IssueOverlayState
-	StatusMenuOpen   bool
-	PriorityMenuOpen bool
-	EditMode         bool
-}
-
 // OfferedStatusMoves returns canonical lane options available for an issue (preserving BoardLaneOrder).
-func OfferedStatusMoves(iss protocol.Issue) []protocol.IssueStatus {
+func offeredStatusMovesImpl(iss protocol.Issue) []protocol.IssueStatus {
 	cur := normalizeBoardStatus(iss.Status)
 	allowed := map[protocol.IssueStatus]bool{cur: true}
 	if len(iss.Moves) > 0 {
@@ -335,12 +206,12 @@ func OfferedStatusMoves(iss protocol.Issue) []protocol.IssueStatus {
 			allowed[normalizeBoardStatus(mv.To)] = true
 		}
 	} else {
-		for _, lane := range BoardLaneOrder[:5] {
+		for _, lane := range boardLaneOrder[:5] {
 			allowed[lane] = true
 		}
 	}
 	out := make([]protocol.IssueStatus, 0, len(allowed))
-	for _, lane := range BoardLaneOrder {
+	for _, lane := range boardLaneOrder {
 		if allowed[lane] {
 			out = append(out, lane)
 		}
@@ -349,9 +220,9 @@ func OfferedStatusMoves(iss protocol.Issue) []protocol.IssueStatus {
 }
 
 // HandleBoardKey processes board & issue detail keyboard shortcuts (j/k, h/l, c, Space/Enter, e, s + 1..6, ?, Esc).
-func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string) BoardKeyResult {
+func handleBoardKeyImpl(kb *KeyboardState, issues []protocol.Issue, key string) KeyResult {
 	if kb == nil {
-		return BoardKeyResult{}
+		return KeyResult{}
 	}
 	k := strings.TrimSpace(key)
 	low := strings.ToLower(k)
@@ -360,26 +231,26 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 	if low == "escape" || low == "esc" {
 		if kb.PriorityMenuOpen {
 			kb.PriorityMenuOpen = false
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 		if kb.StatusMenuOpen {
 			kb.StatusMenuOpen = false
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 		if kb.EditMode {
 			kb.EditMode = false
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 		if IsIssueOverlayBlocking(kb.Overlay) {
 			kb.Overlay = IssueOverlayTransition(kb.Overlay, IssueOverlayEvent{Kind: "dismiss"})
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 		kb.FocusedID = ""
-		return BoardKeyResult{Handled: true}
+		return KeyResult{Handled: true}
 	}
 
 	if k == "?" {
-		return BoardKeyResult{Handled: true, ShowHelp: true}
+		return KeyResult{Handled: true, ShowHelp: true}
 	}
 
 	// Find focused issue for status/move/priority operations.
@@ -397,7 +268,7 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 	if kb.PriorityMenuOpen && focused != nil && len(k) == 1 && k[0] >= '1' && k[0] <= '4' {
 		prios := []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow}
 		kb.PriorityMenuOpen = false
-		return BoardKeyResult{
+		return KeyResult{
 			Handled:         true,
 			PriorityIssueID: focused.Id,
 			NewPriority:     prios[int(k[0]-'1')],
@@ -410,7 +281,7 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 		offered := OfferedStatusMoves(*focused)
 		if idx >= 0 && idx < len(offered) {
 			kb.StatusMenuOpen = false
-			return BoardKeyResult{
+			return KeyResult{
 				Handled:      true,
 				MovedIssueID: focused.Id,
 				MoveToStatus: offered[idx],
@@ -421,16 +292,16 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 	// Shift+H / Shift+L moves focused issue one lane left/right.
 	if k == "H" && focused != nil {
 		curLane := normalizeBoardStatus(focused.Status)
-		pos := slices.Index(BoardLaneOrder[:5], curLane)
+		pos := slices.Index(boardLaneOrder[:5], curLane)
 		if pos > 0 {
-			return BoardKeyResult{Handled: true, MovedIssueID: focused.Id, MoveToStatus: BoardLaneOrder[pos-1]}
+			return KeyResult{Handled: true, MovedIssueID: focused.Id, MoveToStatus: boardLaneOrder[pos-1]}
 		}
 	}
 	if k == "L" && focused != nil {
 		curLane := normalizeBoardStatus(focused.Status)
-		pos := slices.Index(BoardLaneOrder[:5], curLane)
+		pos := slices.Index(boardLaneOrder[:5], curLane)
 		if pos >= 0 && pos+1 < 5 {
-			return BoardKeyResult{Handled: true, MovedIssueID: focused.Id, MoveToStatus: BoardLaneOrder[pos+1]}
+			return KeyResult{Handled: true, MovedIssueID: focused.Id, MoveToStatus: boardLaneOrder[pos+1]}
 		}
 	}
 
@@ -439,41 +310,41 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 		if focused != nil {
 			kb.PriorityMenuOpen = false
 			kb.StatusMenuOpen = !kb.StatusMenuOpen
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 	case "p":
 		if focused != nil {
 			kb.StatusMenuOpen = false
 			kb.PriorityMenuOpen = !kb.PriorityMenuOpen
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 	case "c":
 		if !IsIssueOverlayBlocking(kb.Overlay) {
 			kb.Overlay = IssueOverlayTransition(kb.Overlay, IssueOverlayEvent{Kind: "openNew"})
-			return BoardKeyResult{Handled: true, OpenCreate: true}
+			return KeyResult{Handled: true, OpenCreate: true}
 		}
 	case "e":
 		if focused != nil {
 			kb.EditMode = true
-			return BoardKeyResult{Handled: true, OpenEdit: true}
+			return KeyResult{Handled: true, OpenEdit: true}
 		}
 	case " ", "space":
 		if focused != nil && kb.Overlay.Kind == OverlayNone {
 			kb.Overlay = IssueOverlayTransition(kb.Overlay, IssueOverlayEvent{Kind: "peek", IssueID: focused.Id})
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 	case "enter":
 		if focused != nil && kb.Overlay.Kind == OverlayNone {
-			return BoardKeyResult{Handled: true, OpenDetail: true}
+			return KeyResult{Handled: true, OpenDetail: true}
 		}
 	case "j", "arrowdown":
 		if len(issues) == 0 {
-			return BoardKeyResult{}
+			return KeyResult{}
 		}
 		if focused != nil {
 			if nextID, ok := stepBoardCardInLane(issues, focused, 1); ok {
 				kb.FocusedID = nextID
-				return BoardKeyResult{Handled: true}
+				return KeyResult{Handled: true}
 			}
 		}
 		nextIdx := focusedIdx + 1
@@ -481,15 +352,15 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 			nextIdx = 0
 		}
 		kb.FocusedID = issues[nextIdx].Id
-		return BoardKeyResult{Handled: true}
+		return KeyResult{Handled: true}
 	case "k", "arrowup":
 		if len(issues) == 0 {
-			return BoardKeyResult{}
+			return KeyResult{}
 		}
 		if focused != nil {
 			if prevID, ok := stepBoardCardInLane(issues, focused, -1); ok {
 				kb.FocusedID = prevID
-				return BoardKeyResult{Handled: true}
+				return KeyResult{Handled: true}
 			}
 		}
 		prevIdx := focusedIdx - 1
@@ -497,33 +368,33 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 			prevIdx = len(issues) - 1
 		}
 		kb.FocusedID = issues[prevIdx].Id
-		return BoardKeyResult{Handled: true}
+		return KeyResult{Handled: true}
 	case "h", "arrowleft":
 		if len(issues) == 0 {
-			return BoardKeyResult{}
+			return KeyResult{}
 		}
 		if focused == nil {
 			kb.FocusedID = issues[0].Id
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 		if nextID, ok := switchBoardLaneFocus(issues, focused, -1); ok {
 			kb.FocusedID = nextID
 		}
-		return BoardKeyResult{Handled: true}
+		return KeyResult{Handled: true}
 	case "l", "arrowright":
 		if len(issues) == 0 {
-			return BoardKeyResult{}
+			return KeyResult{}
 		}
 		if focused == nil {
 			kb.FocusedID = issues[0].Id
-			return BoardKeyResult{Handled: true}
+			return KeyResult{Handled: true}
 		}
 		if nextID, ok := switchBoardLaneFocus(issues, focused, 1); ok {
 			kb.FocusedID = nextID
 		}
-		return BoardKeyResult{Handled: true}
+		return KeyResult{Handled: true}
 	}
-	return BoardKeyResult{}
+	return KeyResult{}
 }
 
 func stepBoardCardInLane(issues []protocol.Issue, focused *protocol.Issue, delta int) (protocol.IssueId, bool) {
@@ -547,7 +418,7 @@ func stepBoardCardInLane(issues []protocol.Issue, focused *protocol.Issue, delta
 }
 
 func switchBoardLaneFocus(issues []protocol.Issue, focused *protocol.Issue, dir int) (protocol.IssueId, bool) {
-	byLane := make(map[protocol.IssueStatus][]protocol.IssueId, len(BoardLaneOrder))
+	byLane := make(map[protocol.IssueStatus][]protocol.IssueId, len(boardLaneOrder))
 	curLane := normalizeBoardStatus(focused.Status)
 	curRow := 0
 	for _, iss := range issues {
@@ -557,13 +428,13 @@ func switchBoardLaneFocus(issues []protocol.Issue, focused *protocol.Issue, dir 
 		}
 		byLane[st] = append(byLane[st], iss.Id)
 	}
-	curLaneIdx := max(slices.Index(BoardLaneOrder, curLane), 0)
-	for step := 1; step < len(BoardLaneOrder); step++ {
+	curLaneIdx := max(slices.Index(boardLaneOrder, curLane), 0)
+	for step := 1; step < len(boardLaneOrder); step++ {
 		candIdx := curLaneIdx + dir*step
-		if candIdx < 0 || candIdx >= len(BoardLaneOrder) {
+		if candIdx < 0 || candIdx >= len(boardLaneOrder) {
 			break
 		}
-		cards := byLane[BoardLaneOrder[candIdx]]
+		cards := byLane[boardLaneOrder[candIdx]]
 		if len(cards) == 0 {
 			continue
 		}
@@ -576,7 +447,7 @@ func switchBoardLaneFocus(issues []protocol.Issue, focused *protocol.Issue, dir 
 }
 
 // ToggleMarkdownChecklistLine toggles the nth markdown checkbox (`- [ ]` <-> `- [x]`) in body text.
-func ToggleMarkdownChecklistLine(body string, index int) (string, bool) {
+func toggleMarkdownChecklistLineImpl(body string, index int) (string, bool) {
 	lines := strings.Split(body, "\n")
 	seen := 0
 	for i, ln := range lines {
@@ -602,15 +473,8 @@ func ToggleMarkdownChecklistLine(body string, index int) (string, bool) {
 	return body, false
 }
 
-// IssueChecklistEntry represents a parsed markdown checklist line inside an issue description.
-type IssueChecklistEntry struct {
-	Index   int
-	Text    string
-	Checked bool
-}
-
 // ParseMarkdownChecklist extracts interactive checkbox lines from markdown text.
-func ParseMarkdownChecklist(body string) []IssueChecklistEntry {
+func parseMarkdownChecklistImpl(body string) []IssueChecklistEntry {
 	var out []IssueChecklistEntry
 	for ln := range strings.SplitSeq(body, "\n") {
 		trim := strings.TrimSpace(ln)

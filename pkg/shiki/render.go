@@ -9,43 +9,8 @@ import (
 
 const maxTokenizeLineLen = 16 * 1024
 
-// Token is a single syntax-highlighted slice inside a HighlightedLine.
-type Token struct {
-	// Text is the token substring within the line.
-	Text string `json:"text"`
-	// Start and End are UTF-8 byte offsets within HighlightedLine.Text.
-	Start int `json:"start"`
-	End   int `json:"end"`
-	// Color is the resolved foreground color (valid when HasColor is true).
-	Color    RGBA `json:"color"`
-	HasColor bool `json:"hasColor,omitempty"`
-	// BgColor is an optional token-specific background color (valid when HasBgColor is true).
-	BgColor    RGBA `json:"bgColor"`
-	HasBgColor bool `json:"hasBgColor,omitempty"`
-	// FontStyle holds Bold / Italic / Underline / Strikethrough flags.
-	FontStyle FontStyle `json:"fontStyle,omitempty"`
-	// TokenType holds the semantic token category.
-	TokenType TokenType `json:"tokenType"`
-}
-
-// HighlightedLine holds one source line (without trailing line break) and its styled tokens.
-type HighlightedLine struct {
-	Text   string  `json:"text"`
-	Tokens []Token `json:"tokens,omitempty"`
-}
-
-// HighlightedCode is the highlighted representation of a code block ready for GPU UI rendering.
-type HighlightedCode struct {
-	Lines       []HighlightedLine `json:"lines"`
-	ThemeName   string            `json:"themeName"`
-	Language    string            `json:"language"`
-	Foreground  RGBA              `json:"foreground"`
-	Background  RGBA              `json:"background"`
-	Highlighted bool              `json:"highlighted"`
-}
-
 func plainHighlightedCode(code, lang string, theme *Theme) *HighlightedCode {
-	rawLines := SplitLines(code)
+	rawLines := splitLines(code)
 	lines := make([]HighlightedLine, len(rawLines))
 	for i, rl := range rawLines {
 		var toks []Token
@@ -93,7 +58,7 @@ func tokenizeToLinesWithState(code string, lexer chroma.Lexer, theme *Theme) (ou
 			ok = false
 		}
 	}()
-	rawLines := SplitLines(code)
+	rawLines := splitLines(code)
 	if len(rawLines) == 0 {
 		return nil, nil, true
 	}
@@ -270,7 +235,7 @@ func validUTF8Slice(s string, start, end int) bool {
 	return startOK && endOK
 }
 
-func plainLinesWithGround(rawLines []LineSlice, theme *Theme) []HighlightedLine {
+func plainLinesWithGround(rawLines []lineSlice, theme *Theme) []HighlightedLine {
 	lines := make([]HighlightedLine, len(rawLines))
 	for i, rl := range rawLines {
 		var toks []Token

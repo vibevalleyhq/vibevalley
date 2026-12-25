@@ -3,42 +3,30 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"sync"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 )
 
-// Harness is the Layer 4 agent runtime coordinator combining a durable Store,
-// Scheduler, six-phase Engine, ExtensionRegistry, and Worker pool.
-type Harness struct {
-	store     *durable.Store
-	scheduler *durable.Scheduler
-	engine    *Engine
-	regMu     sync.RWMutex
-	registry  *ExtensionRegistry
-	workers   *Workers
-}
-
 // WorkersOnlyHarness creates a standalone worker Harness backed by store with no external orchestrator.
-func WorkersOnlyHarness(store *durable.Store) *Harness {
+func workersOnlyHarnessImpl(store *durable.Store) *Harness {
 	return FromStore(store, WorkersOnly{})
 }
 
 // FromStore constructs a Harness over an existing durable Store and BrainProvider.
-func FromStore(store *durable.Store, provider BrainProvider) *Harness {
-	workers := NewWorkers()
+func fromStoreImpl(store *durable.Store, provider BrainProvider) *Harness {
+	workers := newWorkers()
 	composite := &harnessBrainProvider{
 		store:    store,
 		workers:  workers,
 		external: provider,
 	}
 	scheduler := durable.NewScheduler(store, 0)
-	engine := NewEngine(store, composite)
+	engine := newEngine(store, composite)
 	engine.Register(scheduler)
 	return &Harness{
 		store:     store,
 		scheduler: scheduler,
 		engine:    engine,
-		registry:  NewExtensionRegistry(),
+		registry:  newExtensionRegistry(),
 		workers:   workers,
 	}
 }
@@ -147,7 +135,7 @@ func (h *Harness) AttachWorker(ctx context.Context, conv string, brain *Brain, o
 		for _, t := range tasks {
 			if t.Status != durable.TaskTerminal &&
 				(t.Status == durable.TaskRunning ||
-					(t.Status == durable.TaskSleeping && t.WaitSignalName == AttachedSignal)) {
+					(t.Status == durable.TaskSleeping && t.WaitSignalName == attachedSignal)) {
 				targets = append(targets, t.ID)
 			}
 		}
@@ -156,7 +144,7 @@ func (h *Harness) AttachWorker(ctx context.Context, conv string, brain *Brain, o
 		return err
 	}
 	for _, taskID := range targets {
-		_, _, _ = h.scheduler.SendSignal(ctx, taskID, AttachedSignal, "", json.RawMessage("true"))
+		_, _, _ = h.scheduler.SendSignal(ctx, taskID, attachedSignal, "", json.RawMessage("true"))
 	}
 	return nil
 }
@@ -251,7 +239,7 @@ func (h *Harness) SubmitWith(
 
 	assembled := req.System
 	if len(sections) > 0 {
-		assembled = AssembleSystemPrompt(req.System, sections)
+		assembled = assembleSystemPrompt(req.System, sections)
 	}
 	effective := req
 	effective.System = assembled
@@ -259,7 +247,7 @@ func (h *Harness) SubmitWith(
 
 	return h.engine.SubmitWith(ctx, effective, func(tx *durable.Tx, task *durable.Task) error {
 		if len(sections) > 0 || len(toolSpecs) > 0 {
-			if err := SaveStandIn(tx, conv, sections, toolSpecs); err != nil {
+			if err := saveStandIn(tx, conv, sections, toolSpecs); err != nil {
 				return err
 			}
 		}
@@ -316,14 +304,8 @@ func (h *Harness) Close(ctx context.Context) {
 	h.scheduler.Close(ctx)
 }
 
-// SharedExecution bundles a Harness and its Scheduler for shared cross-component access.
-type SharedExecution struct {
-	Harness   *Harness
-	Scheduler *durable.Scheduler
-}
-
 // WrapSharedExecution wraps h in a SharedExecution handle.
-func WrapSharedExecution(h *Harness) *SharedExecution {
+func wrapSharedExecution(h *Harness) *SharedExecution {
 	return &SharedExecution{
 		Harness:   h,
 		Scheduler: h.Scheduler(),

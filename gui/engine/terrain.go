@@ -13,7 +13,7 @@ import (
 func (s *Surface) submitCourtyardGround(world *World, ox, oy float32, mood render.Mood) {
 	rgb, v := math3d.HexRGB, math3d.V3
 	for tx := range world.Size {
-		if tx >= CanalMinX && tx < CanalMaxX {
+		if tx >= canalMinX && tx < canalMaxX {
 			continue
 		}
 		for tz := range world.Size {
@@ -21,7 +21,7 @@ func (s *Surface) submitCourtyardGround(world *World, ox, oy float32, mood rende
 			t := float32(math.Sin(float64(.76*x+.46*z))*.18 + math.Cos(float64(.58*z-.32*x))*.19 + .43)
 			c := rgb(0x85A844).Mix(rgb(0xABBC46), t)
 			switch {
-			case tx == CanalMinX-1 || tx == CanalMaxX:
+			case tx == canalMinX-1 || tx == canalMaxX:
 				c = rgb(0x738159)
 			case tz <= 4 && ((tx > 0 && tx < 6) || (tx >= 10 && tx < 15)):
 				c = rgb(0x827B68)
@@ -88,7 +88,7 @@ func buildPaving() *mesh.Mesh {
 	m := mesh.New("quay")
 	rgb := math3d.HexRGB
 	for _, x := range []float32{6.78, 9.22} {
-		for i := range WorldSize {
+		for i := range worldSize {
 			z := float32(i)
 			color := rgb(0xC0BCAC).Mul(1 - .034*float32(i%3))
 			mesh.AddBox(m, x-.218, -.18, z+.01, x+.218, .066, z+.99, color, color.Mul(.76))
@@ -169,14 +169,14 @@ func buildIslandPlinth() *mesh.Mesh {
 	for side := range 2 {
 		pt := func(t, y, depth float32) math3d.Vec3 {
 			if side == 0 {
-				return v(t, y, WorldSize+depth)
+				return v(t, y, worldSize+depth)
 			}
-			return v(WorldSize+depth, y, WorldSize-t)
+			return v(worldSize+depth, y, worldSize-t)
 		}
 		panel := func(x0, x1, y0, y1, depth float32, c math3d.ColorRGB, light float32) {
 			m.AddQuadEx(pt(x0, y0, depth), pt(x1, y0, depth), pt(x1, y1, depth), pt(x0, y1, depth), c, 1, light, false)
 		}
-		for i := range WorldSize {
+		for i := range worldSize {
 			a := float32(i)
 			shade := 1 - .035*float32((i*3+side)%4)
 			panel(a, a+1, -1.05, -.59, 0, rgb(0x384051).Mul(shade), 0)
@@ -188,7 +188,7 @@ func buildIslandPlinth() *mesh.Mesh {
 					panel(x, x+.095, -.865, -.795, .02, rgb(0x5CCBE2), .82)
 				}
 			}
-			if side == 0 && i >= CanalMinX && i < CanalMaxX {
+			if side == 0 && i >= canalMinX && i < canalMaxX {
 				panel(a, a+1, -.64, 0, .02, rgb(0x187083), .14)
 				for j := range 4 {
 					x := a + float32(j)*.25

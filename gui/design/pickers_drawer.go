@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // DrawerSide selects which viewport edge a Drawer slides in from.
@@ -212,7 +214,7 @@ func DateCalendar(selected *myui.Signal[string], p Palette) myui.Element {
 			})
 
 			myui.Text(func() string {
-				return viewMonth.Get().Format("Jan 2006")
+				return date.MonthYearLabel(viewMonth.Get().Year(), viewMonth.Get().Month(), i18n.Locale())
 			}).Style(
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeSM.Size),

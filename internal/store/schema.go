@@ -1,6 +1,3 @@
-// Package store implements VibeValley's L2 SQLite persistence adapter.
-//
-// Canonical schema definitions live in embedded internal/store/sqlite/schema.sql.
 package store
 
 import (
@@ -18,9 +15,7 @@ var (
 	expectedSchema     []db.ExpectedTable
 )
 
-// ExpectedFullSchema returns ExpectedTable descriptors for all canonical SQLite tables
-// derived once from embedded internal/store/sqlite/schema.sql.
-func ExpectedFullSchema() []db.ExpectedTable {
+func expectedFullSchema() []db.ExpectedTable {
 	expectedSchemaOnce.Do(func() {
 		ctx := context.Background()
 		pool, err := db.OpenSQLiteInMemory(ctx)

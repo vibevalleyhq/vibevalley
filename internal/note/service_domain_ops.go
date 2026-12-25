@@ -10,7 +10,7 @@ import (
 )
 
 // DocView projects a Doc note into a typed protocol.DocView.
-func (m *NoteManager) DocView(ctx context.Context, noteID protocol.NoteId) (protocol.DocView, error) {
+func (m *Service) DocView(ctx context.Context, noteID protocol.NoteId) (protocol.DocView, error) {
 	m.FlushPendingWrites(ctx, noteID)
 	row, err := m.row(ctx, noteID)
 	if err != nil {
@@ -23,11 +23,11 @@ func (m *NoteManager) DocView(ctx context.Context, noteID protocol.NoteId) (prot
 	if err != nil {
 		return protocol.DocView{}, err
 	}
-	return ProjectDocView(row.ID, row.Title, files), nil
+	return projectDocView(row.ID, row.Title, files), nil
 }
 
 // DocApplyOps applies granular DocMutationOps directly onto the CRDT tree/texts and commits atomically.
-func (m *NoteManager) DocApplyOps(ctx context.Context, maker Maker, req protocol.NoteDocApplyOpsRequest) (protocol.DocView, error) {
+func (m *Service) DocApplyOps(ctx context.Context, maker Maker, req protocol.NoteDocApplyOpsRequest) (protocol.DocView, error) {
 	if len(req.Ops) == 0 {
 		return m.DocView(ctx, req.ID)
 	}
@@ -58,13 +58,13 @@ func (m *NoteManager) DocApplyOps(ctx context.Context, maker Maker, req protocol
 		return protocol.DocView{}, err
 	}
 
-	blocks := NormalizeDocBlocks(doc.ExportDocBlocks())
-	if err := ValidateDocBlocks(blocks); err != nil {
+	blocks := normalizeDocBlocks(doc.ExportDocBlocks())
+	if err := validateDocBlocks(blocks); err != nil {
 		m.invalidateCollabRoom(row.ID)
 		return protocol.DocView{}, err
 	}
 	docStruct := DocDocument{Version: DocSchemaVersion, Blocks: blocks}
-	encoded, err := SerializeDocDocument(&docStruct)
+	encoded, err := serializeDocDocument(&docStruct)
 	if err != nil {
 		return protocol.DocView{}, err
 	}
@@ -98,11 +98,11 @@ func (m *NoteManager) DocApplyOps(ctx context.Context, maker Maker, req protocol
 		m.invalidateCollabRoom(row.ID)
 		return protocol.DocView{}, err
 	}
-	return DocToView(row.ID, row.Title, &docStruct), nil
+	return docToView(row.ID, row.Title, &docStruct), nil
 }
 
 // DocAppendBlock appends a single DocBlock (optionally after req.AfterBlockId).
-func (m *NoteManager) DocAppendBlock(ctx context.Context, maker Maker, req protocol.NoteDocAppendBlockRequest) (protocol.DocView, error) {
+func (m *Service) DocAppendBlock(ctx context.Context, maker Maker, req protocol.NoteDocAppendBlockRequest) (protocol.DocView, error) {
 	return m.DocApplyOps(ctx, maker, protocol.NoteDocApplyOpsRequest{
 		ID: req.ID,
 		Ops: []protocol.DocMutationOp{{
@@ -117,7 +117,7 @@ func (m *NoteManager) DocAppendBlock(ctx context.Context, maker Maker, req proto
 }
 
 // BaseView projects a Base note into a typed protocol.BaseViewSnapshot.
-func (m *NoteManager) BaseView(ctx context.Context, req protocol.BaseViewRequest) (protocol.BaseViewSnapshot, error) {
+func (m *Service) BaseView(ctx context.Context, req protocol.BaseViewRequest) (protocol.BaseViewSnapshot, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	row, err := m.row(ctx, req.ID)
 	if err != nil {
@@ -130,11 +130,11 @@ func (m *NoteManager) BaseView(ctx context.Context, req protocol.BaseViewRequest
 	if err != nil {
 		return protocol.BaseViewSnapshot{}, err
 	}
-	return ProjectBaseView(row.ID, files, req)
+	return projectBaseView(row.ID, files, req)
 }
 
 // UpsertAnnotation upserts a non-destructive MediaAnnotation on a Doc block or Media note.
-func (m *NoteManager) UpsertAnnotation(ctx context.Context, maker Maker, req protocol.NoteAnnotationUpsertRequest) (protocol.NoteAnnotationMutationResult, error) {
+func (m *Service) UpsertAnnotation(ctx context.Context, maker Maker, req protocol.NoteAnnotationUpsertRequest) (protocol.NoteAnnotationMutationResult, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	unlock, err := m.docLocks.Lock(ctx, req.ID)
 	if err != nil {
@@ -170,11 +170,11 @@ func (m *NoteManager) UpsertAnnotation(ctx context.Context, maker Maker, req pro
 		if err != nil {
 			return protocol.NoteAnnotationMutationResult{}, err
 		}
-		_, list, err := UpsertDocBlockAnnotation(parsedDoc.Blocks, strings.TrimSpace(*req.BlockId), req.Annotation, genID, at)
+		_, list, err := upsertDocBlockAnnotation(parsedDoc.Blocks, strings.TrimSpace(*req.BlockId), req.Annotation, genID, at)
 		if err != nil {
 			return protocol.NoteAnnotationMutationResult{}, err
 		}
-		encoded, err = SerializeDocDocument(&parsedDoc)
+		encoded, err = serializeDocDocument(&parsedDoc)
 		if err != nil {
 			return protocol.NoteAnnotationMutationResult{}, err
 		}
@@ -184,16 +184,16 @@ func (m *NoteManager) UpsertAnnotation(ctx context.Context, maker Maker, req pro
 		targetPath = DocFilePath
 		anns = list
 	case protocol.NoteTypeMedia:
-		rawMedia := string(diskFiles[MediaFilePath])
+		rawMedia := string(diskFiles[mediaFilePath])
 		var err error
-		encoded, _, anns, err = UpsertMediaDocAnnotation(rawMedia, req.BlockId, req.Annotation, genID, at)
+		encoded, _, anns, err = upsertMediaDocAnnotation(rawMedia, req.BlockId, req.Annotation, genID, at)
 		if err != nil {
 			return protocol.NoteAnnotationMutationResult{}, err
 		}
-		if err := upsertSingleFileInDoc(doc, MediaFilePath, "application/json", []byte(encoded)); err != nil {
+		if err := upsertSingleFileInDoc(doc, mediaFilePath, "application/json", []byte(encoded)); err != nil {
 			return protocol.NoteAnnotationMutationResult{}, err
 		}
-		targetPath = MediaFilePath
+		targetPath = mediaFilePath
 	default:
 		return protocol.NoteAnnotationMutationResult{}, noteRefusedErr("annotations are supported only on doc and media notes")
 	}
@@ -230,11 +230,11 @@ func (m *NoteManager) UpsertAnnotation(ctx context.Context, maker Maker, req pro
 		NoteId:      row.ID,
 		BlockId:     req.BlockId,
 		Annotations: anns,
-		Summary:     SummarizeAnnotations(anns),
+		Summary:     summarizeAnnotations(anns),
 	}, nil
 }
 
 // UnfurlEmbed unfurls an external URL with SSRF protection and bounded TTL caching.
-func (m *NoteManager) UnfurlEmbed(ctx context.Context, rawURL string) (protocol.EmbedMeta, error) {
+func (m *Service) UnfurlEmbed(ctx context.Context, rawURL string) (protocol.EmbedMeta, error) {
 	return m.Embed.Unfurl(ctx, rawURL)
 }

@@ -9,14 +9,14 @@ import (
 )
 
 const (
-	EdgeArrow  = 8.0
+	edgeArrow  = 8.0
 	edgeCorner = 12.0
 	edgeHandle = 0.62
-	EdgeLead   = 6.0
+	edgeLead   = 6.0
 	edgeCase   = 4.0
 )
 
-type EdgePath struct {
+type edgePath struct {
 	D      string
 	Tokens []float64
 	SX, SY float64
@@ -27,40 +27,40 @@ type EdgePath struct {
 	EDY    float64
 }
 
-type SideReach struct {
+type sideReach struct {
 	reach map[int]float64
 }
 
-func (s *SideReach) Add(node int, side int32, markerType string) {
+func (s *sideReach) Add(node int, side int32, markerType string) {
 	if side < 0 {
 		return
 	}
-	trim := MarkerTrim(markerType)
+	trim := markerTrim(markerType)
 	if trim > 0 {
 		if s.reach == nil {
 			s.reach = make(map[int]float64)
 		}
 		key := node*4 + int(side)
-		wanted := trim + EdgeLead
+		wanted := trim + edgeLead
 		if wanted > s.reach[key] {
 			s.reach[key] = wanted
 		}
 	}
 }
 
-func (s *SideReach) Of(node int, side int32) float64 {
+func (s *sideReach) Of(node int, side int32) float64 {
 	if side < 0 || s.reach == nil {
 		return 0
 	}
 	return s.reach[node*4+int(side)]
 }
 
-func MarkerTrim(markerType string) float64 {
+func markerTrim(markerType string) float64 {
 	switch markerType {
 	case "arrow_point":
-		return EdgeArrow - 1.0
+		return edgeArrow - 1.0
 	case "arrow_circle":
-		return EdgeArrow
+		return edgeArrow
 	case "arrow_cross":
 		return 4.0
 	default:
@@ -83,21 +83,21 @@ func signOrOne(v float64) float64 {
 	return 1.0
 }
 
-func RoutePath(route []float64, curve string, startTrim, endTrim float64, startReachOpt, endReachOpt *float64) EdgePath {
+func routePath(route []float64, curve string, startTrim, endTrim float64, startReachOpt, endReachOpt *float64) edgePath {
 	if len(route) < 6 {
-		return EdgePath{}
+		return edgePath{}
 	}
 	startReach := 0.0
 	if startReachOpt != nil {
 		startReach = *startReachOpt
 	} else if startTrim > 0 {
-		startReach = startTrim + EdgeLead
+		startReach = startTrim + edgeLead
 	}
 	endReach := 0.0
 	if endReachOpt != nil {
 		endReach = *endReachOpt
 	} else if endTrim > 0 {
-		endReach = endTrim + EdgeLead
+		endReach = endTrim + edgeLead
 	}
 	linear := curve == "linear"
 	stepped := curve == "step" || curve == "stepBefore" || curve == "stepAfter"
@@ -187,7 +187,7 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 		return math.Abs(xs[i]-xs[i-1])*math.Abs(ux) + math.Abs(ys[i]-ys[i-1])*math.Abs(uy)
 	}
 	lead := func(reach, trim, run float64) float64 {
-		room := math.Min(math.Max(reach-EdgeLead-trim, 0), run/4.0)
+		room := math.Min(math.Max(reach-edgeLead-trim, 0), run/4.0)
 		return room + math.Min(reach-trim-room, (run-room)/4.0)
 	}
 
@@ -221,7 +221,7 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 	var tokens []float64
 	tok := func(v float64) string {
 		tokens = append(tokens, writtenVal(v))
-		return Num(v)
+		return intNum(v)
 	}
 	tokens = append(tokens, 77.0, 2.0)
 	var d strings.Builder
@@ -258,9 +258,9 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 			k := math.Abs(alongD) * layout.Ease(crossD, alongD)
 			ux, uy := 0.0, 0.0
 			if down {
-				uy = SignZero(alongD) * k
+				uy = signZero(alongD) * k
 			} else {
-				ux = SignZero(alongD) * k
+				ux = signZero(alongD) * k
 			}
 			tokens = append(tokens, 67.0, 6.0)
 			d.WriteString(fmt.Sprintf("C%s,%s %s,%s %s,%s",
@@ -307,7 +307,7 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 		}
 	}
 
-	return EdgePath{
+	return edgePath{
 		D:      d.String(),
 		Tokens: tokens,
 		SX:     sx, SY: sy,
@@ -317,19 +317,19 @@ func RoutePath(route []float64, curve string, startTrim, endTrim float64, startR
 	}
 }
 
-func Marker(markerType string, x, y, dx, dy float64, color, stroke string) string {
+func marker(markerType string, x, y, dx, dy float64, color, stroke string) string {
 	nx := -dy
 	ny := dx
 	switch markerType {
 	case "arrow_point":
-		bx := x - dx*EdgeArrow
-		by := y - dy*EdgeArrow
-		half := EdgeArrow * 0.42
+		bx := x - dx*edgeArrow
+		by := y - dy*edgeArrow
+		half := edgeArrow * 0.42
 		return fmt.Sprintf(`<path class="pele-marker" d="M%s,%sL%s,%sL%s,%sZ" fill="%s" stroke="%s"/>`,
-			Num(x), Num(y), Num(bx+nx*half), Num(by+ny*half), Num(bx-nx*half), Num(by-ny*half), color, stroke)
+			intNum(x), intNum(y), intNum(bx+nx*half), intNum(by+ny*half), intNum(bx-nx*half), intNum(by-ny*half), color, stroke)
 	case "arrow_circle":
 		return fmt.Sprintf(`<circle class="pele-marker" cx="%s" cy="%s" r="3.5" fill="%s" stroke="%s"/>`,
-			Num(x-dx*4.0), Num(y-dy*4.0), color, stroke)
+			intNum(x-dx*4.0), intNum(y-dy*4.0), color, stroke)
 	case "arrow_cross":
 		cx := x - dx*4.0
 		cy := y - dy*4.0
@@ -339,14 +339,14 @@ func Marker(markerType string, x, y, dx, dy float64, color, stroke string) strin
 		vx := (dx - nx) * a
 		vy := (dy - ny) * a
 		return fmt.Sprintf(`<path class="pele-marker" d="M%s,%sL%s,%sM%s,%sL%s,%s"/>`,
-			Num(cx-ux), Num(cy-uy), Num(cx+ux), Num(cy+uy),
-			Num(cx-vx), Num(cy-vy), Num(cx+vx), Num(cy+vy))
+			intNum(cx-ux), intNum(cy-uy), intNum(cx+ux), intNum(cy+uy),
+			intNum(cx-vx), intNum(cy-vy), intNum(cx+vx), intNum(cy+vy))
 	default:
 		return ""
 	}
 }
 
-func LoopPath(cx, cy, w, h float64, k int, sideways bool, base, trim, labelW, labelH float64, labelX, labelY *float64) EdgePath {
+func loopPath(cx, cy, w, h float64, k int, sideways bool, base, trim, labelW, labelH float64, labelX, labelY *float64) edgePath {
 	half := h / 2.0
 	if sideways {
 		half = w / 2.0
@@ -359,9 +359,9 @@ func LoopPath(cx, cy, w, h float64, k int, sideways bool, base, trim, labelW, la
 	}
 	at := func(out, along float64) string {
 		if sideways {
-			return fmt.Sprintf("%s,%s", Num(cx+along), Num(cy+h/2.0+out))
+			return fmt.Sprintf("%s,%s", intNum(cx+along), intNum(cy+h/2.0+out))
 		}
-		return fmt.Sprintf("%s,%s", Num(cx+w/2.0+out), Num(cy+along))
+		return fmt.Sprintf("%s,%s", intNum(cx+w/2.0+out), intNum(cy+along))
 	}
 	tx := (reach / l) * trim
 	ty := (spread / l) * trim
@@ -372,7 +372,7 @@ func LoopPath(cx, cy, w, h float64, k int, sideways bool, base, trim, labelW, la
 		*labelX = cx + w/2.0 + reach + 4.0 + labelW/2.0
 		*labelY = cy
 	}
-	ep := EdgePath{
+	ep := edgePath{
 		D: fmt.Sprintf("M%sC%s %s %s", at(0, -spread), at(reach, -spread*2.0), at(reach, spread*2.0), at(tx, spread+ty)),
 	}
 	if sideways {

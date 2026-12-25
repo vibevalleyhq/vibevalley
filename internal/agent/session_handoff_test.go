@@ -121,7 +121,7 @@ func TestBuildSessionHandoffPrioritizesCompactionAndStripsReadOutput(t *testing.
 		protocol.NewSessionEvent(10, 1, 300, protocol.SessionEventTypeUserMessage, "Current prompt that must be excluded by beforeSeq"),
 	}
 
-	handoff := BuildSessionHandoff("codex", events, 10, 12*1024)
+	handoff := buildSessionHandoff("codex", events, 10, 12*1024)
 	if !strings.Contains(handoff, `<session_handoff runtime="codex">`) {
 		t.Fatalf("missing handoff header: %s", handoff)
 	}

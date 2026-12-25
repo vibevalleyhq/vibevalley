@@ -28,20 +28,20 @@ func parseCodexTomlServers(path, raw string) (map[string]codexTomlServer, error)
 	var parsed codexTomlRoot
 	md, err := toml.Decode(raw, &parsed)
 	if err != nil {
-		return nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: err.Error()}
+		return nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: err.Error()}
 	}
 	out := make(map[string]codexTomlServer, len(parsed.McpServers))
 	for name, prim := range parsed.McpServers {
 		var srv codexTomlServer
 		if err := md.PrimitiveDecode(prim, &srv); err != nil {
-			return nil, &McpInstallError{Kind: McpErrInvalidConfig, Path: path, Message: fmt.Sprintf("`mcp_servers.%s`: %v", name, err)}
+			return nil, &MCPInstallError{Kind: McpErrInvalidConfig, Path: path, Message: fmt.Sprintf("`mcp_servers.%s`: %v", name, err)}
 		}
 		out[name] = srv
 	}
 	return out, nil
 }
 
-func decodeCodexServer(path, name string, srv codexTomlServer) (HostMcpTransport, bool, error) {
+func decodeCodexServer(path, name string, srv codexTomlServer) (HostMCPTransport, bool, error) {
 	enabled := true
 	if srv.Enabled != nil {
 		enabled = *srv.Enabled
@@ -51,7 +51,7 @@ func decodeCodexServer(path, name string, srv codexTomlServer) (HostMcpTransport
 		if env == nil {
 			env = map[string]string{}
 		}
-		return HostMcpTransport{
+		return HostMCPTransport{
 			Type:    HostTransportStdio,
 			Command: *srv.Command,
 			Args:    srv.Args,
@@ -62,32 +62,32 @@ func decodeCodexServer(path, name string, srv codexTomlServer) (HostMcpTransport
 		hdrs := map[string]string{}
 		maps.Copy(hdrs, srv.Headers)
 		maps.Copy(hdrs, srv.HTTPHeaders)
-		return HostMcpTransport{
+		return HostMCPTransport{
 			Type:      HostTransportStreamableHTTP,
 			URL:       *srv.URL,
 			Headers:   hdrs,
 			Stateless: false,
 		}, enabled, nil
 	}
-	return HostMcpTransport{}, false, &McpInstallError{
+	return HostMCPTransport{}, false, &MCPInstallError{
 		Kind:    McpErrInvalidConfig,
 		Path:    path,
 		Message: fmt.Sprintf("TOML section `[mcp_servers.%s]` defines neither `command` nor `url`", name),
 	}
 }
 
-func codexTomlList(path, raw string) ([]HostMcpServer, error) {
+func codexTomlList(path, raw string) ([]HostMCPServer, error) {
 	servers, err := parseCodexTomlServers(path, raw)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]HostMcpServer, 0, len(servers))
+	out := make([]HostMCPServer, 0, len(servers))
 	for name, srv := range servers {
 		tr, en, err := decodeCodexServer(path, name, srv)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, HostMcpServer{
+		out = append(out, HostMCPServer{
 			Host:       McpHostCodex,
 			Name:       name,
 			Transport:  tr,
@@ -98,18 +98,18 @@ func codexTomlList(path, raw string) ([]HostMcpServer, error) {
 	return out, nil
 }
 
-func codexTomlGet(path, raw, name string) (HostMcpTransport, bool, error) {
+func codexTomlGet(path, raw, name string) (HostMCPTransport, bool, error) {
 	servers, err := parseCodexTomlServers(path, raw)
 	if err != nil {
-		return HostMcpTransport{}, false, err
+		return HostMCPTransport{}, false, err
 	}
 	srv, ok := servers[name]
 	if !ok {
-		return HostMcpTransport{}, false, nil
+		return HostMCPTransport{}, false, nil
 	}
 	tr, _, err := decodeCodexServer(path, name, srv)
 	if err != nil {
-		return HostMcpTransport{}, false, err
+		return HostMCPTransport{}, false, err
 	}
 	return tr, true, nil
 }
@@ -132,7 +132,7 @@ func formatTomlKey(key string) string {
 	return strconv.Quote(key)
 }
 
-func formatCodexTomlSection(name string, t *HostMcpTransport, enabled bool) string {
+func formatCodexTomlSection(name string, t *HostMCPTransport, enabled bool) string {
 	var b strings.Builder
 	key := formatTomlKey(name)
 	fmt.Fprintf(&b, "[mcp_servers.%s]\n", key)
@@ -361,7 +361,7 @@ func stripCodexTomlServer(raw string, targets ...string) (string, bool) {
 	return strings.Join(kept, "\n") + "\n", removed
 }
 
-func codexTomlUpsert(path, raw string, prev *string, name string, transport *HostMcpTransport, enabled bool) ([]byte, error) {
+func codexTomlUpsert(path, raw string, prev *string, name string, transport *HostMCPTransport, enabled bool) ([]byte, error) {
 	if strings.TrimSpace(raw) != "" {
 		if _, err := parseCodexTomlServers(path, raw); err != nil {
 			return nil, err
@@ -385,24 +385,24 @@ func codexTomlUpsert(path, raw string, prev *string, name string, transport *Hos
 	return []byte(combined), nil
 }
 
-func codexTomlSetEnabled(path, raw, name string, enabled bool) (HostMcpServer, []byte, error) {
+func codexTomlSetEnabled(path, raw, name string, enabled bool) (HostMCPServer, []byte, error) {
 	servers, err := parseCodexTomlServers(path, raw)
 	if err != nil {
-		return HostMcpServer{}, nil, err
+		return HostMCPServer{}, nil, err
 	}
 	srv, ok := servers[name]
 	if !ok {
-		return HostMcpServer{}, nil, &McpInstallError{Kind: McpErrServerNotFound, Host: McpHostCodex, Name: name}
+		return HostMCPServer{}, nil, &MCPInstallError{Kind: McpErrServerNotFound, Host: McpHostCodex, Name: name}
 	}
 	tr, _, err := decodeCodexServer(path, name, srv)
 	if err != nil {
-		return HostMcpServer{}, nil, err
+		return HostMCPServer{}, nil, err
 	}
 	out, err := codexTomlUpsert(path, raw, nil, name, &tr, enabled)
 	if err != nil {
-		return HostMcpServer{}, nil, err
+		return HostMCPServer{}, nil, err
 	}
-	return HostMcpServer{
+	return HostMCPServer{
 		Host:       McpHostCodex,
 		Name:       name,
 		Transport:  tr,

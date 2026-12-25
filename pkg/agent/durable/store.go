@@ -132,8 +132,7 @@ func OpenPoolStoreWithClock(ctx context.Context, pool *db.SqlPool, clock func() 
 	return newStoreFromPool(pool, false, false, clock), nil
 }
 
-// Pool returns the underlying *db.SqlPool, or nil if closed.
-func (s *Store) Pool() *db.SqlPool {
+func (s *Store) rawPool() *db.SqlPool {
 	s.poolMu.RLock()
 	defer s.poolMu.RUnlock()
 	return s.pool
@@ -168,10 +167,12 @@ func (s *Store) emitTelemetry(ev TelemetryEvent) {
 	}
 }
 
-func (s *Store) BackendKind() string                                     { return db.BackendSQLite.String() }
-func (s *Store) NowMS() int64                                            { return s.hub.NowMS() }
-func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) { return s.hub.SubscribeDocuments() }
-func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error)        { return s.hub.SubscribeTasks() }
+func (s *Store) BackendKind() string { return db.BackendSQLite.String() }
+func (s *Store) NowMS() int64        { return s.hub.NowMS() }
+func (s *Store) SubscribeDocuments() (<-chan DocumentEvent, func(), error) {
+	return s.hub.SubscribeDocuments()
+}
+func (s *Store) SubscribeTasks() (<-chan struct{}, func(), error) { return s.hub.SubscribeTasks() }
 
 // Close closes the store, all live subscriptions, and the underlying pool if owned.
 func (s *Store) Close(_ context.Context) error {
@@ -298,7 +299,7 @@ func (tx *Tx) recordTelemetry(ev TelemetryEvent) {
 	tx.telemetryEvents = append(tx.telemetryEvents, ev)
 }
 
-func (tx *Tx) DBTx() *db.Tx { return tx.dbTx }
+func (tx *Tx) rawDBTx() *db.Tx { return tx.dbTx }
 
 // PutDocument upserts a versioned JSON document and stages a post-commit DocumentEvent.
 func (tx *Tx) PutDocument(scope, id, kind string, state json.RawMessage) (Document, error) {

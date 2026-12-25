@@ -8,7 +8,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func directArg[T any](req any) (T, bool) {
@@ -49,7 +49,7 @@ func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, o
 		trimmedTrace = protocol.NewTraceID()
 	}
 	caller.TraceID = trimmedTrace
-	ctx = core.WithTraceID(ctx, trimmedTrace)
+	ctx = xid.WithTrace(ctx, trimmedTrace)
 	ctx = WithActor(ctx, r.actorFromCaller(caller))
 
 	isDebug := strings.HasPrefix(op, "debug.")
@@ -57,7 +57,7 @@ func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, o
 	var started time.Time
 	if !isDebug && r.d.meta != nil && r.d.meta.Observer != nil {
 		obs = r.d.meta.Observer
-		started = time.Now() //ward:allow time-now
+		started = time.Now() //cse:allow time-now
 		var raw json.RawMessage
 		if req != nil {
 			raw, _ = json.Marshal(req)

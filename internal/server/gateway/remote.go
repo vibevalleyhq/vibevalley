@@ -53,8 +53,6 @@ type RemoteManager struct {
 	lastUsedAt     map[string]int64
 }
 
-var _ RemoteAuth = (*RemoteManager)(nil)
-
 // NewRemoteManager constructs a RemoteManager in the default OFF state.
 func NewRemoteManager(clock core.Clock, store RemoteStore, server Server, ports GatewayPorts, version string) *RemoteManager {
 	if clock == nil {

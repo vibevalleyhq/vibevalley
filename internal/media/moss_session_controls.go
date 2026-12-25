@@ -8,7 +8,7 @@ import (
 )
 
 // OnBinary processes one downlink binary audio frame paired with the preceding response.audio.context.
-func (s *Session) OnBinary(audio []byte) ([]Effect, error) {
+func (s *intSession) OnBinary(audio []byte) ([]intEffect, error) {
 	if s.phase != phaseLive {
 		return nil, protocolErr("audio arrived before setup finished")
 	}
@@ -20,7 +20,7 @@ func (s *Session) OnBinary(audio []byte) ([]Effect, error) {
 	if s.playback.pending == nil {
 		if output.Format == outputFormatMP3 && s.playback.last != nil {
 			cp := append([]byte(nil), audio...)
-			return []Effect{{Kind: EffectPlay, Audio: cp, Length: 0}}, nil
+			return []intEffect{{Kind: effectPlay, Audio: cp, Length: 0}}, nil
 		}
 		return nil, protocolErr("audio arrived without response.audio.context")
 	}
@@ -34,31 +34,31 @@ func (s *Session) OnBinary(audio []byte) ([]Effect, error) {
 		if len(audio) == 0 || len(audio)%2 != 0 {
 			return nil, protocolErr("PCM audio is empty or splits a sample")
 		}
-		length = PCM16Duration(len(audio), rate)
+		length = pcM16Duration(len(audio), rate)
 	} else {
 		return nil, protocolErr("compressed audio arrived without duration_ms")
 	}
 
 	s.playback.enqueue(ctx.chunk(), length)
 	cp := append([]byte(nil), audio...)
-	out := []Effect{{Kind: EffectPlay, Audio: cp, Length: length}}
+	out := []intEffect{{Kind: effectPlay, Audio: cp, Length: length}}
 	if length == 0 {
 		for _, f := range s.receipts() {
-			out = append(out, Effect{Kind: EffectSend, Frame: f})
+			out = append(out, intEffect{Kind: effectSend, Frame: f})
 		}
 	}
 	return out, nil
 }
 
 // OnPlayed advances the rendered playback position and returns any playback receipts now due.
-func (s *Session) OnPlayed(position time.Duration) []LiveFrame {
+func (s *intSession) OnPlayed(position time.Duration) []liveFrame {
 	if position > s.playback.played {
 		s.playback.played = position
 	}
 	return s.receipts()
 }
 
-func (s *Session) uplink(audio []byte) ([]byte, bool) {
+func (s *intSession) uplink(audio []byte) ([]byte, bool) {
 	if s.phase != phaseLive {
 		return nil, false
 	}
@@ -73,7 +73,7 @@ func (s *Session) uplink(audio []byte) ([]byte, bool) {
 }
 
 // PushMic buffers captured 16 kHz mono PCM16 bytes and yields tagged 20 ms (640-byte payload) uplink frames.
-func (s *Session) PushMic(pcm []byte) [][]byte {
+func (s *intSession) PushMic(pcm []byte) [][]byte {
 	if s.phase != phaseLive {
 		return nil
 	}
@@ -94,41 +94,41 @@ func (s *Session) PushMic(pcm []byte) [][]byte {
 }
 
 // SetMic updates the microphone state and returns a mic_state frame when live and changed.
-func (s *Session) SetMic(enabled bool) (LiveFrame, bool) {
+func (s *intSession) SetMic(enabled bool) (liveFrame, bool) {
 	if s.phase != phaseLive || s.mic == enabled {
-		return LiveFrame{}, false
+		return liveFrame{}, false
 	}
 	s.mic = enabled
-	return LiveFrame{event: clientEvent{action: "mic_state", micEnabled: enabled}}, true
+	return liveFrame{event: clientEvent{action: "mic_state", micEnabled: enabled}}, true
 }
 
 // CloseSession encodes a MOSS-Live-1.1 `session.close` frame to stop server billing immediately.
-func (s *Session) CloseSession() LiveFrame {
-	return LiveFrame{event: clientEvent{action: "session.close"}}
+func (s *intSession) CloseSession() liveFrame {
+	return liveFrame{event: clientEvent{action: "session.close"}}
 }
 
 // UpdateScenario patches turn-taking preset ("eager", "normal", "cautious") mid-call.
-func (s *Session) UpdateScenario(preset ScenarioPreset, description string) (LiveFrame, error) {
+func (s *intSession) UpdateScenario(preset ScenarioPreset, description string) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	sp := sessionPatch{
-		scenario: &ScenarioConfig{
+		scenario: &scenarioConfig{
 			Preset:      preset,
-			Description: takeRunes(description, ScenarioDescChars),
+			Description: takeRunes(description, scenarioDescChars),
 		},
 	}
 	ce := clientEvent{action: "session.update", session: &sp}
 	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
+		return liveFrame{}, &sessionError{Kind: sessionErrLimit, Detail: err.Error(), Cause: err}
 	}
-	return LiveFrame{event: ce}, nil
+	return liveFrame{event: ce}, nil
 }
 
 // CreateUserMessage encodes a `conversation.item.create` frame for a typed user text turn.
-func (s *Session) CreateUserMessage(itemID, text string) (LiveFrame, error) {
+func (s *intSession) CreateUserMessage(itemID, text string) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	t := strings.TrimSpace(text)
 	var idPtr *string
@@ -140,28 +140,28 @@ func (s *Session) CreateUserMessage(itemID, text string) (LiveFrame, error) {
 		message: &messageItem{Kind: itemKindMessage, ID: idPtr, Role: "user", Text: &t},
 	}
 	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
+		return liveFrame{}, &sessionError{Kind: sessionErrLimit, Detail: err.Error(), Cause: err}
 	}
-	return LiveFrame{event: ce}, nil
+	return liveFrame{event: ce}, nil
 }
 
 // CreateUserImageMessage encodes a `conversation.item.create` frame injecting 1..4 `input_image` data URLs
 // (and optional accompanying `input_text`) into the live conversation without requiring a video stream encoder.
-func (s *Session) CreateUserImageMessage(itemID, prompt string, imageDataURLs ...string) (LiveFrame, error) {
+func (s *intSession) CreateUserImageMessage(itemID, prompt string, imageDataURLs ...string) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	var idPtr *string
 	if id := strings.TrimSpace(itemID); id != "" {
 		idPtr = &id
 	}
-	var parts []MessageContentPart
+	var parts []messageContentPart
 	if trimmed := strings.TrimSpace(prompt); trimmed != "" {
-		parts = append(parts, InputTextPart(trimmed))
+		parts = append(parts, inputTextPart(trimmed))
 	}
 	for _, img := range imageDataURLs {
 		if strings.TrimSpace(img) != "" {
-			parts = append(parts, InputImagePart(strings.TrimSpace(img)))
+			parts = append(parts, inputImagePart(strings.TrimSpace(img)))
 		}
 	}
 	ce := clientEvent{
@@ -169,15 +169,15 @@ func (s *Session) CreateUserImageMessage(itemID, prompt string, imageDataURLs ..
 		message: &messageItem{Kind: itemKindMessage, ID: idPtr, Role: "user", Parts: parts},
 	}
 	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
+		return liveFrame{}, &sessionError{Kind: sessionErrLimit, Detail: err.Error(), Cause: err}
 	}
-	return LiveFrame{event: ce}, nil
+	return liveFrame{event: ce}, nil
 }
 
 // CreateSpeechResponse encodes a `response.create` frame instructing MOSS to speak exact text verbatim.
-func (s *Session) CreateSpeechResponse(eventID, speech string, interrupt bool) (LiveFrame, error) {
+func (s *intSession) CreateSpeechResponse(eventID, speech string, interrupt bool) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	sp := strings.TrimSpace(speech)
 	intr := interrupt
@@ -192,15 +192,15 @@ func (s *Session) CreateSpeechResponse(eventID, speech string, interrupt bool) (
 		responseCreate: &responseCreate{Speech: &sp, Interrupt: &intr},
 	}
 	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
+		return liveFrame{}, &sessionError{Kind: sessionErrLimit, Detail: err.Error(), Cause: err}
 	}
-	return LiveFrame{event: ce}, nil
+	return liveFrame{event: ce}, nil
 }
 
 // CreateInstructedResponse encodes a `response.create` frame prompting MOSS to answer (e.g. after CreateUserMessage/Image).
-func (s *Session) CreateInstructedResponse(eventID, instructions string, interrupt bool) (LiveFrame, error) {
+func (s *intSession) CreateInstructedResponse(eventID, instructions string, interrupt bool) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	ins := strings.TrimSpace(instructions)
 	intr := interrupt
@@ -215,15 +215,15 @@ func (s *Session) CreateInstructedResponse(eventID, instructions string, interru
 		responseCreate: &responseCreate{Instructions: &ins, Interrupt: &intr},
 	}
 	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
+		return liveFrame{}, &sessionError{Kind: sessionErrLimit, Detail: err.Error(), Cause: err}
 	}
-	return LiveFrame{event: ce}, nil
+	return liveFrame{event: ce}, nil
 }
 
 // AppendInstructions encodes a validated session.instructions.append frame for hot context updates.
-func (s *Session) AppendInstructions(eventID, content string) (LiveFrame, error) {
+func (s *intSession) AppendInstructions(eventID, content string) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	evID := eventID
 	ce := clientEvent{
@@ -231,15 +231,15 @@ func (s *Session) AppendInstructions(eventID, content string) (LiveFrame, error)
 		append: &appendPayload{Content: content, EventID: &evID},
 	}
 	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
+		return liveFrame{}, &sessionError{Kind: sessionErrLimit, Detail: err.Error(), Cause: err}
 	}
-	return LiveFrame{event: ce}, nil
+	return liveFrame{event: ce}, nil
 }
 
 // AppendCommentary encodes a validated session-level session.commentary.append frame.
-func (s *Session) AppendCommentary(eventID, content string) (LiveFrame, error) {
+func (s *intSession) AppendCommentary(eventID, content string) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	evID := eventID
 	st := AppendStatusCompleted
@@ -248,15 +248,15 @@ func (s *Session) AppendCommentary(eventID, content string) (LiveFrame, error) {
 		append: &appendPayload{Content: content, EventID: &evID, Status: &st},
 	}
 	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
+		return liveFrame{}, &sessionError{Kind: sessionErrLimit, Detail: err.Error(), Cause: err}
 	}
-	return LiveFrame{event: ce}, nil
+	return liveFrame{event: ce}, nil
 }
 
 // SendDelegationFrame validates and wraps a Delegation OutboundFrame for this live session.
-func (s *Session) SendDelegationFrame(frame OutboundFrame) (LiveFrame, error) {
+func (s *intSession) SendDelegationFrame(frame OutboundFrame) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	var ce clientEvent
 	switch frame.Kind {
@@ -278,73 +278,73 @@ func (s *Session) SendDelegationFrame(frame OutboundFrame) (LiveFrame, error) {
 		}
 		ce = clientEvent{action: "session.delegation.cancel", delegationID: did}
 	case OutboundAttachSession:
-		return LiveFrame{}, protocolErr("attach_session is managed by NewSession")
+		return liveFrame{}, protocolErr("attach_session is managed by NewSession")
 	default:
-		return LiveFrame{}, protocolErr(fmt.Sprintf("unsupported delegation outbound frame %q", frame.Kind))
+		return liveFrame{}, protocolErr(fmt.Sprintf("unsupported delegation outbound frame %q", frame.Kind))
 	}
 	if err := ce.check(); err != nil {
-		return LiveFrame{}, &SessionError{Kind: SessionErrLimit, Detail: err.Error(), Cause: err}
+		return liveFrame{}, &sessionError{Kind: sessionErrLimit, Detail: err.Error(), Cause: err}
 	}
-	return LiveFrame{event: ce}, nil
+	return liveFrame{event: ce}, nil
 }
 
 // SetVideoState toggles camera or screen-share uplink; refuses enabling unless video.stream was negotiated.
-func (s *Session) SetVideoState(source VideoSource, enabled bool) (LiveFrame, error) {
+func (s *intSession) SetVideoState(source intVideoSource, enabled bool) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	if enabled && !s.media.hasNegotiatedVideoStream() {
-		return LiveFrame{}, &SessionError{
-			Kind:   SessionErrRefused,
+		return liveFrame{}, &sessionError{
+			Kind:   sessionErrRefused,
 			Detail: "video.stream was not negotiated in media.configured",
 		}
 	}
-	return LiveFrame{event: clientEvent{action: "video.state", videoSource: source, videoEnabled: enabled}}, nil
+	return liveFrame{event: clientEvent{action: "video.state", videoSource: source, videoEnabled: enabled}}, nil
 }
 
 // SetVideoStreamFocus selects the active video stream focus; requires a negotiated video.stream.
-func (s *Session) SetVideoStreamFocus(source VideoSource) (LiveFrame, error) {
+func (s *intSession) SetVideoStreamFocus(source intVideoSource) (liveFrame, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, &sessionError{Kind: sessionErrNotLive}
 	}
 	if !s.media.hasNegotiatedVideoStream() {
-		return LiveFrame{}, &SessionError{
-			Kind:   SessionErrRefused,
+		return liveFrame{}, &sessionError{
+			Kind:   sessionErrRefused,
 			Detail: "video.stream was not negotiated in media.configured",
 		}
 	}
-	return LiveFrame{event: clientEvent{action: "video.stream_focus", videoSource: source}}, nil
+	return liveFrame{event: clientEvent{action: "video.stream_focus", videoSource: source}}, nil
 }
 
 // ToolOutput submits the answer for an open ToolCall; returns (zero, false, nil) if MOSS already cancelled it.
-func (s *Session) ToolOutput(callID, output string) (LiveFrame, bool, error) {
+func (s *intSession) ToolOutput(callID, output string) (liveFrame, bool, error) {
 	if s.phase != phaseLive {
-		return LiveFrame{}, false, &SessionError{Kind: SessionErrNotLive}
+		return liveFrame{}, false, &sessionError{Kind: sessionErrNotLive}
 	}
 	accepted, err := s.calls.answer(callID)
 	if err != nil {
-		return LiveFrame{}, false, err
+		return liveFrame{}, false, err
 	}
 	if !accepted {
-		return LiveFrame{}, false, nil
+		return liveFrame{}, false, nil
 	}
-	return LiveFrame{event: clientEvent{
+	return liveFrame{event: clientEvent{
 		action:     "conversation.item.create",
 		toolOutput: &toolOutputItem{Kind: itemKindFunctionCallOutput, CallID: callID, Output: output},
 	}}, true, nil
 }
 
-func (s *Session) receipts() []LiveFrame {
+func (s *intSession) receipts() []liveFrame {
 	return s.playback.drain(s.media.playbackMode() == playbackModeClient)
 }
 
-func (s *Session) handleAttached(data attachedData, out *[]Effect) error {
+func (s *intSession) handleAttached(data attachedData, out *[]intEffect) error {
 	if !mossIDOK(data.sessionID) {
 		return protocolErr("session id is empty or too long")
 	}
 	if data.memoryScope != s.setup.attach.MemoryScope || data.delegation != s.setup.attach.Delegation {
-		return &SessionError{
-			Kind: SessionErrRefused,
+		return &sessionError{
+			Kind: sessionErrRefused,
 			Detail: fmt.Sprintf(
 				"asked for %s memory and %s delegation, got %s and %s",
 				s.setup.attach.MemoryScope, s.setup.attach.Delegation, data.memoryScope, data.delegation,
@@ -360,14 +360,14 @@ func (s *Session) handleAttached(data attachedData, out *[]Effect) error {
 			Delegation:  "client",
 			MemoryScope: &scopeStr,
 		}
-		*out = append(*out, Effect{Kind: EffectDelegationEvent, DelegationEvent: &ev})
+		*out = append(*out, intEffect{Kind: effectDelegationEvent, DelegationEvent: &ev})
 	}
 	s.sessionID = data.sessionID
 	if s.setup.voice != "" {
 		s.phase = phaseVoicing
-		*out = append(*out, Effect{
-			Kind:  EffectSend,
-			Frame: LiveFrame{event: clientEvent{action: "change_voice", voiceName: s.setup.voice}},
+		*out = append(*out, intEffect{
+			Kind:  effectSend,
+			Frame: liveFrame{event: clientEvent{action: "change_voice", voiceName: s.setup.voice}},
 		})
 	} else {
 		s.sendConfigure(out)
@@ -375,47 +375,47 @@ func (s *Session) handleAttached(data attachedData, out *[]Effect) error {
 	return nil
 }
 
-func (s *Session) sendConfigure(out *[]Effect) {
+func (s *intSession) sendConfigure(out *[]intEffect) {
 	s.phase = phaseConfiguring
 	sp := s.setup.session.clone()
-	*out = append(*out, Effect{
-		Kind:  EffectSend,
-		Frame: LiveFrame{event: clientEvent{action: "session.update", session: &sp}},
+	*out = append(*out, intEffect{
+		Kind:  effectSend,
+		Frame: liveFrame{event: clientEvent{action: "session.update", session: &sp}},
 	})
 }
 
-func (s *Session) handleNegotiated(data mediaConfiguredData, out *[]Effect) error {
+func (s *intSession) handleNegotiated(data mediaConfiguredData, out *[]intEffect) error {
 	if data.errMsg != nil {
-		return &SessionError{Kind: SessionErrRefused, Detail: *data.errMsg}
+		return &sessionError{Kind: sessionErrRefused, Detail: *data.errMsg}
 	}
 	s.media = data
 	s.phase = phaseLive
 	s.mic = s.setup.mic
-	*out = append(*out, Effect{
-		Kind:  EffectSend,
-		Frame: LiveFrame{event: clientEvent{action: "media.mode", binaryProtocol: binaryProtocolTaggedV1}},
+	*out = append(*out, intEffect{
+		Kind:  effectSend,
+		Frame: liveFrame{event: clientEvent{action: "media.mode", binaryProtocol: binaryProtocolTaggedV1}},
 	})
 	if s.setup.context != nil {
 		ctxCopy := *s.setup.context
-		*out = append(*out, Effect{
-			Kind:  EffectSend,
-			Frame: LiveFrame{event: clientEvent{action: "client_context.update", context: &ctxCopy}},
+		*out = append(*out, intEffect{
+			Kind:  effectSend,
+			Frame: liveFrame{event: clientEvent{action: "client_context.update", context: &ctxCopy}},
 		})
 	}
-	*out = append(*out, Effect{
-		Kind:  EffectSend,
-		Frame: LiveFrame{event: clientEvent{action: "mic_state", micEnabled: s.mic}},
+	*out = append(*out, intEffect{
+		Kind:  effectSend,
+		Frame: liveFrame{event: clientEvent{action: "mic_state", micEnabled: s.mic}},
 	})
 	var pcmRate *uint32
 	if rate, ok := data.output().pcmRate(); ok {
 		r := rate
 		pcmRate = &r
 	}
-	*out = append(*out, Effect{Kind: EffectReady, SessionID: s.sessionID, OutputPCMRate: pcmRate})
+	*out = append(*out, intEffect{Kind: effectReady, SessionID: s.sessionID, OutputPCMRate: pcmRate})
 	return nil
 }
 
-func (s *Session) handleLive(ev serverEvent, out *[]Effect) error {
+func (s *intSession) handleLive(ev serverEvent, out *[]intEffect) error {
 	receipts := s.media.playbackMode() == playbackModeClient
 	switch ev.kind {
 	case serverEventAudioContext:
@@ -425,7 +425,7 @@ func (s *Session) handleLive(ev serverEvent, out *[]Effect) error {
 			s.playback.finished = append(s.playback.finished, ev.audioDone)
 		}
 		for _, f := range s.receipts() {
-			*out = append(*out, Effect{Kind: EffectSend, Frame: f})
+			*out = append(*out, intEffect{Kind: effectSend, Frame: f})
 		}
 	case serverEventAudioStop:
 		*out = append(*out, s.playback.cut(ev.audioStop.runID, receipts)...)
@@ -435,28 +435,28 @@ func (s *Session) handleLive(ev serverEvent, out *[]Effect) error {
 		if ev.responseEnded.status == endStatusAborted || ev.responseEnded.status == endStatusFailed {
 			*out = append(*out, s.playback.cut(ev.responseEnded.runID, receipts)...)
 		}
-		*out = append(*out, Effect{Kind: EffectResponseEnded, RunID: ev.responseEnded.runID})
+		*out = append(*out, intEffect{Kind: effectResponseEnded, RunID: ev.responseEnded.runID})
 	case serverEventToolCall:
 		if tc, ok := s.calls.offer(ev.toolCall); ok {
 			cp := tc
-			*out = append(*out, Effect{Kind: EffectToolCall, ToolCall: &cp})
+			*out = append(*out, intEffect{Kind: effectToolCall, ToolCall: &cp})
 		}
 	case serverEventResponseDone:
 		for _, call := range ev.responseDone.calls {
 			if tc, ok := s.calls.offer(call); ok {
 				cp := tc
-				*out = append(*out, Effect{Kind: EffectToolCall, ToolCall: &cp})
+				*out = append(*out, intEffect{Kind: effectToolCall, ToolCall: &cp})
 			}
 		}
 	case serverEventToolCancel:
 		if s.calls.cancel(ev.toolCancel.callID) {
-			*out = append(*out, Effect{Kind: EffectToolCancelled, CallID: ev.toolCancel.callID, Reason: ev.toolCancel.reason})
+			*out = append(*out, intEffect{Kind: effectToolCancelled, CallID: ev.toolCancel.callID, Reason: ev.toolCancel.reason})
 		}
 	case serverEventItemCreated:
 		if ev.itemCreated.kind == itemKindFunctionCallOutput && s.calls.acknowledged(ev.itemCreated.callID) {
-			*out = append(*out, Effect{
-				Kind: EffectSend,
-				Frame: LiveFrame{event: clientEvent{
+			*out = append(*out, intEffect{
+				Kind: effectSend,
+				Frame: liveFrame{event: clientEvent{
 					action:         "response.create",
 					responseCreate: &responseCreate{CallIDs: []string{ev.itemCreated.callID}},
 				}},
@@ -467,60 +467,60 @@ func (s *Session) handleLive(ev serverEvent, out *[]Effect) error {
 			s.media = ev.mediaConfigured
 		}
 	case serverEventInputTranscript:
-		*out = append(*out, Effect{Kind: EffectInputTranscript, Text: ev.inputTranscript.text, Turn: ev.inputTranscript.turn, IsFinal: false})
+		*out = append(*out, intEffect{Kind: effectInputTranscript, Text: ev.inputTranscript.text, Turn: ev.inputTranscript.turn, IsFinal: false})
 	case serverEventInputTranscriptDone:
-		*out = append(*out, Effect{Kind: EffectInputTranscript, Text: ev.inputTranscript.text, Turn: ev.inputTranscript.turn, IsFinal: true})
+		*out = append(*out, intEffect{Kind: effectInputTranscript, Text: ev.inputTranscript.text, Turn: ev.inputTranscript.turn, IsFinal: true})
 	case serverEventInputCompleted:
-		*out = append(*out, Effect{Kind: EffectInputCompleted, Outcome: ev.inputCompleted.outcome, RunID: ev.inputCompleted.runID})
+		*out = append(*out, intEffect{Kind: effectInputCompleted, Outcome: ev.inputCompleted.outcome, RunID: ev.inputCompleted.runID})
 	case serverEventOutputTranscript:
-		*out = append(*out, Effect{Kind: EffectOutputTranscript, Text: ev.outputText.text, IsFinal: false})
+		*out = append(*out, intEffect{Kind: effectOutputTranscript, Text: ev.outputText.text, IsFinal: false})
 	case serverEventOutputTranscriptDone:
-		*out = append(*out, Effect{Kind: EffectOutputTranscript, Text: ev.outputText.text, IsFinal: true})
+		*out = append(*out, intEffect{Kind: effectOutputTranscript, Text: ev.outputText.text, IsFinal: true})
 	case serverEventPaused:
 		s.paused = true
 		r := ev.paused.reason
-		*out = append(*out, Effect{Kind: EffectPaused, Reason: &r})
+		*out = append(*out, intEffect{Kind: effectPaused, Reason: &r})
 	case serverEventResumed:
 		s.paused = false
 		r := ev.resumed.reason
-		*out = append(*out, Effect{Kind: EffectResumed, Reason: &r, PausedMs: ev.resumed.pausedMs})
+		*out = append(*out, intEffect{Kind: effectResumed, Reason: &r, PausedMs: ev.resumed.pausedMs})
 	case serverEventError:
-		*out = append(*out, Effect{Kind: EffectWarning, Code: string(ev.errFrame.code), Message: ev.errFrame.message})
+		*out = append(*out, intEffect{Kind: effectWarning, Code: string(ev.errFrame.code), Message: ev.errFrame.message})
 	case serverEventAttached:
 		return protocolErr("session_attached arrived twice")
 	case serverEventSpeechStarted:
 		s.paused = false
-		*out = append(*out, Effect{Kind: EffectSpeechStarted})
+		*out = append(*out, intEffect{Kind: effectSpeechStarted})
 	}
 	return nil
 }
 
 // ProbeAPIKey performs a real MOSS-Live-1.1 handshake (`attach_session` -> `session_attached` -> `session.close` -> `session.closed`)
 // without transmitting microphone audio, proving key authentication and realtime endpoint reachability.
-func ProbeAPIKey(ctx context.Context, baseURL string, model LiveModel, apiKey string) (string, error) {
+func probeAPIKey(ctx context.Context, baseURL string, model LiveModel, apiKey string) (string, error) {
 	key := strings.TrimSpace(apiKey)
 	if key == "" {
 		return "", fmt.Errorf("MOSS API key not configured")
 	}
 	rawBase := strings.TrimSpace(baseURL)
 	if rawBase == "" {
-		rawBase = LiveURL
+		rawBase = liveURL
 	}
 	if !model.Valid() {
 		model = DefaultLiveModel
 	}
-	wsURL, err := BuildConnectURL(rawBase, model.String(), "")
+	wsURL, err := buildConnectURL(rawBase, model.String(), "")
 	if err != nil {
 		return "", err
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	sess, first, err := NewSession(CallSetup(model))
+	sess, first, err := newSession(CallSetup(model))
 	if err != nil {
 		return "", err
 	}
-	writer, reader, err := Connect(probeCtx, wsURL, key)
+	writer, reader, err := connect(probeCtx, wsURL, key)
 	if err != nil {
 		return "", err
 	}
@@ -537,12 +537,12 @@ func ProbeAPIKey(ctx context.Context, baseURL string, model LiveModel, apiKey st
 			return "", rErr
 		}
 		switch inc.Kind {
-		case IncomingText:
+		case incomingText:
 			if _, err := sess.OnText(inc.Text); err != nil {
 				return "", err
 			}
 			sessionID = sess.SessionID()
-		case IncomingClosed:
+		case incomingClosed:
 			if msg, bad := inc.Closed.IntoError(false); bad {
 				return "", fmt.Errorf("%s", msg)
 			}
@@ -556,14 +556,14 @@ func ProbeAPIKey(ctx context.Context, baseURL string, model LiveModel, apiKey st
 	defer cancelDrain()
 	for {
 		inc, rErr := reader.Recv(drainCtx)
-		if rErr != nil || inc.Kind == IncomingClosed {
+		if rErr != nil || inc.Kind == incomingClosed {
 			break
 		}
-		if inc.Kind == IncomingText {
+		if inc.Kind == incomingText {
 			effs, _ := sess.OnText(inc.Text)
 			done := false
 			for _, eff := range effs {
-				if eff.Kind == EffectClosed {
+				if eff.Kind == effectClosed {
 					done = true
 				}
 			}

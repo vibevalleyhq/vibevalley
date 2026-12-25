@@ -17,41 +17,41 @@ import (
 )
 
 // Reason classifies why a vendor HTTP/SSE call failed.
-type Reason string
+type intReason string
 
 const (
-	ReasonCredentials     Reason = "credentials"
-	ReasonInvalidInput    Reason = "invalid_input"
-	ReasonNetwork         Reason = "network"
-	ReasonTimeout         Reason = "timeout"
-	ReasonHttpStatus      Reason = "http_status"
-	ReasonInvalidResponse Reason = "invalid_response"
-	ReasonTooLarge        Reason = "too_large"
+	reasonCredentials     intReason = "credentials"
+	reasonInvalidInput    intReason = "invalid_input"
+	reasonNetwork         intReason = "network"
+	reasonTimeout         intReason = "timeout"
+	reasonHttpStatus      intReason = "http_status"
+	reasonInvalidResponse intReason = "invalid_response"
+	reasonTooLarge        intReason = "too_large"
 )
 
 // Outcome classifies whether a failed vendor call may have taken effect remotely.
-type Outcome string
+type intOutcome string
 
 const (
-	OutcomeNotSubmitted Outcome = "not_submitted"
-	OutcomeRejected     Outcome = "rejected"
-	OutcomeUnknown      Outcome = "unknown"
+	outcomeNotSubmitted intOutcome = "not_submitted"
+	outcomeRejected     intOutcome = "rejected"
+	outcomeUnknown      intOutcome = "unknown"
 )
 
 // VendorError carries structured failure semantics for MOSS API calls.
-type VendorError struct {
-	Reason  Reason
-	Outcome Outcome
+type vendorError struct {
+	Reason  intReason
+	Outcome intOutcome
 	Status  int
 	Code    string
 	Message string
 }
 
-func newVendorError(reason Reason, outcome Outcome) *VendorError {
-	return &VendorError{Reason: reason, Outcome: outcome}
+func newVendorError(reason intReason, outcome intOutcome) *vendorError {
+	return &vendorError{Reason: reason, Outcome: outcome}
 }
 
-func (e *VendorError) Error() string {
+func (e *vendorError) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "vendor %s (%s)", e.Reason, e.Outcome)
 	if e.Status != 0 {
@@ -67,29 +67,29 @@ func (e *VendorError) Error() string {
 }
 
 // Unknown reports whether the remote side may have processed the request.
-func (e *VendorError) Unknown() bool {
-	return e != nil && e.Outcome == OutcomeUnknown
+func (e *vendorError) Unknown() bool {
+	return e != nil && e.Outcome == outcomeUnknown
 }
 
 // Retryable reports whether transient polling/retry is safe (network, timeout, 429, 5xx).
-func (e *VendorError) Retryable() bool {
+func (e *vendorError) Retryable() bool {
 	if e == nil {
 		return false
 	}
-	if e.Reason == ReasonNetwork || e.Reason == ReasonTimeout {
+	if e.Reason == reasonNetwork || e.Reason == reasonTimeout {
 		return true
 	}
-	return e.Reason == ReasonHttpStatus && (e.Status == 429 || e.Status >= 500)
+	return e.Reason == reasonHttpStatus && (e.Status == 429 || e.Status >= 500)
 }
 
 // StreamError represents failure of a vendor SSE stream.
-type StreamError struct {
-	Vendor  *VendorError
+type streamError struct {
+	Vendor  *vendorError
 	Mine    string
 	Stopped bool
 }
 
-func (e *StreamError) Error() string {
+func (e *streamError) Error() string {
 	if e.Stopped {
 		return "media stream stopped"
 	}
@@ -100,7 +100,7 @@ func (e *StreamError) Error() string {
 }
 
 // Account holds resolved provider credentials in memory for a media job.
-type Account struct {
+type intAccount struct {
 	Connection  string
 	Revision    int64
 	Model       string
@@ -110,13 +110,13 @@ type Account struct {
 }
 
 // String redacts the secret key when formatted.
-func (a Account) String() string {
+func (a intAccount) String() string {
 	return fmt.Sprintf("Account{connection=%s revision=%d model=%s fingerprint=%s key=[REDACTED]}", a.Connection, a.Revision, a.Model, a.Fingerprint)
 }
 
-func keyedAccount(a protocol.SceneAccount) Account {
+func keyedAccount(a protocol.SceneAccount) intAccount {
 	rawKey := a.Key.Expose()
-	return Account{
+	return intAccount{
 		Connection:  a.Provider,
 		Revision:    a.Revision,
 		Model:       a.Model,
@@ -127,7 +127,7 @@ func keyedAccount(a protocol.SceneAccount) Account {
 }
 
 // Generated carries a vendor-generated audio asset URL and metadata before local download.
-type Generated struct {
+type generated struct {
 	URL         string
 	Format      string
 	ContentType string
@@ -135,45 +135,45 @@ type Generated struct {
 }
 
 // TaskKind identifies the type of asynchronous MOSS audio task.
-type TaskKind string
+type intTaskKind string
 
 const (
-	TaskKindSpeech          TaskKind = "speech"
-	TaskKindVoiceGeneration TaskKind = "voice_generation"
-	TaskKindTranscription   TaskKind = "transcription"
+	taskKindSpeech          intTaskKind = "speech"
+	taskKindVoiceGeneration intTaskKind = "voice_generation"
+	taskKindTranscription   intTaskKind = "transcription"
 )
 
 // TaskState describes a polled MOSS audio task's result.
-type TaskState string
+type taskState string
 
 const (
-	TaskStateWaiting       TaskState = "waiting"
-	TaskStateFailed        TaskState = "failed"
-	TaskStateAudio         TaskState = "audio"
-	TaskStateTranscription TaskState = "transcription"
+	taskStateWaiting       taskState = "waiting"
+	taskStateFailed        taskState = "failed"
+	taskStateAudio         taskState = "audio"
+	taskStateTranscription taskState = "transcription"
 )
 
 // Task is the decoded response from GET /audio/tasks/{id}.
-type Task struct {
-	State    TaskState
-	Kind     TaskKind
-	Audio    *Generated
+type intTask struct {
+	State    taskState
+	Kind     intTaskKind
+	Audio    *generated
 	Text     string
 	Segments []protocol.MediaAudioSegment
 	Usage    *protocol.MediaAudioUsage
 }
 
 // Uploaded indicates the vendor's processing status for an uploaded input file.
-type Uploaded string
+type intUploaded string
 
 const (
-	UploadedReady    Uploaded = "ready"
-	UploadedRejected Uploaded = "rejected"
-	UploadedUnknown  Uploaded = "unknown"
+	uploadedReady    intUploaded = "ready"
+	uploadedRejected intUploaded = "rejected"
+	uploadedUnknown  intUploaded = "unknown"
 )
 
 // SpeechVendorEvent is one decoded SSE event from /audio/speech.
-type SpeechVendorEvent struct {
+type speechVendorEvent struct {
 	Kind       string // "task_created" | "created" | "delta" | "done"
 	TaskID     string
 	SampleRate int64
@@ -185,7 +185,7 @@ type SpeechVendorEvent struct {
 }
 
 // TranscriptionVendorEvent is one decoded SSE event from /audio/transcriptions.
-type TranscriptionVendorEvent struct {
+type transcriptionVendorEvent struct {
 	Kind    string // "task_created" | "delta" | "segment" | "done"
 	TaskID  string
 	Delta   string
@@ -196,21 +196,21 @@ type TranscriptionVendorEvent struct {
 }
 
 // MossBody stores a validated JSON request payload ready to send to MOSS.
-type MossBody struct {
+type mossBody struct {
 	raw   json.RawMessage
 	model string
 	fmt   string
 }
 
 // Clone returns a deep copy of the JSON body.
-func (b MossBody) Clone() MossBody {
+func (b mossBody) Clone() mossBody {
 	cp := make(json.RawMessage, len(b.raw))
 	copy(cp, b.raw)
-	return MossBody{raw: cp, model: b.model, fmt: b.fmt}
+	return mossBody{raw: cp, model: b.model, fmt: b.fmt}
 }
 
 // MultipartPart represents one form-data field or file part.
-type MultipartPart struct {
+type multipartPart struct {
 	Name     string
 	Filename string
 	Kind     string
@@ -218,19 +218,19 @@ type MultipartPart struct {
 }
 
 // Moss is the MOSS multimodal API client routed through Fetcher.
-type Moss struct {
+type intMoss struct {
 	Fetch   Fetcher
 	BaseURL string
 }
 
-func (m Moss) baseURL() string {
+func (m intMoss) baseURL() string {
 	if u := strings.TrimRight(strings.TrimSpace(m.BaseURL), "/"); u != "" {
 		return u
 	}
 	return protocol.MossBaseURL
 }
 
-func (m Moss) forAccount(a Account) Moss {
+func (m intMoss) forAccount(a intAccount) intMoss {
 	if u := strings.TrimRight(strings.TrimSpace(a.BaseURL), "/"); u != "" {
 		m.BaseURL = u
 	}
@@ -244,12 +244,12 @@ var (
 	pauseGoodRe      = regexp.MustCompile(`^\[pause (?:0\.[1-9]\d*|[1-9](?:\.\d+)?|10(?:\.0+)?)s\]$`)
 )
 
-func invalidInputErr() *VendorError {
-	return newVendorError(ReasonInvalidInput, OutcomeNotSubmitted)
+func invalidInputErr() *vendorError {
+	return newVendorError(reasonInvalidInput, outcomeNotSubmitted)
 }
 
-func invalidResponseErr() *VendorError {
-	return newVendorError(ReasonInvalidResponse, OutcomeUnknown)
+func invalidResponseErr() *vendorError {
+	return newVendorError(reasonInvalidResponse, outcomeUnknown)
 }
 
 func badKey(key string) bool {
@@ -282,7 +282,7 @@ func textOK(s string, maxLen int) bool {
 }
 
 // AudioIDOK validates MOSS audio/voice/task identifiers (1..=256 ASCII alnum/_/-).
-func AudioIDOK(s string) bool {
+func audioIDOK(s string) bool {
 	if len(s) < 1 || len(s) > 256 {
 		return false
 	}
@@ -317,7 +317,7 @@ func httpsURLOK(s string, maxLen int) bool {
 }
 
 // AudioMimes returns accepted MIME types for a MOSS audio output format.
-func AudioMimes(format string) []string {
+func audioMimes(format string) []string {
 	switch format {
 	case "mp3":
 		return []string{"audio/mpeg", "audio/mp3"}
@@ -341,17 +341,17 @@ func isFlashSpeechModel(model string) bool {
 }
 
 // ReadMax reads up to max bytes from r, honoring stop cancellation.
-func ReadMax(r io.Reader, max int, stop *Stop) ([]byte, *VendorError) {
+func readMax(r io.Reader, max int, stop *intStop) ([]byte, *vendorError) {
 	var out bytes.Buffer
 	buf := make([]byte, 16384)
 	for {
 		if stop != nil && stop.Aborted() {
-			return nil, newVendorError(ReasonNetwork, OutcomeUnknown)
+			return nil, newVendorError(reasonNetwork, outcomeUnknown)
 		}
 		n, err := r.Read(buf)
 		if n > 0 {
 			if out.Len()+n > max {
-				return nil, newVendorError(ReasonTooLarge, OutcomeUnknown)
+				return nil, newVendorError(reasonTooLarge, outcomeUnknown)
 			}
 			out.Write(buf[:n])
 		}
@@ -359,12 +359,12 @@ func ReadMax(r io.Reader, max int, stop *Stop) ([]byte, *VendorError) {
 			return out.Bytes(), nil
 		}
 		if err != nil {
-			return nil, newVendorError(ReasonNetwork, OutcomeUnknown)
+			return nil, newVendorError(reasonNetwork, outcomeUnknown)
 		}
 	}
 }
 
-func classifyHTTPStatus(status int, raw []byte, rejectedNotFoundCodes []string, includeCode bool) *VendorError {
+func classifyHTTPStatus(status int, raw []byte, rejectedNotFoundCodes []string, includeCode bool) *vendorError {
 	var parsedCode, parsedMsg string
 	if includeCode || (status == 404 && len(rejectedNotFoundCodes) > 0) {
 		if code, _, msg, _, ok := parseMossErrorEnvelope(raw); ok {
@@ -373,12 +373,12 @@ func classifyHTTPStatus(status int, raw []byte, rejectedNotFoundCodes []string, 
 		}
 	}
 	missing := status == 404 && slices.Contains(rejectedNotFoundCodes, parsedCode)
-	outcome := OutcomeUnknown
+	outcome := outcomeUnknown
 	if slices.Contains(rejectedStatuses, status) || missing {
-		outcome = OutcomeRejected
+		outcome = outcomeRejected
 	}
-	ve := &VendorError{
-		Reason:  ReasonHttpStatus,
+	ve := &vendorError{
+		Reason:  reasonHttpStatus,
 		Outcome: outcome,
 		Status:  status,
 	}
@@ -390,7 +390,7 @@ func classifyHTTPStatus(status int, raw []byte, rejectedNotFoundCodes []string, 
 }
 
 // SanitizeMultipartHeaderValue strips quotes, CR, LF, and NUL to prevent header injection.
-func SanitizeMultipartHeaderValue(raw string) string {
+func sanitizeMultipartHeaderValue(raw string) string {
 	var b strings.Builder
 	b.Grow(len(raw))
 	for _, c := range raw {
@@ -403,16 +403,16 @@ func SanitizeMultipartHeaderValue(raw string) string {
 }
 
 // BuildMultipart constructs a streaming multipart/form-data reader with sanitized headers.
-func BuildMultipart(parts []MultipartPart) (string, io.Reader) {
+func buildMultipart(parts []multipartPart) (string, io.Reader) {
 	boundary := "vibevalley-" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	readers := make([]io.Reader, 0, len(parts)*3+1)
 	for _, p := range parts {
-		name := SanitizeMultipartHeaderValue(p.Name)
+		name := sanitizeMultipartHeaderValue(p.Name)
 		var head strings.Builder
 		fmt.Fprintf(&head, "--%s\r\ncontent-disposition: form-data; name=\"%s\"", boundary, name)
 		if p.Filename != "" {
-			filename := SanitizeMultipartHeaderValue(p.Filename)
-			kind := SanitizeMultipartHeaderValue(p.Kind)
+			filename := sanitizeMultipartHeaderValue(p.Filename)
+			kind := sanitizeMultipartHeaderValue(p.Kind)
 			fmt.Fprintf(&head, "; filename=\"%s\"\r\ncontent-type: %s", filename, kind)
 		}
 		head.WriteString("\r\n\r\n")
@@ -442,7 +442,7 @@ type layoutItem struct {
 	Bbox    [4]float64 `json:"bbox"`
 }
 
-func validateImagePrompt(r protocol.MediaImageRequest) (string, *VendorError) {
+func validateImagePrompt(r protocol.MediaImageRequest) (string, *vendorError) {
 	badGuidance := false
 	if r.Guidance != nil {
 		g := r.Guidance.Get()
@@ -501,7 +501,7 @@ func validateImagePrompt(r protocol.MediaImageRequest) (string, *VendorError) {
 }
 
 // ValidateImageRequest validates image request constraints including layout bbox geometry.
-func ValidateImageRequest(r protocol.MediaImageRequest) error {
+func validateImageRequest(r protocol.MediaImageRequest) error {
 	if _, err := validateImagePrompt(r); err != nil {
 		return err
 	}
@@ -525,13 +525,13 @@ type wireImagePayload struct {
 }
 
 // PrepareImage builds a validated MOSS /images/generations payload.
-func PrepareImage(model string, r protocol.MediaImageRequest) (MossBody, *VendorError) {
+func prepareImage(model string, r protocol.MediaImageRequest) (mossBody, *vendorError) {
 	if !slices.Contains(protocol.ImageModels, model) {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
 	prompt, verr := validateImagePrompt(r)
 	if verr != nil {
-		return MossBody{}, verr
+		return mossBody{}, verr
 	}
 	var guidance *float64
 	if r.Guidance != nil {
@@ -553,9 +553,9 @@ func PrepareImage(model string, r protocol.MediaImageRequest) (MossBody, *Vendor
 	payload.OutputWatermark.Enabled = r.Watermark
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
-	return MossBody{raw: raw, model: model}, nil
+	return mossBody{raw: raw, model: model}, nil
 }
 
 type wireSpeechPayload struct {
@@ -570,7 +570,7 @@ type wireSpeechPayload struct {
 }
 
 // PrepareSpeech builds a validated MOSS /audio/speech payload.
-func PrepareSpeech(model, text, voice, format string) (MossBody, *VendorError) {
+func prepareSpeech(model, text, voice, format string) (mossBody, *vendorError) {
 	flash := isFlashSpeechModel(model)
 	pausesOK := true
 	if !flash {
@@ -583,8 +583,8 @@ func PrepareSpeech(model, text, voice, format string) (MossBody, *VendorError) {
 			}
 		}
 	}
-	if !slices.Contains(protocol.SpeechModels, model) || !textOK(text, 10000) || !AudioIDOK(voice) || !slices.Contains(supportedFormats, format) || !pausesOK {
-		return MossBody{}, invalidInputErr()
+	if !slices.Contains(protocol.SpeechModels, model) || !textOK(text, 10000) || !audioIDOK(voice) || !slices.Contains(supportedFormats, format) || !pausesOK {
+		return mossBody{}, invalidInputErr()
 	}
 	payload := wireSpeechPayload{
 		Model:          model,
@@ -596,9 +596,9 @@ func PrepareSpeech(model, text, voice, format string) (MossBody, *VendorError) {
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
-	return MossBody{raw: raw, model: model, fmt: format}, nil
+	return mossBody{raw: raw, model: model, fmt: format}, nil
 }
 
 type wireSpeakersPayload struct {
@@ -617,17 +617,17 @@ type wireSpeakersPayload struct {
 }
 
 // PrepareSpeakers builds a validated MOSS /audio/speech/speakers payload.
-func PrepareSpeakers(model string, sp []protocol.MediaSpeakersRequestSpeakers, sg []protocol.MediaSpeakersRequestSegments, format string) (MossBody, *VendorError) {
+func prepareSpeakers(model string, sp []protocol.MediaSpeakersRequestSpeakers, sg []protocol.MediaSpeakersRequestSegments, format string) (mossBody, *vendorError) {
 	if len(sp) < 1 || len(sp) > 100 || len(sg) < 1 || len(sg) > 1000 {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
 	ids := make(map[string]struct{}, len(sp))
 	for _, s := range sp {
-		if !textOK(s.Id, 256) || !AudioIDOK(s.Voice) {
-			return MossBody{}, invalidInputErr()
+		if !textOK(s.Id, 256) || !audioIDOK(s.Voice) {
+			return mossBody{}, invalidInputErr()
 		}
 		if _, dup := ids[s.Id]; dup {
-			return MossBody{}, invalidInputErr()
+			return mossBody{}, invalidInputErr()
 		}
 		ids[s.Id] = struct{}{}
 	}
@@ -635,11 +635,11 @@ func PrepareSpeakers(model string, sp []protocol.MediaSpeakersRequestSpeakers, s
 	for _, s := range sg {
 		totalRunes += utf8.RuneCountInString(s.Text)
 		if _, ok := ids[s.Speaker]; !ok || !textOK(s.Text, 10000) || totalRunes > 10000 {
-			return MossBody{}, invalidInputErr()
+			return mossBody{}, invalidInputErr()
 		}
 	}
 	if !slices.Contains(protocol.SpeakersModels, model) || !slices.Contains(supportedFormats, format) {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
 	var payload wireSpeakersPayload
 	payload.Model = model
@@ -660,9 +660,9 @@ func PrepareSpeakers(model string, sp []protocol.MediaSpeakersRequestSpeakers, s
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
-	return MossBody{raw: raw, model: model, fmt: format}, nil
+	return mossBody{raw: raw, model: model, fmt: format}, nil
 }
 
 type wireDesignPayload struct {
@@ -676,9 +676,9 @@ type wireDesignPayload struct {
 }
 
 // PrepareDesign builds a validated MOSS /audio/voice/generations payload.
-func PrepareDesign(model, text, instruction, format string) (MossBody, *VendorError) {
+func prepareDesign(model, text, instruction, format string) (mossBody, *vendorError) {
 	if !slices.Contains(protocol.VoiceDesignModels, model) || !textOK(text, 10000) || !textOK(instruction, 10000) || !slices.Contains(supportedFormats, format) {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
 	raw, err := json.Marshal(wireDesignPayload{
 		Model:          model,
@@ -690,9 +690,9 @@ func PrepareDesign(model, text, instruction, format string) (MossBody, *VendorEr
 		Async:          true,
 	})
 	if err != nil {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
-	return MossBody{raw: raw, model: model, fmt: format}, nil
+	return mossBody{raw: raw, model: model, fmt: format}, nil
 }
 
 type wireTranscriptionPayload struct {
@@ -706,17 +706,17 @@ type wireTranscriptionPayload struct {
 }
 
 // PrepareTranscription builds a validated MOSS /audio/transcriptions payload.
-func PrepareTranscription(model, fileID string, diarize *bool, keyterms []string) (MossBody, *VendorError) {
+func prepareTranscription(model, fileID string, diarize *bool, keyterms []string) (mossBody, *vendorError) {
 	if len(keyterms) > 20 {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
 	for _, kt := range keyterms {
 		if !textOK(kt, 30) {
-			return MossBody{}, invalidInputErr()
+			return mossBody{}, invalidInputErr()
 		}
 	}
-	if !slices.Contains(protocol.TranscriptionModels, model) || !AudioIDOK(fileID) {
-		return MossBody{}, invalidInputErr()
+	if !slices.Contains(protocol.TranscriptionModels, model) || !audioIDOK(fileID) {
+		return mossBody{}, invalidInputErr()
 	}
 	raw, err := json.Marshal(wireTranscriptionPayload{
 		Model:          model,
@@ -728,12 +728,12 @@ func PrepareTranscription(model, fileID string, diarize *bool, keyterms []string
 		Keyterms:       keyterms,
 	})
 	if err != nil {
-		return MossBody{}, invalidInputErr()
+		return mossBody{}, invalidInputErr()
 	}
-	return MossBody{raw: raw, model: model}, nil
+	return mossBody{raw: raw, model: model}, nil
 }
 
 // StreamsTranscripts reports whether the prepared transcription body supports SSE streaming.
-func StreamsTranscripts(body MossBody) bool {
+func streamsTranscripts(body mossBody) bool {
 	return strings.HasPrefix(body.model, "moss-transcribe-diarize-")
 }

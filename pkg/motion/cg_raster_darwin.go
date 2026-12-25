@@ -23,30 +23,30 @@ type cgRasterAPI struct {
 	ok   bool
 	lib  *nativeabi.Library
 
-	saveGState         func(ctx uintptr)
-	restoreGState      func(ctx uintptr)
-	translateCTM       func(ctx uintptr, tx, ty float64)
-	scaleCTM           func(ctx uintptr, sx, sy float64)
-	rotateCTM          func(ctx uintptr, angle float64)
-	concatCTM          func(ctx uintptr, t cgAffineTransform)
-	setTextMatrix      func(ctx uintptr, t cgAffineTransform)
-	setAlpha           func(ctx uintptr, alpha float64)
-	setLineCap         func(ctx uintptr, cap int32)
-	setLineDash        func(ctx uintptr, phase float64, lengths *float64, count uintptr)
-	beginPath          func(ctx uintptr)
-	moveTo             func(ctx uintptr, x, y float64)
-	lineTo             func(ctx uintptr, x, y float64)
-	quadTo             func(ctx uintptr, cpx, cpy, x, y float64)
-	curveTo            func(ctx uintptr, cp1x, cp1y, cp2x, cp2y, x, y float64)
-	closePath          func(ctx uintptr)
-	fillPath           func(ctx uintptr)
-	eoFillPath         func(ctx uintptr)
-	strokePath         func(ctx uintptr)
-	clip               func(ctx uintptr)
-	gradCreate         func(space uintptr, comps *float64, locs *float64, count uintptr) uintptr
-	gradRelease        func(grad uintptr)
-	drawLinearGrad     func(ctx, grad uintptr, start, end cgPoint, opts uint32)
-	drawRadialGrad     func(ctx, grad uintptr, startCenter cgPoint, startRadius float64, endCenter cgPoint, endRadius float64, opts uint32)
+	saveGState     func(ctx uintptr)
+	restoreGState  func(ctx uintptr)
+	translateCTM   func(ctx uintptr, tx, ty float64)
+	scaleCTM       func(ctx uintptr, sx, sy float64)
+	rotateCTM      func(ctx uintptr, angle float64)
+	concatCTM      func(ctx uintptr, t cgAffineTransform)
+	setTextMatrix  func(ctx uintptr, t cgAffineTransform)
+	setAlpha       func(ctx uintptr, alpha float64)
+	setLineCap     func(ctx uintptr, cap int32)
+	setLineDash    func(ctx uintptr, phase float64, lengths *float64, count uintptr)
+	beginPath      func(ctx uintptr)
+	moveTo         func(ctx uintptr, x, y float64)
+	lineTo         func(ctx uintptr, x, y float64)
+	quadTo         func(ctx uintptr, cpx, cpy, x, y float64)
+	curveTo        func(ctx uintptr, cp1x, cp1y, cp2x, cp2y, x, y float64)
+	closePath      func(ctx uintptr)
+	fillPath       func(ctx uintptr)
+	eoFillPath     func(ctx uintptr)
+	strokePath     func(ctx uintptr)
+	clip           func(ctx uintptr)
+	gradCreate     func(space uintptr, comps *float64, locs *float64, count uintptr) uintptr
+	gradRelease    func(grad uintptr)
+	drawLinearGrad func(ctx, grad uintptr, start, end cgPoint, opts uint32)
+	drawRadialGrad func(ctx, grad uintptr, startCenter cgPoint, startRadius float64, endCenter cgPoint, endRadius float64, opts uint32)
 }
 
 var cgAPI cgRasterAPI
@@ -90,7 +90,7 @@ func (a *cgRasterAPI) init() bool {
 	return a.ok
 }
 
-func cgRasterizeLayer(absDir string, w, h int, cmds []DrawCmd) (*image.RGBA, bool) {
+func cgRasterizeLayer(absDir string, w, h int, cmds []drawCmd) (*image.RGBA, bool) {
 	if w <= 0 || h <= 0 || !cgAPI.init() {
 		return nil, false
 	}
@@ -112,7 +112,7 @@ func cgRasterizeLayer(absDir string, w, h int, cmds []DrawCmd) (*image.RGBA, boo
 	return img, true
 }
 
-func cgExecCmds(ctx uintptr, absDir string, dstImg *image.RGBA, cmds []DrawCmd, parentAlpha float64) {
+func cgExecCmds(ctx uintptr, absDir string, dstImg *image.RGBA, cmds []drawCmd, parentAlpha float64) {
 	for i := range cmds {
 		c := &cmds[i]
 		a := parentAlpha
@@ -145,7 +145,7 @@ func cgExecCmds(ctx uintptr, absDir string, dstImg *image.RGBA, cmds []DrawCmd, 
 	}
 }
 
-func cgExecGroup(ctx uintptr, absDir string, dstImg *image.RGBA, c *DrawCmd, parentAlpha float64) {
+func cgExecGroup(ctx uintptr, absDir string, dstImg *image.RGBA, c *drawCmd, parentAlpha float64) {
 	g := c.Group
 	if g == nil {
 		cgExecCmds(ctx, absDir, dstImg, c.Children, parentAlpha)
@@ -192,7 +192,7 @@ func cgExecGroup(ctx uintptr, absDir string, dstImg *image.RGBA, c *DrawCmd, par
 	cgExecCmds(ctx, absDir, dstImg, c.Children, na)
 }
 
-func cgBuildGradient(pt *PaintSpec, alpha float64) uintptr {
+func cgBuildGradient(pt *paintSpec, alpha float64) uintptr {
 	n := len(pt.Stops)
 	if n < 2 {
 		return 0
@@ -200,7 +200,7 @@ func cgBuildGradient(pt *PaintSpec, alpha float64) uintptr {
 	comps := make([]float64, n*4)
 	locs := make([]float64, n)
 	for i, st := range pt.Stops {
-		col, _ := ParseColorCached(st.Color)
+		col, _ := parseColorCached(st.Color)
 		comps[i*4] = col.R
 		comps[i*4+1] = col.G
 		comps[i*4+2] = col.B
@@ -210,7 +210,7 @@ func cgBuildGradient(pt *PaintSpec, alpha float64) uintptr {
 	return cgAPI.gradCreate(ctHost.cgColorSpace, &comps[0], &locs[0], uintptr(n))
 }
 
-func cgExecFill(ctx uintptr, c *DrawCmd, alpha float64) {
+func cgExecFill(ctx uintptr, c *drawCmd, alpha float64) {
 	if c.Path == nil || c.Paint == nil {
 		return
 	}
@@ -249,7 +249,7 @@ func cgExecFill(ctx uintptr, c *DrawCmd, alpha float64) {
 	}
 }
 
-func cgExecStroke(ctx uintptr, c *DrawCmd, alpha float64) {
+func cgExecStroke(ctx uintptr, c *drawCmd, alpha float64) {
 	if c.Path == nil || c.Paint == nil || c.LineWidth <= 0 {
 		return
 	}
@@ -287,7 +287,7 @@ func cgExecStroke(ctx uintptr, c *DrawCmd, alpha float64) {
 	}
 }
 
-func cgExecText(ctx uintptr, c *DrawCmd, alpha float64) {
+func cgExecText(ctx uintptr, c *drawCmd, alpha float64) {
 	if c.Text == "" {
 		return
 	}
@@ -356,7 +356,7 @@ func cgExecText(ctx uintptr, c *DrawCmd, alpha float64) {
 	}
 }
 
-func cgExecLines(ctx uintptr, c *DrawCmd, alpha float64) {
+func cgExecLines(ctx uintptr, c *drawCmd, alpha float64) {
 	cgAPI.saveGState(ctx)
 	defer cgAPI.restoreGState(ctx)
 	cgAPI.setLineCap(ctx, 1)
@@ -364,7 +364,7 @@ func cgExecLines(ctx uintptr, c *DrawCmd, alpha float64) {
 		if s.Width <= 0 {
 			continue
 		}
-		col, ok := ParseColorCached(s.Color)
+		col, ok := parseColorCached(s.Color)
 		if !ok {
 			continue
 		}
@@ -377,12 +377,12 @@ func cgExecLines(ctx uintptr, c *DrawCmd, alpha float64) {
 	}
 }
 
-func cgExecDiscs(ctx uintptr, c *DrawCmd, alpha float64) {
+func cgExecDiscs(ctx uintptr, c *drawCmd, alpha float64) {
 	for _, d := range c.Discs {
 		if d.R <= 0 {
 			continue
 		}
-		col, ok := ParseColorCached(d.Color)
+		col, ok := parseColorCached(d.Color)
 		if !ok {
 			continue
 		}
@@ -393,7 +393,7 @@ func cgExecDiscs(ctx uintptr, c *DrawCmd, alpha float64) {
 	}
 }
 
-func cgExecRibbon(ctx uintptr, c *DrawCmd, alpha float64) {
+func cgExecRibbon(ctx uintptr, c *drawCmd, alpha float64) {
 	n := len(c.RibbonPts)
 	if n < 2 || c.Paint == nil {
 		return
@@ -423,7 +423,7 @@ func cgExecRibbon(ctx uintptr, c *DrawCmd, alpha float64) {
 	}
 }
 
-func cgExecImage(absDir string, dstImg *image.RGBA, c *DrawCmd, alpha float64) {
+func cgExecImage(absDir string, dstImg *image.RGBA, c *drawCmd, alpha float64) {
 	if c.ImgSrc == "" || alpha <= 0.002 {
 		return
 	}
@@ -459,7 +459,7 @@ func cgExecImage(absDir string, dstImg *image.RGBA, c *DrawCmd, alpha float64) {
 				continue
 			}
 			af := float64(a) / 65535.0
-			cpuBlendPixel(dstImg, dx+px, dy+py, RGBAf{
+			cpuBlendPixel(dstImg, dx+px, dy+py, rgbAf{
 				R: float64(r) / float64(a),
 				G: float64(g) / float64(a),
 				B: float64(b) / float64(a),
@@ -479,7 +479,7 @@ func cgAddEllipse(ctx uintptr, cx, cy, rx, ry float64) {
 	cgAPI.closePath(ctx)
 }
 
-func cgBuildPath(ctx uintptr, sp *PathSpec) bool {
+func cgBuildPath(ctx uintptr, sp *pathSpec) bool {
 	if sp == nil {
 		return false
 	}

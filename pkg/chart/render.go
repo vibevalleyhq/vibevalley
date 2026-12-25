@@ -2,30 +2,24 @@ package chart
 
 import "strings"
 
-// RenderOptions controls chart rendering (theme mode and pluggable text measurer).
-type RenderOptions struct {
-	Theme    ThemeMode
-	Measurer TextMeasurer
-}
-
 // DefaultRenderOptions returns light-theme rendering options with DefaultTextMeasurer.
-func DefaultRenderOptions() RenderOptions {
+func defaultRenderOptions() RenderOptions {
 	return RenderOptions{
-		Theme:    ThemeLight(),
-		Measurer: DefaultTextMeasurer{},
+		Theme:    themeLight(),
+		Measurer: defaultTextMeasurer{},
 	}
 }
 
 // LightRenderOptions returns light-theme rendering options.
-func LightRenderOptions() RenderOptions {
-	return DefaultRenderOptions()
+func lightRenderOptionsImpl() RenderOptions {
+	return defaultRenderOptions()
 }
 
 // DarkRenderOptions returns dark-theme rendering options.
-func DarkRenderOptions() RenderOptions {
+func darkRenderOptionsImpl() RenderOptions {
 	return RenderOptions{
-		Theme:    ThemeDark(),
-		Measurer: DefaultTextMeasurer{},
+		Theme:    themeDark(),
+		Measurer: defaultTextMeasurer{},
 	}
 }
 
@@ -37,29 +31,21 @@ func (o RenderOptions) WithTheme(theme ThemeMode) RenderOptions {
 
 func resolveRenderOptions(opts *RenderOptions) RenderOptions {
 	if opts == nil {
-		return DefaultRenderOptions()
+		return defaultRenderOptions()
 	}
 	resolved := *opts
 	if !resolved.Theme.CSSVariables && resolved.Theme.Palette == nil {
-		resolved.Theme = ThemeLight()
+		resolved.Theme = themeLight()
 	}
 	if resolved.Measurer == nil {
-		resolved.Measurer = DefaultTextMeasurer{}
+		resolved.Measurer = defaultTextMeasurer{}
 	}
 	return resolved
 }
 
-// RenderedChart is the output of rendering a chart specification into pure SVG plus hit-test geometry.
-type RenderedChart struct {
-	SVG    string
-	Width  float64
-	Height float64
-	HitMap ChartHitMap
-}
-
-// Render validates and renders a typed ChartSpec to pure SVG and a ChartHitMap.
-func Render(spec *ChartSpec, opts *RenderOptions) (*RenderedChart, error) {
-	if err := ValidateSpec(spec); err != nil {
+// Render validates and renders a typed Spec to pure SVG and a HitMap.
+func render(spec *Spec, opts *RenderOptions) (*RenderedChart, error) {
+	if err := validateSpec(spec); err != nil {
 		return nil, err
 	}
 	ro := resolveRenderOptions(opts)
@@ -87,27 +73,27 @@ func Render(spec *ChartSpec, opts *RenderOptions) (*RenderedChart, error) {
 }
 
 // RenderJSON parses JSON/JSONC input, validates it, and renders SVG + hit map.
-func RenderJSON(input string, opts *RenderOptions) (*RenderedChart, error) {
+func renderJSONImpl(input string, opts *RenderOptions) (*RenderedChart, error) {
 	spec, err := ParseSpec(input)
 	if err != nil {
 		return nil, err
 	}
-	return Render(spec, opts)
+	return render(spec, opts)
 }
 
-// RenderSVG validates and renders a ChartSpec to a pure SVG string.
-func RenderSVG(spec *ChartSpec, opts *RenderOptions) (string, error) {
-	res, err := Render(spec, opts)
+// RenderSVG validates and renders a Spec to a pure SVG string.
+func renderSVG(spec *Spec, opts *RenderOptions) (string, error) {
+	res, err := render(spec, opts)
 	if err != nil {
 		return "", err
 	}
 	return res.SVG, nil
 }
 
-// RenderHitMap validates and computes the ChartHitMap for a ChartSpec without formatting SVG text.
-func RenderHitMap(spec *ChartSpec, opts *RenderOptions) (ChartHitMap, error) {
-	if err := ValidateSpec(spec); err != nil {
-		return ChartHitMap{}, err
+// RenderHitMap validates and computes the HitMap for a Spec without formatting SVG text.
+func renderHitMap(spec *Spec, opts *RenderOptions) (HitMap, error) {
+	if err := validateSpec(spec); err != nil {
+		return HitMap{}, err
 	}
 	ro := resolveRenderOptions(opts)
 	width, height := spec.ResolvedDimensions()
@@ -121,7 +107,7 @@ func RenderHitMap(spec *ChartSpec, opts *RenderOptions) (ChartHitMap, error) {
 	return renderKind(spec, ctx, noopSink{}), nil
 }
 
-func renderKind(spec *ChartSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderKind(spec *Spec, ctx drawCtx, sink drawSink) HitMap {
 	switch spec.Kind.Type {
 	case ChartTypeBar:
 		return renderBar(spec, spec.Kind.Bar, ctx, sink)
@@ -148,7 +134,7 @@ func renderKind(spec *ChartSpec, ctx drawCtx, sink drawSink) ChartHitMap {
 	case ChartTypeSparkline:
 		return renderSparkline(spec, spec.Kind.Sparkline, ctx, sink)
 	default:
-		return NewChartHitMap(ctx.width, ctx.height)
+		return newChartHitMap(ctx.width, ctx.height)
 	}
 }
 

@@ -11,153 +11,153 @@ import (
 
 // ErrorCode is the closed vendor HTTP error code set with alias normalization.
 // Unknown future codes from MOSS are preserved verbatim rather than failing decoding.
-type ErrorCode string
+type errorCode string
 
 const (
-	ErrCodeInvalidRequest             ErrorCode = "invalid_request_error"
-	ErrCodeMissingRequiredField       ErrorCode = "missing_required_field"
-	ErrCodeInvalidFieldValue          ErrorCode = "invalid_field_value"
-	ErrCodeInvalidRange               ErrorCode = "invalid_range"
-	ErrCodeUnsupportedResponseFormat  ErrorCode = "unsupported_response_format"
-	ErrCodeUnsupportedFeatureForModel ErrorCode = "unsupported_feature_for_model"
-	ErrCodeInvalidURL                 ErrorCode = "invalid_url"
-	ErrCodeURLNotAllowed              ErrorCode = "url_not_allowed"
-	ErrCodeUnsupportedStream          ErrorCode = "unsupported_stream"
-	ErrCodeUnsupportedForStream       ErrorCode = "unsupported_for_stream"
-	ErrCodeUnsupportedWithAsync       ErrorCode = "unsupported_with_async"
-	ErrCodeUnsupportedWithWebhook     ErrorCode = "unsupported_with_webhook"
-	ErrCodeInvalidInputSource         ErrorCode = "invalid_input_source"
-	ErrCodeInvalidKeyterms            ErrorCode = "invalid_keyterms"
-	ErrCodeAuthentication             ErrorCode = "authentication_error"
-	ErrCodePermission                 ErrorCode = "permission_error"
-	ErrCodeSafetyBlocked              ErrorCode = "safety_guardrail_blocked"
-	ErrCodeInsufficientCredits        ErrorCode = "insufficient_credits"
-	ErrCodeNotFound                   ErrorCode = "not_found_error"
-	ErrCodeVoiceNotFound              ErrorCode = "voice_not_found"
-	ErrCodeTaskNotFound               ErrorCode = "task_not_found"
-	ErrCodeConflict                   ErrorCode = "conflict_error"
-	ErrCodeRateLimited                ErrorCode = "rate_limit_exceeded"
-	ErrCodeConcurrencyLimited         ErrorCode = "concurrency_limit_exceeded"
-	ErrCodeInternal                   ErrorCode = "internal"
-	ErrCodeUpstream                   ErrorCode = "upstream"
-	ErrCodeService                    ErrorCode = "service"
-	ErrCodeTimeout                    ErrorCode = "timeout"
+	errCodeInvalidRequest             errorCode = "invalid_request_error"
+	errCodeMissingRequiredField       errorCode = "missing_required_field"
+	errCodeInvalidFieldValue          errorCode = "invalid_field_value"
+	errCodeInvalidRange               errorCode = "invalid_range"
+	errCodeUnsupportedResponseFormat  errorCode = "unsupported_response_format"
+	errCodeUnsupportedFeatureForModel errorCode = "unsupported_feature_for_model"
+	errCodeInvalidURL                 errorCode = "invalid_url"
+	errCodeURLNotAllowed              errorCode = "url_not_allowed"
+	errCodeUnsupportedStream          errorCode = "unsupported_stream"
+	errCodeUnsupportedForStream       errorCode = "unsupported_for_stream"
+	errCodeUnsupportedWithAsync       errorCode = "unsupported_with_async"
+	errCodeUnsupportedWithWebhook     errorCode = "unsupported_with_webhook"
+	errCodeInvalidInputSource         errorCode = "invalid_input_source"
+	errCodeInvalidKeyterms            errorCode = "invalid_keyterms"
+	errCodeAuthentication             errorCode = "authentication_error"
+	errCodePermission                 errorCode = "permission_error"
+	errCodeSafetyBlocked              errorCode = "safety_guardrail_blocked"
+	errCodeInsufficientCredits        errorCode = "insufficient_credits"
+	errCodeNotFound                   errorCode = "not_found_error"
+	errCodeVoiceNotFound              errorCode = "voice_not_found"
+	errCodeTaskNotFound               errorCode = "task_not_found"
+	errCodeConflict                   errorCode = "conflict_error"
+	errCodeRateLimited                errorCode = "rate_limit_exceeded"
+	errCodeConcurrencyLimited         errorCode = "concurrency_limit_exceeded"
+	errCodeInternal                   errorCode = "internal"
+	errCodeUpstream                   errorCode = "upstream"
+	errCodeService                    errorCode = "service"
+	errCodeTimeout                    errorCode = "timeout"
 )
 
 // ParseErrorCode normalizes a raw vendor error code or alias into an ErrorCode.
-func ParseErrorCode(raw string) ErrorCode {
+func parseErrorCode(raw string) errorCode {
 	switch raw {
 	case "invalid_request_error", "invalid_request":
-		return ErrCodeInvalidRequest
+		return errCodeInvalidRequest
 	case "missing_required_field":
-		return ErrCodeMissingRequiredField
+		return errCodeMissingRequiredField
 	case "invalid_field_value":
-		return ErrCodeInvalidFieldValue
+		return errCodeInvalidFieldValue
 	case "invalid_range":
-		return ErrCodeInvalidRange
+		return errCodeInvalidRange
 	case "unsupported_response_format":
-		return ErrCodeUnsupportedResponseFormat
+		return errCodeUnsupportedResponseFormat
 	case "unsupported_feature_for_model":
-		return ErrCodeUnsupportedFeatureForModel
+		return errCodeUnsupportedFeatureForModel
 	case "invalid_url":
-		return ErrCodeInvalidURL
+		return errCodeInvalidURL
 	case "url_not_allowed":
-		return ErrCodeURLNotAllowed
+		return errCodeURLNotAllowed
 	case "unsupported_stream":
-		return ErrCodeUnsupportedStream
+		return errCodeUnsupportedStream
 	case "unsupported_for_stream":
-		return ErrCodeUnsupportedForStream
+		return errCodeUnsupportedForStream
 	case "unsupported_with_async":
-		return ErrCodeUnsupportedWithAsync
+		return errCodeUnsupportedWithAsync
 	case "unsupported_with_webhook":
-		return ErrCodeUnsupportedWithWebhook
+		return errCodeUnsupportedWithWebhook
 	case "invalid_input_source":
-		return ErrCodeInvalidInputSource
+		return errCodeInvalidInputSource
 	case "invalid_keyterms":
-		return ErrCodeInvalidKeyterms
+		return errCodeInvalidKeyterms
 	case "authentication_error":
-		return ErrCodeAuthentication
+		return errCodeAuthentication
 	case "permission_error":
-		return ErrCodePermission
+		return errCodePermission
 	case "safety_guardrail_blocked":
-		return ErrCodeSafetyBlocked
+		return errCodeSafetyBlocked
 	case "insufficient_credits", "billing_error":
-		return ErrCodeInsufficientCredits
+		return errCodeInsufficientCredits
 	case "not_found_error":
-		return ErrCodeNotFound
+		return errCodeNotFound
 	case "voice_not_found":
-		return ErrCodeVoiceNotFound
+		return errCodeVoiceNotFound
 	case "task_not_found":
-		return ErrCodeTaskNotFound
+		return errCodeTaskNotFound
 	case "conflict_error":
-		return ErrCodeConflict
+		return errCodeConflict
 	case "rate_limit_exceeded", "rate_limit_error":
-		return ErrCodeRateLimited
+		return errCodeRateLimited
 	case "concurrency_limit_exceeded":
-		return ErrCodeConcurrencyLimited
+		return errCodeConcurrencyLimited
 	case "internal":
-		return ErrCodeInternal
+		return errCodeInternal
 	case "upstream":
-		return ErrCodeUpstream
+		return errCodeUpstream
 	case "service":
-		return ErrCodeService
+		return errCodeService
 	case "timeout":
-		return ErrCodeTimeout
+		return errCodeTimeout
 	default:
-		return ErrorCode(raw)
+		return errorCode(raw)
 	}
 }
 
 // String returns the canonical wire string for the error code.
-func (c ErrorCode) String() string {
+func (c errorCode) String() string {
 	return string(c)
 }
 
 // UnmarshalJSON parses a JSON string through ParseErrorCode.
-func (c *ErrorCode) UnmarshalJSON(data []byte) error {
+func (c *errorCode) UnmarshalJSON(data []byte) error {
 	var raw string
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	*c = ParseErrorCode(raw)
+	*c = parseErrorCode(raw)
 	return nil
 }
 
-func errorCodeOfStatus(status int) ErrorCode {
+func errorCodeOfStatus(status int) errorCode {
 	switch status {
 	case 400:
-		return ErrCodeInvalidRequest
+		return errCodeInvalidRequest
 	case 401:
-		return ErrCodeAuthentication
+		return errCodeAuthentication
 	case 402:
-		return ErrCodeInsufficientCredits
+		return errCodeInsufficientCredits
 	case 403:
-		return ErrCodePermission
+		return errCodePermission
 	case 404:
-		return ErrCodeNotFound
+		return errCodeNotFound
 	case 409:
-		return ErrCodeConflict
+		return errCodeConflict
 	case 429:
-		return ErrCodeRateLimited
+		return errCodeRateLimited
 	case 500:
-		return ErrCodeInternal
+		return errCodeInternal
 	case 502:
-		return ErrCodeUpstream
+		return errCodeUpstream
 	case 503:
-		return ErrCodeService
+		return errCodeService
 	case 504:
-		return ErrCodeTimeout
+		return errCodeTimeout
 	default:
-		return ErrorCode(fmt.Sprintf("http_%d", status))
+		return errorCode(fmt.Sprintf("http_%d", status))
 	}
 }
 
 const maxVendorMessageRunes = 500
 
 // MossApiError represents a non-2xx MOSS HTTP response.
-type MossApiError struct {
+type mossApiError struct {
 	Status  int
-	Code    ErrorCode
+	Code    errorCode
 	Message string
 	Param   *string
 }
@@ -196,8 +196,8 @@ func mossBearerAuth(apiKey string) string {
 
 // MossApiErrorFromResponse parses an HTTP error envelope, falling back from error.code
 // to error.type to HTTP status code, and truncating the message to 500 Unicode runes.
-func MossApiErrorFromResponse(status int, body []byte) *MossApiError {
-	var code ErrorCode
+func mossApiErrorFromResponse(status int, body []byte) *mossApiError {
+	var code errorCode
 	rawCode, rawKind, message, param, ok := parseMossErrorEnvelope(body)
 	if ok {
 		chosen := rawCode
@@ -205,7 +205,7 @@ func MossApiErrorFromResponse(status int, body []byte) *MossApiError {
 			chosen = rawKind
 		}
 		if chosen != "" {
-			code = ParseErrorCode(chosen)
+			code = parseErrorCode(chosen)
 		} else {
 			code = errorCodeOfStatus(status)
 		}
@@ -213,7 +213,7 @@ func MossApiErrorFromResponse(status int, body []byte) *MossApiError {
 		code = errorCodeOfStatus(status)
 	}
 
-	return &MossApiError{
+	return &mossApiError{
 		Status:  status,
 		Code:    code,
 		Message: takeRunes(message, maxVendorMessageRunes),
@@ -222,26 +222,26 @@ func MossApiErrorFromResponse(status int, body []byte) *MossApiError {
 }
 
 // Retryable reports whether retrying the same request later may succeed.
-func (e *MossApiError) Retryable() bool {
+func (e *mossApiError) Retryable() bool {
 	if e == nil {
 		return false
 	}
 	switch e.Code {
-	case ErrCodeRateLimited, ErrCodeConcurrencyLimited, ErrCodeInternal, ErrCodeUpstream, ErrCodeService, ErrCodeTimeout:
+	case errCodeRateLimited, errCodeConcurrencyLimited, errCodeInternal, errCodeUpstream, errCodeService, errCodeTimeout:
 		return true
 	}
 	return e.Status == 429 || e.Status >= 500
 }
 
 // RejectsKey reports whether the API key itself was refused.
-func (e *MossApiError) RejectsKey() bool {
+func (e *mossApiError) RejectsKey() bool {
 	if e == nil {
 		return false
 	}
-	return e.Code == ErrCodeAuthentication || e.Code == ErrCodePermission || e.Status == 401
+	return e.Code == errCodeAuthentication || e.Code == errCodePermission || e.Status == 401
 }
 
-func (e *MossApiError) Error() string {
+func (e *mossApiError) Error() string {
 	if e == nil {
 		return ""
 	}
@@ -252,21 +252,21 @@ func (e *MossApiError) Error() string {
 }
 
 // Limit is returned when a request is refused locally because it violates a documented MOSS limit.
-type Limit struct {
+type intLimit struct {
 	What    string
 	Got     string
 	Allowed string
 }
 
-func (l *Limit) Error() string {
+func (l *intLimit) Error() string {
 	if l == nil {
 		return ""
 	}
 	return fmt.Sprintf("%s is %s; MOSS allows %s", l.What, l.Got, l.Allowed)
 }
 
-func newLimit(what string, got any, allowed any) *Limit {
-	return &Limit{
+func newLimit(what string, got any, allowed any) *intLimit {
+	return &intLimit{
 		What:    what,
 		Got:     fmt.Sprint(got),
 		Allowed: fmt.Sprint(allowed),
@@ -314,65 +314,65 @@ func limitOneOfUint32(what string, v uint32, allowed []uint32) error {
 }
 
 // ErrorKind categorizes high-level MOSS transport and client errors.
-type ErrorKind string
+type errorKind string
 
 const (
-	ErrorKindAPI       ErrorKind = "api"
-	ErrorKindNetwork   ErrorKind = "network"
-	ErrorKindTimeout   ErrorKind = "timeout"
-	ErrorKindDecode    ErrorKind = "decode"
-	ErrorKindLimit     ErrorKind = "limit"
-	ErrorKindCancelled ErrorKind = "cancelled"
+	errorKindAPI       errorKind = "api"
+	errorKindNetwork   errorKind = "network"
+	errorKindTimeout   errorKind = "timeout"
+	errorKindDecode    errorKind = "decode"
+	errorKindLimit     errorKind = "limit"
+	errorKindCancelled errorKind = "cancelled"
 )
 
 // Error is the top-level transport/API error returned by MOSS connection helpers.
-type Error struct {
-	Kind     ErrorKind
-	API      *MossApiError
-	LimitErr *Limit
+type intError struct {
+	Kind     errorKind
+	API      *mossApiError
+	LimitErr *intLimit
 	Detail   string
 	Cause    error
 }
 
 // NewAPIError wraps a MossApiError.
-func NewAPIError(apiErr *MossApiError) *Error {
-	return &Error{Kind: ErrorKindAPI, API: apiErr, Cause: apiErr}
+func newAPIError(apiErr *mossApiError) *intError {
+	return &intError{Kind: errorKindAPI, API: apiErr, Cause: apiErr}
 }
 
 // NewNetworkError wraps a network/transport failure.
-func NewNetworkError(detail string, cause error) *Error {
-	return &Error{Kind: ErrorKindNetwork, Detail: detail, Cause: cause}
+func newNetworkError(detail string, cause error) *intError {
+	return &intError{Kind: errorKindNetwork, Detail: detail, Cause: cause}
 }
 
 // NewTimeoutError constructs a timeout Error.
-func NewTimeoutError() *Error {
-	return &Error{Kind: ErrorKindTimeout}
+func newTimeoutError() *intError {
+	return &intError{Kind: errorKindTimeout}
 }
 
 // NewCancelledError constructs a cancelled Error.
-func NewCancelledError() *Error {
-	return &Error{Kind: ErrorKindCancelled}
+func newCancelledError() *intError {
+	return &intError{Kind: errorKindCancelled}
 }
 
-func (e *Error) Error() string {
+func (e *intError) Error() string {
 	if e == nil {
 		return ""
 	}
 	switch e.Kind {
-	case ErrorKindAPI:
+	case errorKindAPI:
 		return fmt.Sprintf("MOSS refused the request: %v", e.API)
-	case ErrorKindNetwork:
+	case errorKindNetwork:
 		return fmt.Sprintf("MOSS request failed: %s", e.Detail)
-	case ErrorKindTimeout:
+	case errorKindTimeout:
 		return "MOSS request timed out"
-	case ErrorKindDecode:
+	case errorKindDecode:
 		return fmt.Sprintf("MOSS sent something this client cannot read: %s", e.Detail)
-	case ErrorKindLimit:
+	case errorKindLimit:
 		if e.LimitErr != nil {
 			return e.LimitErr.Error()
 		}
 		return e.Detail
-	case ErrorKindCancelled:
+	case errorKindCancelled:
 		return "MOSS request was cancelled"
 	default:
 		return e.Detail
@@ -380,7 +380,7 @@ func (e *Error) Error() string {
 }
 
 // Unwrap exposes the underlying error for errors.Is / errors.As.
-func (e *Error) Unwrap() error {
+func (e *intError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -389,68 +389,68 @@ func (e *Error) Unwrap() error {
 
 // LiveErrorCode is the closed taxonomy of MOSS Live delegation SDK failure codes
 // (matching `@mossai/mosslive` and `crates/media/src/moss/error.rs`).
-type LiveErrorCode string
+type liveErrorCode string
 
 const (
-	LiveErrInvalidConcurrency       LiveErrorCode = "INVALID_CONCURRENCY"
-	LiveErrInvalidQueue             LiveErrorCode = "INVALID_QUEUE"
-	LiveErrInvalidTimeout           LiveErrorCode = "INVALID_TIMEOUT"
-	LiveErrInvalidCancelGrace       LiveErrorCode = "INVALID_CANCEL_GRACE"
-	LiveErrInvalidAckTimeout        LiveErrorCode = "INVALID_ACK_TIMEOUT"
-	LiveErrInvalidProgressLimit     LiveErrorCode = "INVALID_PROGRESS_LIMIT"
-	LiveErrInvalidPendingCapacity   LiveErrorCode = "INVALID_PENDING_CAPACITY"
-	LiveErrInvalidTaskCapacity      LiveErrorCode = "INVALID_TASK_CAPACITY"
-	LiveErrInvalidConnectTimeout    LiveErrorCode = "INVALID_CONNECT_TIMEOUT"
-	LiveErrOutputMustBe1To2000Chars LiveErrorCode = "OUTPUT_MUST_BE_1_TO_2000_CHARACTERS"
-	LiveErrInvalidPublicProgress    LiveErrorCode = "INVALID_PUBLIC_PROGRESS"
-	LiveErrTaskCancelled            LiveErrorCode = "TASK_CANCELLED"
-	LiveErrExecutionTimeout         LiveErrorCode = "EXECUTION_TIMEOUT"
-	LiveErrCancellationUnconfirmed  LiveErrorCode = "CANCELLATION_UNCONFIRMED"
-	LiveErrDeliveryCapacity         LiveErrorCode = "DELIVERY_CAPACITY"
-	LiveErrDeliveryUnconfirmed      LiveErrorCode = "DELIVERY_UNCONFIRMED"
-	LiveErrDeliveryFailed           LiveErrorCode = "DELIVERY_FAILED"
-	LiveErrDeliveryRejected         LiveErrorCode = "DELIVERY_REJECTED"
-	LiveErrExecutorFailed           LiveErrorCode = "EXECUTOR_FAILED"
-	LiveErrInvalidEvent             LiveErrorCode = "INVALID_EVENT"
-	LiveErrInvalidPublicEvent       LiveErrorCode = "INVALID_PUBLIC_EVENT"
-	LiveErrClientDelegationRequired LiveErrorCode = "CLIENT_DELEGATION_REQUIRED"
-	LiveErrSessionChanged           LiveErrorCode = "SESSION_CHANGED"
-	LiveErrSessionNotAttached       LiveErrorCode = "SESSION_NOT_ATTACHED"
-	LiveErrInvalidDelegation        LiveErrorCode = "INVALID_DELEGATION"
-	LiveErrInvalidContext           LiveErrorCode = "INVALID_CONTEXT"
-	LiveErrDelegationConflict       LiveErrorCode = "DELEGATION_CONFLICT"
-	LiveErrSessionTaskCapacity      LiveErrorCode = "SESSION_TASK_CAPACITY"
-	LiveErrConnectionClosed         LiveErrorCode = "CONNECTION_CLOSED"
-	LiveErrConnectionFailed         LiveErrorCode = "CONNECTION_FAILED"
-	LiveErrSendFailed               LiveErrorCode = "SEND_FAILED"
-	LiveErrPublicWssURLRequired     LiveErrorCode = "PUBLIC_WSS_URL_REQUIRED"
-	LiveErrAPIKeyRequired           LiveErrorCode = "API_KEY_REQUIRED"
-	LiveErrAttachTimeout            LiveErrorCode = "ATTACH_TIMEOUT"
-	LiveErrAttachRejected           LiveErrorCode = "ATTACH_REJECTED"
+	liveErrInvalidConcurrency       liveErrorCode = "INVALID_CONCURRENCY"
+	liveErrInvalidQueue             liveErrorCode = "INVALID_QUEUE"
+	liveErrInvalidTimeout           liveErrorCode = "INVALID_TIMEOUT"
+	liveErrInvalidCancelGrace       liveErrorCode = "INVALID_CANCEL_GRACE"
+	liveErrInvalidAckTimeout        liveErrorCode = "INVALID_ACK_TIMEOUT"
+	liveErrInvalidProgressLimit     liveErrorCode = "INVALID_PROGRESS_LIMIT"
+	liveErrInvalidPendingCapacity   liveErrorCode = "INVALID_PENDING_CAPACITY"
+	liveErrInvalidTaskCapacity      liveErrorCode = "INVALID_TASK_CAPACITY"
+	liveErrInvalidConnectTimeout    liveErrorCode = "INVALID_CONNECT_TIMEOUT"
+	liveErrOutputMustBe1To2000Chars liveErrorCode = "OUTPUT_MUST_BE_1_TO_2000_CHARACTERS"
+	liveErrInvalidPublicProgress    liveErrorCode = "INVALID_PUBLIC_PROGRESS"
+	liveErrTaskCancelled            liveErrorCode = "TASK_CANCELLED"
+	liveErrExecutionTimeout         liveErrorCode = "EXECUTION_TIMEOUT"
+	liveErrCancellationUnconfirmed  liveErrorCode = "CANCELLATION_UNCONFIRMED"
+	liveErrDeliveryCapacity         liveErrorCode = "DELIVERY_CAPACITY"
+	liveErrDeliveryUnconfirmed      liveErrorCode = "DELIVERY_UNCONFIRMED"
+	liveErrDeliveryFailed           liveErrorCode = "DELIVERY_FAILED"
+	liveErrDeliveryRejected         liveErrorCode = "DELIVERY_REJECTED"
+	liveErrExecutorFailed           liveErrorCode = "EXECUTOR_FAILED"
+	liveErrInvalidEvent             liveErrorCode = "INVALID_EVENT"
+	liveErrInvalidPublicEvent       liveErrorCode = "INVALID_PUBLIC_EVENT"
+	liveErrClientDelegationRequired liveErrorCode = "CLIENT_DELEGATION_REQUIRED"
+	liveErrSessionChanged           liveErrorCode = "SESSION_CHANGED"
+	liveErrSessionNotAttached       liveErrorCode = "SESSION_NOT_ATTACHED"
+	liveErrInvalidDelegation        liveErrorCode = "INVALID_DELEGATION"
+	liveErrInvalidContext           liveErrorCode = "INVALID_CONTEXT"
+	liveErrDelegationConflict       liveErrorCode = "DELEGATION_CONFLICT"
+	liveErrSessionTaskCapacity      liveErrorCode = "SESSION_TASK_CAPACITY"
+	liveErrConnectionClosed         liveErrorCode = "CONNECTION_CLOSED"
+	liveErrConnectionFailed         liveErrorCode = "CONNECTION_FAILED"
+	liveErrSendFailed               liveErrorCode = "SEND_FAILED"
+	liveErrPublicWssURLRequired     liveErrorCode = "PUBLIC_WSS_URL_REQUIRED"
+	liveErrAPIKeyRequired           liveErrorCode = "API_KEY_REQUIRED"
+	liveErrAttachTimeout            liveErrorCode = "ATTACH_TIMEOUT"
+	liveErrAttachRejected           liveErrorCode = "ATTACH_REJECTED"
 )
 
 // String returns the wire string of the LiveErrorCode.
-func (c LiveErrorCode) String() string {
+func (c liveErrorCode) String() string {
 	return string(c)
 }
 
 // LiveError is a structured error returned by the MOSS Live delegation bridge and connection helpers.
-type LiveError struct {
-	Code   LiveErrorCode
+type liveError struct {
+	Code   liveErrorCode
 	Detail string
 }
 
 // NewLiveError creates a LiveError without extra detail.
-func NewLiveError(code LiveErrorCode) *LiveError {
-	return &LiveError{Code: code}
+func newLiveError(code liveErrorCode) *liveError {
+	return &liveError{Code: code}
 }
 
 // NewLiveErrorWithDetail creates a LiveError with a descriptive detail string.
-func NewLiveErrorWithDetail(code LiveErrorCode, detail string) *LiveError {
-	return &LiveError{Code: code, Detail: detail}
+func newLiveErrorWithDetail(code liveErrorCode, detail string) *liveError {
+	return &liveError{Code: code, Detail: detail}
 }
 
-func (e *LiveError) Error() string {
+func (e *liveError) Error() string {
 	if e == nil {
 		return ""
 	}
@@ -461,8 +461,8 @@ func (e *LiveError) Error() string {
 }
 
 // LiveErrorCodeOf extracts a LiveErrorCode from err when err wraps *LiveError.
-func LiveErrorCodeOf(err error) (LiveErrorCode, bool) {
-	var le *LiveError
+func liveErrorCodeOf(err error) (liveErrorCode, bool) {
+	var le *liveError
 	if errors.As(err, &le) && le != nil {
 		return le.Code, true
 	}

@@ -17,30 +17,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ExportOptions configures direct hardware MP4/MOV video export via mygo/plugins/render.
-type ExportOptions struct {
-	Width      int
-	Height     int
-	FPS        float64
-	StartSecs  float64
-	Duration   float64
-	Codec      render.Codec
-	OnProgress func(frame, total int)
-}
-
-// ExportReceipt summarizes a completed direct TSX -> MP4 export.
-type ExportReceipt struct {
-	Path         string
-	Bytes        int64
-	SHA256       string
-	Width        int
-	Height       int
-	FPS          float64
-	Frames       int
-	DurationSecs float64
-	HasAudio     bool
-}
-
 // RenderStill renders a single frame of proj at tSecs into an RGBA image via mygo/plugins/render.
 func (p *Project) RenderStill(tSecs float64, width, height int) (*image.RGBA, error) {
 	if p == nil {

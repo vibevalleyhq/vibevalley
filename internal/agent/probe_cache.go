@@ -98,7 +98,7 @@ func (b *Bridge) CachedRuntimeInfo(id string, settings protocol.RuntimeSettings)
 	if hasLive && live.credentialGen == curGen && (wantBin == "" || live.binPath == "" || live.binPath == wantBin) {
 		info := live.info
 		info.Settings = settings
-		info.Stop = MoneyStop(&info, b.locale)
+		info.Stop = moneyStop(&info, b.locale)
 		return info, true
 	}
 	return b.tryCachedRuntimeProbe(norm, settings)
@@ -246,16 +246,16 @@ func (b *Bridge) tryCachedRuntimeProbe(norm string, settings protocol.RuntimeSet
 	info := protocol.RuntimeInfo{
 		Id:           norm,
 		MachineId:    &localID,
-		Preset:       PresetOf(norm, b.locale),
-		Support:      SupportOf(norm, b.locale),
+		Preset:       presetOf(norm, b.locale),
+		Support:      supportOf(norm, b.locale),
 		Installation: inst,
 		Models:       modelsPtr,
 		Usage:        usagePtr,
 		Settings:     settings,
 		CheckedAt:    entry.CapturedAtMS,
 	}
-	info.Quota = QuotaOf(info.Usage)
-	info.Stop = MoneyStop(&info, b.locale)
+	info.Quota = quotaOf(info.Usage)
+	info.Stop = moneyStop(&info, b.locale)
 	return info, true
 }
 

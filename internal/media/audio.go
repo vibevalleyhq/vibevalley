@@ -90,7 +90,7 @@ func (m *Media) admitAudio(ctx context.Context, ask Ask, source protocol.MediaSo
 	}
 
 	var (
-		account    Account
+		account    intAccount
 		connection string
 		revision   int64
 		err        *protocol.ApiError
@@ -125,11 +125,11 @@ func (m *Media) admitAudio(ctx context.Context, ask Ask, source protocol.MediaSo
 	var inputRef *protocol.MediaInputReference
 	switch ask.Kind {
 	case "speakers":
-		if _, verr := PrepareSpeakers(account.Model, ask.Speakers.Speakers, ask.Speakers.Segments, string(ask.Speakers.Format)); verr != nil {
+		if _, verr := prepareSpeakers(account.Model, ask.Speakers.Speakers, ask.Speakers.Segments, string(ask.Speakers.Format)); verr != nil {
 			return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 		}
 	case "voiceDesign":
-		if _, verr := PrepareDesign(account.Model, ask.VoiceDesign.Text, ask.VoiceDesign.Instruction, string(ask.VoiceDesign.Format)); verr != nil {
+		if _, verr := prepareDesign(account.Model, ask.VoiceDesign.Text, ask.VoiceDesign.Instruction, string(ask.VoiceDesign.Format)); verr != nil {
 			return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 		}
 	case "clone":
@@ -152,11 +152,11 @@ func (m *Media) admitAudio(ctx context.Context, ask Ask, source protocol.MediaSo
 		if rerr != nil {
 			return protocol.MediaAudioJob{}, rerr
 		}
-		body, verr := PrepareTranscription(account.Model, "file", ask.Transcription.Diarize, derefKeyterms(ask.Transcription.Keyterms))
+		body, verr := prepareTranscription(account.Model, "file", ask.Transcription.Diarize, derefKeyterms(ask.Transcription.Keyterms))
 		if verr != nil {
 			return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 		}
-		if ask.Transcription.Streaming != nil && *ask.Transcription.Streaming && !StreamsTranscripts(body) {
+		if ask.Transcription.Streaming != nil && *ask.Transcription.Streaming && !streamsTranscripts(body) {
 			return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 		}
 		inputRef = &ref
@@ -203,25 +203,25 @@ func (m *Media) cloneSample(ctx context.Context, in protocol.MediaInputReference
 	if err != nil || int64(len(data)) > cloneSampleMaxBytes {
 		return nil, "", refusedErr("audioInvalid")
 	}
-	facts, err := ProbeAudioFacts(data, in.Mime)
+	facts, err := probeAudioFacts(data, in.Mime)
 	if err != nil || facts.Seconds > cloneSampleMaxSeconds {
 		return nil, "", refusedErr("audioInvalid")
 	}
 	return data, "sample." + ext, nil
 }
 
-func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, stop *Stop) {
+func (m *Media) generateAudio(ctx context.Context, r *Record, account intAccount, stop *intStop) {
 	id := r.id()
 	switch r.Ask.Kind {
 	case "speakers":
-		body, verr := PrepareSpeakers(account.Model, r.Ask.Speakers.Speakers, r.Ask.Speakers.Segments, string(r.Ask.Speakers.Format))
+		body, verr := prepareSpeakers(account.Model, r.Ask.Speakers.Speakers, r.Ask.Speakers.Segments, string(r.Ask.Speakers.Format))
 		if verr != nil {
 			m.failed(ctx, id, verr.Outcome)
 			return
 		}
 		m.follow(ctx, id, account, "/audio/speech/speakers", body, stop)
 	case "voiceDesign":
-		body, verr := PrepareDesign(account.Model, r.Ask.VoiceDesign.Text, r.Ask.VoiceDesign.Instruction, string(r.Ask.VoiceDesign.Format))
+		body, verr := prepareDesign(account.Model, r.Ask.VoiceDesign.Text, r.Ask.VoiceDesign.Instruction, string(r.Ask.VoiceDesign.Format))
 		if verr != nil {
 			m.failed(ctx, id, verr.Outcome)
 			return
@@ -229,12 +229,12 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 		m.follow(ctx, id, account, "/audio/voice/generations", body, stop)
 	case "clone":
 		if r.Input == nil {
-			m.failed(ctx, id, OutcomeNotSubmitted)
+			m.failed(ctx, id, outcomeNotSubmitted)
 			return
 		}
 		data, name, err := m.cloneSample(ctx, *r.Input)
 		if err != nil {
-			m.failed(ctx, id, OutcomeNotSubmitted)
+			m.failed(ctx, id, outcomeNotSubmitted)
 			return
 		}
 		voice, verr := m.moss.forAccount(account).CloneVoice(ctx, account.Key, data, name, r.Ask.Clone.Name, stop)
@@ -253,7 +253,7 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 		})
 	case "transcription":
 		if r.Input == nil {
-			m.failed(ctx, id, OutcomeNotSubmitted)
+			m.failed(ctx, id, outcomeNotSubmitted)
 			return
 		}
 		fileID, outcome := m.upload(ctx, id, *r.Input, account, stop)
@@ -261,7 +261,7 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 			m.failed(ctx, id, outcome)
 			return
 		}
-		body, verr := PrepareTranscription(account.Model, fileID, r.Ask.Transcription.Diarize, derefKeyterms(r.Ask.Transcription.Keyterms))
+		body, verr := prepareTranscription(account.Model, fileID, r.Ask.Transcription.Diarize, derefKeyterms(r.Ask.Transcription.Keyterms))
 		if verr != nil {
 			m.failed(ctx, id, verr.Outcome)
 			return
@@ -275,11 +275,11 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 			m.follow(ctx, id, account, "/audio/transcriptions", body, stop)
 		}
 	default:
-		m.failed(ctx, id, OutcomeUnknown)
+		m.failed(ctx, id, outcomeUnknown)
 	}
 }
 
-func (m *Media) receiveTranscript(ctx context.Context, id string, account Account, body MossBody, stop *Stop) {
+func (m *Media) receiveTranscript(ctx context.Context, id string, account intAccount, body mossBody, stop *intStop) {
 	var (
 		text     strings.Builder
 		segments []protocol.MediaAudioSegment
@@ -288,7 +288,7 @@ func (m *Media) receiveTranscript(ctx context.Context, id string, account Accoun
 		savedAt  time.Time
 		dirty    bool
 	)
-	serr := m.moss.forAccount(account).TranscriptionStream(ctx, account.Key, body, stop, func(ev TranscriptionVendorEvent) error {
+	serr := m.moss.forAccount(account).TranscriptionStream(ctx, account.Key, body, stop, func(ev transcriptionVendorEvent) error {
 		switch ev.Kind {
 		case "task_created":
 			m.recordRemoteTask(ctx, id, ev.TaskID)
@@ -334,7 +334,7 @@ func (m *Media) receiveTranscript(ctx context.Context, id string, account Accoun
 	if serr.Vendor != nil {
 		m.failed(ctx, id, serr.Vendor.Outcome)
 	} else {
-		m.failed(ctx, id, OutcomeUnknown)
+		m.failed(ctx, id, outcomeUnknown)
 	}
 }
 

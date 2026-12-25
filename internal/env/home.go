@@ -13,84 +13,15 @@ import (
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
-const (
-	ServerFile   = "server.json"
-	LockFile     = "server.lock"
-	DebugFile    = "debug.json"
-	SettingsFile = "settings.json"
-)
-
-const (
-	RecordsDir         = "records"
-	BackupDir          = "backup"
-	DebugBundlesDir    = "debug-bundles"
-	AttachmentsDir     = "attachments"
-	MediaStagingDir    = "attachments/.staging/media"
-	AttachmentCacheDir = ".cache/storage/attachments"
-	NoteDir            = "note"
-	NoteSnapshotDir    = "note_snapshot"
-	IssuesDir          = "issues"
-	IssuesTalkDir      = "issues/talk"
-	IssuesReportsDir   = "issues/reports"
-	AgentDir           = "agent"
-	AgentTemplatesDir  = "agent-templates"
-	SkillsDir          = "skills"
-	ConversationsDir   = "conversations"
-	EvalsDir           = "evals"
-	LogsDir            = "logs"
-)
-
-type HomeSubdir string
-
-const (
-	HomeSubdirRecords         HomeSubdir = RecordsDir
-	HomeSubdirBackup          HomeSubdir = BackupDir
-	HomeSubdirDebugBundles    HomeSubdir = DebugBundlesDir
-	HomeSubdirAttachments     HomeSubdir = AttachmentsDir
-	HomeSubdirMediaStaging    HomeSubdir = MediaStagingDir
-	HomeSubdirAttachmentCache HomeSubdir = AttachmentCacheDir
-	HomeSubdirNote            HomeSubdir = NoteDir
-	HomeSubdirNoteSnapshot    HomeSubdir = NoteSnapshotDir
-	HomeSubdirIssues          HomeSubdir = IssuesDir
-	HomeSubdirIssuesTalk      HomeSubdir = IssuesTalkDir
-	HomeSubdirIssuesReports   HomeSubdir = IssuesReportsDir
-	HomeSubdirAgent           HomeSubdir = AgentDir
-	HomeSubdirAgentTemplates  HomeSubdir = AgentTemplatesDir
-	HomeSubdirSkills          HomeSubdir = SkillsDir
-	HomeSubdirConversations   HomeSubdir = ConversationsDir
-	HomeSubdirEvals           HomeSubdir = EvalsDir
-	HomeSubdirLogs            HomeSubdir = LogsDir
-)
-
-var AllHomeSubdirs = []HomeSubdir{
-	HomeSubdirRecords,
-	HomeSubdirBackup,
-	HomeSubdirDebugBundles,
-	HomeSubdirAttachments,
-	HomeSubdirMediaStaging,
-	HomeSubdirAttachmentCache,
-	HomeSubdirNote,
-	HomeSubdirNoteSnapshot,
-	HomeSubdirIssues,
-	HomeSubdirIssuesTalk,
-	HomeSubdirIssuesReports,
-	HomeSubdirAgent,
-	HomeSubdirAgentTemplates,
-	HomeSubdirSkills,
-	HomeSubdirConversations,
-	HomeSubdirEvals,
-	HomeSubdirLogs,
-}
-
 func (d HomeSubdir) RelPath() string { return string(d) }
 func (d HomeSubdir) PathUnder(home string) string {
 	return filepath.Join(home, filepath.FromSlash(string(d)))
 }
 
-func DebugBundlesPath(home string) string { return HomeSubdirDebugBundles.PathUnder(home) }
+func debugBundlesPathImpl(home string) string { return HomeSubdirDebugBundles.PathUnder(home) }
 
 // CanonicalEnvVars lists all non-standard environment variables recognized across VibeValley.
-var CanonicalEnvVars = []string{
+var canonicalEnvVars = []string{
 	"DEEPSEEK_API_KEY",
 	"DEEPSEEK_BASE_URL",
 	"GITHUB_TOKEN",
@@ -151,16 +82,7 @@ var CanonicalEnvVars = []string{
 	"VIBEVALLEY_WORK_ROOT",
 }
 
-type ReleaseChannel string
-
-const (
-	ReleaseChannelRelease ReleaseChannel = "release"
-	ReleaseChannelBeta    ReleaseChannel = "beta"
-	ReleaseChannelAlpha   ReleaseChannel = "alpha"
-	ReleaseChannelDev     ReleaseChannel = "dev"
-)
-
-func ParseReleaseChannel(raw string) (ReleaseChannel, bool) {
+func parseReleaseChannelImpl(raw string) (ReleaseChannel, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "release", "final", "stable":
 		return ReleaseChannelRelease, true
@@ -214,7 +136,7 @@ func bundleRoot(exePath string) (string, bool) {
 }
 
 // ChannelFrom resolves the release channel from explicit env override, executable path, and optional Info.plist XML.
-func ChannelFrom(envChannel, exePath, plistXML *string) ReleaseChannel {
+func channelFrom(envChannel, exePath, plistXML *string) ReleaseChannel {
 	if envChannel != nil {
 		if ch, ok := ParseReleaseChannel(*envChannel); ok {
 			return ch
@@ -245,7 +167,7 @@ func ChannelFrom(envChannel, exePath, plistXML *string) ReleaseChannel {
 	}
 }
 
-func CurrentChannel() ReleaseChannel {
+func currentChannelImpl() ReleaseChannel {
 	if raw, ok := Var("VIBEVALLEY_CHANNEL"); ok {
 		if ch, valid := ParseReleaseChannel(raw); valid {
 			return ch
@@ -262,10 +184,10 @@ func CurrentChannel() ReleaseChannel {
 			plistPtr = &s
 		}
 	}
-	return ChannelFrom(nil, &exe, plistPtr)
+	return channelFrom(nil, &exe, plistPtr)
 }
 
-func DefaultPort() uint16 {
+func defaultPortImpl() uint16 {
 	return CurrentChannel().DefaultPort()
 }
 
@@ -279,11 +201,11 @@ func userHomeDir() string {
 	return string(filepath.Separator)
 }
 
-func HomeFor(channel ReleaseChannel) string {
+func homeFor(channel ReleaseChannel) string {
 	return filepath.Join(userHomeDir(), channel.HomeDirName())
 }
 
-func HomeFrom(envHome, userHome string, channel ReleaseChannel) string {
+func homeFrom(envHome, userHome string, channel ReleaseChannel) string {
 	if envHome != "" {
 		return envHome
 	}
@@ -294,13 +216,13 @@ func HomeFrom(envHome, userHome string, channel ReleaseChannel) string {
 }
 
 // Home resolves $VIBEVALLEY_HOME, else $HOME/<current_channel().HomeDirName()>.
-func Home() string {
+func homeImpl() string {
 	envHome, _ := os.LookupEnv("VIBEVALLEY_HOME")
-	return HomeFrom(envHome, userHomeDir(), CurrentChannel())
+	return homeFrom(envHome, userHomeDir(), CurrentChannel())
 }
 
 // WorkRootFrom resolves $VIBEVALLEY_WORK_ROOT, defaulting to ~/vibevalley-dev.
-func WorkRootFrom(envWorkRoot, userHome string) string {
+func workRootFromImpl(envWorkRoot, userHome string) string {
 	if strings.TrimSpace(envWorkRoot) != "" {
 		return filepath.Clean(strings.TrimSpace(envWorkRoot))
 	}
@@ -314,7 +236,7 @@ func WorkRootFrom(envWorkRoot, userHome string) string {
 // - Explicit override ($VIBEVALLEY_STORE): if it ends with state.db use as-is, else join state.db.
 // - Default channel path under home: <home>/<channel.HomeDirName()>/shell/state.db (matches crates/workspace).
 // - OS Application Support / AppData / XDG path helper is also provided via DesktopAppSupportStateDBPathForOS.
-func DesktopStateDBPathForOS(goos, envStore, userHome string, channel ReleaseChannel) string {
+func desktopStateDBPathForOS(goos, envStore, userHome string, channel ReleaseChannel) string {
 	if strings.TrimSpace(envStore) != "" {
 		p := filepath.Clean(strings.TrimSpace(envStore))
 		if filepath.Base(p) == "state.db" {
@@ -323,14 +245,14 @@ func DesktopStateDBPathForOS(goos, envStore, userHome string, channel ReleaseCha
 		return filepath.Join(p, "state.db")
 	}
 	_ = goos
-	return filepath.Join(HomeFrom("", userHome, channel), "shell", "state.db")
+	return filepath.Join(homeFrom("", userHome, channel), "shell", "state.db")
 }
 
 // DesktopAppSupportStateDBPathForOS returns the OS-native application-data state.db path:
 // - darwin:  ~/Library/Application Support/VibeValley/state.db
 // - windows: %APPDATA%\VibeValley\state.db (or <userHome>\AppData\Roaming\VibeValley\state.db)
 // - linux:   $XDG_DATA_HOME/vibevalley/state.db (or ~/.local/share/vibevalley/state.db)
-func DesktopAppSupportStateDBPathForOS(goos, userHome, appData, xdgDataHome string) string {
+func desktopAppSupportStateDBPathForOSImpl(goos, userHome, appData, xdgDataHome string) string {
 	switch goos {
 	case "darwin":
 		return filepath.Join(userHome, "Library", "Application Support", "VibeValley", "state.db")
@@ -348,21 +270,9 @@ func DesktopAppSupportStateDBPathForOS(goos, userHome, appData, xdgDataHome stri
 }
 
 // DesktopStateDBPath returns the desktop shell state.db path for the current process and channel.
-func DesktopStateDBPath() string {
+func desktopStateDBPathImpl() string {
 	store, _ := os.LookupEnv("VIBEVALLEY_STORE")
-	return DesktopStateDBPathForOS(runtime.GOOS, store, userHomeDir(), CurrentChannel())
-}
-
-// AnnouncedServer is the live local server record stored in <home>/server.json (0600 on Unix).
-type AnnouncedServer struct {
-	Url   string           `json:"url"`
-	Pid   uint64           `json:"pid"`
-	Token *protocol.Secret `json:"token,omitempty"`
-}
-
-type Announced struct {
-	path string
-	pid  uint64
+	return desktopStateDBPathForOS(runtime.GOOS, store, userHomeDir(), CurrentChannel())
 }
 
 func (a *Announced) Path() string { return a.path }
@@ -384,7 +294,7 @@ func (a *Announced) Close() error {
 }
 
 // Announce atomically writes <home>/server.json with 0600 permissions.
-func Announce(home, serverURL, token string) (*Announced, error) {
+func announceImpl(home, serverURL, token string) (*Announced, error) {
 	pid := uint64(os.Getpid())
 	trimmed := strings.TrimSpace(token)
 	var tok *protocol.Secret
@@ -401,15 +311,15 @@ func Announce(home, serverURL, token string) (*Announced, error) {
 		return nil, err
 	}
 	body = append(body, '\n')
-	if err := atomicWriteFile0600(home, ServerFile, body); err != nil {
+	if err := atomicWriteFile0600(home, serverFile, body); err != nil {
 		return nil, err
 	}
-	return &Announced{path: filepath.Join(home, ServerFile), pid: pid}, nil
+	return &Announced{path: filepath.Join(home, serverFile), pid: pid}, nil
 }
 
 // AnnouncedInfo reads <home>/server.json while that server process is alive.
-func AnnouncedInfo(home string) (*AnnouncedServer, bool) {
-	data, err := os.ReadFile(filepath.Join(home, ServerFile))
+func announcedInfoImpl(home string) (*AnnouncedServer, bool) {
+	data, err := os.ReadFile(filepath.Join(home, serverFile))
 	if err != nil {
 		return nil, false
 	}
@@ -417,19 +327,14 @@ func AnnouncedInfo(home string) (*AnnouncedServer, bool) {
 	if err := json.Unmarshal(data, &said); err != nil {
 		return nil, false
 	}
-	if said.Pid == 0 || said.Pid > uint64(^uint32(0)) || !IsPIDAlive(uint32(said.Pid)) {
+	if said.Pid == 0 || said.Pid > uint64(^uint32(0)) || !isPIDAlive(uint32(said.Pid)) {
 		return nil, false
 	}
 	return &said, true
 }
 
-func DebugJSONPath(home string) string {
-	return filepath.Join(home, DebugFile)
-}
-
-type DebugEndpointGuard struct {
-	path string
-	pid  uint32
+func debugJSONPath(home string) string {
+	return filepath.Join(home, debugFile)
 }
 
 func (g *DebugEndpointGuard) Close() error {
@@ -447,20 +352,20 @@ func (g *DebugEndpointGuard) Close() error {
 	return nil
 }
 
-func WriteDebugEndpoint(home string, info vdpproto.VdpEndpointInfo) (*DebugEndpointGuard, error) {
+func writeDebugEndpointImpl(home string, info vdpproto.VdpEndpointInfo) (*DebugEndpointGuard, error) {
 	body, err := json.MarshalIndent(info, "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	body = append(body, '\n')
-	if err := atomicWriteFile0600(home, DebugFile, body); err != nil {
+	if err := atomicWriteFile0600(home, debugFile, body); err != nil {
 		return nil, err
 	}
-	return &DebugEndpointGuard{path: DebugJSONPath(home), pid: info.Pid}, nil
+	return &DebugEndpointGuard{path: debugJSONPath(home), pid: info.Pid}, nil
 }
 
-func ReadDebugEndpoint(home string) (*vdpproto.VdpEndpointInfo, bool) {
-	data, err := os.ReadFile(DebugJSONPath(home))
+func readDebugEndpointImpl(home string) (*vdpproto.VdpEndpointInfo, bool) {
+	data, err := os.ReadFile(debugJSONPath(home))
 	if err != nil {
 		return nil, false
 	}
@@ -468,13 +373,13 @@ func ReadDebugEndpoint(home string) (*vdpproto.VdpEndpointInfo, bool) {
 	if err := json.Unmarshal(data, &info); err != nil {
 		return nil, false
 	}
-	if !IsPIDAlive(info.Pid) {
+	if !isPIDAlive(info.Pid) {
 		return nil, false
 	}
 	return &info, true
 }
 
-func DiscoverDebugEndpointsIn(homes []string) []vdpproto.VdpEndpointInfo {
+func discoverDebugEndpointsIn(homes []string) []vdpproto.VdpEndpointInfo {
 	seen := make(map[string]struct{}, len(homes))
 	var found []vdpproto.VdpEndpointInfo
 	for _, h := range homes {
@@ -493,16 +398,16 @@ func DiscoverDebugEndpointsIn(homes []string) []vdpproto.VdpEndpointInfo {
 	return found
 }
 
-func DiscoverLocalDebugEndpoints(extraHomes []string) []vdpproto.VdpEndpointInfo {
+func discoverLocalDebugEndpointsImpl(extraHomes []string) []vdpproto.VdpEndpointInfo {
 	candidates := make([]string, 0, len(extraHomes)+5)
 	candidates = append(candidates, extraHomes...)
-	if envHome, ok := VarPath("VIBEVALLEY_HOME"); ok {
+	if envHome, ok := varPath("VIBEVALLEY_HOME"); ok {
 		candidates = append(candidates, envHome)
 	}
 	for _, ch := range []ReleaseChannel{ReleaseChannelDev, ReleaseChannelAlpha, ReleaseChannelBeta, ReleaseChannelRelease} {
-		candidates = append(candidates, HomeFor(ch))
+		candidates = append(candidates, homeFor(ch))
 	}
-	return DiscoverDebugEndpointsIn(candidates)
+	return discoverDebugEndpointsIn(candidates)
 }
 
 type savedProvider struct {
@@ -522,7 +427,7 @@ type savedSettings struct {
 }
 
 // SavedLocale returns "en" when settings.json explicitly sets locale to "en", else "zh".
-func SavedLocale(home string) protocol.Locale {
+func savedLocale(home string) protocol.Locale {
 	data, err := os.ReadFile(filepath.Join(home, SettingsFile))
 	if err != nil {
 		return protocol.LocaleZh
@@ -538,7 +443,7 @@ func SavedLocale(home string) protocol.Locale {
 }
 
 // SavedDeepSeekKey returns the trimmed DeepSeek API key from settings.json if present.
-func SavedDeepSeekKey(home string) (string, bool) {
+func savedDeepSeekKey(home string) (string, bool) {
 	data, err := os.ReadFile(filepath.Join(home, SettingsFile))
 	if err != nil {
 		return "", false
@@ -565,14 +470,6 @@ func SavedDeepSeekKey(home string) (string, bool) {
 	return "", false
 }
 
-// HomeLockError is returned by AcquireLock when the lock is held or an I/O error occurs.
-type HomeLockError struct {
-	AlreadyLocked bool
-	Path          string
-	Pid           *uint32
-	Cause         error
-}
-
 func (e *HomeLockError) Error() string {
 	if e.AlreadyLocked {
 		if e.Pid != nil {
@@ -585,7 +482,7 @@ func (e *HomeLockError) Error() string {
 
 func (e *HomeLockError) Unwrap() error { return e.Cause }
 
-func IsAlreadyLocked(err error) bool {
+func isAlreadyLocked(err error) bool {
 	var le *HomeLockError
 	return errors.As(err, &le) && le.AlreadyLocked
 }

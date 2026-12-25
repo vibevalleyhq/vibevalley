@@ -16,6 +16,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 func (pg *Page) scheduleBootstrap(s *state.App) {
@@ -286,7 +287,7 @@ func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
 			ui.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
 		}
 	}
-	if defModel != "" && (ui.ActiveModel == "" || (!ui.UserPickedRuntime && !RuntimeHasModel(runtimes, ui.ActiveRuntime, ui.ActiveModel))) {
+	if defModel != "" && (ui.ActiveModel == "" || (!ui.UserPickedRuntime && !runtimeHasModel(runtimes, ui.ActiveRuntime, ui.ActiveModel))) {
 		ui.ActiveModel = defModel
 	}
 }
@@ -302,7 +303,7 @@ func (pg *Page) scheduleRuntimesSync(s *state.App, force bool) {
 		return
 	}
 	ui := pg.activeUI()
-	if !force && (RuntimeHasModel(pg.Runtimes, ui.ActiveRuntime, ui.ActiveModel) || sessSeq == pg.LastRuntimeSyncSeq) {
+	if !force && (runtimeHasModel(pg.Runtimes, ui.ActiveRuntime, ui.ActiveModel) || sessSeq == pg.LastRuntimeSyncSeq) {
 		return
 	}
 	pg.RuntimesRefreshing = true
@@ -414,7 +415,7 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 			continue
 		}
 		// Pure logical Project with 0 attached Repositories (zero disk/git I/O).
-		entry := BuildLogicalProjectEntry(proj, sessions)
+		entry := buildLogicalProjectEntry(proj, sessions)
 		pg.Repos = append(pg.Repos, entry)
 		existingByProjectID[proj.Id] = entry
 		existingByName[proj.Name] = entry
@@ -436,22 +437,20 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 		}
 	}
 
-	// Prune sessions closed or archived on the backend so they do not linger in active workspace tabs.
 	for _, r := range pg.Repos {
 		for i := len(r.Layout.Sessions) - 1; i >= 0; i-- {
-			sw := r.Layout.Sessions[i]
-			sid := sw.SessionID()
-			if sid != "" && pg.knownBridgeSessions[sid] && !liveIDs[sid] {
-				r.Layout.CloseSession(sid)
-				if pg.SessionUI != nil {
-					sessKey := SessionKey(sid)
-					if ui := pg.SessionUI[sessKey]; ui != nil {
-						for _, rt := range ui.RightTerminals {
-							pg.closePTYLocked(rt.TermID)
-						}
+			sid := r.Layout.Sessions[i].SessionID()
+			if sid == "" || !pg.knownBridgeSessions[sid] || liveIDs[sid] {
+				continue
+			}
+			r.Layout.CloseSession(sid)
+			if pg.SessionUI != nil {
+				if ui := pg.SessionUI[intSessionKey(sid)]; ui != nil {
+					for _, rt := range ui.RightTerminals {
+						pg.closePTYLocked(rt.TermID)
 					}
-					delete(pg.SessionUI, sessKey)
 				}
+				delete(pg.SessionUI, intSessionKey(sid))
 			}
 		}
 	}
@@ -517,7 +516,7 @@ func (pg *Page) syncReposFromBridgeLocked(s *state.App) *pendingDiffLoad {
 
 // BuildLogicalProjectEntry constructs a pure logical Project entry (0 attached Repositories,
 // zero disk/Git I/O) and attaches any live Sessions belonging to proj.Id.
-func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.SessionView) *RepoEntry {
+func buildLogicalProjectEntry(proj protocol.Project, sessions []protocol.SessionView) *RepoEntry {
 	var diskStatus state.AsyncStatus
 	if len(proj.Repositories) == 0 {
 		diskStatus.Succeed("")
@@ -577,7 +576,7 @@ func (pg *Page) createLogicalProject(s *state.App, rawName string) {
 		}
 	}
 	if target == nil {
-		target = BuildLogicalProjectEntry(created, nil)
+		target = buildLogicalProjectEntry(created, nil)
 		pg.Repos = append(pg.Repos, target)
 	}
 	pg.ActiveRepoID = target.ID
@@ -599,10 +598,10 @@ func sessionDisplayTitle(sess protocol.SessionView) string {
 		if strings.EqualFold(trimmed, "antigravity") || strings.EqualFold(trimmed, "agy") {
 			return "Antigravity"
 		}
-		if IsPiRuntime(trimmed) {
+		if isPiRuntime(trimmed) {
 			return "Pi"
 		}
-		if IsDSHRuntime(trimmed) {
+		if isDSHRuntime(trimmed) {
 			return "DeepSeek Harness"
 		}
 		return trimmed
@@ -611,10 +610,10 @@ func sessionDisplayTitle(sess protocol.SessionView) string {
 		if strings.EqualFold(rt, "antigravity") || strings.EqualFold(rt, "agy") {
 			return "Antigravity"
 		}
-		if IsPiRuntime(rt) {
+		if isPiRuntime(rt) {
 			return "Pi"
 		}
-		if IsDSHRuntime(rt) {
+		if isDSHRuntime(rt) {
 			return "DeepSeek Harness"
 		}
 		return rt
@@ -693,7 +692,7 @@ func attachSessionToRepoLayout(entry *RepoEntry, sess protocol.SessionView) bool
 }
 
 // BuildRepoEntry constructs a RepoEntry for a local repository directory and merges live sessions.
-func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protocol.SessionView) *RepoEntry {
+func buildRepoEntryImpl(name, repoPath string, branchHint *string, sessions []protocol.SessionView) *RepoEntry {
 	return buildRepoEntry(name, repoPath, branchHint, sessions, false)
 }
 
@@ -755,7 +754,7 @@ func buildRepoEntry(name, repoPath string, branchHint *string, sessions []protoc
 		}
 	}
 
-	gitSnap := inspectRealGitRepo(clean)
+	gitSnap := git.Open(clean).Inspect()
 	if gitSnap.Branch != "" {
 		branch = gitSnap.Branch
 	}

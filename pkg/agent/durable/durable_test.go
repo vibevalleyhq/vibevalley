@@ -36,7 +36,6 @@ func entrySeqSlice(entries []Entry) []int64 {
 	return out
 }
 
-
 // --- 1. Core SQLite Persistence, Fork/Compaction/Reset, Cursor Queries, and File Reopen ---
 
 func TestSQLiteCoreOperationsQueriesAndFileReopen(t *testing.T) {
@@ -155,7 +154,7 @@ func TestExactSixDurableSQLTablesAndIndexes(t *testing.T) {
 	}
 	defer func() { _ = st.Close(ctx) }()
 
-	pool := st.Pool()
+	pool := st.rawPool()
 	if pool == nil {
 		t.Fatalf("expected non-nil SqlPool")
 	}
@@ -394,10 +393,10 @@ func TestSQLiteSameTxRollbackAndSavepointRecovery(t *testing.T) {
 	defer func() { _ = store.Close(ctx) }()
 
 	err = store.Write(ctx, func(tx *Tx) error {
-		if tx.DBTx() == nil || tx.DBTx().Backend() != db.BackendSQLite {
+		if tx.rawDBTx() == nil || tx.rawDBTx().Backend() != db.BackendSQLite {
 			t.Fatalf("expected sqlite DBTx")
 		}
-		if _, err := tx.DBTx().ExecVal(ctx, "SELECT 1"); err != nil {
+		if _, err := tx.rawDBTx().ExecVal(ctx, "SELECT 1"); err != nil {
 			return err
 		}
 		if _, err := tx.PutDocument("global", "sql-tx", "pi.aborted", json.RawMessage(`{"ok":false}`)); err != nil {
@@ -450,7 +449,6 @@ func TestSQLiteSameTxRollbackAndSavepointRecovery(t *testing.T) {
 		t.Fatalf("verify savepoint commit: %v", err)
 	}
 }
-
 
 // --- 5. Scheduler Parity Tests (from scheduler.rs & durable_parity.rs) ---
 
@@ -1067,7 +1065,7 @@ func TestParityDomainWriteSettlementAndTelemetryCommitOnly(t *testing.T) {
 
 	settle := func() error {
 		return store.Write(ctx, func(tx *Tx) error {
-			if _, err := tx.DBTx().ExecVal(ctx, "INSERT INTO domain_result VALUES ('run')"); err != nil {
+			if _, err := tx.rawDBTx().ExecVal(ctx, "INSERT INTO domain_result VALUES ('run')"); err != nil {
 				return err
 			}
 			if _, err := tx.Settle(sub.ID, SubmissionDone, json.RawMessage(`"delivered"`)); err != nil {

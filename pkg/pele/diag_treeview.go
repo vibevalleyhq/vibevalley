@@ -6,10 +6,10 @@ import (
 )
 
 func registerDiag_treeview() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramTreeView,
 		Section: "treeView",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseTreeViewModel(src, ctx)
 		},
 	})
@@ -74,7 +74,7 @@ func tvParseLine(raw string) (depth int, boxMode bool, rest string) {
 	return spaces, false, strings.TrimSpace(raw)
 }
 
-func parseTreeViewModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseTreeViewModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &treeViewModel{
 		title:     ctx.Title,
 		showIcons: true,
@@ -105,16 +105,16 @@ func parseTreeViewModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramTreeView, src, 0, "Expected treeView header", false, ctx.Origin)
+			return nil, syntaxError(DiagramTreeView, src, 0, "Expected treeView header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(trimmed, "accTitle") {
-			if v := AccTitleValue(trimmed); v != "" {
+			if v := accTitleValue(trimmed); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(trimmed, "accDescr") {
-			if v := AccDescrValue(trimmed); v != "" {
+			if v := accDescrValue(trimmed); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -174,12 +174,12 @@ func parseTreeViewModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 		stack = append(stack, stackEntry{indent: key, node: node})
 	}
 	if !started {
-		return nil, SyntaxError(DiagramTreeView, src, 0, "Expected treeView header", false, ctx.Origin)
+		return nil, syntaxError(DiagramTreeView, src, 0, "Expected treeView header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *treeViewModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.5)
 	small := size * 0.85
 	pad := spOptFloat(ctx.Options.Padding, 16.0)
@@ -242,7 +242,7 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		p := &rows[r.parent]
 		vx := p.x + 6.0
 		out.WriteString(fmt.Sprintf(`<path d="M %s %s V %s H %s"/>`,
-			Num(vx), Num(p.y+rowH*0.35), Num(r.y), Num(r.x-4.0)))
+			intNum(vx), intNum(p.y+rowH*0.35), intNum(r.y), intNum(r.x-4.0)))
 	}
 	out.WriteString(`</g>`)
 
@@ -254,7 +254,7 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		var clsAttr strings.Builder
 		clsAttr.WriteString("pele-tree-node")
 		for _, c := range r.node.classes {
-			clsAttr.WriteString(" pele-tree-" + EscText(c))
+			clsAttr.WriteString(" pele-tree-" + escText(c))
 			if strings.EqualFold(c, "highlight") {
 				highlighted = true
 			}
@@ -262,16 +262,16 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		out.WriteString(fmt.Sprintf(`<g class="%s">`, clsAttr.String()))
 		if highlighted {
 			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.16" stroke="%s" stroke-width="1"/>`,
-				Num(r.x-4), Num(r.y-rowH*0.42), Num(iconW+r.nameW+12), Num(rowH*0.84), ctx.Theme.Accent(), ctx.Theme.Accent()))
+				intNum(r.x-4), intNum(r.y-rowH*0.42), intNum(iconW+r.nameW+12), intNum(rowH*0.84), ctx.Theme.Accent(), ctx.Theme.Accent()))
 		}
 		tx := r.x
 		if m.showIcons {
 			if r.node.isFolder && r.node.icon != "file" {
 				out.WriteString(fmt.Sprintf(`<path d="M %s %s h 5 l 2 2 h 5 v 7 h -12 z" fill="%s" fill-opacity="0.35" stroke="%s" stroke-width="1.1"/>`,
-					Num(tx), Num(r.y-5), ctx.Theme.Accent(), ctx.Theme.Accent()))
+					intNum(tx), intNum(r.y-5), ctx.Theme.Accent(), ctx.Theme.Accent()))
 			} else {
 				out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="9" height="11" rx="1.5" fill="%s" stroke="%s" stroke-width="1.1"/>`,
-					Num(tx+1), Num(r.y-5.5), ctx.Theme.Surface(), ctx.Theme.Muted()))
+					intNum(tx+1), intNum(r.y-5.5), ctx.Theme.Surface(), ctx.Theme.Muted()))
 			}
 			tx += iconW
 		}
@@ -280,15 +280,15 @@ func (m *treeViewModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			weight = ` font-weight="600"`
 		}
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s"%s fill="%s" dominant-baseline="central">%s</text>`,
-			Num(tx), Num(r.y), Num(size), weight, ctx.Theme.Fg(), EscText(r.node.name)))
+			intNum(tx), intNum(r.y), intNum(size), weight, ctx.Theme.Fg(), escText(r.node.name)))
 		if r.node.comment != "" {
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s" dominant-baseline="central">%s</text>`,
-				Num(tx+r.nameW+16), Num(r.y), Num(small), ctx.Theme.Muted(), EscText(r.node.comment)))
+				intNum(tx+r.nameW+16), intNum(r.y), intNum(small), ctx.Theme.Muted(), escText(r.node.comment)))
 		}
 		out.WriteString(`</g>`)
 	}
 	out.WriteString(`</g>`)
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.1, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("treeView", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.1, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("treeView", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

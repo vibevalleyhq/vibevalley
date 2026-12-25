@@ -6,22 +6,6 @@ import (
 	"time"
 )
 
-// SpeechAudioPhase represents the playback phase of streamed TTS audio.
-type SpeechAudioPhase string
-
-const (
-	SpeechAudioPhaseIdle     SpeechAudioPhase = "idle"
-	SpeechAudioPhasePlaying  SpeechAudioPhase = "playing"
-	SpeechAudioPhaseDraining SpeechAudioPhase = "draining"
-	SpeechAudioPhaseStopping SpeechAudioPhase = "stopping"
-)
-
-// SpeechAudioState is the observable state of a streamed speech playback session.
-type SpeechAudioState struct {
-	Phase   SpeechAudioPhase `json:"phase"`
-	Problem *string          `json:"problem,omitempty"`
-}
-
 func defaultSpeechState() SpeechAudioState {
 	return SpeechAudioState{Phase: SpeechAudioPhaseIdle}
 }
@@ -40,7 +24,7 @@ func (rt *VoiceRuntime) SpeechState(owner string) SpeechAudioState {
 }
 
 // StartSpeech claims a streamed speech job and plays it with 5-second backpressure and 100ms slicing.
-func (rt *VoiceRuntime) StartSpeech(streams SpeechStreams, id string) (SpeechAudioState, error) {
+func (rt *VoiceRuntime) StartSpeech(streams *Media, id string) (SpeechAudioState, error) {
 	var claimed *SpeechClaim
 	return rt.speech.TryStart(
 		"voice.speech.play",
@@ -53,11 +37,11 @@ func (rt *VoiceRuntime) StartSpeech(streams SpeechStreams, id string) (SpeechAud
 			}
 			return SpeechAudioState{Phase: SpeechAudioPhasePlaying}
 		},
-		func(pair CancelPair) error {
+		func(pair cancelPair) error {
 			if claimed == nil {
 				c, err := streams.Claim(id)
 				if err != nil {
-					return &VoiceSessionError{Kind: ErrKindHost, Cause: err}
+					return &voiceSessionError{Kind: errKindHost, Cause: err}
 				}
 				claimed = c
 			}
@@ -68,11 +52,11 @@ func (rt *VoiceRuntime) StartSpeech(streams SpeechStreams, id string) (SpeechAud
 			}()
 			host, err := InstalledAudioHost()
 			if err != nil {
-				return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+				return &voiceSessionError{Kind: errKindAudio, Cause: err}
 			}
 			lease, err := host.ReserveOutput()
 			if err != nil {
-				return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+				return &voiceSessionError{Kind: errKindAudio, Cause: err}
 			}
 			defer lease.Release()
 			out := &nativeSpeechOutput{host: host}
@@ -129,7 +113,7 @@ func (n *nativeSpeechOutput) format(rate, channels uint32) error {
 func (n *nativeSpeechOutput) queuedSeconds() (float64, error) {
 	sec := n.host.QueuedSeconds()
 	if sec < 0 {
-		return 0, &AudioDeviceError{Kind: AudioDeviceErrorOutputStopped}
+		return 0, &audioDeviceError{Kind: audioDeviceErrorOutputStopped}
 	}
 	return sec, nil
 }
@@ -182,7 +166,7 @@ func playSpeechStream(ctx context.Context, claim *SpeechClaim, out speechOutput,
 				if ctx.Err() != nil {
 					return nil
 				}
-				return &VoiceSessionError{Kind: ErrKindSpeechStreamEnded}
+				return &voiceSessionError{Kind: errKindSpeechStreamEnded}
 			}
 			ev = e
 		}
@@ -190,32 +174,32 @@ func playSpeechStream(ctx context.Context, claim *SpeechClaim, out speechOutput,
 		switch ev.Type {
 		case "format":
 			if hasFmt || ev.BitDepth != 16 || ev.SampleRate <= 0 || ev.Channels <= 0 {
-				return &VoiceSessionError{Kind: ErrKindInvalidSpeechFormat}
+				return &voiceSessionError{Kind: errKindInvalidSpeechFormat}
 			}
 			f := PcmFormat{SampleRate: uint32(ev.SampleRate), Channels: uint32(ev.Channels)}
-			if err := ValidatePcmFormat(f); err != nil {
-				return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+			if err := validatePcmFormat(f); err != nil {
+				return &voiceSessionError{Kind: errKindAudio, Cause: err}
 			}
 			if err := out.format(f.SampleRate, f.Channels); err != nil {
-				return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+				return &voiceSessionError{Kind: errKindAudio, Cause: err}
 			}
 			rate, channels, hasFmt = f.SampleRate, f.Channels, true
 
 		case "audio":
 			if !hasFmt {
-				return &VoiceSessionError{Kind: ErrKindAudioBeforeFormat}
+				return &voiceSessionError{Kind: errKindAudioBeforeFormat}
 			}
 			if ev.Sequence != sequence || len(ev.Audio) > 2<<20 {
-				return &VoiceSessionError{Kind: ErrKindInvalidSpeechAudio}
+				return &voiceSessionError{Kind: errKindInvalidSpeechAudio}
 			}
 			sequence++
 			pcm, err := base64.StdEncoding.DecodeString(ev.Audio)
 			if err != nil {
-				return &VoiceSessionError{Kind: ErrKindInvalidSpeechAudio, Cause: err}
+				return &voiceSessionError{Kind: errKindInvalidSpeechAudio, Cause: err}
 			}
 			block := int(channels) * 2
 			if len(pcm) == 0 || len(pcm)%block != 0 {
-				return &VoiceSessionError{Kind: ErrKindIncompleteSampleFrame}
+				return &voiceSessionError{Kind: errKindIncompleteSampleFrame}
 			}
 			// Feed in <=100 ms pieces so backpressure respects the 5-second hardware window.
 			pieceSize := max((int(rate)/10)*block, block)
@@ -225,19 +209,19 @@ func playSpeechStream(ctx context.Context, claim *SpeechClaim, out speechOutput,
 				sec := float64(len(piece)) / (float64(rate) * float64(block))
 				ok, err := waitSpeechCapacity(ctx, out, sec)
 				if err != nil {
-					return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+					return &voiceSessionError{Kind: errKindAudio, Cause: err}
 				}
 				if !ok {
 					return nil
 				}
 				if err := out.appendBytes(piece); err != nil {
-					return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+					return &voiceSessionError{Kind: errKindAudio, Cause: err}
 				}
 			}
 
 		case "done":
 			if !hasFmt {
-				return &VoiceSessionError{Kind: ErrKindSpeechDoneWithoutFormat}
+				return &voiceSessionError{Kind: errKindSpeechDoneWithoutFormat}
 			}
 			if onDraining != nil {
 				onDraining()
@@ -245,7 +229,7 @@ func playSpeechStream(ctx context.Context, claim *SpeechClaim, out speechOutput,
 			for {
 				q, err := out.queuedSeconds()
 				if err != nil {
-					return &VoiceSessionError{Kind: ErrKindAudio, Cause: err}
+					return &voiceSessionError{Kind: errKindAudio, Cause: err}
 				}
 				if q <= 0 {
 					return nil
@@ -260,9 +244,9 @@ func playSpeechStream(ctx context.Context, claim *SpeechClaim, out speechOutput,
 			}
 
 		case "failed":
-			return &VoiceSessionError{Kind: ErrKindSpeechGenerationFailed}
+			return &voiceSessionError{Kind: errKindSpeechGenerationFailed}
 		default:
-			return &VoiceSessionError{Kind: ErrKindInvalidSpeechAudio}
+			return &voiceSessionError{Kind: errKindInvalidSpeechAudio}
 		}
 	}
 }

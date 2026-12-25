@@ -21,6 +21,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/pkg/core"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // ── Test doubles ─────────────────────────────────────────────────────────────
@@ -494,7 +495,7 @@ func TestRunRPCKernel(t *testing.T) {
 		"server.health.get",
 		nil,
 		func(ctx context.Context, _ CallerContext, _ protocol.EndpointId, norm json.RawMessage) (json.RawMessage, *protocol.ApiError) {
-			ctxTraceID = core.TraceIDFromContext(ctx)
+			ctxTraceID = xid.TraceFromContext(ctx)
 			if string(norm) != "null" {
 				t.Errorf("expected void input normalized to null, got %s", string(norm))
 			}

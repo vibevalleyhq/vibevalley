@@ -12,9 +12,9 @@ import (
 
 // stories07AgenticGallery showcases standalone canonical agentic cards and controls from
 // gui/components/chat so they can be browsed, stressed, polished, and promoted into pages.
-func stories07AgenticGallery() []StorySpec {
+func stories07AgenticGallery() []Spec {
 	now := time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)
-	return []StorySpec{
+	return []Spec{
 		{
 			ID: "file-edit-card", Title: "File Edit Card", Group: GroupAgentic, Ring: 2,
 			GoPath:   "gui/components/chat.FileEditCard",

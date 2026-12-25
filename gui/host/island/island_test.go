@@ -84,45 +84,45 @@ func sampleIslandGlance() hostproto.HostIslandGlance {
 
 func TestIslandGeometryNotchFallbackOverflowAndAvatars(t *testing.T) {
 	notchScreen := island.ScreenShape{
-		Frame:         island.IslandRect{X: 0, Y: 0, W: 1512, H: 982},
-		Notch:         island.ComputeNotch(island.IslandRect{X: 0, Y: 0, W: 1512, H: 982}, 38, 660, 660),
+		Frame:         island.Rect{X: 0, Y: 0, W: 1512, H: 982},
+		Notch:         island.ComputeNotch(island.Rect{X: 0, Y: 0, W: 1512, H: 982}, 38, 660, 660),
 		MenuBarHeight: 38,
 	}
 	if notchScreen.Notch == nil || notchScreen.Notch.W != 192 || notchScreen.Notch.H != 38 {
 		t.Fatalf("unexpected notch rect: %+v", notchScreen.Notch)
 	}
-	if h := island.IslandStripHeight(notchScreen); h != 38 {
+	if h := island.StripHeight(notchScreen); h != 38 {
 		t.Fatalf("expected notch strip height 38, got %.1f", h)
 	}
 
 	// Non-notch external display clamps strip height to 24..32pt and falls back to centered menu-bar tab.
 	extScreen := island.ScreenShape{
-		Frame:         island.IslandRect{X: 0, Y: 0, W: 1920, H: 1080},
+		Frame:         island.Rect{X: 0, Y: 0, W: 1920, H: 1080},
 		MenuBarHeight: 20,
 	}
-	if h := island.IslandStripHeight(extScreen); h != 24 {
+	if h := island.StripHeight(extScreen); h != 24 {
 		t.Fatalf("expected clamped strip height 24, got %.1f", h)
 	}
-	tabClosed := island.IslandFrame(extScreen, false, 2, hostproto.HostIslandCompactStyleAvatarsAndAction, false)
+	tabClosed := island.Frame(extScreen, false, 2, hostproto.HostIslandCompactStyleAvatarsAndAction, false)
 	if tabClosed.W != island.IslandTabWidth || tabClosed.H != 24 {
 		t.Fatalf("unexpected external tab closed frame: %+v", tabClosed)
 	}
-	minClosed := island.IslandFrame(extScreen, false, 2, hostproto.HostIslandCompactStyleMinimalBar, false)
+	minClosed := island.Frame(extScreen, false, 2, hostproto.HostIslandCompactStyleMinimalBar, false)
 	if minClosed.W != island.IslandMinimalTabWidth {
 		t.Fatalf("expected minimalTabWidth %.0f, got %.0f", island.IslandMinimalTabWidth, minClosed.W)
 	}
 
 	// Expanded frame with overflow footer + stable canvas frame.
-	openFrame := island.IslandFrame(notchScreen, true, 6, hostproto.HostIslandCompactStyleAvatarsAndAction, true)
+	openFrame := island.Frame(notchScreen, true, 6, hostproto.HostIslandCompactStyleAvatarsAndAction, true)
 	expectedH := 38 + island.IslandOpenPadding + 6*island.IslandRowHeight + island.IslandOverflowFooterHeight + island.IslandOpenPadding
 	if openFrame.H != expectedH || openFrame.W < island.IslandOpenWidth {
 		t.Fatalf("unexpected open frame: %+v (want H=%.1f)", openFrame, expectedH)
 	}
-	canvas := island.IslandCanvasFrame(notchScreen)
+	canvas := island.CanvasFrame(notchScreen)
 	if canvas.W <= openFrame.W || canvas.H <= openFrame.H {
 		t.Fatalf("canvas frame must include bleed around max expanded island: canvas=%+v open=%+v", canvas, openFrame)
 	}
-	hit := island.IslandHitFrame(openFrame, notchScreen, true)
+	hit := island.HitFrame(openFrame, notchScreen, true)
 	if !hit.Contains(openFrame.MidX(), notchScreen.Frame.MaxY()+2) {
 		t.Fatalf("expected hit frame to bleed past top screen bezel")
 	}
@@ -431,31 +431,31 @@ func TestIslandLocalizedCTAOverflowAndInboxClick(t *testing.T) {
 
 	// English glance
 	en := island.BuildGlanceFromSlices(board, nil, nil, false, island.DefaultIslandSettings(), true)
-	if island.IslandGlancePrefersChinese(en) {
+	if island.GlancePrefersChinese(en) {
 		t.Fatalf("expected English glance to not prefer Chinese")
 	}
-	if got := island.IslandRowCTALabel(en.Rows[0], en); got != "Decide" {
+	if got := island.RowCTALabel(en.Rows[0], en); got != "Decide" {
 		t.Fatalf("expected English waiting CTA Decide, got %q", got)
 	}
-	if got := island.IslandRowCTALabel(en.Rows[1], en); got != "Handle" {
+	if got := island.RowCTALabel(en.Rows[1], en); got != "Handle" {
 		t.Fatalf("expected English stuck CTA Handle, got %q", got)
 	}
-	if got := island.IslandOverflowLabel(island.IslandOverflowCount(en), en); got != "+2 more" {
+	if got := island.OverflowLabel(island.OverflowCount(en), en); got != "+2 more" {
 		t.Fatalf("expected English overflow '+2 more', got %q", got)
 	}
 
 	// Chinese glance
 	zh := island.BuildGlanceFromSlices(board, nil, nil, false, island.DefaultIslandSettings(), false)
-	if !island.IslandGlancePrefersChinese(zh) {
+	if !island.GlancePrefersChinese(zh) {
 		t.Fatalf("expected Chinese glance to prefer Chinese")
 	}
-	if got := island.IslandRowCTALabel(zh.Rows[0], zh); got != "去拍板" {
+	if got := island.RowCTALabel(zh.Rows[0], zh); got != "去拍板" {
 		t.Fatalf("expected Chinese waiting CTA 去拍板, got %q", got)
 	}
-	if got := island.IslandRowCTALabel(zh.Rows[1], zh); got != "去处理" {
+	if got := island.RowCTALabel(zh.Rows[1], zh); got != "去处理" {
 		t.Fatalf("expected Chinese stuck CTA 去处理, got %q", got)
 	}
-	if got := island.IslandOverflowLabel(island.IslandOverflowCount(zh), zh); got != "还有 +2 项" {
+	if got := island.OverflowLabel(island.OverflowCount(zh), zh); got != "还有 +2 项" {
 		t.Fatalf("expected Chinese overflow '还有 +2 项', got %q", got)
 	}
 
@@ -567,7 +567,7 @@ func TestDesktopControlSeparatesDetailsAndStop(t *testing.T) {
 	for _, expanded := range []bool{false, true} {
 		var id string
 		tt := myui.NewTester(func() {
-			island.RenderIslandGlanceView(island.IslandViewModel{Glance: glance, Open: expanded}, island.IslandGlanceActions{OnOpenIssue: func(target string) { id = target }})
+			island.RenderIslandGlanceView(island.ViewModel{Glance: glance, Open: expanded}, island.GlanceActions{OnOpenIssue: func(target string) { id = target }})
 		}, 460, 160)
 		t.Cleanup(tt.Close)
 		tt.Frame()

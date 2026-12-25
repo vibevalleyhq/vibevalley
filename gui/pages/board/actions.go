@@ -4,13 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
-
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -18,12 +20,12 @@ import (
 )
 
 // HandleBoardKeyInput processes keyboard navigation & action shortcuts (j/k, h/l, c, Space/Enter, e, s, p, 1..6, ?, Cmd+Z, Esc).
-func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
+func (pg *Page) HandleBoardKeyInput(s *state.App, key string) KeyResult {
 	if s == nil || s.Bridge == nil {
-		return BoardKeyResult{}
+		return KeyResult{}
 	}
 	if strings.EqualFold(strings.TrimSpace(key), "cmd+z") {
-		return BoardKeyResult{Handled: pg.UndoLastBoardAction(s)}
+		return KeyResult{Handled: pg.UndoLastBoardAction(s)}
 	}
 	board := boardSlicePeek(s)
 	issues := pg.effectiveBoardIssues(board)
@@ -33,7 +35,7 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 	if (lowKey == "escape" || lowKey == "esc") && ex.helpOpenSig != nil && ex.helpOpenSig.Peek() {
 		ex.helpOpenSig.Set(false)
 		ex.bumpAll(s)
-		return BoardKeyResult{Handled: true}
+		return KeyResult{Handled: true}
 	}
 	if trimmedKey == "?" {
 		next := !(ex.helpOpenSig != nil && ex.helpOpenSig.Peek())
@@ -41,7 +43,7 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 			ex.helpOpenSig.Set(next)
 		}
 		ex.bumpAll(s)
-		return BoardKeyResult{Handled: true, ShowHelp: next}
+		return KeyResult{Handled: true, ShowHelp: next}
 	}
 
 	if ex.kb.FocusedID == "" {
@@ -440,4 +442,562 @@ func (pg *Page) OpenOrCreateIssueBodyNote(s *state.App, iss protocol.Issue) erro
 		s.OpenTarget(state.RouteNotes, targetID)
 	}
 	return nil
+}
+
+// SaveIssueBodyBlocks persists edited DocBlocks into structure/doc.json via note.file.write.
+func (pg *Page) SaveIssueBodyBlocks(s *state.App, noteID protocol.NoteId, blocks []protocol.DocBlock) error {
+	if s == nil || s.Bridge == nil || noteID == "" {
+		return nil
+	}
+	return pg.writeIssueBody(s, noteID, blocks, true)
+}
+
+func (pg *Page) writeIssueBody(s *state.App, noteID protocol.NoteId, blocks []protocol.DocBlock, refresh bool) error {
+	doc := note.DocDocument{
+		Version: note.DocSchemaVersion,
+		Blocks:  blocks,
+	}
+	rawBytes, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	ex := pg.ensureExtra()
+	ext := ensureBoardExt(ex)
+	hash := ext.bodyDocHash[noteID]
+	mime, origin := "application/json", note.NoteUserOrigin
+	item := protocol.NoteFileWriteItem{Path: note.DocFilePath, Content: string(rawBytes), Mime: &mime}
+	if hash != "" {
+		item.ExpectedHash = &hash
+	}
+	result, err := s.Bridge.Call(context.Background(), protocol.OpNoteFileWrite, protocol.NoteFileWriteRequest{
+		ID: noteID, Origin: &origin, Files: []protocol.NoteFileWriteItem{item},
+	})
+	if err == nil && result.Suggestions != nil && len(*result.Suggestions) > 0 {
+		err = fmt.Errorf("body write returned a suggestion")
+	}
+	// Failed writes stay editable locally, but never advance the server revision.
+	ext.bodyDocBlocks[noteID] = blocks
+	firstFailure := err != nil && !ext.bodyFailed[noteID]
+	recovered := err == nil && ext.bodyFailed[noteID]
+	if err != nil {
+		ext.bodyFailed[noteID] = true
+	} else {
+		delete(ext.bodyFailed, noteID)
+		for _, file := range result.Files {
+			if file.Path == note.DocFilePath {
+				ext.bodyDocHash[noteID] = file.Hash
+			}
+		}
+	}
+	if firstFailure {
+		s.NotifyError(uxText(s, "正文未保存，草稿保留在本窗口", "Body not saved. Draft kept in this window"), err)
+	}
+	if refresh || firstFailure || recovered {
+		ex.bumpModalMeta(s)
+	}
+	return err
+}
+
+// ApplyIssueBodyOps applies incremental CRDT DocMutationOps via note.doc.applyOps.
+func (pg *Page) ApplyIssueBodyOps(s *state.App, noteID protocol.NoteId, ops []protocol.DocMutationOp) error {
+	if s == nil || s.Bridge == nil || noteID == "" || len(ops) == 0 {
+		return nil
+	}
+	origin := note.NoteUserOrigin
+	dv, err := s.Bridge.Call(context.Background(), protocol.OpNoteDocApplyOps, protocol.NoteDocApplyOpsRequest{
+		ID:     noteID,
+		Ops:    ops,
+		Origin: &origin,
+	})
+	ex := pg.ensureExtra()
+	if err == nil && len(dv.Blocks) > 0 {
+		ensureBoardExt(ex).bodyDocBlocks[noteID] = dv.Blocks
+	}
+	ex.bumpModalMeta(s)
+	return err
+}
+
+// AcceptBodySuggestion accepts an open note suggestion via note.suggestion.accept.
+func (pg *Page) AcceptBodySuggestion(s *state.App, iss protocol.Issue, sugID protocol.SuggestionId) error {
+	if s == nil || s.Bridge == nil || iss.BodyNoteId == "" || sugID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpNoteSuggestionAccept, protocol.NoteSuggestionAcceptInput{
+		ID:         iss.BodyNoteId,
+		Suggestion: sugID,
+	})
+	if err == nil {
+		pg.removeCachedSuggestion(iss.BodyNoteId, sugID)
+		pg.LoadIssueBodyDoc(s, iss)
+	}
+	return err
+}
+
+// RejectBodySuggestion rejects an open note suggestion via note.suggestion.reject.
+func (pg *Page) RejectBodySuggestion(s *state.App, noteID protocol.NoteId, sugID protocol.SuggestionId) error {
+	if s == nil || s.Bridge == nil || noteID == "" || sugID == "" {
+		return nil
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpNoteSuggestionReject, protocol.NoteSuggestionAcceptInput{
+		ID:         noteID,
+		Suggestion: sugID,
+	})
+	if err == nil {
+		pg.removeCachedSuggestion(noteID, sugID)
+		pg.ensureExtra().bumpModalMeta(s)
+	}
+	return err
+}
+
+func (pg *Page) removeCachedSuggestion(noteID protocol.NoteId, sugID protocol.SuggestionId) {
+	ext := ensureBoardExt(pg.ensureExtra())
+	cur := ext.bodySuggestions[noteID]
+	next := make([]protocol.Suggestion, 0, len(cur))
+	for _, sg := range cur {
+		if sg.ID != sugID {
+			next = append(next, sg)
+		}
+	}
+	ext.bodySuggestions[noteID] = next
+}
+
+// MaterializeIssueBodyNote creates a Doc note linked to iss without navigating away from the modal.
+func (pg *Page) MaterializeIssueBodyNote(s *state.App, iss protocol.Issue) (protocol.NoteId, error) {
+	if s == nil || s.Bridge == nil || iss.Id == "" {
+		return "", nil
+	}
+	issStr := string(iss.Id)
+	req := protocol.NoteRequest{
+		Title:    iss.Title,
+		NoteType: protocol.NoteTypeDoc,
+		Issue:    &issStr,
+	}
+	if d := strings.TrimSpace(iss.Description); d != "" {
+		req.Markdown = &d
+	}
+	created, err := s.Bridge.Call(context.Background(), protocol.OpNoteCreate, req)
+	ex := pg.ensureExtra()
+	if err != nil {
+		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
+		ex.bumpModalMeta(s)
+		return "", err
+	}
+	if created.ID != "" {
+		issCopy := iss
+		issCopy.BodyNoteId = created.ID
+		pg.LoadIssueBodyDoc(s, issCopy)
+		ex.bumpAll(s)
+		return created.ID, nil
+	}
+	ex.bumpModalMeta(s)
+	return "", nil
+}
+
+// UpdateAcceptanceRowResult updates a row's acceptance result and persists structure/base.json if linked.
+func (pg *Page) UpdateAcceptanceRowResult(s *state.App, iss protocol.Issue, rowID string, next protocol.AcceptanceResult) error {
+	if s == nil || s.Bridge == nil || iss.AcceptanceNoteId == nil || *iss.AcceptanceNoteId == "" {
+		return nil
+	}
+	accID := *iss.AcceptanceNoteId
+	ex := pg.ensureExtra()
+	ext := ensureBoardExt(ex)
+	rows := append([]bizboard.AcceptanceRow(nil), ext.acceptanceRows[accID]...)
+	for i := range rows {
+		if rows[i].ID == rowID {
+			rows[i].Result = next
+			break
+		}
+	}
+	ext.acceptanceRows[accID] = rows
+	baseDoc, hasDoc := ext.acceptanceDocRaw[accID]
+	if hasDoc && len(baseDoc.Sheets) > 0 {
+		sheet := &baseDoc.Sheets[0]
+		resultCol := ""
+		for _, col := range sheet.Columns {
+			low := strings.ToLower(col.ID + " " + col.Name)
+			if strings.Contains(low, "result") || strings.Contains(low, "status") || strings.Contains(low, "pass") {
+				resultCol = col.ID
+				break
+			}
+		}
+		if resultCol != "" {
+			for i := range sheet.Rows {
+				if sheet.Rows[i].ID == rowID {
+					if sheet.Rows[i].Cells == nil {
+						sheet.Rows[i].Cells = make(map[string]protocol.BaseCellValue)
+					}
+					sheet.Rows[i].Cells[resultCol] = protocol.BaseCellValue{
+						Tag:  protocol.BaseCellValueTagText,
+						Text: string(next),
+					}
+					break
+				}
+			}
+		}
+		ext.acceptanceDocRaw[accID] = baseDoc
+	}
+
+	if hasDoc {
+		if rawBytes, err := json.Marshal(baseDoc); err == nil {
+			mime := "application/json"
+			_, err = s.Bridge.Call(context.Background(), protocol.OpNoteFileWrite, protocol.NoteFileWriteRequest{
+				ID: accID,
+				Files: []protocol.NoteFileWriteItem{{
+					Path:    note.BaseFilePath,
+					Content: string(rawBytes),
+					Mime:    &mime,
+				}},
+			})
+			ex.bumpModalMeta(s)
+			return err
+		}
+	}
+	ex.bumpModalMeta(s)
+	return nil
+}
+
+// UpdateIssueOwner updates Owner via issue.update (Owner-only model).
+func (pg *Page) UpdateIssueOwner(s *state.App, id protocol.IssueId, owner *protocol.ActorRef) error {
+	if s == nil || s.Bridge == nil || id == "" {
+		return nil
+	}
+	req := protocol.IssueUpdateInput{Id: string(id), Owner: owner}
+	if owner != nil && owner.Kind == protocol.ActorRefKindAgent {
+		ag := owner.Id
+		req.Agent = &ag
+	} else {
+		empty := ""
+		req.Agent = &empty
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, req)
+	pg.ensureExtra().bumpAll(s)
+	return err
+}
+
+// AddIssueTag appends a unique tag via issue.update.
+func (pg *Page) AddIssueTag(s *state.App, iss protocol.Issue, tag string) error {
+	if s == nil || s.Bridge == nil || iss.Id == "" {
+		return nil
+	}
+	tag = strings.TrimSpace(tag)
+	if tag == "" || slices.Contains(iss.Tags, tag) {
+		return nil
+	}
+	next := append(append([]string(nil), iss.Tags...), tag)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
+		Id:   string(iss.Id),
+		Tags: &next,
+	})
+	pg.ensureExtra().bumpAll(s)
+	return err
+}
+
+// RemoveIssueTag removes a tag via issue.update.
+func (pg *Page) RemoveIssueTag(s *state.App, iss protocol.Issue, tag string) error {
+	if s == nil || s.Bridge == nil || iss.Id == "" {
+		return nil
+	}
+	next := make([]string, 0, len(iss.Tags))
+	for _, t := range iss.Tags {
+		if t != tag {
+			next = append(next, t)
+		}
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
+		Id:   string(iss.Id),
+		Tags: &next,
+	})
+	pg.ensureExtra().bumpAll(s)
+	return err
+}
+
+// UpdateIssueDates updates StartAt and/or DueAt via issue.update.
+func (pg *Page) UpdateIssueDates(s *state.App, id protocol.IssueId, startAt, dueAt *int64, setStart, setDue bool) error {
+	if s == nil || s.Bridge == nil || id == "" {
+		return nil
+	}
+	req := protocol.IssueUpdateInput{Id: string(id)}
+	if setStart {
+		var v protocol.JsNumber
+		if startAt != nil {
+			v = protocol.JsNumber(*startAt)
+		}
+		req.StartAt = &v
+	}
+	if setDue {
+		var v protocol.JsNumber
+		if dueAt != nil {
+			v = protocol.JsNumber(*dueAt)
+		}
+		req.DueAt = &v
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, req)
+	pg.ensureExtra().bumpAll(s)
+	return err
+}
+
+// SetIssueParent sets or clears an issue's parent via issue.update.
+func (pg *Page) SetIssueParent(s *state.App, id protocol.IssueId, parentID string) error {
+	if s == nil || s.Bridge == nil || id == "" {
+		return nil
+	}
+	pVal := strings.TrimSpace(parentID)
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
+		Id:     string(id),
+		Parent: &pVal,
+	})
+	pg.ensureExtra().bumpAll(s)
+	return err
+}
+
+// ToggleIssueBlockedBy adds or removes blockerID from iss.BlockedBy via issue.update.
+func (pg *Page) ToggleIssueBlockedBy(s *state.App, iss protocol.Issue, blockerID string) error {
+	if s == nil || s.Bridge == nil || iss.Id == "" || blockerID == "" {
+		return nil
+	}
+	next := make([]string, 0, len(iss.BlockedBy)+1)
+	found := false
+	for _, b := range iss.BlockedBy {
+		if string(b) == blockerID {
+			found = true
+			continue
+		}
+		next = append(next, string(b))
+	}
+	if !found {
+		next = append(next, blockerID)
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
+		Id:        string(iss.Id),
+		BlockedBy: &next,
+	})
+	pg.ensureExtra().bumpAll(s)
+	return err
+}
+
+// AddIssueRelation adds a typed IssueRelation via issue.update.
+func (pg *Page) AddIssueRelation(s *state.App, iss protocol.Issue, kindStr, targetID string) error {
+	if s == nil || s.Bridge == nil || iss.Id == "" || targetID == "" {
+		return nil
+	}
+	kind, ok := protocol.ParseIssueRelationKind(kindStr)
+	if !ok {
+		kind = protocol.IssueRelationKindRelated
+	}
+	next := append([]protocol.IssueRelation(nil), iss.Relations...)
+	for _, r := range next {
+		if r.Kind == kind && string(r.Issue) == targetID {
+			return nil
+		}
+	}
+	next = append(next, protocol.IssueRelation{Kind: kind, Issue: protocol.IssueId(targetID)})
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
+		Id:        string(iss.Id),
+		Relations: &next,
+	})
+	pg.ensureExtra().bumpAll(s)
+	return err
+}
+
+// RemoveIssueRelation removes a typed IssueRelation via issue.update.
+func (pg *Page) RemoveIssueRelation(s *state.App, iss protocol.Issue, kindStr, targetID string) error {
+	if s == nil || s.Bridge == nil || iss.Id == "" {
+		return nil
+	}
+	next := make([]protocol.IssueRelation, 0, len(iss.Relations))
+	for _, r := range iss.Relations {
+		if string(r.Kind) == kindStr && string(r.Issue) == targetID {
+			continue
+		}
+		next = append(next, r)
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
+		Id:        string(iss.Id),
+		Relations: &next,
+	})
+	pg.ensureExtra().bumpAll(s)
+	return err
+}
+
+// RemoveIssueAttachment removes an attachment by ID via issue.update.
+func (pg *Page) RemoveIssueAttachment(s *state.App, iss protocol.Issue, attID string) error {
+	if s == nil || s.Bridge == nil || iss.Id == "" || attID == "" {
+		return nil
+	}
+	next := make([]string, 0, len(iss.Attachments))
+	for _, a := range iss.Attachments {
+		if a.Id != attID {
+			next = append(next, a.Id)
+		}
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.OpIssueUpdate, protocol.IssueUpdateInput{
+		Id:          string(iss.Id),
+		Attachments: &next,
+	})
+	ex := pg.ensureExtra()
+	locals := ex.localAttachments[iss.Id]
+	filtered := make([]boardAttachmentItem, 0, len(locals))
+	for _, la := range locals {
+		if la.ID != attID {
+			filtered = append(filtered, la)
+		}
+	}
+	ex.localAttachments[iss.Id] = filtered
+	ex.bumpAll(s)
+	return err
+}
+
+// DeleteIssueComment deletes a standalone comment via issue.comment.delete.
+func (pg *Page) DeleteIssueComment(s *state.App, issueID protocol.IssueId, commentID string) error {
+	if s == nil || s.Bridge == nil || issueID == "" || commentID == "" {
+		return nil
+	}
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpIssueCommentDelete, protocol.IssueCommentDeleteInput{
+		Id:        string(issueID),
+		CommentId: commentID,
+	})
+	if err == nil {
+		ex := pg.ensureExtra()
+		ext := ensureBoardExt(ex)
+		cur := ext.rawCommentsByIssue[issueID]
+		next := make([]protocol.IssueComment, 0, len(cur))
+		for _, c := range cur {
+			if c.Id != commentID {
+				next = append(next, c)
+			}
+		}
+		ext.rawCommentsByIssue[issueID] = next
+		ex.bumpModalMeta(s)
+	}
+	return err
+}
+
+// SuggestBoardTriage invokes issue.triage.suggest for a backlog issue and appends the suggestion to the banner.
+func (pg *Page) SuggestBoardTriage(s *state.App, issueID protocol.IssueId) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	if issueID == "" {
+		if board := boardSlicePeek(s); board != nil {
+			for _, iss := range pg.effectiveBoardIssues(board) {
+				if normalizeBoardStatus(iss.Status) == protocol.IssueStatusBacklog {
+					issueID = iss.Id
+					break
+				}
+			}
+		}
+	}
+	if issueID == "" {
+		return nil
+	}
+	summary := uxText(s, "建议排期并进入待办", "Suggest moving from Backlog to Todo")
+	todoStatus := protocol.IssueStatusTodo
+	item, err := s.Bridge.Call(context.Background(), protocol.OpIssueTriageSuggest, protocol.BacklogTriageSuggestInput{
+		IssueId: string(issueID),
+		Reason:  "board-pulse-triage",
+		Summary: &summary,
+		Patch:   protocol.TriagePatch{Status: &todoStatus},
+	})
+	if err == nil {
+		ex := pg.ensureExtra()
+		if item.Id != "" {
+			ex.triageItems = append(ex.triageItems, item)
+		}
+		ex.bumpChrome(s)
+	}
+	return err
+}
+
+// PreviewDeleteIssue runs issue.previewDelete and opens the ImpactPreviewCard confirmation when warnings exist.
+func (pg *Page) PreviewDeleteIssue(s *state.App, iss protocol.Issue) error {
+	if s == nil || s.Bridge == nil || iss.Id == "" {
+		return nil
+	}
+	if prev, err := s.Bridge.Call(context.Background(), protocol.OpIssuePreviewDelete, protocol.IssueDeleteInput{
+		Id: string(iss.Id),
+	}); err == nil && len(prev.Does) > 0 {
+		ex := pg.ensureExtra()
+		issID := iss.Id
+		ensureBoardExt(ex).impactPreview = boardImpactPreviewState{
+			Open:         true,
+			Title:        fmt.Sprintf("%s #%d", locales.BoardDeleteIssue(), iss.Number),
+			Danger:       true,
+			ConfirmLabel: locales.BoardDeleteIssue(),
+			Preview:      prev,
+			OnConfirm: func() {
+				_ = pg.DeleteBoardIssue(s, issID)
+			},
+		}
+		ex.bumpChrome(s)
+		return nil
+	}
+	return pg.DeleteBoardIssue(s, iss.Id)
+}
+
+// RequestMoveIssueStatus handles closed->active ReopenDialog and issue.status.previewUpdate impact guards.
+func (pg *Page) RequestMoveIssueStatus(s *state.App, iss protocol.Issue, to protocol.IssueStatus) {
+	if s == nil || iss.Id == "" {
+		return
+	}
+	from := normalizeBoardStatus(iss.Status)
+	toNorm := normalizeBoardStatus(to)
+	if (from == protocol.IssueStatusDone || from == protocol.IssueStatusCanceled) &&
+		toNorm != protocol.IssueStatusDone && toNorm != protocol.IssueStatusCanceled {
+		ex := pg.ensureExtra()
+		ensureBoardExt(ex).reopen = boardReopenState{
+			Open:         true,
+			IssueID:      iss.Id,
+			IssueTitle:   iss.Title,
+			TargetStatus: toNorm,
+		}
+		ex.bumpChrome(s)
+		return
+	}
+	if prev, err := s.Bridge.Call(context.Background(), protocol.OpIssueStatusPreviewUpdate, protocol.IssueStatusUpdateInput{
+		Id:     string(iss.Id),
+		Status: toNorm,
+	}); err == nil && len(prev.Does) > 0 {
+		ex := pg.ensureExtra()
+		issID := iss.Id
+		ensureBoardExt(ex).impactPreview = boardImpactPreviewState{
+			Open:         true,
+			Title:        fmt.Sprintf("#%d → %s", iss.Number, issueStatusLabel(s, toNorm)),
+			Danger:       toNorm == protocol.IssueStatusCanceled,
+			ConfirmLabel: issueStatusLabel(s, toNorm),
+			Preview:      prev,
+			OnConfirm: func() {
+				pg.MoveIssueStatus(s, issID, toNorm)
+			},
+		}
+		ex.bumpChrome(s)
+		return
+	}
+	pg.MoveIssueStatus(s, iss.Id, toNorm)
+}
+
+// ConfirmReopenIssue confirms reopening a closed issue with an optional reason via issue.status.update.
+func (pg *Page) ConfirmReopenIssue(s *state.App, reason string) {
+	ex := pg.ensureExtra()
+	ext := ensureBoardExt(ex)
+	reopen := ext.reopen
+	ext.reopen = boardReopenState{}
+	if !reopen.Open || reopen.IssueID == "" {
+		ex.bumpChrome(s)
+		return
+	}
+	target := reopen.TargetStatus
+	if target == "" {
+		target = protocol.IssueStatusTodo
+	}
+	if s != nil && s.Bridge != nil {
+		req := protocol.IssueStatusUpdateInput{
+			Id:     string(reopen.IssueID),
+			Status: target,
+		}
+		if r := strings.TrimSpace(reason); r != "" {
+			req.Text = &r
+		}
+		_, _ = s.Bridge.Call(context.Background(), protocol.OpIssueStatusUpdate, req)
+	}
+	ex.bumpAll(s)
 }

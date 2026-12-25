@@ -113,12 +113,10 @@ type linuxVoiceBackend struct {
 	tasks         *kitcore.TaskGroup
 }
 
-// NewPlatformBackend returns the Linux PipeWire/PulseAudio purego backend
-// with graceful degradation to PTT fallback when no daemon library is found.
-func NewPlatformBackend() Backend {
+func newPlatformBackend() Backend {
 	loadLinuxAudio()
 	return &linuxVoiceBackend{
-		captureRing: NewCaptureRing(CaptureRingCapacity, CaptureFrameBytes),
+		captureRing: NewCaptureRing(captureRingCapacity, captureFrameBytes),
 		tasks:       kitcore.NewTaskGroup(nil),
 	}
 }
@@ -140,7 +138,7 @@ func (b *linuxVoiceBackend) StartPCM(format PcmFormat) error {
 	}
 	loadLinuxAudio()
 	if !linuxHasPulse {
-		return &DeviceError{Op: "StartPCM", Message: "PipeWire/PulseAudio unavailable; falling back to PTT/unidirectional mode", Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "StartPCM", Message: "PipeWire/PulseAudio unavailable; falling back to PTT/unidirectional mode", Err: errDeviceUnavailable}
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -156,7 +154,7 @@ func (b *linuxVoiceBackend) StartPCM(format PcmFormat) error {
 	stream := paSimpleNew(nil, cstr("vibevalley"), paStreamPlayback, nil, cstr("voice-playback"), &spec, nil, nil, &paErr)
 	if stream == 0 {
 		b.playback.stop()
-		return &DeviceError{Op: "pa_simple_new(playback)", Message: pulseErrString(paErr), Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "pa_simple_new(playback)", Message: pulseErrString(paErr), Err: errDeviceUnavailable}
 	}
 
 	stopCh := make(chan struct{})
@@ -169,7 +167,7 @@ func (b *linuxVoiceBackend) StartPCM(format PcmFormat) error {
 		b.outputActive = false
 		b.stopOutput = nil
 		b.playback.stop()
-		return &DeviceError{Op: "StartPCM", Message: "backend closed", Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "StartPCM", Message: "backend closed", Err: errDeviceUnavailable}
 	}
 	return nil
 }
@@ -218,19 +216,19 @@ func (b *linuxVoiceBackend) stopOutputLocked() {
 func (b *linuxVoiceBackend) CaptureStart() error {
 	loadLinuxAudio()
 	if !linuxHasPulse {
-		return &DeviceError{Op: "CaptureStart", Message: "PipeWire/PulseAudio unavailable; PTT fallback required", Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "CaptureStart", Message: "PipeWire/PulseAudio unavailable; PTT fallback required", Err: errDeviceUnavailable}
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.captureActive {
-		return ErrCaptureAlreadyActive
+		return errCaptureAlreadyActive
 	}
 	b.captureRing.Reset()
 
 	spec := paSampleSpec{
 		format:   paSampleS16LE,
-		rate:     DefaultCaptureSampleRate,
-		channels: uint8(DefaultCaptureChannels),
+		rate:     defaultCaptureSampleRate,
+		channels: uint8(defaultCaptureChannels),
 	}
 	var paErr int32
 	// Prefer system echo-cancel source when present; fall back to default capture source.
@@ -240,7 +238,7 @@ func (b *linuxVoiceBackend) CaptureStart() error {
 		stream = paSimpleNew(nil, cstr("vibevalley"), paStreamRecord, nil, cstr("voice-capture"), &spec, nil, nil, &paErr)
 	}
 	if stream == 0 {
-		return &DeviceError{Op: "pa_simple_new(record)", Message: pulseErrString(paErr), Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "pa_simple_new(record)", Message: pulseErrString(paErr), Err: errDeviceUnavailable}
 	}
 
 	stopCh := make(chan struct{})
@@ -252,7 +250,7 @@ func (b *linuxVoiceBackend) CaptureStart() error {
 		paSimpleFree(stream)
 		b.captureActive = false
 		b.stopCapture = nil
-		return &DeviceError{Op: "CaptureStart", Message: "backend closed", Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "CaptureStart", Message: "backend closed", Err: errDeviceUnavailable}
 	}
 	return nil
 }
@@ -309,7 +307,7 @@ func (b *linuxVoiceBackend) renderLoop(stream uintptr, format PcmFormat, stopCh 
 func (b *linuxVoiceBackend) captureLoop(stream uintptr, stopCh <-chan struct{}) {
 	defer paSimpleFree(stream)
 
-	buf := make([]byte, CaptureFrameBytes)
+	buf := make([]byte, captureFrameBytes)
 	var paErr int32
 	for {
 		select {

@@ -16,6 +16,14 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
+func memAttachmentReader(clk kitcore.Clock) func(context.Context, string) ([]byte, bool, error) {
+	b := storage.NewMemoryBackend(clk)
+	return func(ctx context.Context, id string) ([]byte, bool, error) {
+		data, _, ok, err := b.Get(ctx, storage.AttachmentKey(id))
+		return data, ok, err
+	}
+}
+
 type testFakeRuntime struct {
 	mu       sync.Mutex
 	replies  []string
@@ -86,17 +94,17 @@ func openTestAgentService(t *testing.T) (*Service, *store.Store, kitcore.Clock, 
 
 	fakeRT := newTestFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2")
 	svc := Open(ctx, Deps{
-		SessionRepo: sqlSvc.Session,
-		MemoryRepo:  sqlSvc.Memory,
-		KVRepo:      sqlSvc.KV,
-		StorageRepo: sqlSvc.Storage,
-		Storage:     storage.NewMemoryBackend(clk),
-		Clock:       clk,
-		Home:        home,
-		Version:     "0.9.0-test",
-		Tasks:       tasks,
-		MarkDirty:   stateFeed.MarkDirty,
-		Runtime:     NewFakeRuntimePort(fakeRT.NextReplyForPrompt, "0.9.0-test", nil),
+		SessionRepo:    sqlSvc.Session,
+		MemoryRepo:     sqlSvc.Memory,
+		KVRepo:         sqlSvc.KV,
+		StorageRepo:    sqlSvc.Storage,
+		ReadAttachment: memAttachmentReader(clk),
+		Clock:          clk,
+		Home:           home,
+		Version:        "0.9.0-test",
+		Tasks:          tasks,
+		MarkDirty:      stateFeed.MarkDirty,
+		Runtime:        NewFakeRuntimePort(fakeRT.NextReplyForPrompt, "0.9.0-test", nil),
 	})
 	return svc, sqlSvc, clk, stateFeed, home
 }
@@ -316,16 +324,16 @@ func TestSessionTitleDerivationAndBootReconciliation(t *testing.T) {
 	}
 
 	reopened := Open(ctx, Deps{
-		SessionRepo: sqlSvc.Session,
-		MemoryRepo:  sqlSvc.Memory,
-		KVRepo:      sqlSvc.KV,
-		StorageRepo: sqlSvc.Storage,
-		Storage:     storage.NewMemoryBackend(clk),
-		Clock:       clk,
-		Home:        home,
-		Version:     "0.9.0-test",
-		MarkDirty:   stateFeed.MarkDirty,
-		Runtime:     svc.runtime,
+		SessionRepo:    sqlSvc.Session,
+		MemoryRepo:     sqlSvc.Memory,
+		KVRepo:         sqlSvc.KV,
+		StorageRepo:    sqlSvc.Storage,
+		ReadAttachment: memAttachmentReader(clk),
+		Clock:          clk,
+		Home:           home,
+		Version:        "0.9.0-test",
+		MarkDirty:      stateFeed.MarkDirty,
+		Runtime:        svc.runtime,
 	})
 	got3, apiErr := reopened.SessionGet(ctx, ws3.Id)
 	if apiErr != nil {
@@ -354,15 +362,15 @@ func TestSessionStreamWriterPreservesSinceAndRichToolLabel(t *testing.T) {
 		stateFeed.MarkDirty(mask)
 	})
 	svc := Open(ctx, Deps{
-		SessionRepo: sqlSvc.Session,
-		MemoryRepo:  sqlSvc.Memory,
-		KVRepo:      sqlSvc.KV,
-		StorageRepo: sqlSvc.Storage,
-		Storage:     storage.NewMemoryBackend(clk),
-		Clock:       clk,
-		Home:        home,
-		Version:     "0.9.0-test",
-		MarkDirty:   stateFeed.MarkDirty,
+		SessionRepo:    sqlSvc.Session,
+		MemoryRepo:     sqlSvc.Memory,
+		KVRepo:         sqlSvc.KV,
+		StorageRepo:    sqlSvc.Storage,
+		ReadAttachment: memAttachmentReader(clk),
+		Clock:          clk,
+		Home:           home,
+		Version:        "0.9.0-test",
+		MarkDirty:      stateFeed.MarkDirty,
 	})
 
 	ws, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{Runtime: "codex"})

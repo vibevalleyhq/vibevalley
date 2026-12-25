@@ -14,7 +14,7 @@ import (
 )
 
 // ParserOption configures a Parser.
-type ParserOption func(*parserConfig)
+type parserOption func(*parserConfig)
 
 type parserConfig struct {
 	detectDisplayMath bool
@@ -24,15 +24,15 @@ type parserConfig struct {
 // into VibeValley's strongly-typed Document / Block / Inline AST.
 //
 // A Parser is safe for concurrent use across goroutines.
-type Parser struct {
+type intParser struct {
 	md  goldmark.Markdown
 	cfg parserConfig
 }
 
-var defaultParser = NewParser()
+var defaultParser = newParser()
 
 // NewParser creates a new GFM Parser.
-func NewParser(opts ...ParserOption) *Parser {
+func newParser(opts ...parserOption) *intParser {
 	cfg := parserConfig{
 		detectDisplayMath: true,
 	}
@@ -54,36 +54,36 @@ func NewParser(opts ...ParserOption) *Parser {
 		goldmark.WithExtensions(extension.GFM),
 		goldmark.WithParserOptions(parserOpts...),
 	)
-	return &Parser{md: md, cfg: cfg}
+	return &intParser{md: md, cfg: cfg}
 }
 
 // Parse parses GFM Markdown source using the default concurrency-safe Parser.
-func Parse(src string) *Document {
+func parseImpl(src string) *Document {
 	return defaultParser.Parse(src)
 }
 
 // ParseBlocks parses GFM Markdown source into a slice of typed Block nodes using the default Parser.
-func ParseBlocks(src string) []Block {
+func parseBlocksImpl(src string) []Block {
 	return defaultParser.ParseBlocks(src)
 }
 
 // ParseBytes parses GFM Markdown bytes using the default concurrency-safe Parser.
-func ParseBytes(src []byte) *Document {
+func parseBytes(src []byte) *Document {
 	return defaultParser.ParseBytes(src)
 }
 
 // Parse parses GFM Markdown source into a typed Document AST.
-func (p *Parser) Parse(src string) *Document {
+func (p *intParser) Parse(src string) *Document {
 	return p.ParseBytes([]byte(src))
 }
 
 // ParseBlocks parses GFM Markdown source into a slice of typed Block nodes.
-func (p *Parser) ParseBlocks(src string) []Block {
+func (p *intParser) ParseBlocks(src string) []Block {
 	return p.ParseBytes([]byte(src)).Blocks
 }
 
 // ParseBytes parses GFM Markdown bytes into a typed Document AST.
-func (p *Parser) ParseBytes(src []byte) *Document {
+func (p *intParser) ParseBytes(src []byte) *Document {
 	if len(src) == 0 {
 		return &Document{}
 	}
@@ -92,7 +92,7 @@ func (p *Parser) ParseBytes(src []byte) *Document {
 	}
 }
 
-func (p *Parser) parseGoldmarkChunk(src []byte) []Block {
+func (p *intParser) parseGoldmarkChunk(src []byte) []Block {
 	if len(bytes.TrimSpace(src)) == 0 {
 		return nil
 	}
@@ -102,7 +102,7 @@ func (p *Parser) parseGoldmarkChunk(src []byte) []Block {
 	return p.convertBlocks(root, prepped)
 }
 
-func (p *Parser) convertBlocks(parent gast.Node, src []byte) []Block {
+func (p *intParser) convertBlocks(parent gast.Node, src []byte) []Block {
 	var blocks []Block
 	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
 		if b, ok := p.convertBlock(child, src); ok {
@@ -112,7 +112,7 @@ func (p *Parser) convertBlocks(parent gast.Node, src []byte) []Block {
 	return blocks
 }
 
-func (p *Parser) convertBlock(node gast.Node, src []byte) (Block, bool) {
+func (p *intParser) convertBlock(node gast.Node, src []byte) (Block, bool) {
 	switch n := node.(type) {
 	case *gast.Heading:
 		return Block{
@@ -238,7 +238,7 @@ func (p *Parser) convertBlock(node gast.Node, src []byte) (Block, bool) {
 	}
 }
 
-func (p *Parser) convertListItem(item *gast.ListItem, src []byte) ListItem {
+func (p *intParser) convertListItem(item *gast.ListItem, src []byte) ListItem {
 	li := ListItem{}
 	if first := item.FirstChild(); first != nil {
 		if cb, ok := first.FirstChild().(*extast.TaskCheckBox); ok {
@@ -257,7 +257,7 @@ func (p *Parser) convertListItem(item *gast.ListItem, src []byte) ListItem {
 	return li
 }
 
-func (p *Parser) convertTable(t *extast.Table, src []byte) Block {
+func (p *intParser) convertTable(t *extast.Table, src []byte) Block {
 	aligns := make([]TableAlign, len(t.Alignments))
 	for i, a := range t.Alignments {
 		aligns[i] = mapTableAlign(a)
@@ -277,7 +277,7 @@ func (p *Parser) convertTable(t *extast.Table, src []byte) Block {
 	return blk
 }
 
-func (p *Parser) convertTableRowCells(row gast.Node, defaultAligns []TableAlign, src []byte) []TableCell {
+func (p *intParser) convertTableRowCells(row gast.Node, defaultAligns []TableAlign, src []byte) []TableCell {
 	cells := make([]TableCell, 0, row.ChildCount())
 	col := 0
 	for c := row.FirstChild(); c != nil; c = c.NextSibling() {
@@ -311,7 +311,7 @@ func mapTableAlign(a extast.Alignment) TableAlign {
 	}
 }
 
-func (p *Parser) convertInlines(parent gast.Node, src []byte, inTableCell bool) []Inline {
+func (p *intParser) convertInlines(parent gast.Node, src []byte, inTableCell bool) []Inline {
 	var out []Inline
 	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
 		p.appendInline(&out, child, src, inTableCell)
@@ -319,7 +319,7 @@ func (p *Parser) convertInlines(parent gast.Node, src []byte, inTableCell bool) 
 	return out
 }
 
-func (p *Parser) appendInline(out *[]Inline, node gast.Node, src []byte, inTableCell bool) {
+func (p *intParser) appendInline(out *[]Inline, node gast.Node, src []byte, inTableCell bool) {
 	switch n := node.(type) {
 	case *gast.Text:
 		val := string(n.Segment.Value(src))

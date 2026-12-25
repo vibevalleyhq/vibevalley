@@ -5,7 +5,7 @@ package voiceio
 import "testing"
 
 func TestDarwinAudioToolboxLoadsWithoutCGo(t *testing.T) {
-	if err := LoadAudioToolbox(); err != nil {
+	if err := loadAudioToolbox(); err != nil {
 		t.Fatalf("LoadAudioToolbox failed: %v", err)
 	}
 	b := NewPlatformBackend()

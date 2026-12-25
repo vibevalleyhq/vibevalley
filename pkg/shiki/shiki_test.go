@@ -9,8 +9,8 @@ import (
 )
 
 func TestWarmLightAndDarkThemesMatchVibeValleyTokens(t *testing.T) {
-	light := WarmLightTheme()
-	dark := WarmDarkTheme()
+	light := warmLightTheme()
+	dark := warmDarkTheme()
 
 	if light.Name != ThemeWarmLight || light.Mode != ModeLight {
 		t.Fatalf("unexpected light theme meta: %+v", light)
@@ -19,7 +19,7 @@ func TestWarmLightAndDarkThemesMatchVibeValleyTokens(t *testing.T) {
 		t.Fatalf("light theme fg/bg mismatch: fg=%s bg=%s", light.Foreground.Hex(), light.Background.Hex())
 	}
 
-	if dark.Name != ThemeWarmDark || dark.Mode != ModeDark {
+	if dark.Name != themeWarmDark || dark.Mode != ModeDark {
 		t.Fatalf("unexpected dark theme meta: %+v", dark)
 	}
 	if dark.Foreground.Hex() != "#ECEBE8" || dark.Background.Hex() != "#1D1C1A" {
@@ -91,7 +91,7 @@ func TestLanguageAliasResolutionAndAllCoreLanguages(t *testing.T) {
 			if !found || canonical == "" {
 				t.Fatalf("ResolveLanguage(%q) = (%q, %v), want found", s.alias, canonical, found)
 			}
-			res, err := h.Highlight(s.code, s.alias, ThemeWarmDark)
+			res, err := h.Highlight(s.code, s.alias, themeWarmDark)
 			if err != nil {
 				t.Fatalf("Highlight(%q): %v", s.alias, err)
 			}
@@ -140,7 +140,7 @@ func TestUnknownLanguageGracefulFallbackAndNamedThemes(t *testing.T) {
 	}
 
 	// Custom palette theme registration works.
-	customPalette := WarmDarkPalette()
+	customPalette := warmDarkPalette()
 	customPalette.Name = "vv-custom-forest"
 	customPalette.Keyword = "#ff00aa"
 	if _, err := h.RegisterThemePalette(customPalette); err != nil {
@@ -156,26 +156,26 @@ func TestUnknownLanguageGracefulFallbackAndNamedThemes(t *testing.T) {
 
 	// Missing theme returns typed ErrMissingTheme.
 	_, err = h.Highlight("x", "go", "nonexistent-theme-999")
-	if !errors.Is(err, ErrMissingTheme) {
+	if !errors.Is(err, errMissingTheme) {
 		t.Fatalf("expected ErrMissingTheme, got %v", err)
 	}
-	var shikiErr *Error
-	if !errors.As(err, &shikiErr) || shikiErr.Kind != ErrKindMissingTheme {
+	var shikiErr *intError
+	if !errors.As(err, &shikiErr) || shikiErr.Kind != errKindMissingTheme {
 		t.Fatalf("expected *Error with ErrKindMissingTheme, got %T %+v", err, err)
 	}
 
 	// Invalid hex color in custom palette returns ErrInvalidColor.
-	badPalette := WarmLightPalette()
+	badPalette := warmLightPalette()
 	badPalette.Name = "bad"
 	badPalette.EditorFg = "not-a-color"
-	if _, err := h.RegisterThemePalette(badPalette); !errors.Is(err, ErrInvalidColor) {
+	if _, err := h.RegisterThemePalette(badPalette); !errors.Is(err, errInvalidColor) {
 		t.Fatalf("expected ErrInvalidColor, got %v", err)
 	}
 }
 
 func TestStreamHighlighterIncrementalCachingAndMultilineAccuracy(t *testing.T) {
 	h := NewHighlighter()
-	sh := h.NewStreamHighlighter("go", ThemeWarmDark)
+	sh := h.NewStreamHighlighter("go", themeWarmDark)
 
 	// Stream 20 single-line statements incrementally one line at a time.
 	var sb strings.Builder
@@ -212,7 +212,7 @@ func TestStreamHighlighterIncrementalCachingAndMultilineAccuracy(t *testing.T) {
 	finalCode := sb.String() + "func done() {}\n"
 	sh.Finish(finalCode)
 	statsBefore := h.CacheStats()
-	cachedRes, err := h.Highlight(finalCode, "go", ThemeWarmDark)
+	cachedRes, err := h.Highlight(finalCode, "go", themeWarmDark)
 	if err != nil || !cachedRes.Highlighted {
 		t.Fatalf("Highlight after Finish failed: %v", err)
 	}
@@ -261,13 +261,13 @@ func TestUnicodeUTF8SafetyAndConcurrency(t *testing.T) {
 }
 
 func TestHexColorAndFontStyleHelpers(t *testing.T) {
-	if !IsValidHexColor("#abc") || !IsValidHexColor("#abcd") || !IsValidHexColor("#1c1917") || !IsValidHexColor("#1c191780") {
+	if !isValidHexColor("#abc") || !isValidHexColor("#abcd") || !isValidHexColor("#1c1917") || !isValidHexColor("#1c191780") {
 		t.Fatalf("valid hex colors rejected")
 	}
-	if IsValidHexColor("1c1917") || IsValidHexColor("#12345") || IsValidHexColor("#zzzzzz") {
+	if isValidHexColor("1c1917") || isValidHexColor("#12345") || isValidHexColor("#zzzzzz") {
 		t.Fatalf("invalid hex colors accepted")
 	}
-	c, ok := ParseHex("#abc")
+	c, ok := parseHex("#abc")
 	if !ok || c.Hex() != "#AABBCC" {
 		t.Fatalf("short hex expansion failed: %+v", c)
 	}

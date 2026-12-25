@@ -12,22 +12,8 @@ import (
 	"strings"
 )
 
-const (
-	// SessionTokenPrefix prefixes team login session bearer tokens.
-	SessionTokenPrefix = "vv_ses_"
-	// PATTokenPrefix prefixes team personal access tokens for CLI / automation.
-	PATTokenPrefix = "vv_pat_"
-	// InviteCodePrefix prefixes team invitation codes.
-	InviteCodePrefix = "vv_inv_"
-
-	passwordAlgoLabel  = "pbkdf2-sha256"
-	passwordIterations = 210000
-	passwordSaltBytes  = 16
-	passwordKeyBytes   = 32
-)
-
 // HashPassword hashes a plaintext password with PBKDF2-HMAC-SHA256 and a random 16-byte salt.
-func HashPassword(plain string) (string, error) {
+func hashPasswordImpl(plain string) (string, error) {
 	if len(plain) < 8 {
 		return "", errors.New("password must be at least 8 characters")
 	}
@@ -43,7 +29,7 @@ func HashPassword(plain string) (string, error) {
 }
 
 // VerifyPassword verifies plain against an encoded PBKDF2-HMAC-SHA256 hash in constant time.
-func VerifyPassword(plain, encoded string) bool {
+func verifyPasswordImpl(plain, encoded string) bool {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 4 || parts[0] != passwordAlgoLabel {
 		return false
@@ -69,7 +55,7 @@ func VerifyPassword(plain, encoded string) bool {
 
 // GeneratePrefixedSecretToken mints a high-entropy random secret with prefix and returns
 // (rawToken, sha256HexHash, displayPrefix, err).
-func GeneratePrefixedSecretToken(prefix string, numBytes int) (rawToken, tokenHash, tokenPrefix string, err error) {
+func generatePrefixedSecretTokenImpl(prefix string, numBytes int) (rawToken, tokenHash, tokenPrefix string, err error) {
 	if numBytes <= 0 {
 		numBytes = 32
 	}
@@ -85,7 +71,7 @@ func GeneratePrefixedSecretToken(prefix string, numBytes int) (rawToken, tokenHa
 }
 
 // HashBearerToken computes the canonical lowercase SHA-256 hex digest of a raw bearer token.
-func HashBearerToken(raw string) string {
+func hashBearerTokenImpl(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }

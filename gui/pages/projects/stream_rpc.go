@@ -43,8 +43,8 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *state.App, repo *RepoEntry, tar
 	if clean == "" && len(attachments) == 0 {
 		return
 	}
-	effs := pg.stepTurnLocked(targetKey, TurnEvent{
-		Kind: TurnEvSubmitPrompt,
+	effs := pg.stepTurnLocked(targetKey, turnEvent{
+		Kind: turnEvSubmitPrompt,
 		Prompt: chat.QueuedPrompt{
 			Text:        clean,
 			Attachments: attachments,
@@ -54,7 +54,7 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *state.App, repo *RepoEntry, tar
 	if !consumeComposer {
 		filtered := effs[:0]
 		for _, e := range effs {
-			if e.Kind != TurnEffClearComposer {
+			if e.Kind != turnEffClearComposer {
 				filtered = append(filtered, e)
 			}
 		}
@@ -67,9 +67,9 @@ func (pg *Page) stopSessionRPC(s *state.App, sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	sessKey := SessionKey(sessionID)
+	sessKey := intSessionKey(sessionID)
 	targetRepo := pg.repoForSessionLocked(sessionID)
-	effs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvRequestStop})
+	effs := pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvRequestStop})
 	if len(effs) == 0 {
 		pg.execStopSessionRPC(s, sessionID)
 		return
@@ -138,12 +138,12 @@ func (pg *Page) drainPendingPolledEvents(s *state.App) {
 	if pg == nil {
 		return
 	}
-	pg.pendingPolledEvents.Range(func(k, _ any) bool {
+	pg.asyncBridge().pendingPolledEvents.Range(func(k, _ any) bool {
 		sid, ok := k.(string)
 		if !ok || sid == "" {
 			return true
 		}
-		raw, loaded := pg.pendingPolledEvents.LoadAndDelete(sid)
+		raw, loaded := pg.asyncBridge().pendingPolledEvents.LoadAndDelete(sid)
 		if !loaded {
 			return true
 		}
@@ -156,7 +156,7 @@ func (pg *Page) drainPendingPolledEvents(s *state.App) {
 			pg.applyFetchedSessionEventsOnMain(s, sid, batch.page, batch.usedAfterSeq, batch.ended)
 		}
 		if batch.failed {
-			sessKey := SessionKey(sid)
+			sessKey := intSessionKey(sid)
 			f := pg.turnFactsLocked(sessKey)
 			f.LiveActive = false
 			f.EventWorking = false
@@ -165,9 +165,9 @@ func (pg *Page) drainPendingPolledEvents(s *state.App) {
 			pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
 		}
 		if batch.settled {
-			sessKey := SessionKey(sid)
+			sessKey := intSessionKey(sid)
 			tRepo := pg.repoForSessionLocked(sid)
-			sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+			sEffs := pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 			pg.runTurnEffects(s, tRepo, sid, sessKey, sEffs, true)
 		}
 		return true
@@ -208,7 +208,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *state.App, sessionID string, anchor
 	}
 	ended = len(page.Events) > 0 && sessionEndedByEvents(page.Events) && !crewHasRunningMembers(page.Crew)
 	if fromBG && !s.IsLiveUI() {
-		pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{
+		pg.asyncBridge().pendingPolledEvents.Store(sessionID, &polledEventBatch{
 			hasPage:      true,
 			page:         page,
 			usedAfterSeq: usedAfterSeq,
@@ -240,7 +240,7 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 	}
 	firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
 	crewChanged := pg.updateSessionCrewLocked(sessionID, page.Crew)
-	sessKey := SessionKey(sessionID)
+	sessKey := intSessionKey(sessionID)
 	wasWorking := pg.isSessionBusyLocked(sessionID)
 	existing := pg.SessionEvents[sessionID]
 	prevSig := sessionEventsSignature(existing)
@@ -276,8 +276,8 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 		pg.storeSessionDerivedLocked(sessionID, derived)
 		if !ended {
 			curFacts := pg.turnFactsLocked(sessKey)
-			_ = pg.stepTurnLocked(sessKey, TurnEvent{
-				Kind:        TurnEvSyncServerFacts,
+			_ = pg.stepTurnLocked(sessKey, turnEvent{
+				Kind:        turnEvSyncServerFacts,
 				EventWork:   derived.eventWorking,
 				LiveActive:  curFacts.LiveActive,
 				HasEvents:   len(candidateEvents) > 0,
@@ -286,11 +286,11 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 		}
 	}
 	justSettled := ended && (wasWorking || (changed && !firstLoad))
-	var settleEffs []TurnEffect
+	var settleEffs []turnEffect
 	var targetRepo *RepoEntry
 	if ended {
 		targetRepo = pg.repoForSessionLocked(sessionID)
-		settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+		settleEffs = pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 	}
 	reconcileOptimisticMessages(pg, sessionID, page.Events)
 	if justSettled || (changed && !firstLoad) {
@@ -299,7 +299,7 @@ func (pg *Page) applyFetchedSessionEventsOnMain(
 	drainedQueue := false
 	if len(settleEffs) > 0 {
 		for _, e := range settleEffs {
-			if e.Kind == TurnEffSendRPC {
+			if e.Kind == turnEffSendRPC {
 				drainedQueue = true
 			}
 		}
@@ -324,7 +324,8 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return
 	}
-	if pg.StreamSessionID == sessionID && pg.StreamCancel != nil && pg.streamEnded != nil && !pg.streamEnded.Load() {
+	ab := pg.asyncBridge()
+	if pg.StreamSessionID == sessionID && pg.StreamCancel != nil && ab.streamEnded != nil && !ab.streamEnded.Load() {
 		return
 	}
 	if pg.StreamCancel != nil {
@@ -336,7 +337,7 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 	endedFlag := new(atomic.Bool)
 	pg.StreamSessionID = sessionID
 	pg.StreamCancel = cancel
-	pg.streamEnded = endedFlag
+	ab.streamEnded = endedFlag
 	anchorSeq := pg.anchorSeqForSession(sessionID)
 
 	startSeq := sessionsSliceOf(s).Seq
@@ -379,10 +380,10 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 				consecutiveErrors++
 				if consecutiveErrors >= 5 {
 					if !s.IsLiveUI() {
-						pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{failed: true})
+						pg.asyncBridge().pendingPolledEvents.Store(sessionID, &polledEventBatch{failed: true})
 					} else {
 						pg.onMain(s, func() {
-							sessKey := SessionKey(sessionID)
+							sessKey := intSessionKey(sessionID)
 							f := pg.turnFactsLocked(sessKey)
 							f.LiveActive = false
 							f.EventWorking = false
@@ -400,20 +401,20 @@ func (pg *Page) ensureStreamPoller(s *state.App, sessionID string) {
 			if pg.isPolledSessionSettled(ctx, pollCtx, s, sessionID, startSeq) {
 				_, _, anchorSeq = pg.fetchSessionEventsAndWake(s, sessionID, anchorSeq, true)
 				if !s.IsLiveUI() {
-					if raw, ok := pg.pendingPolledEvents.Load(sessionID); ok {
+					if raw, ok := pg.asyncBridge().pendingPolledEvents.Load(sessionID); ok {
 						if prev, ok := raw.(*polledEventBatch); ok && prev != nil {
 							cp := *prev
 							cp.settled = true
-							pg.pendingPolledEvents.Store(sessionID, &cp)
+							pg.asyncBridge().pendingPolledEvents.Store(sessionID, &cp)
 						}
 					} else {
-						pg.pendingPolledEvents.Store(sessionID, &polledEventBatch{settled: true})
+						pg.asyncBridge().pendingPolledEvents.Store(sessionID, &polledEventBatch{settled: true})
 					}
 				} else {
 					pg.onMain(s, func() {
-						sessKey := SessionKey(sessionID)
+						sessKey := intSessionKey(sessionID)
 						tRepo := pg.repoForSessionLocked(sessionID)
-						sEffs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
+						sEffs := pg.stepTurnLocked(sessKey, turnEvent{Kind: turnEvTurnSettled})
 						pg.runTurnEffects(s, tRepo, sessionID, sessKey, sEffs, true)
 					})
 				}
@@ -481,7 +482,7 @@ func (pg *Page) isPolledSessionSettled(ctx, pollCtx context.Context, s *state.Ap
 			return false
 		}
 	}
-	if snap := pg.pollerSessionState.Load(); snap != nil && snap.sessionID == sessionID && snap.seq != startSeq {
+	if snap := pg.asyncBridge().pollerSessionState.Load(); snap != nil && snap.sessionID == sessionID && snap.seq != startSeq {
 		return snap.found && !snap.working
 	}
 	return false
@@ -491,7 +492,7 @@ func (pg *Page) stopStreamPoller() {
 	cancel := pg.StreamCancel
 	pg.StreamCancel = nil
 	pg.StreamSessionID = ""
-	pg.streamEnded = nil
+	pg.asyncBridge().streamEnded = nil
 	if cancel != nil {
 		cancel()
 	}

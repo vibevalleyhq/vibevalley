@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func TestHTTPClientAndMiddleware(t *testing.T) {
@@ -36,7 +37,7 @@ func TestHTTPClientAndMiddleware(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(struct {
 			Echo    string `json:"echo"`
 			TraceID string `json:"traceId"`
-		}{Echo: req.Msg, TraceID: core.TraceIDFromContext(r.Context())})
+		}{Echo: req.Msg, TraceID: xid.TraceFromContext(r.Context())})
 	})
 	mux.HandleFunc("GET /panic", func(http.ResponseWriter, *http.Request) {
 		panic("boom")

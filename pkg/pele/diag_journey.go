@@ -8,10 +8,10 @@ import (
 )
 
 func registerDiag_journey() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramJourney,
 		Section: "journey",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseJourneyModel(src, ctx)
 		},
 	})
@@ -36,7 +36,7 @@ type journeyModel struct {
 
 func (m *journeyModel) DiagramType() DiagramType { return DiagramJourney }
 
-func parseJourneyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseJourneyModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &journeyModel{title: ctx.Title}
 	started := false
 	var curSec *journeySection
@@ -59,16 +59,16 @@ func parseJourneyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramJourney, src, 0, "Expected journey header", false, ctx.Origin)
+			return nil, syntaxError(DiagramJourney, src, 0, "Expected journey header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -84,38 +84,43 @@ func parseJourneyModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 			continue
 		}
 		// Task: `Install CLI: 5: Dev, CI`
-		parts := strings.Split(line, ":")
-		if len(parts) >= 2 {
-			score, err := strconv.Atoi(strings.TrimSpace(parts[1]))
-			if err != nil {
-				score = 3
-			}
-			score = min(5, max(1, score))
-			var actors []string
-			if len(parts) >= 3 {
-				for a := range strings.SplitSeq(parts[2], ",") {
-					if name := strings.TrimSpace(a); name != "" {
-						actors = append(actors, name)
-						if !slices.Contains(m.actors, name) {
-							m.actors = append(m.actors, name)
-						}
-					}
-				}
-			}
-			ensureSec().tasks = append(curSec.tasks, journeyTask{
-				name:   strings.TrimSpace(parts[0]),
-				score:  score,
-				actors: actors,
-			})
+		if task, ok := parseJourneyTask(m, line); ok {
+			ensureSec().tasks = append(curSec.tasks, task)
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramJourney, src, 0, "Expected journey header", false, ctx.Origin)
+		return nil, syntaxError(DiagramJourney, src, 0, "Expected journey header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *journeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func parseJourneyTask(m *journeyModel, line string) (journeyTask, bool) {
+	parts := strings.Split(line, ":")
+	if len(parts) < 2 {
+		return journeyTask{}, false
+	}
+	score, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err != nil {
+		score = 3
+	}
+	score = min(5, max(1, score))
+	var actors []string
+	if len(parts) >= 3 {
+		for a := range strings.SplitSeq(parts[2], ",") {
+			name := strings.TrimSpace(a)
+			if name == "" {
+				continue
+			}
+			actors = append(actors, name)
+			if !slices.Contains(m.actors, name) {
+				m.actors = append(m.actors, name)
+			}
+		}
+	}
+	return journeyTask{name: strings.TrimSpace(parts[0]), score: score, actors: actors}, true
+}
+
+func (m *journeyModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.85
 	pad := spOptFloat(ctx.Options.Padding, 18.0)
@@ -146,9 +151,9 @@ func (m *journeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	// Actor legend on the left
 	for i, a := range m.actors {
 		ly := pad + 20.0 + float64(i)*22.0
-		out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="6" fill="%s"/>`, Num(pad+8), Num(ly), actorColor(a)))
+		out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="6" fill="%s"/>`, intNum(pad+8), intNum(ly), actorColor(a)))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-			Num(pad+20), Num(ly), Num(small), ctx.Theme.Fg(), EscText(a)))
+			intNum(pad+20), intNum(ly), intNum(small), ctx.Theme.Fg(), escText(a)))
 	}
 
 	curX := startX
@@ -165,9 +170,9 @@ func (m *journeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 		if sec.name != "" {
 			out.WriteString(fmt.Sprintf(`<g class="pele-journey-section"><rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" fill-opacity="0.22" stroke="%s" stroke-width="1.3"/>`,
-				Num(curX), Num(pad), Num(secW), Num(secH), col, col))
+				intNum(curX), intNum(pad), intNum(secW), intNum(secH), col, col))
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="700" fill="%s">%s</text></g>`,
-				Num(curX+secW/2.0), Num(pad+secH/2.0), Num(size), ctx.Theme.Fg(), EscText(sec.name)))
+				intNum(curX+secW/2.0), intNum(pad+secH/2.0), intNum(size), ctx.Theme.Fg(), escText(sec.name)))
 		}
 
 		for ti, tk := range sec.tasks {
@@ -177,15 +182,15 @@ func (m *journeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			pts = append(pts, scorePt{x: cx, y: sy, score: tk.score})
 
 			out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-dasharray="3 3" stroke-width="1.1"/>`,
-				Num(cx), Num(taskY+taskH), Num(cx), Num(trackBot), ctx.Theme.Border()))
+				intNum(cx), intNum(taskY+taskH), intNum(cx), intNum(trackBot), ctx.Theme.Border()))
 			out.WriteString(fmt.Sprintf(`<g class="pele-journey-task"><rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" stroke="%s" stroke-width="1.2"/>`,
-				Num(tx), Num(taskY), Num(taskW), Num(taskH), ctx.Theme.Surface(), ctx.Theme.Border()))
+				intNum(tx), intNum(taskY), intNum(taskW), intNum(taskH), ctx.Theme.Surface(), ctx.Theme.Border()))
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-				Num(cx), Num(taskY+taskH/2.0), Num(small), ctx.Theme.Fg(), EscText(tk.name)))
+				intNum(cx), intNum(taskY+taskH/2.0), intNum(small), ctx.Theme.Fg(), escText(tk.name)))
 
 			for ai, a := range tk.actors {
 				out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="5" fill="%s" stroke="%s" stroke-width="1.2"/>`,
-					Num(tx+12+float64(ai)*12), Num(taskY), actorColor(a), ctx.Theme.Bg()))
+					intNum(tx+12+float64(ai)*12), intNum(taskY), actorColor(a), ctx.Theme.Bg()))
 			}
 			out.WriteString(`</g>`)
 		}
@@ -195,7 +200,7 @@ func (m *journeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	totalW := max(260.0, curX-secGap+pad)
 	// Horizontal midline across score track
 	out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"/>`,
-		Num(startX), Num(midY), Num(totalW-pad), Num(midY), ctx.Theme.Line()))
+		intNum(startX), intNum(midY), intNum(totalW-pad), intNum(midY), ctx.Theme.Line()))
 
 	// Score polyline + mood circles
 	if len(pts) > 1 {
@@ -205,18 +210,18 @@ func (m *journeyModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			if i == 0 {
 				cmd = "M"
 			}
-			path.WriteString(fmt.Sprintf("%s %s %s ", cmd, Num(p.x), Num(p.y)))
+			path.WriteString(fmt.Sprintf("%s %s %s ", cmd, intNum(p.x), intNum(p.y)))
 		}
 		out.WriteString(fmt.Sprintf(`<path d="%s" fill="none" stroke="%s" stroke-width="2"/>`, strings.TrimSpace(path.String()), ctx.Theme.Accent()))
 	}
 	for _, p := range pts {
 		out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="10" fill="%s" stroke="%s" stroke-width="1.6"/>`,
-			Num(p.x), Num(p.y), ctx.Theme.Surface(), ctx.Theme.Accent()))
+			intNum(p.x), intNum(p.y), ctx.Theme.Surface(), ctx.Theme.Accent()))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" dominant-baseline="central" font-size="%s" font-weight="700" fill="%s">%d</text>`,
-			Num(p.x), Num(p.y), Num(small*0.85), ctx.Theme.Fg(), p.score))
+			intNum(p.x), intNum(p.y), intNum(small*0.85), ctx.Theme.Fg(), p.score))
 	}
 
 	totalH := trackBot + 24.0 + pad
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("journey", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("journey", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

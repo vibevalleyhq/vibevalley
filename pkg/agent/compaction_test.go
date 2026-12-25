@@ -34,10 +34,10 @@ func (m *mockModel) Complete(_ context.Context, req *ai.ChatRequest, on func(ai.
 }
 
 func TestCJKAwareTokenEstimation(t *testing.T) {
-	if got := EstimateStrTokens("abcdefgh"); got != 2 {
+	if got := estimateStrTokens("abcdefgh"); got != 2 {
 		t.Fatalf("EstimateStrTokens(abcdefgh) = %d, want 2", got)
 	}
-	if got := EstimateStrTokens("你好世界测试"); got != 4 {
+	if got := estimateStrTokens("你好世界测试"); got != 4 {
 		t.Fatalf("EstimateStrTokens(CJK6) = %d, want 4", got)
 	}
 	entries := []durable.Entry{{
@@ -46,7 +46,7 @@ func TestCJKAwareTokenEstimation(t *testing.T) {
 		Kind:           "pi.user",
 		Payload:        json.RawMessage(`{"text":"你好世界测试"}`),
 	}}
-	if got := EstimateTokens(entries); got <= 16 {
+	if got := estimateTokens(entries); got <= 16 {
 		t.Fatalf("EstimateTokens = %d, want > 16", got)
 	}
 }
@@ -72,7 +72,7 @@ func TestExtractFileOpsAndMerge(t *testing.T) {
 			]}`),
 		},
 	}
-	ops := ExtractFileOps(entries)
+	ops := extractFileOps(entries)
 	wantRead := []string{"crates/", "extra.rs", "old.rs", "src/", "src/lib.rs"}
 	wantMod := []string{"prev.rs", "src/lib.rs", "src/new.rs"}
 	if !reflect.DeepEqual(ops.Read, wantRead) {
@@ -85,8 +85,8 @@ func TestExtractFileOpsAndMerge(t *testing.T) {
 
 func TestLlmSummarizerFormatsSummaryAndFileOps(t *testing.T) {
 	model := &mockModel{reply: "## Goal\nShip compaction\n## Decisions\nUse SQLite"}
-	s := &LlmSummarizer{Client: model, Model: "deepseek-flash"}
-	var ops FileOps
+	s := &llmSummarizer{Client: model, Model: "deepseek-flash"}
+	var ops intFileOps
 	ops.AddRead("a.rs")
 	ops.AddModified("b.rs")
 	entries := []durable.Entry{{
@@ -104,7 +104,7 @@ func TestLlmSummarizerFormatsSummaryAndFileOps(t *testing.T) {
 			t.Fatalf("output missing %q: %s", want, out)
 		}
 	}
-	if RenderFileOps(&FileOps{}) != "" {
+	if renderFileOps(&intFileOps{}) != "" {
 		t.Fatalf("empty RenderFileOps should be empty")
 	}
 }
@@ -138,7 +138,7 @@ func TestCompactorPersistsSummaryAndChecksBaseHead(t *testing.T) {
 	}
 
 	model := &mockModel{reply: "## Goal\nTest\n## Decisions\nNone\n## Progress\nDone\n## Remaining\nMore\n## User Constraints\nKeep tests"}
-	compactor := WithLLM(store, model, "deepseek-flash")
+	compactor := withLLM(store, model, "deepseek-flash")
 	compactor.KeepRecent = 2
 	entry, err := compactor.Compact(ctx, "conv", LevelManual, nil)
 	if err != nil || entry == nil {
@@ -161,7 +161,7 @@ func TestCompactorPersistsSummaryAndChecksBaseHead(t *testing.T) {
 	}); err != nil || doc == nil {
 		t.Fatalf("read pi.file_ops: doc=%v err=%v", doc, err)
 	}
-	var gotOps FileOps
+	var gotOps intFileOps
 	if err := json.Unmarshal(doc.State, &gotOps); err != nil {
 		t.Fatalf("unmarshal file_ops: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestCompactorPersistsSummaryAndChecksBaseHead(t *testing.T) {
 	}); err != nil || doc == nil {
 		t.Fatalf("read pi.file_ops 2: %v %v", doc, err)
 	}
-	var gotOps2 FileOps
+	var gotOps2 intFileOps
 	if err := json.Unmarshal(doc.State, &gotOps2); err != nil {
 		t.Fatalf("unmarshal file_ops 2: %v", err)
 	}

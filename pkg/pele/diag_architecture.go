@@ -7,7 +7,7 @@ import (
 )
 
 func registerDiag_architecture() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramArchitecture,
 		Section: "architecture",
 		ParseFn: parseArchitectureModel,
@@ -19,13 +19,13 @@ type archNode struct {
 }
 
 type archEdge struct {
-	id, from, to   string
-	fromSide       byte // L|R|T|B
-	toSide         byte // L|R|T|B
-	arrowStart     bool
-	arrowEnd       bool
-	fromGroupEdge  bool
-	toGroupEdge    bool
+	id, from, to  string
+	fromSide      byte // L|R|T|B
+	toSide        byte // L|R|T|B
+	arrowStart    bool
+	arrowEnd      bool
+	fromGroupEdge bool
+	toGroupEdge   bool
 }
 
 type archModel struct {
@@ -39,22 +39,22 @@ type archModel struct {
 
 func (m *archModel) DiagramType() DiagramType { return DiagramArchitecture }
 
-func (m *archModel) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(m.nodes))
+func (m *archModel) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(m.nodes))
 	for _, n := range m.nodes {
 		if n.kind == "group" {
 			continue
 		}
-		nodes[n.id] = ModelNodeMeta{ID: n.id, Label: n.label}
+		nodes[n.id] = modelNodeMeta{ID: n.id, Label: n.label}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(m.edges))
+	edges := make([]modelEdgeMeta, 0, len(m.edges))
 	for _, e := range m.edges {
-		edges = append(edges, ModelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to})
+		edges = append(edges, modelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func (m *archModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *archModel) Render(ctx *renderContext) (intRendered, *Error) {
 	return drawArchitecture(m, ctx), nil
 }
 
@@ -113,7 +113,7 @@ func archParseSide(s string) (id string, side byte, groupEdge bool, ok bool) {
 	return "", 0, false, false
 }
 
-func parseArchitectureModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseArchitectureModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &archModel{title: ctx.Title, byID: map[string]*archNode{}}
 	started := false
 
@@ -127,16 +127,16 @@ func parseArchitectureModel(src string, ctx *ParseContext) (DiagramModel, *PeleE
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramArchitecture, src, 0, "Expected architecture header", false, ctx.Origin)
+			return nil, syntaxError(DiagramArchitecture, src, 0, "Expected architecture header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -151,10 +151,10 @@ func parseArchitectureModel(src string, ctx *ParseContext) (DiagramModel, *PeleE
 		if kw == "group" || kw == "service" || kw == "junction" {
 			n, ok := archParseDecl(strings.TrimSpace(line[len(fields[0]):]), kw)
 			if !ok {
-				return nil, SyntaxError(DiagramArchitecture, src, 0, "Invalid "+kw+" declaration", false, ctx.Origin)
+				return nil, syntaxError(DiagramArchitecture, src, 0, "Invalid "+kw+" declaration", false, ctx.Origin)
 			}
 			if _, dup := m.byID[n.id]; dup {
-				return nil, NewPeleError(fmt.Sprintf("duplicate architecture node ID %q", n.id), ErrorSemantic).WithDiagramType(DiagramArchitecture)
+				return nil, newError(fmt.Sprintf("duplicate architecture node ID %q", n.id), ErrorSemantic).WithDiagramType(DiagramArchitecture)
 			}
 			m.byID[n.id] = n
 			m.nodes = append(m.nodes, n)
@@ -172,13 +172,13 @@ func parseArchitectureModel(src string, ctx *ParseContext) (DiagramModel, *PeleE
 				continue
 			}
 			if _, exists := m.byID[fromID]; !exists {
-				return nil, NewPeleError(fmt.Sprintf("architecture edge references unknown node %q", fromID), ErrorSemantic).WithDiagramType(DiagramArchitecture)
+				return nil, newError(fmt.Sprintf("architecture edge references unknown node %q", fromID), ErrorSemantic).WithDiagramType(DiagramArchitecture)
 			}
 			if _, exists := m.byID[toID]; !exists {
-				return nil, NewPeleError(fmt.Sprintf("architecture edge references unknown node %q", toID), ErrorSemantic).WithDiagramType(DiagramArchitecture)
+				return nil, newError(fmt.Sprintf("architecture edge references unknown node %q", toID), ErrorSemantic).WithDiagramType(DiagramArchitecture)
 			}
 			m.edges = append(m.edges, archEdge{
-				id: fmt.Sprintf("L-%s-%s-%d", fromID, toID, len(m.edges)),
+				id:   fmt.Sprintf("L-%s-%s-%d", fromID, toID, len(m.edges)),
 				from: fromID, to: toID, fromSide: fromSide, toSide: toSide,
 				arrowStart: arrowStart, arrowEnd: arrowEnd, fromGroupEdge: fg, toGroupEdge: tg,
 			})
@@ -186,7 +186,7 @@ func parseArchitectureModel(src string, ctx *ParseContext) (DiagramModel, *PeleE
 	}
 
 	if !started {
-		return nil, SyntaxError(DiagramArchitecture, src, 0, "Expected architecture header", false, ctx.Origin)
+		return nil, syntaxError(DiagramArchitecture, src, 0, "Expected architecture header", false, ctx.Origin)
 	}
 	return m, nil
 }
@@ -220,7 +220,7 @@ func archIconSVG(icon string, color string) string {
 	}
 }
 
-func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
+func drawArchitecture(m *archModel, ctx *renderContext) intRendered {
 	size := spOptFloat(ctx.Options.FontSize, 14.0)
 	pad := spOptFloat(ctx.Options.Padding, 24.0)
 
@@ -303,7 +303,7 @@ func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
 
 	stepX, stepY := 148.0, 128.0
 	nodeW, nodeH := 64.0, 52.0
-	titleLbl := TitleLabel(m.title, ctx.Measurer, size+2, TitleRoom(ctx.Options))
+	titleLbl := titleLabel(m.title, ctx.Measurer, size+2, titleRoom(ctx.Options))
 	topOff := pad + 28.0
 	if titleLbl.Height > 0 {
 		topOff += titleLbl.Height + 12.0
@@ -338,8 +338,8 @@ func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
 			continue
 		}
 		groupsOut.WriteString(fmt.Sprintf(`<g class="pele-cluster pele-arch-group" data-id="%s"><rect %s rx="8" fill="%s" fill-opacity="0.45" stroke="%s" stroke-dasharray="5 3"/><text x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text></g>`,
-			EscText(g.id), RectBox(gx0, gy0, gx1-gx0, gy1-gy0), surfaceAlt, border,
-			Num(gx0+10), Num(gy0+18), Num(size*0.9), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), EscText(g.label)))
+			escText(g.id), rectBox(gx0, gy0, gx1-gx0, gy1-gy0), surfaceAlt, border,
+			intNum(gx0+10), intNum(gy0+18), intNum(size*0.9), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), escText(g.label)))
 	}
 
 	portOf := func(id string, side byte) (float64, float64) {
@@ -363,10 +363,10 @@ func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
 	for _, e := range m.edges {
 		sx, sy := portOf(e.from, e.fromSide)
 		ex, ey := portOf(e.to, e.toSide)
-		d := fmt.Sprintf("M%s,%sL%s,%s", Num(sx), Num(sy), Num(ex), Num(ey))
+		d := fmt.Sprintf("M%s,%sL%s,%s", intNum(sx), intNum(sy), intNum(ex), intNum(ey))
 		if math.Abs(sx-ex) > 1 && math.Abs(sy-ey) > 1 {
 			mx := (sx + ex) / 2
-			d = fmt.Sprintf("M%s,%sL%s,%sL%s,%sL%s,%s", Num(sx), Num(sy), Num(mx), Num(sy), Num(mx), Num(ey), Num(ex), Num(ey))
+			d = fmt.Sprintf("M%s,%sL%s,%sL%s,%sL%s,%s", intNum(sx), intNum(sy), intNum(mx), intNum(sy), intNum(mx), intNum(ey), intNum(ex), intNum(ey))
 		}
 		dist := math.Hypot(ex-sx, ey-sy)
 		if dist < 1 {
@@ -375,37 +375,37 @@ func drawArchitecture(m *archModel, ctx *RenderContext) Rendered {
 		ux, uy := (ex-sx)/dist, (ey-sy)/dist
 		marks := ""
 		if e.arrowStart {
-			marks += Marker("arrow_point", sx, sy, -ux, -uy, lineCol, "none")
+			marks += marker("arrow_point", sx, sy, -ux, -uy, lineCol, "none")
 		}
 		if e.arrowEnd {
-			marks += Marker("arrow_point", ex, ey, ux, uy, lineCol, "none")
+			marks += marker("arrow_point", ex, ey, ux, uy, lineCol, "none")
 		}
 		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-arch-edge" data-id="%s"><path d="%s" fill="none" stroke="%s" stroke-width="1.4"/>%s</g>`,
-			EscText(e.id), d, lineCol, marks))
+			escText(e.id), d, lineCol, marks))
 	}
 
 	for _, n := range leafNodes {
 		cx, cy := centerOf(n.id)
 		if n.kind == "junction" {
 			nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-arch-junction" data-id="%s" %s><circle r="5" fill="%s"/></g>`,
-				EscText(n.id), TranslateAttr(cx, cy), border))
+				escText(n.id), translateAttr(cx, cy), border))
 			continue
 		}
 		body := fmt.Sprintf(`<rect %s rx="8" fill="%s" stroke="%s" stroke-width="1.4"/>%s<text class="pele-label" x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text>`,
-			RectBox(-nodeW/2, -nodeH/2, nodeW, nodeH), surface, border,
+			rectBox(-nodeW/2, -nodeH/2, nodeW, nodeH), surface, border,
 			archIconSVG(n.icon, accent),
-			Num(nodeH/2+16), Num(size), ctx.Theme.Fg(), EscText(n.label))
+			intNum(nodeH/2+16), intNum(size), ctx.Theme.Fg(), escText(n.label))
 		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-arch-service" data-id="%s" %s>%s</g>`,
-			EscText(n.id), TranslateAttr(cx, cy), body))
+			escText(n.id), translateAttr(cx, cy), body))
 	}
 
 	var content strings.Builder
 	if titleLbl.Height > 0 {
-		content.WriteString(TitleSVG(&titleLbl, totalW/2, pad+titleLbl.Height/2, ctx.Theme, ctx.Icons))
+		content.WriteString(titleSVG(&titleLbl, totalW/2, pad+titleLbl.Height/2, ctx.Theme, ctx.Icons))
 	}
-	PushGroup(&content, "pele-clusters", groupsOut.String())
-	PushGroup(&content, "pele-edges", edgesOut.String())
-	PushGroup(&content, "pele-nodes", nodesOut.String())
+	pushGroup(&content, "pele-clusters", groupsOut.String())
+	pushGroup(&content, "pele-edges", edgesOut.String())
+	pushGroup(&content, "pele-nodes", nodesOut.String())
 
-	return ctx.Finish("architecture", totalW, totalH, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
+	return ctx.Finish("architecture", totalW, totalH, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
 }

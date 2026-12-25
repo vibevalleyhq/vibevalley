@@ -40,7 +40,7 @@ func formulaValFromCell(cell *protocol.BaseCellValue) formulaVal {
 	case protocol.BaseCellValueTagBool:
 		return formulaVal{kind: formulaValBool, boolV: cell.Bool}
 	case protocol.BaseCellValueTagNumber, protocol.BaseCellValueTagProgress:
-		n, _ := CellAsNumber(*cell)
+		n, _ := cellAsNumber(*cell)
 		return formulaVal{kind: formulaValNumber, number: n}
 	case protocol.BaseCellValueTagStrings:
 		return formulaVal{kind: formulaValList, list: append([]string(nil), cell.Strings...)}
@@ -716,7 +716,7 @@ func evaluateRowFormulasCompiled(compiled *compiledSheetFormulas, lookup *column
 
 // EvaluateRowFormulas evaluates all BaseColumnKindFormula columns in columns against row
 // without panicking, populating computed cells on a cloned BaseRow.
-func EvaluateRowFormulas(columns []protocol.BaseColumn, row protocol.BaseRow) protocol.BaseRow {
+func evaluateRowFormulasImpl(columns []protocol.BaseColumn, row protocol.BaseRow) protocol.BaseRow {
 	lookup := newColumnLookup(columns)
 	compiled := compileSheetFormulas(columns)
 	return evaluateRowFormulasCompiled(&compiled, &lookup, row)
@@ -724,7 +724,7 @@ func EvaluateRowFormulas(columns []protocol.BaseColumn, row protocol.BaseRow) pr
 
 // EvaluateFormula evaluates a single deterministic Base formula expression against columns and row.
 // Returns a clean fallback string BaseCellValue (text) on syntax or runtime errors.
-func EvaluateFormula(formula string, columns []protocol.BaseColumn, row *protocol.BaseRow) protocol.BaseCellValue {
+func evaluateFormula(formula string, columns []protocol.BaseColumn, row *protocol.BaseRow) protocol.BaseCellValue {
 	trimmed := strings.TrimSpace(formula)
 	if trimmed == "" {
 		return TextCell("")

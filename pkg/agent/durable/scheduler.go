@@ -402,38 +402,11 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 			}
 			switch t.Status {
 			case TaskRunning, TaskCompleting:
-				if !t.IsModelTask {
-					t.RestartCount++
-					if t.RestartCount >= t.RestartLimit {
-						if _, err := tx.UpdateTask(t); err != nil {
-							return err
-						}
-						order, err := abortTree(tx, t.ID, "restart_limit")
-						if err != nil {
-							return err
-						}
-						aborts = append(aborts, order...)
-						alertPayload, err := json.Marshal(restartLimitAlert{
-							Kind:           "restart_limit",
-							TaskID:         t.ID,
-							ConversationID: t.ConversationID,
-							Title:          "Task restart limit tripped",
-							Message:        fmt.Sprintf("task %s crashed %d times without advancing checkpoint", t.ID, t.RestartCount),
-							CreatedAtMS:    tx.NowMS,
-						})
-						if err != nil {
-							return WrapError(ErrJSON, "marshal restart_limit alert", err)
-						}
-						if _, err := tx.Alert(t.ConversationID, alertPayload); err != nil {
-							return err
-						}
-						continue
-					}
-				}
-				t.Status = TaskPending
-				if _, err := tx.UpdateTask(t); err != nil {
+				order, err := recoverRunningTask(tx, item.ID)
+				if err != nil {
 					return err
 				}
+				aborts = append(aborts, order...)
 			case TaskSleeping:
 				if _, err := wakeSleep(tx, &t); err != nil {
 					return err
@@ -455,6 +428,43 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	s.rtMu.Unlock()
 	s.Wake()
 	return nil
+}
+
+func recoverRunningTask(tx *Tx, id string) ([]string, error) {
+	t, err := tx.Task(id)
+	if err != nil {
+		return nil, err
+	}
+	if !t.IsModelTask {
+		t.RestartCount++
+		if t.RestartCount >= t.RestartLimit {
+			if _, err := tx.UpdateTask(t); err != nil {
+				return nil, err
+			}
+			order, err := abortTree(tx, t.ID, "restart_limit")
+			if err != nil {
+				return nil, err
+			}
+			alertPayload, err := json.Marshal(restartLimitAlert{
+				Kind:           "restart_limit",
+				TaskID:         t.ID,
+				ConversationID: t.ConversationID,
+				Title:          "Task restart limit tripped",
+				Message:        fmt.Sprintf("task %s crashed %d times without advancing checkpoint", t.ID, t.RestartCount),
+				CreatedAtMS:    tx.NowMS,
+			})
+			if err != nil {
+				return nil, WrapError(ErrJSON, "marshal restart_limit alert", err)
+			}
+			if _, err := tx.Alert(t.ConversationID, alertPayload); err != nil {
+				return nil, err
+			}
+			return order, nil
+		}
+	}
+	t.Status = TaskPending
+	_, err = tx.UpdateTask(t)
+	return nil, err
 }
 
 type restartLimitAlert struct {

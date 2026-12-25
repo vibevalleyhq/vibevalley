@@ -11,16 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/nativeabi"
 )
 
-// ProcessMemorySnapshot reports live OS resident memory and physical footprint
-// matching macOS Activity Monitor / apps/mac/src/platform/memory_ffi.rs.
-type ProcessMemorySnapshot struct {
-	RSSBytes               uint64 `json:"rssBytes"`
-	PhysFootprintBytes     uint64 `json:"physFootprintBytes"`
-	PeakPhysFootprintBytes uint64 `json:"peakPhysFootprintBytes"`
-	GoHeapAllocBytes       uint64 `json:"goHeapAllocBytes"`
-	GoSysBytes             uint64 `json:"goSysBytes"`
-}
-
 const rusageInfoV4Flavor = 4
 
 // rusageInfoV4 mirrors macOS `<sys/resource.h>` `struct rusage_info_v4` (296 bytes, 8-byte aligned).
@@ -83,7 +73,7 @@ func initProcRusage() {
 // CurrentProcessMemory samples live macOS kernel `proc_pid_rusage(RUSAGE_INFO_V4)`
 // (ri_resident_size, ri_phys_footprint, ri_lifetime_max_phys_footprint) via purego
 // (zero CGO) alongside Go runtime.MemStats.
-func CurrentProcessMemory() ProcessMemorySnapshot {
+func currentProcessMemory() ProcessMemorySnapshot {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	snap := ProcessMemorySnapshot{

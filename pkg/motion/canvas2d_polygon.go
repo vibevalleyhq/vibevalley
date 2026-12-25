@@ -50,7 +50,7 @@ var polygonShader = sync.OnceValues(func() (*shader.Shader, error) {
 	return shader.Compile(polygonSource)
 })
 
-func paintConvexPolygon(p *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) bool {
+func paintConvexPolygon(p *ui.Painter, cmd *drawCmd, scale float32, alpha float64) bool {
 	if cmd.Paint.Kind != "color" || cmd.Shadow != nil {
 		return false
 	}
@@ -85,7 +85,7 @@ func paintConvexPolygon(p *ui.Painter, cmd *DrawCmd, scale float32, alpha float6
 
 // Sample a single retained layer in the same pass as its mask. Grouping
 // multiple children here would change the opacity where their edges overlap.
-func (p *Project) paintPolygonLayer(g *ui.Painter, path string, cmd *DrawCmd, scale float32, alpha float64, curM ui.Matrix) bool {
+func (p *Project) paintPolygonLayer(g *ui.Painter, path string, cmd *drawCmd, scale float32, alpha float64, curM ui.Matrix) bool {
 	if cmd.Op != "cachedLayer" || cmd.Blur > 0 || isSpecialBlend(cmd.Blend) {
 		return false
 	}
@@ -213,7 +213,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 
 var outlinedShader = sync.OnceValues(func() (*shader.Shader, error) { return shader.Compile(outlinedSource) })
 
-func paintOutlinedPolygon(g *ui.Painter, cmds []DrawCmd, scale float32, alpha, fillAlpha float64) int {
+func paintOutlinedPolygon(g *ui.Painter, cmds []drawCmd, scale float32, alpha, fillAlpha float64) int {
 	first := &cmds[0]
 	pt := first.Paint
 	if first.Blur != 0 || first.Blend != "" || pt == nil || pt.Kind != "linear" || len(pt.Stops) != 2 || pt.Stops[0].Offset != 0 || pt.Stops[1].Offset != 1 || first.Shadow != nil {

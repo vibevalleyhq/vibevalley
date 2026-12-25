@@ -1,13 +1,13 @@
 package agent
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 )
@@ -17,45 +17,45 @@ var stopwordsJSON []byte
 
 const (
 	dayMs             = 86_400_000.0
-	MemoryKeep        = 100
-	RecallCount       = 8
+	memoryKeep        = 100
+	recallCount       = 8
 	recallIssues      = 3
-	RecallChars       = 1600
+	recallChars       = 1600
 	recallElsewhere   = 3
 	recallMatchMost   = 5.0
 	recallMatchWeight = 0.3
 	recallSharedWt    = 0.5
-	SearchLimit       = 10
-	FromUser          = "用户交代："
-	LocalSource       = "local"
+	searchLimit       = 10
+	fromUser          = "用户交代："
+	localSource       = "local"
 	redactedToken     = "[redacted]"
 )
 
 // MemoryKind classifies an agent memory row.
-type MemoryKind string
+type memoryKind string
 
 const (
-	MemoryKindNote    MemoryKind = "note"
-	MemoryKindIssue   MemoryKind = "issue"
-	MemoryKindProfile MemoryKind = "profile"
-	MemoryKindEpisode MemoryKind = "episode"
+	memoryKindNote    memoryKind = "note"
+	memoryKindIssue   memoryKind = "issue"
+	memoryKindProfile memoryKind = "profile"
+	memoryKindEpisode memoryKind = "episode"
 )
 
 // ActorKind identifies who authored a memory row.
-type ActorKind string
+type actorKind string
 
 const (
-	ActorKindUser  ActorKind = "user"
-	ActorKindAgent ActorKind = "agent"
+	actorKindUser  actorKind = "user"
+	actorKindAgent actorKind = "agent"
 )
 
 // MemoryRow matches VibeValley's wire Memory shape.
-type MemoryRow struct {
+type memoryRow struct {
 	ID         string     `json:"id"`
 	Agent      string     `json:"agent"`
-	Kind       MemoryKind `json:"kind"`
+	Kind       memoryKind `json:"kind"`
 	Text       string     `json:"text"`
-	Author     ActorKind  `json:"author"`
+	Author     actorKind  `json:"author"`
 	Repo       *string    `json:"repo,omitempty"`
 	Session    *string    `json:"session,omitempty"`
 	At         int64      `json:"at"`
@@ -95,7 +95,7 @@ var (
 
 // TermsList extracts lower-cased deduplicated terms in order of appearance:
 // Chinese multi-char words (CutSearch + CutAll) followed by Latin/code tokens.
-func TermsList(text string) []string {
+func termsList(text string) []string {
 	seen := make(map[string]struct{})
 	out := make([]string, 0, 16)
 	stop := stopwords()
@@ -109,7 +109,7 @@ func TermsList(text string) []string {
 		seen[w] = struct{}{}
 		out = append(out, w)
 	}
-	for _, cut := range [2][]string{CutSearch(text), CutAll(text)} {
+	for _, cut := range [2][]string{cutSearch(text), cutAll(text)} {
 		for _, raw := range cut {
 			w := strings.TrimSpace(raw)
 			if hasHanRe.MatchString(w) && len([]rune(w)) > 1 {
@@ -117,7 +117,7 @@ func TermsList(text string) []string {
 			}
 		}
 	}
-	lower := GoLower(text)
+	lower := goLower(text)
 	for _, tok := range codeWordsRe.FindAllString(lower, -1) {
 		add(tok)
 	}
@@ -125,8 +125,8 @@ func TermsList(text string) []string {
 }
 
 // TermsOf returns the set of extracted search/similarity terms for text.
-func TermsOf(text string) map[string]struct{} {
-	list := TermsList(text)
+func termsOf(text string) map[string]struct{} {
+	list := termsList(text)
 	set := make(map[string]struct{}, len(list))
 	for _, t := range list {
 		set[t] = struct{}{}
@@ -145,7 +145,7 @@ func inCommon(a, b map[string]struct{}) int {
 }
 
 // Likeness computes the Jaccard similarity between two term sets.
-func Likeness(a, b map[string]struct{}) float64 {
+func likeness(a, b map[string]struct{}) float64 {
 	shared := inCommon(a, b)
 	all := len(a) + len(b) - shared
 	if all == 0 {
@@ -155,14 +155,14 @@ func Likeness(a, b map[string]struct{}) float64 {
 }
 
 // IsSimilar reports whether a and b are identical (trimmed) or have >= 0.8 term Jaccard likeness.
-func IsSimilar(a, b string) bool {
-	return strings.TrimSpace(a) == strings.TrimSpace(b) || Likeness(TermsOf(a), TermsOf(b)) >= 0.8
+func isSimilar(a, b string) bool {
+	return strings.TrimSpace(a) == strings.TrimSpace(b) || likeness(termsOf(a), termsOf(b)) >= 0.8
 }
 
 // IsNewNote reports whether no existing note in the same repo scope is similar to text.
-func IsNewNote(memories []MemoryRow, text string, repo *string) bool {
+func isNewNote(memories []memoryRow, text string, repo *string) bool {
 	for _, m := range memories {
-		if m.Kind == MemoryKindNote && optStrEq(m.Repo, repo) && IsSimilar(m.Text, text) {
+		if m.Kind == memoryKindNote && optStrEq(m.Repo, repo) && isSimilar(m.Text, text) {
 			return false
 		}
 	}
@@ -193,7 +193,7 @@ func utf16Len(s string) int {
 
 // Clip collapses whitespace onto one line and truncates to at most max UTF-16
 // code units with a trailing ellipsis.
-func Clip(s string, maxUnits int) string {
+func clip(s string, maxUnits int) string {
 	flat := strings.Join(strings.Fields(s), " ")
 	if utf16Len(flat) <= maxUnits {
 		return flat
@@ -215,7 +215,7 @@ func Clip(s string, maxUnits int) string {
 	return out.String()
 }
 
-func whereWords(m *MemoryRow, repo string) string {
+func whereWords(m *memoryRow, repo string) string {
 	if m.Repo == nil {
 		return "所有仓库"
 	}
@@ -226,10 +226,10 @@ func whereWords(m *MemoryRow, repo string) string {
 }
 
 // ProfilePromptLine formats a farm-wide profile memory line without a leading bullet.
-func ProfilePromptLine(m *MemoryRow) string {
+func profilePromptLine(m *memoryRow) string {
 	prefix := ""
-	if m.Author == ActorKindUser {
-		prefix = FromUser
+	if m.Author == actorKindUser {
+		prefix = fromUser
 	}
 	if m.Title != nil && strings.TrimSpace(*m.Title) != "" {
 		return fmt.Sprintf("[全局] %s%s：%s", prefix, strings.TrimSpace(*m.Title), m.Text)
@@ -238,16 +238,16 @@ func ProfilePromptLine(m *MemoryRow) string {
 }
 
 // LineOf formats a recalled memory row for prompt injection.
-func LineOf(m *MemoryRow, repo string) string {
+func lineOf(m *memoryRow, repo string) string {
 	w := whereWords(m, repo)
 	switch m.Kind {
-	case MemoryKindIssue:
+	case memoryKindIssue:
 		return fmt.Sprintf("- 做过（%s）：%s", w, m.Text)
-	case MemoryKindNote:
+	case memoryKindNote:
 		return fmt.Sprintf("- （%s）%s", w, m.Text)
-	case MemoryKindProfile:
-		return "- " + ProfilePromptLine(m)
-	case MemoryKindEpisode:
+	case memoryKindProfile:
+		return "- " + profilePromptLine(m)
+	case memoryKindEpisode:
 		if m.Title != nil && strings.TrimSpace(*m.Title) != "" {
 			return fmt.Sprintf("- 经历（%s）%s：%s", w, strings.TrimSpace(*m.Title), m.Text)
 		}
@@ -258,16 +258,16 @@ func LineOf(m *MemoryRow, repo string) string {
 }
 
 // IssueMemoryText formats a finished issue round's summary memory.
-func IssueMemoryText(brief, summary string, failed bool) string {
+func issueMemoryText(brief, summary string, failed bool) string {
 	prefix := ""
 	if failed {
 		prefix = "没做成："
 	}
-	return fmt.Sprintf("%s → %s%s", Clip(brief, 100), prefix, Clip(summary, 200))
+	return fmt.Sprintf("%s → %s%s", clip(brief, 100), prefix, clip(summary, 200))
 }
 
 // Cue describes the context used to score and recall memories for a turn.
-type Cue struct {
+type intCue struct {
 	Session *string
 	Repo    string
 	Text    string
@@ -276,7 +276,7 @@ type Cue struct {
 	Matches map[string]float64
 }
 
-func relevance(m *MemoryRow, cue *Cue, terms map[string]struct{}) (float64, bool) {
+func relevance(m *memoryRow, cue *intCue, terms map[string]struct{}) (float64, bool) {
 	if m.ReplacedBy != nil {
 		return 0, false
 	}
@@ -286,19 +286,19 @@ func relevance(m *MemoryRow, cue *Cue, terms map[string]struct{}) (float64, bool
 	if m.Session != nil && cue.Session != nil && *m.Session == *cue.Session {
 		return 0, false
 	}
-	shared := inCommon(TermsOf(m.Text), terms)
+	shared := inCommon(termsOf(m.Text), terms)
 	here := m.Repo != nil && *m.Repo == cue.Repo
 	everywhere := m.Repo == nil
 	switch m.Kind {
-	case MemoryKindIssue:
+	case memoryKindIssue:
 		if !here {
 			return 0, false
 		}
-	case MemoryKindNote:
+	case memoryKindNote:
 		if !here && !everywhere && shared < recallElsewhere {
 			return 0, false
 		}
-	case MemoryKindProfile, MemoryKindEpisode:
+	case memoryKindProfile, memoryKindEpisode:
 		return 0, false
 	}
 	used := m.At
@@ -308,7 +308,7 @@ func relevance(m *MemoryRow, cue *Cue, terms map[string]struct{}) (float64, bool
 	diff := max(cue.Now-used, 0)
 	age := float64(diff) / dayMs
 	kindScore := 0.5
-	if m.Kind == MemoryKindNote {
+	if m.Kind == memoryKindNote {
 		kindScore = 2.0
 	}
 	place := 0.0
@@ -332,10 +332,10 @@ func relevance(m *MemoryRow, cue *Cue, terms map[string]struct{}) (float64, bool
 
 // Pick selects the most relevant memories for a turn within RecallCount,
 // recallIssues, and RecallChars budgets.
-func Pick(memories []MemoryRow, cue *Cue) []MemoryRow {
-	terms := TermsOf(cue.Text)
+func pick(memories []memoryRow, cue *intCue) []memoryRow {
+	terms := termsOf(cue.Text)
 	type scored struct {
-		row   MemoryRow
+		row   memoryRow
 		score float64
 	}
 	ranked := make([]scored, 0, len(memories))
@@ -344,25 +344,22 @@ func Pick(memories []MemoryRow, cue *Cue) []MemoryRow {
 			ranked = append(ranked, scored{row: memories[i], score: s})
 		}
 	}
-	sort.SliceStable(ranked, func(i, j int) bool {
-		if ranked[i].score != ranked[j].score {
-			return ranked[i].score > ranked[j].score
-		}
-		return ranked[i].row.At > ranked[j].row.At
+	slices.SortStableFunc(ranked, func(a, b scored) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(b.row.At, a.row.At))
 	})
 
-	picked := make([]MemoryRow, 0, RecallCount)
+	picked := make([]memoryRow, 0, recallCount)
 	chars, issues := 0, 0
 	for _, item := range ranked {
-		if len(picked) == RecallCount {
+		if len(picked) == recallCount {
 			break
 		}
-		length := utf16Len(LineOf(&item.row, cue.Repo)) + 1
-		if (item.row.Kind == MemoryKindIssue && issues == recallIssues) || chars+length > RecallChars {
+		length := utf16Len(lineOf(&item.row, cue.Repo)) + 1
+		if (item.row.Kind == memoryKindIssue && issues == recallIssues) || chars+length > recallChars {
 			continue
 		}
 		chars += length
-		if item.row.Kind == MemoryKindIssue {
+		if item.row.Kind == memoryKindIssue {
 			issues++
 		}
 		picked = append(picked, item.row)
@@ -372,27 +369,27 @@ func Pick(memories []MemoryRow, cue *Cue) []MemoryRow {
 
 // NextForgotten returns IDs to evict before adding `coming` new memories
 // (longest unused first, never evicting Profile or superseded rows).
-func NextForgotten(memories []MemoryRow, coming int) []string {
-	eligible := make([]MemoryRow, 0, len(memories))
+func nextForgotten(memories []memoryRow, coming int) []string {
+	eligible := make([]memoryRow, 0, len(memories))
 	for _, m := range memories {
-		if m.ReplacedBy == nil && m.Kind != MemoryKindProfile {
+		if m.ReplacedBy == nil && m.Kind != memoryKindProfile {
 			eligible = append(eligible, m)
 		}
 	}
-	over := len(eligible) + coming - MemoryKeep
+	over := len(eligible) + coming - memoryKeep
 	if over <= 0 {
 		return nil
 	}
-	sort.SliceStable(eligible, func(i, j int) bool {
-		ui := eligible[i].At
-		if eligible[i].RecalledAt != nil {
-			ui = *eligible[i].RecalledAt
+	slices.SortStableFunc(eligible, func(a, b memoryRow) int {
+		ua := a.At
+		if a.RecalledAt != nil {
+			ua = *a.RecalledAt
 		}
-		uj := eligible[j].At
-		if eligible[j].RecalledAt != nil {
-			uj = *eligible[j].RecalledAt
+		ub := b.At
+		if b.RecalledAt != nil {
+			ub = *b.RecalledAt
 		}
-		return ui < uj
+		return cmp.Compare(ua, ub)
 	})
 	if over > len(eligible) {
 		over = len(eligible)
@@ -405,19 +402,19 @@ func NextForgotten(memories []MemoryRow, coming int) []string {
 }
 
 // ScoredMemory pairs a MemoryRow with its search relevance score.
-type ScoredMemory struct {
-	Memory MemoryRow
+type scoredMemory struct {
+	Memory memoryRow
 	Score  float64
 }
 
 // Search scores and filters memories for memory_search.
-func Search(memories []MemoryRow, repo, text string, kind *MemoryKind, limit int, matches map[string]float64) []ScoredMemory {
+func search(memories []memoryRow, repo, text string, kind *memoryKind, limit int, matches map[string]float64) []scoredMemory {
 	if limit <= 0 {
-		limit = SearchLimit
+		limit = searchLimit
 	}
-	terms := TermsOf(text)
+	terms := termsOf(text)
 	whole := strings.TrimSpace(strings.ToLower(text))
-	out := make([]ScoredMemory, 0, len(memories))
+	out := make([]scoredMemory, 0, len(memories))
 	for _, m := range memories {
 		if m.ReplacedBy != nil {
 			continue
@@ -427,9 +424,9 @@ func Search(memories []MemoryRow, repo, text string, kind *MemoryKind, limit int
 		if (kind != nil && *kind != m.Kind) || !inRepo {
 			continue
 		}
-		docTerms := TermsOf(m.Text)
+		docTerms := termsOf(m.Text)
 		if m.Title != nil {
-			for k := range TermsOf(*m.Title) {
+			for k := range termsOf(*m.Title) {
 				docTerms[k] = struct{}{}
 			}
 		}
@@ -449,13 +446,10 @@ func Search(memories []MemoryRow, repo, text string, kind *MemoryKind, limit int
 		if repo != "" && m.Repo != nil {
 			score += 0.5
 		}
-		out = append(out, ScoredMemory{Memory: m, Score: score})
+		out = append(out, scoredMemory{Memory: m, Score: score})
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Score != out[j].Score {
-			return out[i].Score > out[j].Score
-		}
-		return out[i].Memory.At > out[j].Memory.At
+	slices.SortStableFunc(out, func(a, b scoredMemory) int {
+		return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(b.Memory.At, a.Memory.At))
 	})
 	if len(out) > limit {
 		out = out[:limit]
@@ -479,7 +473,7 @@ var (
 )
 
 // Redact masks secrets before text is persisted into memory or leaves the machine.
-func Redact(text string) string {
+func redact(text string) string {
 	out := text
 	for _, re := range secretShapeRes {
 		out = re.ReplaceAllString(out, redactedToken)
@@ -499,22 +493,22 @@ func Redact(text string) string {
 }
 
 // RecalledLine represents a single recalled line from one memory source.
-type RecalledLine struct {
+type recalledLine struct {
 	ID    string
 	Line  string
 	Score float64
 }
 
 // SourceID formats a user-facing memory id for source.
-func SourceID(source, id string) string {
-	if source == LocalSource || id == "" {
+func sourceID(source, id string) string {
+	if source == localSource || id == "" {
 		return id
 	}
 	return source + ":" + id
 }
 
 // SplitSourceID splits a prefixed memory id into (source, rawID).
-func SplitSourceID(sources []string, id string) (string, string) {
+func splitSourceID(sources []string, id string) (string, string) {
 	if name, rest, ok := strings.Cut(id, ":"); ok {
 		for _, s := range sources {
 			if s == name {
@@ -525,11 +519,11 @@ func SplitSourceID(sources []string, id string) (string, string) {
 	if len(sources) > 0 {
 		return sources[0], id
 	}
-	return LocalSource, id
+	return localSource, id
 }
 
 // Interleave merges ranked groups round-robin, dropping exact/near-duplicates (>= 0.8 likeness).
-func Interleave[T any](groups [][]T, text func(T) string, keep func(T) bool) []T {
+func interleave[T any](groups [][]T, text func(T) string, keep func(T) bool) []T {
 	var out []T
 	var seen []map[string]struct{}
 	var texts []string
@@ -542,11 +536,11 @@ func Interleave[T any](groups [][]T, text func(T) string, keep func(T) bool) []T
 			more = true
 			one := g[rank]
 			words := text(one)
-			terms := TermsOf(words)
+			terms := termsOf(words)
 			dup := slices.Contains(texts, words)
 			if !dup {
 				for _, s := range seen {
-					if Likeness(s, terms) >= 0.8 {
+					if likeness(s, terms) >= 0.8 {
 						dup = true
 						break
 					}
@@ -567,8 +561,8 @@ func Interleave[T any](groups [][]T, text func(T) string, keep func(T) bool) []T
 }
 
 // MergeRecalled merges recalled lines from multiple sources within recall budgets.
-func MergeRecalled(groups [][]RecalledLine) []RecalledLine {
-	nonEmpty := make([][]RecalledLine, 0, len(groups))
+func mergeRecalled(groups [][]recalledLine) []recalledLine {
+	nonEmpty := make([][]recalledLine, 0, len(groups))
 	for _, g := range groups {
 		if len(g) > 0 {
 			nonEmpty = append(nonEmpty, g)
@@ -578,17 +572,17 @@ func MergeRecalled(groups [][]RecalledLine) []RecalledLine {
 		return nil
 	}
 	if len(nonEmpty) == 1 {
-		out := make([]RecalledLine, len(nonEmpty[0]))
+		out := make([]recalledLine, len(nonEmpty[0]))
 		copy(out, nonEmpty[0])
 		return out
 	}
 	count, chars := 0, 0
-	return Interleave(
+	return interleave(
 		nonEmpty,
-		func(l RecalledLine) string { return l.Line },
-		func(l RecalledLine) bool {
+		func(l recalledLine) string { return l.Line },
+		func(l recalledLine) bool {
 			length := utf16Len(l.Line) + 1
-			if count == RecallCount || chars+length > RecallChars {
+			if count == recallCount || chars+length > recallChars {
 				return false
 			}
 			count++

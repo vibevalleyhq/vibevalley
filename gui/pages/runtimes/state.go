@@ -1,6 +1,3 @@
-// Package runtimes implements the desktop AI Runtimes management page
-// (discovery, default models, masked env vars with undo, and host MCP servers).
-// All UI state lives on the MyGo main thread with zero mutexes.
 package runtimes
 
 import (
@@ -38,39 +35,7 @@ func runtimeEditorDraftFrom(rt protocol.RuntimeInfo) runtimeEditorDraft {
 	}
 }
 
-// Page owns UI state and env/MCP editors for the `/runtimes` route on the main UI thread.
-type Page struct {
-	rev                *myui.Signal[uint64]
-	pendingSettings       map[string]bool
-	failedSettings        map[string]protocol.RuntimeSettings
-	refreshingRuntimes    map[string]bool
-	loadStatus            state.AsyncStatus
-	hasProbedModels       bool
-	lastSessionsSeq       int64
-	runtimes              []protocol.RuntimeInfo
-	selectedID            string
-	sidebarOpen           bool
-	inspectorOpen         bool
-	modelPickerSig        *myui.Signal[bool]
-	editorDraft           *state.Draft[runtimeEditorDraft]
-	binPathInput          *myui.Signal[string]
-	maxWorkingInput       *myui.Signal[string]
-	EnvKeyInput           *myui.Signal[string]
-	EnvValInput           *myui.Signal[string]
-	MCPNameInput          *myui.Signal[string]
-	MCPCmdInput           *myui.Signal[string]
-	refreshCount          int
-	envExpanded           map[string]bool
-	envReveal             map[string]bool
-	oarInventory          map[string]runtimeOarInventory
-	oarTabSigs            map[string]*myui.Signal[string]
-	oarLifecycle          map[string]runtimeOarLifecycle
-	oarAuthCodeSigs       map[string]*myui.Signal[string]
-	oarLoginCancels       map[string]context.CancelFunc
-}
-
-// New constructs a Runtimes page with initialized editor signals.
-func New() *Page {
+func newPage() *Page {
 	editorDraft := state.NewDraft[runtimeEditorDraft](nil)
 	return &Page{
 		rev:                myui.NewSignal(uint64(0)),
@@ -480,7 +445,7 @@ func runtimeHeroBadge(s *state.App, rt protocol.RuntimeInfo, p design.Palette) (
 	}
 }
 
-func MaskEnvValue(val string) string {
+func maskEnvValue(val string) string {
 	if val == "" {
 		return "(empty)"
 	}

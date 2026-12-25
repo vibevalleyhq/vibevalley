@@ -154,31 +154,31 @@ func TestOverlayAndDragFSMAndLaneWidth(t *testing.T) {
 		t.Fatalf("expected dismiss to restore peek i1, got %+v", st)
 	}
 
-	targets := BoardDragTargets{
-		LaneRects: []BoardLaneRect{
-			{Lane: protocol.IssueStatusBacklog, Rect: BoardRect{X: 0, Y: 0, W: 220, H: 320}},
-			{Lane: protocol.IssueStatusTodo, Rect: BoardRect{X: 230, Y: 0, W: 220, H: 600}},
+	targets := DragTargets{
+		LaneRects: []LaneRect{
+			{Lane: protocol.IssueStatusBacklog, Rect: Rect{X: 0, Y: 0, W: 220, H: 320}},
+			{Lane: protocol.IssueStatusTodo, Rect: Rect{X: 230, Y: 0, W: 220, H: 600}},
 		},
-		CardRects: []BoardCardRect{
-			{ID: "c-1", Lane: protocol.IssueStatusTodo, Rect: BoardRect{X: 240, Y: 40, W: 200, H: 80}},
-			{ID: "c-2", Lane: protocol.IssueStatusTodo, Rect: BoardRect{X: 240, Y: 130, W: 200, H: 80}},
+		CardRects: []CardRect{
+			{ID: "c-1", Lane: protocol.IssueStatusTodo, Rect: Rect{X: 240, Y: 40, W: 200, H: 80}},
+			{ID: "c-2", Lane: protocol.IssueStatusTodo, Rect: Rect{X: 240, Y: 130, W: 200, H: 80}},
 		},
 	}
 	drag := InitialBoardDragFSM()
-	drag = BoardDragFSMTransition(drag, BoardDragFSMEvent{Kind: "start", CardID: "c-1", FromLane: protocol.IssueStatusTodo, At: BoardPoint{X: 260, Y: 60}})
+	drag = DragFSMTransition(drag, DragFSMEvent{Kind: "start", CardID: "c-1", FromLane: protocol.IssueStatusTodo, At: Point{X: 260, Y: 60}})
 	staleEpoch := drag.Epoch
-	drag = BoardDragFSMTransition(drag, BoardDragFSMEvent{Kind: "end"})
-	drag = BoardDragFSMTransition(drag, BoardDragFSMEvent{Kind: "start", CardID: "c-1", FromLane: protocol.IssueStatusTodo, At: BoardPoint{X: 260, Y: 60}})
-	if ignored := BoardDragFSMTransition(drag, BoardDragFSMEvent{Kind: "measured", Epoch: staleEpoch, Targets: targets}); ignored.Phase != BoardDragPhaseMeasuring {
+	drag = DragFSMTransition(drag, DragFSMEvent{Kind: "end"})
+	drag = DragFSMTransition(drag, DragFSMEvent{Kind: "start", CardID: "c-1", FromLane: protocol.IssueStatusTodo, At: Point{X: 260, Y: 60}})
+	if ignored := DragFSMTransition(drag, DragFSMEvent{Kind: "measured", Epoch: staleEpoch, Targets: targets}); ignored.Phase != BoardDragPhaseMeasuring {
 		t.Fatalf("expected stale measured callback ignored, got %+v", ignored)
 	}
-	drag = BoardDragFSMTransition(drag, BoardDragFSMEvent{Kind: "measured", Epoch: drag.Epoch, Targets: targets})
-	if out := BoardDragDropOutcome(drag, true); out.Kind != "place" || out.Before != "c-2" {
+	drag = DragFSMTransition(drag, DragFSMEvent{Kind: "measured", Epoch: drag.Epoch, Targets: targets})
+	if out := DragDropOutcome(drag, true); out.Kind != "place" || out.Before != "c-2" {
 		t.Fatalf("expected place before c-2, got %+v", out)
 	}
 
 	avail1920 := float32(1920 - 76 - 2*int(BoardPadX))
-	if w1920 := BoardLaneWidth(avail1920, 6); w1920 < BoardLaneMinWidth {
+	if w1920 := LaneWidth(avail1920, 6); w1920 < BoardLaneMinWidth {
 		t.Fatalf("expected >= %v at 1920px, got %v", BoardLaneMinWidth, w1920)
 	}
 }
@@ -362,7 +362,7 @@ func TestConflictRollbackUndoAndStartInProjectsCallback(t *testing.T) {
 
 	// Start in Projects routes via URL query parameters (/projects?draft=...&repo=...)
 	iss := sh.Bridge.Board().Issues[0]
-	if !strings.Contains(BuildStartInProjectsPrompt(sh, iss), "#101") {
+	if !strings.Contains(buildStartInProjectsPrompt(sh, iss), "#101") {
 		t.Fatalf("expected BuildStartInProjectsPrompt to include issue number")
 	}
 	pg.StartIssueInProjects(sh, iss)

@@ -18,7 +18,7 @@ import (
 // MergeSessionToolResults merges separate persisted `tool/result` events back onto their matching
 // `tool/call` events (populating Ok and Output without mutating the caller's slice) while preserving
 // all events in order so duration, telemetry, and prompt helpers keep full fidelity.
-func MergeSessionToolResults(events []protocol.SessionEvent) []protocol.SessionEvent {
+func mergeSessionToolResultsImpl(events []protocol.SessionEvent) []protocol.SessionEvent {
 	if len(events) == 0 {
 		return events
 	}
@@ -117,7 +117,7 @@ func isRenderableChatFeedStep(ev protocol.SessionEvent) bool {
 //   - Nested child tool calls (`ev.Under != nil`) render inside their parent ToolCallRow tree.
 //   - Every top-level renderable step (user message, thinking, tool call, assistant message, notice)
 //     stays a stable 1-for-1 row without dynamic expand/merge grouping oscillation.
-func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
+func buildChatFeedEntriesImpl(events []protocol.SessionEvent) []ChatFeedEntry {
 	normalized := MergeSessionToolResults(events)
 	presentToolSeqs := make(map[int64]bool)
 	for _, ev := range normalized {
@@ -303,7 +303,7 @@ func (pg *Page) loadEarlierSessionEventsAsync(s *state.App, sessionID string) {
 }
 
 // FormatToolNaturalSummary formats a single-line verb (`读`/`写`/`改`/`删`) + target path/summary for collapsed tool rows.
-func FormatToolNaturalSummary(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) (string, string) {
+func formatToolNaturalSummaryImpl(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) (string, string) {
 	actText := ""
 	if ev.ActionText != nil {
 		actText = *ev.ActionText
@@ -312,7 +312,7 @@ func FormatToolNaturalSummary(ev protocol.SessionEvent, pv chat.ToolPreviewData,
 }
 
 // SuggestNextStepActions derives 1-2 contextual next-step pills from the trailing assistant turn.
-func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.SessionEvent, repo *RepoEntry, zh bool) []chat.NextStepSuggestion {
+func suggestNextStepActionsImpl(entries []ChatFeedEntry, lastAssistant protocol.SessionEvent, repo *RepoEntry, zh bool) []chat.NextStepSuggestion {
 	edited, failed, startIdx := false, false, 0
 	for i, e := range slices.Backward(entries) {
 		if e.Step != nil && e.Step.Type == protocol.SessionEventTypeUserMessage {
@@ -358,7 +358,7 @@ func hasNoRepository(repo *RepoEntry) bool {
 }
 
 // BuildContextStarterPrompts generates 3 workspace-aware starter intent cards.
-func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh bool) []chat.StarterCard {
+func buildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh bool) []chat.StarterCard {
 	if hasNoRepository(repo) {
 		return []chat.StarterCard{
 			{Icon: "issues", Title: locales.ProjectsOrganizeRequirements(), Prompt: locales.ProjectsOrganizeRequirementsPrompt()},

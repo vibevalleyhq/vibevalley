@@ -51,37 +51,37 @@ func FuzzCRDTTextAndDocOps(f *testing.F) {
 		_, _ = DocFromSnapshot(ops)
 		probe := NewDoc()
 		_ = probe.ImportBytes(ops)
-		_, _ = DecodeCursor(ops)
-		_, _ = DecodeCursorBase64(payloadA)
-		_, _ = DecodeFrontiers(ops)
+		_, _ = decodeCursor(ops)
+		_, _ = decodeCursorBase64(payloadA)
+		_, _ = decodeFrontiers(ops)
 		_, _ = DecodeFrontiersBase64(payloadA)
-		_, _ = DecodeVersionVector(ops)
+		_, _ = decodeVersionVector(ops)
 		_, _ = DecodeVersionVectorBase64(payloadA)
-		_, _ = DecodeJSON(ops)
-		_ = IsValidOrderKey(payloadA)
-		if IsValidOrderKey(payloadA) && IsValidOrderKey(payloadB) && payloadA < payloadB {
-			_, _ = OrderKeyBetween(payloadA, payloadB)
+		_, _ = decodeJSON(ops)
+		_ = isValidOrderKey(payloadA)
+		if isValidOrderKey(payloadA) && isValidOrderKey(payloadB) && payloadA < payloadB {
+			_, _ = orderKeyBetween(payloadA, payloadB)
 		}
 
 		// 2. Standalone TextCRDT insert/delete/cursor roundtrip.
-		txt := NewTextCRDT()
+		txt := newTextCRDT()
 		cleanA := sanitizeValidUTF8(payloadA)
 		cleanB := sanitizeValidUTF8(payloadB)
 		if op, ok := txt.PrepareInsert("body", OpID{Peer: 1, Counter: 1}, 0, cleanA); ok {
 			txt.ApplyInsert(op)
 		}
-		cur := txt.GetCursor("body", txt.LenUnicode()/2, SideLeft)
+		cur := txt.GetCursor("body", txt.LenUnicode()/2, sideLeft)
 		_, _ = txt.ResolveCursor(cur)
 		for _, del := range txt.PrepareDelete("body", 0, min(txt.LenUnicode(), 3)) {
 			txt.ApplyDelete(del)
 		}
 
 		// 3. Two-peer concurrent Doc operations, sync merge, and snapshot roundtrip.
-		docA, err := NewDocWithPeer(1)
+		docA, err := intNewDocWithPeer(1)
 		if err != nil {
 			t.Fatalf("NewDocWithPeer(1): %v", err)
 		}
-		docB, err := NewDocWithPeer(2)
+		docB, err := intNewDocWithPeer(2)
 		if err != nil {
 			t.Fatalf("NewDocWithPeer(2): %v", err)
 		}
@@ -128,13 +128,13 @@ func FuzzCRDTTextAndDocOps(f *testing.F) {
 			case 6:
 				_ = target.EntryPutText("notes/doc.md", "text/markdown", sub)
 			case 7:
-				_, _ = target.Commit(UserCommitMeta("fuzzer", nil, int64(1700000000+i)))
+				_, _ = target.Commit(userCommitMeta("fuzzer", nil, int64(1700000000+i)))
 			}
 		}
 
 		// Seal any pending operations on both peers before exporting delta updates.
-		_, _ = docA.Commit(UserCommitMeta("peer-a", nil, 1700001000))
-		_, _ = docB.Commit(UserCommitMeta("peer-b", nil, 1700001001))
+		_, _ = docA.Commit(userCommitMeta("peer-a", nil, 1700001000))
+		_, _ = docB.Commit(userCommitMeta("peer-b", nil, 1700001001))
 
 		vvEmpty := NewVersionVector()
 		upA, err := docA.ExportUpdatesSince(vvEmpty)

@@ -3,11 +3,13 @@ package chat
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // WelcomePromptsProps configures the empty conversation landing stage with readiness chips and starter cards.
@@ -134,7 +136,7 @@ type MessageBubbleProps struct {
 // attachment thumbnails, and zero-shift hover action chrome.
 func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 	parts := ExtractDraftParts(props.Text)
-	ts := FormatEventClock(props.TimeMs)
+	ts := date.FormatMessageClock(props.TimeMs, time.Now().UnixMilli(), date.Locale(props.Zh))
 	lines := strings.Split(props.Text, "\n")
 	isLong := len(lines) > 8 || len([]rune(props.Text)) > 560
 	shownText := props.Text
@@ -188,9 +190,6 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 				Label(fmt.Sprintf("chat-msg-actions-%d", props.Seq)).
 				Style(style.Height(22), style.Align(style.Center), style.Gap(4), style.PaddingX(4)).
 				Children(func() {
-					if ts != "" {
-						myui.Text(ts).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
-					}
 					myui.Row().BaseStyle(actionsStyle).Children(func() {
 						copyIcon, copyTone := "copy", design.CompactToneDefault
 						if props.Copied {
@@ -212,6 +211,9 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 								OnClick(props.OnEdit)
 						}
 					})
+					if ts != "" {
+						design.Text(ts, design.RoleCaption, p, style.FontFeatures("tnum"), style.SingleLine(true))
+					}
 				})
 		})
 }
@@ -227,6 +229,7 @@ type StreamingReplyProps struct {
 	TextFunc         func() string
 	StreamingFunc    func() bool
 	TurnDurationFunc func() int64
+	TimeFunc         func() int64
 	Copied           bool
 	HasWorkspace     bool
 	CanRetry         bool
@@ -246,7 +249,6 @@ type StreamingReplyProps struct {
 // and calm hover-revealed metadata/actions. When StreamingFunc is provided, RenderMarkdown stays
 // mounted across streaming updates and only the settled action footer toggles reactively.
 func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
-	ts := FormatEventClock(props.TimeMs)
 	actionsStyle := msgActionsChromeHidden
 	if props.Copied {
 		actionsStyle = msgActionsChromeVisible
@@ -254,45 +256,47 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 
 	renderFooter := func(cur StreamingReplyProps) {
 		renderCodeBlockActions(p, cur)
+		ts := date.FormatMessageClock(cur.TimeMs, time.Now().UnixMilli(), date.Locale(cur.Zh))
 		copyIcon, copyTone := "copy", design.CompactToneDefault
 		if cur.Copied {
 			copyIcon, copyTone = "check", design.CompactToneAccent
 		}
 		myui.Row().
 			Label(fmt.Sprintf("chat-msg-actions-%d", cur.Seq)).
-			BaseStyle(actionsStyle).
-			Style(style.Height(24), style.Padding(2, 0, 0, 0)).
+			Style(style.Height(24), style.Align(style.Center), style.Gap(4), style.Padding(2, 0, 0, 0)).
 			Children(func() {
-				if cur.OnCopy != nil {
-					design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
-						Label(fmt.Sprintf("chat-copy-%d", cur.Seq)).
-						OnClick(cur.OnCopy)
-				}
-				if cur.OnForward != nil {
-					design.CompactIconButton("forward", locales.ChatForwardToGeneral(), design.CompactToneDefault, p).
-						Label(fmt.Sprintf("chat-forward-%d", cur.Seq)).
-						OnClick(cur.OnForward)
-				}
-				if cur.OnShare != nil {
-					shareLbl := cur.ShareLabel
-					if shareLbl == "" {
-						shareLbl = design.PickLocale(cur.Zh, "分享卡片", "Share")
-					}
-					design.CompactIconButton("share", shareLbl, design.CompactToneDefault, p).
-						Label(fmt.Sprintf("chat-share-%d", cur.Seq)).
-						OnClick(cur.OnShare)
-				}
-				if cur.CanRetry && cur.OnRetry != nil {
-					design.CompactIconButton("retry", locales.ChatRetry(), design.CompactToneDefault, p).
-						Label(fmt.Sprintf("chat-retry-%d", cur.Seq)).
-						OnClick(cur.OnRetry)
-				}
 				if dur := FormatDuration(cur.TurnDurationMs); dur != "" {
-					design.Text(dur, design.RoleCaption, p)
+					design.Text(dur, design.RoleCaption, p, style.FontFeatures("tnum"), style.SingleLine(true))
 				}
 				if ts != "" {
-					myui.Text(ts).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
+					design.Text(ts, design.RoleCaption, p, style.FontFeatures("tnum"), style.SingleLine(true))
 				}
+				myui.Row().BaseStyle(actionsStyle).Children(func() {
+					if cur.OnCopy != nil {
+						design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
+							Label(fmt.Sprintf("chat-copy-%d", cur.Seq)).
+							OnClick(cur.OnCopy)
+					}
+					if cur.OnForward != nil {
+						design.CompactIconButton("forward", locales.ChatForwardToGeneral(), design.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-forward-%d", cur.Seq)).
+							OnClick(cur.OnForward)
+					}
+					if cur.OnShare != nil {
+						shareLbl := cur.ShareLabel
+						if shareLbl == "" {
+							shareLbl = design.PickLocale(cur.Zh, "分享卡片", "Share")
+						}
+						design.CompactIconButton("share", shareLbl, design.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-share-%d", cur.Seq)).
+							OnClick(cur.OnShare)
+					}
+					if cur.CanRetry && cur.OnRetry != nil {
+						design.CompactIconButton("retry", locales.ChatRetry(), design.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-retry-%d", cur.Seq)).
+							OnClick(cur.OnRetry)
+					}
+				})
 			})
 	}
 
@@ -318,6 +322,9 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 					}
 					if cur.TurnDurationFunc != nil {
 						cur.TurnDurationMs = cur.TurnDurationFunc()
+					}
+					if cur.TimeFunc != nil {
+						cur.TimeMs = cur.TimeFunc()
 					}
 					renderFooter(cur)
 				})

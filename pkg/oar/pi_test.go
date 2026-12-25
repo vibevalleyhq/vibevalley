@@ -120,7 +120,7 @@ func TestPiRuntimeEndToEndRPCAndExtensionUI(t *testing.T) {
 	core.SetBinary("pi", bin)
 	t.Cleanup(func() { core.SetBinary("pi", "") })
 
-	rt := NewPiRuntime()
+	rt := newPiRuntime()
 	if rt.ID() != "pi" || rt.DisplayName() != "Pi" {
 		t.Fatalf("unexpected runtime id/name: %q / %q", rt.ID(), rt.DisplayName())
 	}
@@ -274,7 +274,7 @@ func TestPiRuntimeRealCLIIntegration(t *testing.T) {
 		t.Skip("pi binary not installed on PATH")
 	}
 	core.SetBinary("pi", "")
-	rt := NewPiRuntime()
+	rt := newPiRuntime()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 

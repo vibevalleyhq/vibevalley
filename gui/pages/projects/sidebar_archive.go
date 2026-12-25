@@ -89,9 +89,9 @@ func readProjectsSidebarSessions(
 		title := "Antigravity"
 		if sw.Title != nil && *sw.Title != "" {
 			title = *sw.Title
-		} else if IsPiRuntime(rt) {
+		} else if isPiRuntime(rt) {
 			title = "Pi"
-		} else if IsDSHRuntime(rt) {
+		} else if isDSHRuntime(rt) {
 			title = "DeepSeek Harness"
 		} else if rt != "" && rt != "antigravity" && rt != "agy" {
 			title = rt

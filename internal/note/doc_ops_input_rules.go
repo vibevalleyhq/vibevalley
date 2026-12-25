@@ -11,7 +11,7 @@ import (
 // MatchMarkdownInputRule matches Notion-style Markdown prefix shortcuts in a prose block.
 // Returns (InputRuleResult, true) when matched. Either Block is set or SpecialDefaultType
 // ("svgArtifact", "motionScene", "embed") is set when the caller should construct a rich block.
-func MatchMarkdownInputRule(text, blockID string, onEnter bool) (InputRuleResult, bool) {
+func matchMarkdownInputRuleImpl(text, blockID string, onEnter bool) (InputRuleResult, bool) {
 	makeBlock := func(kind protocol.BlockKind) (InputRuleResult, bool) {
 		b := protocol.DocBlock{ID: blockID, Kind: kind}
 		return InputRuleResult{Block: &b}, true
@@ -212,7 +212,7 @@ func isFenceLang(s string) bool {
 }
 
 // DetectSlashTrigger detects an active `/query` slash trigger before UTF-16 caretOffset (or end of text when nil).
-func DetectSlashTrigger(text string, caretOffset *int) (SlashTrigger, bool) {
+func detectSlashTriggerImpl(text string, caretOffset *int) (SlashTrigger, bool) {
 	head := text
 	if caretOffset != nil {
 		head = text[:UTF16ToByte(text, *caretOffset)]
@@ -240,7 +240,7 @@ func DetectSlashTrigger(text string, caretOffset *int) (SlashTrigger, bool) {
 }
 
 // StripSlashTrigger removes the `/query` trigger spanning UTF-16 [triggerIndex, endIndex) from text.
-func StripSlashTrigger(text string, triggerIndex int, endIndex *int) string {
+func stripSlashTrigger(text string, triggerIndex int, endIndex *int) string {
 	startByte := UTF16ToByte(text, triggerIndex)
 	before := text[:startByte]
 	u16Len := utf16Len(text)

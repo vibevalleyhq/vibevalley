@@ -4,8 +4,8 @@
 
 ## 格式与静态检查
 
-- Go 格式交 `gofmt`（`make fmt`），静态检查交 `go vet ./...`、`mygo vet .`、`go run ./cmd/ward guard` 与 `go run ./cmd/ward modernize`（统一收口在 `make check` / `make lint`）。
-- Markdown 表格写 `|---|`，本地链接使用相对当前文件的有效相对路径，由 `go run ./cmd/ward docs` 校验。
+- Go 格式交 `gofmt`（`make fmt`），静态检查交 `go vet ./...`、`mygo vet .`、`go run ./cmd/cse guard` 与 `go run ./cmd/cse modernize`（统一收口在 `make check` / `make lint`）。
+- Markdown 表格写 `|---|`，本地链接使用相对当前文件的有效相对路径，由 `go run ./cmd/cse docs` 校验。
 - 坚守 `CGO_ENABLED=0`；系统底层桥接统一走 `purego`，不在生产包导入 `"testing"`。
 
 ## 叫法
@@ -30,7 +30,7 @@
 | 为什么 / 不显然的坑 | `// A worktree with changes stays where it is: removing it would lose them.` |
 | 顺序、锁与安全边界 | `// Release mu before git subprocess so UI reads never block on disk I/O.` |
 | 格式、单位、特殊值与跨处同步 | `// 0..1, 0.5 is noon.` / `// Must match ReleaseManifest in gui/host/updater/updater.go.` |
-| 门禁豁免与原因 | `//ward:allow <rule> -- <reason>` |
+| 门禁豁免与原因 | `//cse:allow <tag> <reason>` |
 
 ### 不宜写
 

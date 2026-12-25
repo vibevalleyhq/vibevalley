@@ -18,7 +18,7 @@ func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
 		rt, defModel = PickPreferredRuntime(pg.Runtimes, "", false)
 	} else {
 		for _, r := range pg.Runtimes {
-			if strings.EqualFold(r.Id, rt) || (IsAntigravityRuntime(r.Id) && IsAntigravityRuntime(rt)) {
+			if strings.EqualFold(r.Id, rt) || (isAntigravityRuntime(r.Id) && isAntigravityRuntime(rt)) {
 				defModel = defaultModelForRuntimeInfo(r)
 				break
 			}
@@ -114,7 +114,7 @@ func (pg *Page) activeUI() *SessionUIState {
 
 func (pg *Page) sessionUIOrActiveLocked(sessionID string) *SessionUIState {
 	if sessionID != "" {
-		key := SessionKey(sessionID)
+		key := intSessionKey(sessionID)
 		if key != pg.ActiveSessionUIKey && pg.SessionUI != nil {
 			if target := pg.SessionUI[key]; target != nil {
 				return pg.ensureSessionUIMaps(target)
@@ -217,7 +217,7 @@ func (pg *Page) migratePendingSessionUILocked(oldKey SessionUIKey, newSessionID 
 		return
 	}
 	pg.ensureSessionUIMapLocked()
-	newKey := SessionKey(newSessionID)
+	newKey := intSessionKey(newSessionID)
 	if ui, ok := pg.SessionUI[oldKey]; ok && ui != nil {
 		if _, exists := pg.SessionUI[newKey]; !exists {
 			pg.SessionUI[newKey] = ui

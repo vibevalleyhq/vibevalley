@@ -40,7 +40,7 @@ func TestIssueStatusCountsAndDriftRepair(t *testing.T) {
 	if err := svc.Issue.Put(ctx, &issDrifted); err != nil {
 		t.Fatalf("Put drifted seed: %v", err)
 	}
-	if _, err := svc.Database.Pool().Writer().ExecContext(
+	if _, err := ExportDatabasePool(svc.Database).Writer().ExecContext(
 		ctx,
 		`UPDATE issue SET status = 'in_progress', closed_at = ?, delivered = 'merged' WHERE id = ?`,
 		now+3, issDrifted.Id,

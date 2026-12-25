@@ -1,5 +1,3 @@
-// Package agent implements the deep stateful agent domain engine: teammate profiles,
-// memory extraction/recall, remote machine registry, OAR runtime bridge, skills, MCP, and sessions.
 package agent
 
 import (
@@ -8,16 +6,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"sync"
 	"time"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/assets"
-	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type templateAgentJSON struct {
@@ -35,51 +32,6 @@ type templateAgentJSON struct {
 	PersonaMode protocol.PersonaMode       `json:"personaMode"`
 	Look        protocol.Look              `json:"look"`
 	Skills      []string                   `json:"skills"`
-}
-
-// Deps declares the explicit, immutable dependencies of the Agent service.
-type Deps struct {
-	SessionRepo        *store.SessionRepo
-	MemoryRepo         *store.MemoryRepo
-	KVRepo             *store.KVRepo
-	StorageRepo        *store.StorageRepo
-	Storage            storage.Backend
-	Clock              core.Clock
-	Home               string
-	Version            string
-	Tasks              *core.TaskGroup
-	BumpDomain         func(...protocol.DomainStampKind)
-	MarkDirty          func(protocol.SliceMask)
-	NotifySessionEvent func(sessionID string)
-	Runtime            RuntimePort
-	MCPURL             func() string
-}
-
-// Service owns agent profiles, templates, skills, runtimes, host MCP config,
-// SQL-backed memories, SQL-backed sessions/events, approvals, and evals.
-type Service struct {
-	mu                sync.Mutex
-	sessionRepo       *store.SessionRepo
-	memoryRepo        *store.MemoryRepo
-	kvRepo            *store.KVRepo
-	storageRepo       *store.StorageRepo
-	storage           storage.Backend
-	clock             core.Clock
-	home              string
-	version           string
-	tasks             *core.TaskGroup
-	bumpDomainFn      func(...protocol.DomainStampKind)
-	markDirtyFn       func(protocol.SliceMask)
-	notifySessionEvFn func(sessionID string)
-	runtime           RuntimePort
-	mcpURL            func() string
-	startedAt         int64
-
-	runtimeSettings map[string]protocol.RuntimeSettings
-	probedAll       bool
-	probingAll      bool
-	addedTemplates  map[string]protocol.AgentTemplate
-	liveStreams     liveStreamRegistry
 }
 
 func (a *Service) runtimePort() RuntimePort {
@@ -172,7 +124,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 }
 
 // Open initializes Agent Service, loads embedded presets/templates/skills, and reconciles SQL sessions.
-func Open(ctx context.Context, deps Deps) *Service {
+func openImpl(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = core.SystemClock{}
@@ -182,7 +134,10 @@ func Open(ctx context.Context, deps Deps) *Service {
 		memoryRepo:        deps.MemoryRepo,
 		kvRepo:            deps.KVRepo,
 		storageRepo:       deps.StorageRepo,
-		storage:           deps.Storage,
+		readAttachment:    deps.ReadAttachment,
+		defaultMCPPortVal: deps.DefaultMCPPort,
+		mcpAuthHeader:     deps.MCPAuthHeader,
+		interactivePrompt: deps.InteractivePrompt,
 		clock:             clk,
 		home:              deps.Home,
 		version:           deps.Version,
@@ -302,7 +257,7 @@ func (a *Service) listAgents(ctx context.Context) []protocol.Agent {
 			out = append(out, ag)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Id < out[j].Id })
+	slices.SortFunc(out, func(a, b protocol.Agent) int { return cmp.Compare(a.Id, b.Id) })
 	return out
 }
 
@@ -404,7 +359,7 @@ func (a *Service) Create(ctx context.Context, req protocol.Agent) (protocol.Agen
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = core.PrefixedID("ag")
+		req.Id = xid.Prefixed("ag")
 	}
 	if !safeAgentFileID(req.Id) {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid agent id")

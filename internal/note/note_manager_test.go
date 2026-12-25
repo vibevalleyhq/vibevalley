@@ -52,7 +52,7 @@ type fakeNoteHost struct {
 	fetcher *stubFetcher
 
 	mu             sync.Mutex
-	notes          map[protocol.NoteId]NoteRow
+	notes          map[protocol.NoteId]Row
 	versions       map[protocol.NoteId][]VersionRow
 	snapshots      map[protocol.NoteId][]byte
 	suggestions    map[protocol.NoteId][]StoredSuggestion
@@ -66,7 +66,7 @@ func newFakeNoteHost() *fakeNoteHost {
 		clock:          core.NewManualClock(1_700_000_000_000),
 		tasks:          core.NewTaskGroup(context.Background()),
 		fetcher:        &stubFetcher{},
-		notes:          make(map[protocol.NoteId]NoteRow),
+		notes:          make(map[protocol.NoteId]Row),
 		versions:       make(map[protocol.NoteId][]VersionRow),
 		snapshots:      make(map[protocol.NoteId][]byte),
 		suggestions:    make(map[protocol.NoteId][]StoredSuggestion),
@@ -81,7 +81,7 @@ func (h *fakeNoteHost) Clock() core.Clock      { return h.clock }
 func (h *fakeNoteHost) Tasks() *core.TaskGroup { return h.tasks }
 func (h *fakeNoteHost) Fetcher() UnfurlFetcher { return h.fetcher }
 
-func (h *fakeNoteHost) GetNote(_ context.Context, id protocol.NoteId) (*NoteRow, error) {
+func (h *fakeNoteHost) GetNote(_ context.Context, id protocol.NoteId) (*Row, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	row, ok := h.notes[id]
@@ -93,10 +93,10 @@ func (h *fakeNoteHost) GetNote(_ context.Context, id protocol.NoteId) (*NoteRow,
 	return &cp, nil
 }
 
-func (h *fakeNoteHost) ListNotes(_ context.Context, filter NoteListFilter) ([]NoteRow, error) {
+func (h *fakeNoteHost) ListNotes(_ context.Context, filter ListFilter) ([]Row, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var out []NoteRow
+	var out []Row
 	for _, r := range h.notes {
 		if filter.NoteType != nil && r.NoteType != *filter.NoteType {
 			continue
@@ -220,14 +220,14 @@ func (h *fakeNoteHost) ResolveSuggestion(_ context.Context, id string, status pr
 	return nil
 }
 
-func (h *fakeNoteHost) CreateNote(_ context.Context, commit NoteCreateCommit) error {
+func (h *fakeNoteHost) CreateNote(_ context.Context, commit CreateCommit) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	preview := commit.SyncPreview
 	if preview == nil {
 		preview = commit.Note.Preview
 	}
-	h.notes[commit.Note.ID] = NoteRow{
+	h.notes[commit.Note.ID] = Row{
 		ID:        commit.Note.ID,
 		Title:     commit.Note.Title,
 		NoteType:  commit.Note.NoteType,
@@ -256,7 +256,7 @@ func (h *fakeNoteHost) CreateNote(_ context.Context, commit NoteCreateCommit) er
 	return nil
 }
 
-func (h *fakeNoteHost) CommitNoteEdit(_ context.Context, commit NoteCommitInput) (bool, error) {
+func (h *fakeNoteHost) CommitNoteEdit(_ context.Context, commit CommitInput) (bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	row, ok := h.notes[commit.NoteID]
@@ -314,7 +314,7 @@ func (h *fakeNoteHost) AddNoteVersion(_ context.Context, ver NewVersion) error {
 	return nil
 }
 
-func (h *fakeNoteHost) UpdateNoteMeta(_ context.Context, update NoteMetaUpdate) error {
+func (h *fakeNoteHost) UpdateNoteMeta(_ context.Context, update MetaUpdate) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	row, ok := h.notes[update.NoteID]
@@ -439,7 +439,7 @@ func TestExpectedHashConflictReturnsBizCodeNoteRefused(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected conflict error on wrong expectedHash")
 	}
-	apiErr := AsApiError(err)
+	apiErr := AsAPIError(err)
 	if apiErr.BizCode != protocol.BizCodeNoteRefused {
 		t.Fatalf("expected BizCodeNoteRefused, got %v (%s)", apiErr.BizCode, apiErr.Message)
 	}
@@ -485,7 +485,7 @@ func TestHumanTouchAntiOverwriteSuggestionFlow(t *testing.T) {
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Human draft referencing #42"}},
 		}},
 	}
-	humanJSON, _ := SerializeDocDocument(&humanDoc)
+	humanJSON, _ := serializeDocDocument(&humanDoc)
 	_, err = mgr.WriteFilesWithMeta(ctx, human, protocol.NoteFileWriteRequest{
 		ID:    n.ID,
 		Files: []protocol.NoteFileWriteItem{{Path: DocFilePath, Content: humanJSON}},
@@ -502,7 +502,7 @@ func TestHumanTouchAntiOverwriteSuggestionFlow(t *testing.T) {
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Agent rewrite"}},
 		}},
 	}
-	agentJSON, _ := SerializeDocDocument(&agentDoc)
+	agentJSON, _ := serializeDocDocument(&agentDoc)
 	agentRes, err := mgr.WriteFilesWithMeta(ctx, agent, protocol.NoteFileWriteRequest{
 		ID:      n.ID,
 		Files:   []protocol.NoteFileWriteItem{{Path: DocFilePath, Content: agentJSON}},
@@ -571,7 +571,7 @@ func TestOriginWriteBatcherCoalescesRapidWrites(t *testing.T) {
 					Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "rev-" + string(rune('A'+idx))}},
 				}},
 			}
-			raw, _ := SerializeDocDocument(&doc)
+			raw, _ := serializeDocDocument(&doc)
 			res, err := mgr.WriteFilesWithMeta(ctx, user, protocol.NoteFileWriteRequest{
 				ID:    n.ID,
 				Files: []protocol.NoteFileWriteItem{{Path: DocFilePath, Content: raw}},
@@ -605,8 +605,8 @@ func TestColdBootSeedFromDirectoryAndRejectCorruptSnapshot(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(noteDir, "structure"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := DefaultManifest(string(noteID), protocol.NoteTypeDoc, "Directory Note")
-	mJSON, _ := SerializeManifest(&manifest)
+	manifest := defaultManifest(string(noteID), protocol.NoteTypeDoc, "Directory Note")
+	mJSON, _ := serializeManifest(&manifest)
 	docJSON := `{"version":1,"blocks":[{"id":"b1","type":"heading","level":1,"text":"Seeded From Disk"},{"id":"b2","type":"prose","text":"See [[note:note_other]] and #123"}]}`
 	if err := os.WriteFile(filepath.Join(noteDir, ManifestFile), []byte(mJSON), 0o644); err != nil {
 		t.Fatal(err)
@@ -616,7 +616,7 @@ func TestColdBootSeedFromDirectoryAndRejectCorruptSnapshot(t *testing.T) {
 	}
 
 	host.mu.Lock()
-	host.notes[noteID] = NoteRow{
+	host.notes[noteID] = Row{
 		ID:        noteID,
 		Title:     "Directory Note",
 		NoteType:  protocol.NoteTypeDoc,
@@ -652,7 +652,7 @@ func TestColdBootSeedFromDirectoryAndRejectCorruptSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode exported update: %v", err)
 	}
-	hydrated, err := CollabDocFromSnapshot(snapBytes)
+	hydrated, err := collabDocFromSnapshot(snapBytes)
 	if err != nil {
 		t.Fatalf("re-hydrate cold-booted VVCR snapshot: %v", err)
 	}
@@ -721,13 +721,13 @@ func TestPageTreeCyclePreventionAndDeletePromotion(t *testing.T) {
 
 	// Moving A under C creates a cycle A -> B -> C -> A -> must be refused!
 	_, err = mgr.MoveInTree(ctx, protocol.NoteTreeMoveRequest{ID: a.ID, ParentId: &c.ID, SortOrder: 0})
-	if err == nil || AsApiError(err).BizCode != protocol.BizCodeNoteRefused {
+	if err == nil || AsAPIError(err).BizCode != protocol.BizCodeNoteRefused {
 		t.Fatalf("expected BizCodeNoteRefused on cycle move, got %v", err)
 	}
 
 	// Self-parenting must be refused!
 	_, err = mgr.MoveInTree(ctx, protocol.NoteTreeMoveRequest{ID: a.ID, ParentId: &a.ID, SortOrder: 0})
-	if err == nil || AsApiError(err).BizCode != protocol.BizCodeNoteRefused {
+	if err == nil || AsAPIError(err).BizCode != protocol.BizCodeNoteRefused {
 		t.Fatalf("expected BizCodeNoteRefused on self-parent, got %v", err)
 	}
 
@@ -746,8 +746,8 @@ func TestPageTreeCyclePreventionAndDeletePromotion(t *testing.T) {
 
 func TestPresenceHubTTLAndCanvasGuidanceAndBinarySync(t *testing.T) {
 	clock := core.NewManualClock(10_000)
-	hubA := NewDefaultPresenceHub(clock)
-	hubB := NewDefaultPresenceHub(clock)
+	hubA := newDefaultPresenceHub(clock)
+	hubB := newDefaultPresenceHub(clock)
 
 	zoom := protocol.JsNumber(1.25)
 	p1 := protocol.NotePresence{
@@ -793,7 +793,7 @@ func TestPresenceHubTTLAndCanvasGuidanceAndBinarySync(t *testing.T) {
 func TestUnfurlerSSRFGuardRejectsPrivateAndRedirectTargets(t *testing.T) {
 	clock := core.NewManualClock(1_700_000_000_000)
 	fetcher := &stubFetcher{}
-	unfurler := NewUnfurler(clock, fetcher, true)
+	unfurler := newUnfurler(clock, fetcher, true)
 	ctx := context.Background()
 
 	targets := []string{
@@ -819,24 +819,24 @@ func TestUnfurlerSSRFGuardRejectsPrivateAndRedirectTargets(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected SSRF rejection for redirect to %s", target)
 		}
-		if AsApiError(err).BizCode != protocol.BizCodeNoteRefused {
+		if AsAPIError(err).BizCode != protocol.BizCodeNoteRefused {
 			t.Fatalf("expected BizCodeNoteRefused for %s, got %v", target, err)
 		}
 	}
 }
 
 func TestCollabRoomCachePinDirtyAndShrinkAndCanvasFlowchart(t *testing.T) {
-	cfg := DefaultCollabCacheConfig()
+	cfg := defaultCollabCacheConfig()
 	cfg.Capacity = 2
-	cache := NewCollabRoomCache(cfg)
+	cache := newCollabRoomCache(cfg)
 
-	doc1 := NewCollabDoc()
+	doc1 := newCollabDoc()
 	_ = doc1.UpsertStoreEntry("structure/doc.json", "json", "application/json", `{"version":1,"blocks":[]}`)
 	_ = doc1.Commit(crdt.CommitMeta{Author: "user", Origin: "user", At: 100})
 
 	cache.InsertDirty("n1", doc1, 100)
-	cache.Insert("n2", NewCollabDoc(), 101)
-	cache.Insert("n3", NewCollabDoc(), 102) // evicts n1 from LRU, but n1 stays pinned in dirty!
+	cache.Insert("n2", newCollabDoc(), 101)
+	cache.Insert("n3", newCollabDoc(), 102) // evicts n1 from LRU, but n1 stays pinned in dirty!
 
 	if !cache.IsDirty("n1") {
 		t.Fatalf("dirty room n1 must stay pinned after LRU eviction")
@@ -845,7 +845,7 @@ func TestCollabRoomCachePinDirtyAndShrinkAndCanvasFlowchart(t *testing.T) {
 	if len(due) != 1 || due[0] != "n1" {
 		t.Fatalf("expected evicted dirty room n1 to be immediately due, got %v", due)
 	}
-	payload, err := cache.PrepareFlush("n1", FlushModeCompact)
+	payload, err := cache.PrepareFlush("n1", flushModeCompact)
 	if err != nil || payload == nil || len(payload.Snapshot) == 0 || !payload.Compacted {
 		t.Fatalf("expected compacted flush payload, got %+v err=%v", payload, err)
 	}
@@ -860,7 +860,7 @@ func TestCollabRoomCachePinDirtyAndShrinkAndCanvasFlowchart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AllocateFrame: %v", err)
 	}
-	flow, err := DrawFlowchart(&board, protocol.NoteCanvasDrawFlowchartRequest{
+	flow, err := drawFlowchart(&board, protocol.NoteCanvasDrawFlowchartRequest{
 		FrameId: &alloc.FrameID,
 		Nodes: []protocol.CanvasFlowNodeInput{
 			{ID: "a", Title: "Client"},
@@ -871,7 +871,7 @@ func TestCollabRoomCachePinDirtyAndShrinkAndCanvasFlowchart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DrawFlowchart: %v", err)
 	}
-	sticky, err := AddSticky(&board, protocol.NoteCanvasAddStickyRequest{
+	sticky, err := addSticky(&board, protocol.NoteCanvasAddStickyRequest{
 		FrameId:  &alloc.FrameID,
 		Category: protocol.CanvasStickyCategoryDecision,
 		Title:    "Use pure Go CRDT",
@@ -880,22 +880,22 @@ func TestCollabRoomCachePinDirtyAndShrinkAndCanvasFlowchart(t *testing.T) {
 		t.Fatalf("AddSticky: %v", err)
 	}
 
-	collab := NewCollabDoc()
+	collab := newCollabDoc()
 	allPatches := append(append(alloc.Changed, flow.Changed...), sticky.Changed...)
-	if err := SyncCanvasPatchesIntoDoc(collab, &board, allPatches); err != nil {
+	if err := syncCanvasPatchesIntoDoc(collab, &board, allPatches); err != nil {
 		t.Fatalf("SyncCanvasPatchesIntoDoc: %v", err)
 	}
 	_ = collab.Commit(crdt.CommitMeta{Author: "agent", Origin: "agent:arch", At: 200})
 
-	projected, ok := ProjectCanvasFromSnapshot(collab.ProjectSnapshot())
+	projected, ok := projectCanvasFromSnapshot(collab.ProjectSnapshot())
 	if !ok {
 		t.Fatalf("expected projected canvas from snapshot")
 	}
-	summary := SummarizeCanvas(projected)
+	summary := summarizeCanvas(projected)
 	if len(summary.Frames) != 1 || len(summary.Decisions) != 1 || len(summary.FlowEdges) != 1 {
 		t.Fatalf("unexpected canvas summary: %+v", summary)
 	}
-	md := RenderMeetingMinutesMarkdown("Arch Review", "note_canvas_1", summary)
+	md := renderMeetingMinutesMarkdown("Arch Review", "note_canvas_1", summary)
 	if !strings.Contains(md, "Use pure Go CRDT") || !strings.Contains(md, "Client --(RPC)--> Gateway") {
 		t.Fatalf("unexpected meeting minutes markdown:\n%s", md)
 	}

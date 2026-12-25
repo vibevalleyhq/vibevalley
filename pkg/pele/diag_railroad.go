@@ -6,10 +6,10 @@ import (
 )
 
 func registerDiag_railroad() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramRailroad,
 		Section: "railroad",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseRailroadModel(src, ctx)
 		},
 	})
@@ -500,7 +500,7 @@ func rrParsePEGItem(sc *rrScanner) *rrNode {
 	return atom
 }
 
-func parseRailroadModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseRailroadModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &railroadModel{title: ctx.Title}
 	notation := "ir"
 	started := false
@@ -523,18 +523,18 @@ func parseRailroadModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 			case strings.HasPrefix(low, "railroad"):
 				notation, started = "ir", true
 			default:
-				return nil, NewPeleError("No railroad diagram keyword found.", ErrorSyntax).WithDiagramType(DiagramRailroad)
+				return nil, newError("No railroad diagram keyword found.", ErrorSyntax).WithDiagramType(DiagramRailroad)
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -546,7 +546,7 @@ func parseRailroadModel(src string, ctx *ParseContext) (DiagramModel, *PeleError
 		ruleLines = append(ruleLines, rawLine)
 	}
 	if !started {
-		return nil, NewPeleError("No railroad diagram keyword found.", ErrorSyntax).WithDiagramType(DiagramRailroad)
+		return nil, newError("No railroad diagram keyword found.", ErrorSyntax).WithDiagramType(DiagramRailroad)
 	}
 
 	cleaned := rrStripComments(strings.Join(ruleLines, "\n"), notation)

@@ -21,7 +21,7 @@ const (
 )
 
 // ParseDepth parses an OAR_SUBAGENT_DEPTH environment variable string.
-func ParseDepth(text string) (int, error) {
+func parseDepth(text string) (int, error) {
 	s := strings.TrimSpace(text)
 	if s == "" {
 		return 0, nil
@@ -33,115 +33,8 @@ func ParseDepth(text string) (int, error) {
 	return v, nil
 }
 
-// SpawnRefusalCode categorizes why a Crew refused to spawn a subagent.
-type SpawnRefusalCode string
-
-const (
-	RefusedUnknownRuntime SpawnRefusalCode = "unknown_runtime"
-	RefusedNotInstalled   SpawnRefusalCode = "not_installed"
-	RefusedDepthLimit     SpawnRefusalCode = "depth_limit"
-	RefusedRunningLimit   SpawnRefusalCode = "running_limit"
-	RefusedOpenFailed     SpawnRefusalCode = "open_failed"
-	RefusedRejected       SpawnRefusalCode = "rejected"
-	RefusedClosed         SpawnRefusalCode = "closed"
-)
-
-// SpawnRefusal explains why a Crew spawn request was rejected before starting work.
-type SpawnRefusal struct {
-	Code   SpawnRefusalCode `json:"code"`
-	Reason string           `json:"reason"`
-}
-
-// SpawnResult holds either the spawned ManagedSubagent or a typed SpawnRefusal.
-type SpawnResult struct {
-	Agent   *ManagedSubagent
-	Refused *SpawnRefusal
-}
-
-// CrewOptions configures a multi-runtime subagent Crew.
-type CrewOptions struct {
-	Runtimes       *Registry
-	MaxRunning     int
-	MaxDepth       int
-	CurrentDepth   *int
-	Cwd            string
-	LogDir         string
-	Env            []core.EnvVar
-	PermissionMode core.PermissionMode
-}
-
-// SpawnOptions configures a single subagent session inside a Crew.
-type SpawnOptions struct {
-	Runtime        string
-	Task           string
-	Images         []string
-	Name           string
-	Cwd            string
-	Model          *string
-	Effort         *string
-	ServiceTier    *string
-	Resume         *string
-	Fork           *core.SessionFork
-	Ephemeral      bool
-	Env            []core.EnvVar
-	PermissionMode *core.PermissionMode
-}
-
-// SendMode controls how Subagent.Send lands a message on a child session.
-type SendMode string
-
-const (
-	SendFollowup SendMode = "followup"
-	SendSteer    SendMode = "steer"
-	SendQueue    SendMode = "queue"
-)
-
-// SendResult describes whether Subagent.Send was accepted and how it landed.
-type SendResult struct {
-	Accepted bool                    `json:"accepted"`
-	Landed   core.DeliverDisposition `json:"landed,omitempty"`
-	Code     string                  `json:"code,omitempty"`
-	Reason   string                  `json:"reason,omitempty"`
-}
-
-// WaitOptions configures Crew.Wait.
-type WaitOptions struct {
-	IDs     []string
-	Timeout time.Duration
-}
-
-// Crew coordinates child sessions across heterogeneous coding-agent runtimes,
-// folding each child turn into a SubagentReport mailbox with depth and concurrency caps.
-type Crew struct {
-	registry   *Registry
-	maxRunning int
-	maxDepth   int
-	curDepth   *int
-	cwd        string
-	logDir     string
-	baseEnv    []core.EnvVar
-	permMode   core.PermissionMode
-	tasks      *kitcore.TaskGroup
-
-	mu             sync.Mutex
-	closed         bool
-	starting       int
-	order          []string
-	agents         map[string]*ManagedSubagent
-	reserved       map[string]int
-	unread         []SubagentReport
-	readers        map[uint64]chan struct{}
-	nextReaderID   uint64
-	reportHandlers map[uint64]func(SubagentReport)
-	nextHandlerID  uint64
-	changeHandlers map[uint64]func()
-	nextChangeID   uint64
-	unreadHandlers map[uint64]func()
-	nextUnreadID   uint64
-}
-
 // NewCrew creates a Crew with safe defaults (DefaultRuntimes, MaxRunning 4, MaxDepth 1, Bypass permissions).
-func NewCrew(opts CrewOptions) *Crew {
+func newCrew(opts CrewOptions) *Crew {
 	reg := opts.Runtimes
 	if reg == nil {
 		reg = DefaultRuntimes()
@@ -188,15 +81,15 @@ func (c *Crew) hostDepth(spawnEnv []core.EnvVar) (int, error) {
 	}
 	for _, kv := range slices.Backward(spawnEnv) {
 		if kv.Key == subagentDepthEnv {
-			return ParseDepth(kv.Value)
+			return parseDepth(kv.Value)
 		}
 	}
 	for _, kv := range slices.Backward(c.baseEnv) {
 		if kv.Key == subagentDepthEnv {
-			return ParseDepth(kv.Value)
+			return parseDepth(kv.Value)
 		}
 	}
-	return ParseDepth(os.Getenv(subagentDepthEnv))
+	return parseDepth(os.Getenv(subagentDepthEnv))
 }
 
 func (c *Crew) runningLocked() int {

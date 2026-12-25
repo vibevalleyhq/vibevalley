@@ -9,10 +9,10 @@ import (
 
 // ExtractMarkdownLinks extracts `[[note:<id>]]`, `[[issue:<id>]]`, `![[...]]`, and standalone `#<num>`
 // references from Markdown / plain text outside fenced and inline code.
-func ExtractMarkdownLinks(text string) []protocol.NoteLinkRef {
+func extractMarkdownLinks(text string) []protocol.NoteLinkRef {
 	var raw []protocol.NoteLinkRef
 	trimCodeAndExtract(text, &raw)
-	return DedupLinks(raw)
+	return dedupLinks(raw)
 }
 
 func trimCodeAndExtract(text string, out *[]protocol.NoteLinkRef) {
@@ -149,7 +149,7 @@ func parseWikilinkInner(inner string, relation protocol.RelationKind) (protocol.
 }
 
 // DedupLinks deduplicates extracted links while promoting Link to Embed if the same (kind, id) appears as both.
-func DedupLinks(items []protocol.NoteLinkRef) []protocol.NoteLinkRef {
+func dedupLinks(items []protocol.NoteLinkRef) []protocol.NoteLinkRef {
 	type linkKey struct {
 		kind protocol.EntityKind
 		id   string

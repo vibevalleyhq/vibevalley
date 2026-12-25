@@ -7,11 +7,11 @@ import (
 
 func TestPromptsLoadsEmbeddedPrompts(t *testing.T) {
 	t.Parallel()
-	p := Prompts()
+	p := prompts()
 	if p == nil {
 		t.Fatalf("Prompts() returned nil")
 	}
-	if Prompts() != p {
+	if prompts() != p {
 		t.Fatalf("Prompts() should return cached singleton pointer")
 	}
 	if strings.TrimSpace(p.TodoState.Working) == "" ||
@@ -27,7 +27,7 @@ func TestPromptsLoadsEmbeddedPrompts(t *testing.T) {
 
 func TestRenderPromptSubstitutesPlaceholders(t *testing.T) {
 	t.Parallel()
-	got := RenderPrompt("hello {name}, status={state}, again={name}", PromptVar{Key: "name", Value: "alice"}, PromptVar{Key: "state", Value: "ready"})
+	got := renderPrompt("hello {name}, status={state}, again={name}", promptVar{Key: "name", Value: "alice"}, promptVar{Key: "state", Value: "ready"})
 	want := "hello alice, status=ready, again=alice"
 	if got != want {
 		t.Fatalf("RenderPrompt() = %q, want %q", got, want)

@@ -11,11 +11,11 @@ import (
 
 // --- Flowchart Renderer (shared with Swimlane via FlowVariant) ---
 
-type FlowVariant interface {
+type flowVariant interface {
 	VariantDiagramType() string
 	PrepareNodes(nodes *[]flowGraphNode)
 	LayoutGraph(cnodes []layout.CNode, cedges []layout.CEdge, dir layout.Dir, opt layout.LayeredOptions, tight bool) layout.CompoundResult
-	DrawGroup(c *layout.CNode, label *Label, style ResolvedStyle, classes, id string, dir layout.Dir, theme *SvgTheme, icons IconResolver) (string, bool)
+	DrawGroup(c *layout.CNode, label *intLabel, style resolvedStyle, classes, id string, dir layout.Dir, theme *SvgTheme, icons IconResolver) (string, bool)
 	FilledBox(c *layout.CNode, dir layout.Dir) ([4]float64, bool)
 }
 
@@ -23,7 +23,7 @@ type flowGraphNode struct {
 	ID                string
 	Label             string
 	HasLabel          bool
-	LabelType         FlowLabelType
+	LabelType         flowLabelType
 	Shape             string
 	IsGroup           bool
 	ParentID          string
@@ -44,25 +44,25 @@ type flowGraphNode struct {
 
 type flowNodeView struct {
 	node      flowGraphNode
-	style     ResolvedStyle
-	label     Label
-	shape     ShapeKind
+	style     resolvedStyle
+	label     intLabel
+	shape     shapeKind
 	shapeName string
 	w, h, dy  float64
 }
 
-func (db *FlowDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
-	return RenderFlowchart(db, ctx, nil), nil
+func (db *flowDb) Render(ctx *renderContext) (intRendered, *Error) {
+	return renderFlowchart(db, ctx, nil), nil
 }
 
-func RenderFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant) Rendered {
-	fitted := func(down bool) Rendered {
-		return Tighten(ctx.Options, func(tight bool) Rendered {
+func renderFlowchart(db *flowDb, ctx *renderContext, variant flowVariant) intRendered {
+	fitted := func(down bool) intRendered {
+		return tighten(ctx.Options, func(tight bool) intRendered {
 			return drawFlowchart(db, ctx, variant, down, tight)
 		})
 	}
-	if RunsAcross(db.Direction) {
-		return TurnToFit(ctx.Options, fitted)
+	if runsAcross(db.Direction) {
+		return turnToFit(ctx.Options, fitted)
 	}
 	return fitted(false)
 }
@@ -74,7 +74,7 @@ func flowAssetSize(v *float64, fallback float64) float64 {
 	return fallback
 }
 
-func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, tight bool) Rendered {
+func drawFlowchart(db *flowDb, ctx *renderContext, variant flowVariant, turned, tight bool) intRendered {
 	const (
 		flowNodeSep  = 40.0
 		flowEdgeSep  = 16.0
@@ -175,7 +175,7 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		size = *ctx.Options.FontSize
 	}
 	edgeSize := math.Round(size * 0.875)
-	wrapWidth := ClampPositiveOpt(wrappingOpt, 200.0)
+	wrapWidth := clampPositiveOpt(wrappingOpt, 200.0)
 	if variant != nil && tight && wrapWidth > 100.0 {
 		wrapWidth = 100.0
 	}
@@ -191,9 +191,9 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 	cnodes := make([]layout.CNode, 0, len(gnodes))
 
 	for _, node := range gnodes {
-		style := ResolveCombinedStyle(node.CSSCompiledStyles, node.CSSStyles)
+		style := resolveCombinedStyle(node.CSSCompiledStyles, node.CSSStyles)
 		textStyle := style.TextStyle()
-		markdown := node.LabelType == FlowLabelMarkdown
+		markdown := node.LabelType == flowLabelMarkdown
 		fontSize := size
 		if style.FontSize != nil {
 			fontSize = *style.FontSize
@@ -204,9 +204,9 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		if node.IsGroup {
 			maxW := 4000.0
 			if variant != nil && tight {
-				maxW = math.Max(80.0, TitleRoom(ctx.Options)/2.0)
+				maxW = math.Max(80.0, titleRoom(ctx.Options)/2.0)
 			}
-			label := LayoutLabel(node.Label, markdown, ctx.Measurer, fontSize, maxW, textStyle, ctx.Icons, ctx.Math)
+			label := layoutLabel(node.Label, markdown, ctx.Measurer, fontSize, maxW, textStyle, ctx.Icons, ctx.Math)
 			padTop := flowGroupPad
 			if label.Height > 0 {
 				padTop = label.Height + 16.0
@@ -216,17 +216,17 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 				d := layout.Direction(node.Dir)
 				dirPtr = &d
 			}
-			c = GroupCNode(dirPtr, groupPad, padTop, groupPad, label.Width+2.0*groupPad-12.0)
-			view = flowNodeView{node: node, style: style, label: label, shape: ShapeRect, shapeName: "group"}
+			c = groupCNode(dirPtr, groupPad, padTop, groupPad, label.Width+2.0*groupPad-12.0)
+			view = flowNodeView{node: node, style: style, label: label, shape: shapeRect, shapeName: "group"}
 		} else {
-			shapeName := CanonicalFlowShape(node.Shape)
-			shape := ShapeKindFromCanonical(shapeName)
-			hasText := node.Img != "" || node.Icon != "" || ShapeHasLabel(shape)
+			shapeName := canonicalFlowShape(node.Shape)
+			shape := shapeKindFromCanonical(shapeName)
+			hasText := node.Img != "" || node.Icon != "" || shapeHasLabel(shape)
 			text := ""
 			if hasText {
 				text = node.Label
 			}
-			label := LayoutLabel(text, markdown, ctx.Measurer, fontSize, wrapWidth, textStyle, ctx.Icons, ctx.Math)
+			label := layoutLabel(text, markdown, ctx.Measurer, fontSize, wrapWidth, textStyle, ctx.Icons, ctx.Math)
 			var w, h, dy float64
 			if node.Img != "" || node.Icon != "" {
 				boxSz := 48.0
@@ -246,7 +246,7 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 					}
 				}
 			} else {
-				sz := CalcShapeSize(shape, label.Width, label.Height)
+				sz := calcShapeSize(shape, label.Width, label.Height)
 				w, h, dy = sz.W, sz.H, sz.DY
 			}
 			c = layout.NewCNode(w, h, -1)
@@ -284,13 +284,13 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		if view.node.IsGroup {
 			cnodes[i].Span = math.Inf(1)
 		} else if view.node.Img == "" && view.node.Icon == "" {
-			cnodes[i].Span = ShapeSpan(view.shape, view.w, view.h, FlowsSideways(cnodes, i, rootDir))
+			cnodes[i].Span = shapeSpan(view.shape, view.w, view.h, flowsSideways(cnodes, i, rootDir))
 		}
 	}
 
 	cedges := make([]layout.CEdge, 0, len(db.Edges))
-	edgeLabels := make([]Label, 0, len(db.Edges))
-	drawn := make([]*FlowEdge, 0, len(db.Edges))
+	edgeLabels := make([]intLabel, 0, len(db.Edges))
+	drawn := make([]*flowEdge, 0, len(db.Edges))
 
 	for ei, edge := range db.Edges {
 		src, ok1 := index[edge.Start]
@@ -298,9 +298,9 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		if !ok1 || !ok2 {
 			continue
 		}
-		label := LayoutLabel(edge.Text, edge.LabelType == FlowLabelMarkdown, ctx.Measurer, edgeSize, wrapWidth, TextStyleNone, ctx.Icons, ctx.Math)
+		label := layoutLabel(edge.Text, edge.LabelType == flowLabelMarkdown, ctx.Measurer, edgeSize, wrapWidth, TextStyleNone, ctx.Icons, ctx.Math)
 		if src == dst {
-			ExpandSelfLoop(&cnodes[src], FlowsSideways(cnodes, src, rootDir), flowLoopPad, &label)
+			expandSelfLoop(&cnodes[src], flowsSideways(cnodes, src, rootDir), flowLoopPad, &label)
 		}
 		lw, lh := 0.0, 0.0
 		if label.Width > 0 {
@@ -334,13 +334,13 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		tightRankFactor = 0.75
 	}
 	layoutOpts := layout.LayeredOptions{
-		NodeSep:  ClampPositiveOpt(nodeSpacingOpt, flowNodeSep) * tightNodeFactor,
+		NodeSep:  clampPositiveOpt(nodeSpacingOpt, flowNodeSep) * tightNodeFactor,
 		EdgeSep:  flowEdgeSep,
-		RankSep:  ClampPositiveOpt(rankSpacingOpt, flowRankSep) * tightRankFactor,
+		RankSep:  clampPositiveOpt(rankSpacingOpt, flowRankSep) * tightRankFactor,
 		PortSep:  20.0,
 		Tracks:   strings.HasPrefix(curveOpt, "step"),
 		Straight: curveOpt == "linear",
-		HeadRoom: MarkerTrim("arrow_point"),
+		HeadRoom: markerTrim("arrow_point"),
 	}
 
 	var res layout.CompoundResult
@@ -357,27 +357,27 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 
 	maxTitleW := 4000.0
 	if tight {
-		maxTitleW = TitleRoom(ctx.Options)
+		maxTitleW = titleRoom(ctx.Options)
 	}
-	framed := FrameCompoundLayout(cnodes, cedges, res, db.Title, size, maxTitleW, ctx)
+	framed := frameCompoundLayout(cnodes, cedges, res, db.Title, size, maxTitleW, ctx)
 	var links []LinkInfo
-	crossings := CollectCrossings(cnodes, cedges)
+	crossings := collectCrossings(cnodes, cedges)
 
 	var clusters, struckTitles, nodesOut strings.Builder
-	var fills []Fill
+	var fills []intFill
 
 	for i, view := range views {
 		c := &cnodes[i]
 		node := &view.node
 		x, y := c.X, c.Y
-		classes := StripDefaultClasses(node.CSSClasses)
-		id := EscText(node.ID)
+		classes := stripDefaultClasses(node.CSSClasses)
+		id := escText(node.ID)
 
 		if c.IsGroup && c.Parent < 0 && variant != nil {
 			if custom, ok := variant.DrawGroup(c, &view.label, view.style, classes, id, rootDir, ctx.Theme, ctx.Icons); ok {
-				if Paints(view.style.Shape) {
+				if paints(view.style.Shape) {
 					if bounds, ok := variant.FilledBox(c, rootDir); ok {
-						fills = append(fills, Fill{Bounds: bounds, Shape: view.style.Shape})
+						fills = append(fills, intFill{Bounds: bounds, Shape: view.style.Shape})
 					}
 				}
 				clusters.WriteString(custom)
@@ -386,31 +386,31 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		}
 
 		if c.IsGroup {
-			PushClusterFill(&fills, c, view.style.Shape)
-			titleX := ClusterTitleX(c, view.label.Width, crossings, groupPad)
+			pushClusterFill(&fills, c, view.style.Shape)
+			titleX := clusterTitleX(c, view.label.Width, crossings, groupPad)
 			titleY := y - c.H/2.0 + 8.0 + view.label.Height/2.0
-			struck := TitleCrossed(c, view.label.Width, titleX, crossings)
+			struck := titleCrossed(c, view.label.Width, titleX, crossings)
 			var titleFill string
 			if struck {
 				titleFill = fmt.Sprintf(` fill="%s"`, ctx.Theme.Muted())
 			} else {
-				titleFill = InkFill(view.style.Shape, view.style.Text, ctx.Theme, ctx.Theme.Muted())
+				titleFill = inkFill(view.style.Shape, view.style.Text, ctx.Theme, ctx.Theme.Muted())
 			}
 			titleAttrs := fmt.Sprintf(` class="pele-cluster-label"%s%s`, titleFill, view.style.Text)
 			if struck {
-				struckTitles.WriteString(StruckTitle(&view.label, titleX, titleY, titleAttrs, id, cnodes, i, ctx.Theme, ctx.Icons))
+				struckTitles.WriteString(struckTitle(&view.label, titleX, titleY, titleAttrs, id, cnodes, i, ctx.Theme, ctx.Icons))
 			}
 			fillOp := ` fill-opacity="0.5"`
-			if SetsFill(view.style.Shape) {
+			if setsFill(view.style.Shape) {
 				fillOp = ""
 			}
 			labelPart := ""
 			if !struck {
-				labelPart = LabelSVG(&view.label, titleX, titleY, titleAttrs, ctx.Theme, ctx.Icons)
+				labelPart = labelSVG(&view.label, titleX, titleY, titleAttrs, ctx.Theme, ctx.Icons)
 			}
 			clusters.WriteString(fmt.Sprintf(
 				`<g class="pele-cluster%s" data-id="%s"><rect %s fill="%s"%s stroke="%s"%s/>%s</g>`,
-				classes, id, RectBox(x-c.W/2.0, y-c.H/2.0, c.W, c.H),
+				classes, id, rectBox(x-c.W/2.0, y-c.H/2.0, c.W, c.H),
 				ctx.Theme.SurfaceAlt(), fillOp, ctx.Theme.Border(), ctx.Theme.Rounded(view.style.Shape), labelPart,
 			))
 			continue
@@ -430,13 +430,13 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 					top = -h / 2.0
 				}
 			}
-			safe := SafeURL(node.Img)
-			if srcURL, ok := ImageURL(safe, ctx.Options); ok {
+			safe := safeURL(node.Img)
+			if srcURL, ok := imageURL(safe, ctx.Options); ok {
 				par := "none"
 				if node.Constraint == "on" {
 					par = "xMidYMid meet"
 				}
-				inner = fmt.Sprintf(`<image href="%s" %s preserveAspectRatio="%s"/>`, Esc(srcURL), RectBox(-aw/2.0, top, aw, ah), par)
+				inner = fmt.Sprintf(`<image href="%s" %s preserveAspectRatio="%s"/>`, intEsc(srcURL), rectBox(-aw/2.0, top, aw, ah), par)
 			}
 		} else if node.Icon != "" {
 			boxSz := flowAssetSize(node.AssetHeight, 48.0)
@@ -453,41 +453,41 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 			case "icon":
 				frame = ""
 			case "iconCircle":
-				frame = fmt.Sprintf(`<circle cy="%s" r="%s"%s%s/>`, Num(top+boxSz/2.0), Num(boxSz/2.0), shapeAttrs, view.style.Shape)
+				frame = fmt.Sprintf(`<circle cy="%s" r="%s"%s%s/>`, intNum(top+boxSz/2.0), intNum(boxSz/2.0), shapeAttrs, view.style.Shape)
 			default:
 				rx := "0"
 				if node.Shape == "iconRounded" {
 					rx = "8"
 				}
-				frame = fmt.Sprintf(`<rect %s rx="%s"%s%s/>`, RectBox(-boxSz/2.0, top, boxSz, boxSz), rx, shapeAttrs, view.style.Shape)
+				frame = fmt.Sprintf(`<rect %s rx="%s"%s%s/>`, rectBox(-boxSz/2.0, top, boxSz, boxSz), rx, shapeAttrs, view.style.Shape)
 			}
 			glyph := boxSz * 0.6
-			inner = frame + IconSVG(node.Icon, -glyph/2.0, top+(boxSz-glyph)/2.0, glyph, ctx.Icons)
+			inner = frame + iconSVG(node.Icon, -glyph/2.0, top+(boxSz-glyph)/2.0, glyph, ctx.Icons)
 		} else {
 			shapeFull := shapeAttrs + view.style.Shape
 			lineFull := lineAttrs + view.style.Line
-			if ShapeFilled(view.shape) {
-				inkStr = InkFill(view.style.Shape, view.style.Text, ctx.Theme, "")
+			if shapeFilled(view.shape) {
+				inkStr = inkFill(view.style.Shape, view.style.Text, ctx.Theme, "")
 			}
-			inner = DrawShape(view.shape, w, h, shapeFull, lineFull, ctx.Theme)
+			inner = drawShape(view.shape, w, h, shapeFull, lineFull, ctx.Theme)
 		}
 
-		text := LabelSVG(&view.label, 0, view.dy, fmt.Sprintf(` class="pele-label"%s%s`, inkStr, view.style.Text), ctx.Theme, ctx.Icons)
-		body := WrapNodeInteractive(inner, text, NodeInteraction{
+		text := labelSVG(&view.label, 0, view.dy, fmt.Sprintf(` class="pele-label"%s%s`, inkStr, view.style.Text), ctx.Theme, ctx.Icons)
+		body := wrapNodeInteractive(inner, text, nodeInteraction{
 			ID: node.ID, Label: node.Label, Classes: classes, Tooltip: node.Tooltip, Link: node.Link, LinkTarget: node.LinkTarget,
 		}, &links, ctx.Options)
 		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-shape-%s%s" data-id="%s" %s>%s</g>`,
-			view.shapeName, classes, id, TranslateAttr(x, y), body))
+			view.shapeName, classes, id, translateAttr(x, y), body))
 	}
 
-	var reach SideReach
+	var reach sideReach
 	for i := range cedges {
 		ce := &cedges[i]
 		if ce.Src == ce.Dst || drawn[i].Thickness == "invisible" || len(ce.Route) < 6 {
 			continue
 		}
-		reach.Add(ce.Src, EndSide(ce.Route, 0, &cnodes[ce.Src]), drawn[i].ArrowStart)
-		reach.Add(ce.Dst, EndSide(ce.Route, len(ce.Route)-3, &cnodes[ce.Dst]), drawn[i].ArrowEnd)
+		reach.Add(ce.Src, endSide(ce.Route, 0, &cnodes[ce.Src]), drawn[i].ArrowStart)
+		reach.Add(ce.Dst, endSide(ce.Route, len(ce.Route)-3, &cnodes[ce.Dst]), drawn[i].ArrowEnd)
 	}
 
 	var casings, edgesOut, labelsOut strings.Builder
@@ -497,7 +497,7 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		ce := &cedges[i]
 		edge := drawn[i]
 		label := &edgeLabels[i]
-		style := ResolveEdgeStyle(nil, edge.Style)
+		style := resolveEdgeStyle(nil, edge.Style)
 		lineStyle := ""
 		strokeOpt := ""
 		textStyle := ""
@@ -509,25 +509,25 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 		if edge.Thickness != "invisible" {
 			startType := edge.ArrowStart
 			endType := edge.ArrowEnd
-			var path EdgePath
+			var path edgePath
 			if ce.Src == ce.Dst {
 				view := &views[ce.Src]
 				k := loopSeen[ce.Src]
 				loopSeen[ce.Src] = k + 1
-				path = LoopPath(cnodes[ce.Src].X, cnodes[ce.Src].Y, view.w, view.h, k,
-					FlowsSideways(cnodes, ce.Src, rootDir), flowLoopPad, MarkerTrim(endType),
+				path = loopPath(cnodes[ce.Src].X, cnodes[ce.Src].Y, view.w, view.h, k,
+					flowsSideways(cnodes, ce.Src, rootDir), flowLoopPad, markerTrim(endType),
 					ce.LabelW, ce.LabelH, &ce.LabelX, &ce.LabelY)
 			} else if len(ce.Route) >= 6 {
 				route := make([]float64, len(ce.Route))
 				copy(route, ce.Route)
-				leaves := reach.Of(ce.Src, EndSide(route, 0, &cnodes[ce.Src]))
-				arrives := reach.Of(ce.Dst, EndSide(route, len(route)-3, &cnodes[ce.Dst]))
-				InsetRoute(route, 0, views[ce.Src].shape, views[ce.Src].w, views[ce.Src].h, &cnodes[ce.Src])
-				InsetRoute(route, len(route)-3, views[ce.Dst].shape, views[ce.Dst].w, views[ce.Dst].h, &cnodes[ce.Dst])
-				path = RoutePath(route, edge.Curve, MarkerTrim(startType), MarkerTrim(endType), &leaves, &arrives)
+				leaves := reach.Of(ce.Src, endSide(route, 0, &cnodes[ce.Src]))
+				arrives := reach.Of(ce.Dst, endSide(route, len(route)-3, &cnodes[ce.Dst]))
+				insetRoute(route, 0, views[ce.Src].shape, views[ce.Src].w, views[ce.Src].h, &cnodes[ce.Src])
+				insetRoute(route, len(route)-3, views[ce.Dst].shape, views[ce.Dst].w, views[ce.Dst].h, &cnodes[ce.Dst])
+				path = routePath(route, edge.Curve, markerTrim(startType), markerTrim(endType), &leaves, &arrives)
 			}
 			if path.D != "" {
-				color, strokeOverride := ResolveEdgePaint(&path, []float64{path.SX, path.SY, path.EX, path.EY}, fills, lineStyle, strokeOpt, startType, endType, edge.Thickness == "thick", ctx.Theme, &casings)
+				color, strokeOverride := resolveEdgePaint(&path, []float64{path.SX, path.SY, path.EX, path.EY}, fills, lineStyle, strokeOpt, startType, endType, edge.Thickness == "thick", ctx.Theme, &casings)
 				pathAttrs := ""
 				switch edge.Thickness {
 				case "thick":
@@ -535,35 +535,35 @@ func drawFlowchart(db *FlowDb, ctx *RenderContext, variant FlowVariant, turned, 
 				case "dotted":
 					pathAttrs = ` stroke-dasharray="3 4"`
 				}
-				classes := FilterFlowEdgeClasses(strings.Join(edge.Classes, " "))
+				classes := filterFlowEdgeClasses(strings.Join(edge.Classes, " "))
 				bg := ctx.Theme.Bg()
 				edgesOut.WriteString(fmt.Sprintf(
 					`<g class="pele-edge%s" data-id="%s"%s%s><path d="%s"%s/>%s%s</g>`,
-					classes, EscText(edge.ID), strokeOverride, lineStyle, path.D, pathAttrs,
-					Marker(startType, path.SX, path.SY, path.SDX, path.SDY, color, bg),
-					Marker(endType, path.EX, path.EY, path.EDX, path.EDY, color, bg),
+					classes, escText(edge.ID), strokeOverride, lineStyle, path.D, pathAttrs,
+					marker(startType, path.SX, path.SY, path.SDX, path.SDY, color, bg),
+					marker(endType, path.EX, path.EY, path.EDX, path.EDY, color, bg),
 				))
 			}
 		}
 		if label.Width > 0 {
-			labelsOut.WriteString(EdgeLabelSVG(edge.ID, label, ce.LabelX, ce.LabelY, textStyle, ctx.Theme, ctx.Icons))
+			labelsOut.WriteString(edgeLabelSVG(edge.ID, label, ce.LabelX, ce.LabelY, textStyle, ctx.Theme, ctx.Icons))
 		}
 	}
 
 	var content strings.Builder
 	content.WriteString(framed.TitleSVG(ctx))
-	PushGroup(&content, "pele-clusters", clusters.String())
-	AppendEdgeLayers(&content, casings.String(), edgesOut.String(), struckTitles.String(), labelsOut.String(), &edgeSize, ctx.Theme)
+	pushGroup(&content, "pele-clusters", clusters.String())
+	appendEdgeLayers(&content, casings.String(), edgesOut.String(), struckTitles.String(), labelsOut.String(), &edgeSize, ctx.Theme)
 	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
 
 	kind := "flowchart"
 	if variant != nil {
 		kind = variant.VariantDiagramType()
 	}
-	return ctx.Finish(kind, framed.Width, framed.Height, size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String(), links)
+	return ctx.Finish(kind, framed.Width, framed.Height, size, accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String(), links)
 }
 
-func compileFlowClasses(classes []string, defs map[string]*FlowClassDef) []string {
+func compileFlowClasses(classes []string, defs map[string]*flowClassDef) []string {
 	var out []string
 	for _, cls := range classes {
 		if cd, ok := defs[cls]; ok {

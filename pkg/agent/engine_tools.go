@@ -27,10 +27,10 @@ func (e *Engine) visitOrderedTools(
 			return nil
 		}
 	}
-	var standin StandInState
+	var standin standInState
 	if err := e.store.Read(ctx, func(r *durable.Read) error {
 		var err error
-		standin, err = ReadDoc(r, StandInDoc, ConversationScope, conv)
+		standin, err = readDoc(r, standInDoc, conversationScope, conv)
 		return err
 	}); err != nil {
 		return err

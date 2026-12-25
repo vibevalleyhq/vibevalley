@@ -8,7 +8,7 @@ import (
 
 // A failed workspace open never creates a local session ID or a message.
 func (pg *Page) restoreUnsent(s *state.App, key SessionUIKey, prompt chat.QueuedPrompt) {
-	pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvSendFailed, ErrText: locales.ProjectSessionNotOpened()})
+	pg.stepTurnLocked(key, turnEvent{Kind: turnEvSendFailed, ErrText: locales.ProjectSessionNotOpened()})
 	active := pg.activeSessionKeyLocked() == key
 	ui := pg.activeUI()
 	if active && pg.ChatDraft.Peek() == "" && len(ui.PendingAttachments) == 0 {
@@ -45,7 +45,7 @@ func (pg *Page) retryDelivery(s *state.App, repo *RepoEntry, m optimisticUserMsg
 	if repo == nil || m.sessionID == "" || m.sendKey == "" {
 		return
 	}
-	key := SessionKey(m.sessionID)
+	key := intSessionKey(m.sessionID)
 	ux := chatUXFor(pg)
 	found := false
 	for i, cur := range ux.optimisticMsgs[m.sessionID] {
@@ -59,10 +59,10 @@ func (pg *Page) retryDelivery(s *state.App, repo *RepoEntry, m optimisticUserMsg
 		return
 	}
 	removeOptimisticUserMessage(pg, m.sessionID, m.localID)
-	effs := pg.stepTurnLocked(key, TurnEvent{Kind: TurnEvSubmitPrompt, Prompt: chat.QueuedPrompt{Text: m.text, Attachments: m.attachments, SendKey: m.sendKey}})
+	effs := pg.stepTurnLocked(key, turnEvent{Kind: turnEvSubmitPrompt, Prompt: chat.QueuedPrompt{Text: m.text, Attachments: m.attachments, SendKey: m.sendKey}})
 	for _, eff := range effs {
-		if eff.Kind != TurnEffClearComposer {
-			pg.runTurnEffects(s, repo, m.sessionID, key, []TurnEffect{eff}, false)
+		if eff.Kind != turnEffClearComposer {
+			pg.runTurnEffects(s, repo, m.sessionID, key, []turnEffect{eff}, false)
 		}
 	}
 }

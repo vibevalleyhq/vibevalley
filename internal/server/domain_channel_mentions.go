@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 // Match @handles in prose, excluding email addresses and sender namespaces such
@@ -36,7 +36,7 @@ func (c *channelService) mentionTargets(ctx context.Context, text string) ([]str
 	return targets, nil
 }
 
-func (c *channelService) writeMentions(ctx context.Context, tx *db.Tx, id string, targets []string) error {
+func (c *channelService) writeMentions(ctx context.Context, tx *store.Tx, id string, targets []string) error {
 	for _, target := range targets {
 		if err := c.chRepo.InsertMentionInTx(ctx, tx, id, target); err != nil {
 			return err

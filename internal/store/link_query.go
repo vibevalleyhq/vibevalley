@@ -255,7 +255,7 @@ func hydrateIssueLinks(ctx context.Context, exec db.Executor, issues []protocol.
 	}
 
 	q := sqliteQ(exec)
-	chunkSize := MaxSQLBindParams - 5
+	chunkSize := maxSQLBindParams - 5
 	for start := 0; start < len(issueIDs); start += chunkSize {
 		chunk := issueIDs[start:min(start+chunkSize, len(issueIDs))]
 

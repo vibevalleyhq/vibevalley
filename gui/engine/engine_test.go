@@ -12,7 +12,7 @@ import (
 func TestAStarPathCrossesStoneArchBridge(t *testing.T) {
 	w := NewDemoWorld()
 	// Route from left bank (3, 5) to right bank (12, 5): must cross canal via bridge rows [7, 9).
-	path := FindPath(w.Size, w.IsWalkable, 3, 5, 12, 5)
+	path := findPath(w.Size, w.IsWalkable, 3, 5, 12, 5)
 	if len(path) == 0 {
 		t.Fatal("expected A* to find a path across the Stone Arch Bridge")
 	}
@@ -21,12 +21,12 @@ func TestAStarPathCrossesStoneArchBridge(t *testing.T) {
 		if w.IsWater(pt[0], pt[1]) {
 			t.Fatalf("path stepped into open water tile %v", pt)
 		}
-		if pt[0] >= CanalMinX && pt[0] < CanalMaxX && pt[1] >= BridgeMinZ && pt[1] < BridgeMaxZ {
+		if pt[0] >= canalMinX && pt[0] < canalMaxX && pt[1] >= bridgeMinZ && pt[1] < bridgeMaxZ {
 			crossedBridge = true
 		}
 	}
 	if !crossedBridge {
-		t.Fatalf("expected path from left bank to right bank to cross bridge rows [%d,%d)", BridgeMinZ, BridgeMaxZ)
+		t.Fatalf("expected path from left bank to right bank to cross bridge rows [%d,%d)", bridgeMinZ, bridgeMaxZ)
 	}
 }
 

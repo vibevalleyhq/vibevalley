@@ -13,7 +13,7 @@ import (
 func TestCurveRetention(t *testing.T) {
 	for _, density := range []float32{1, 2} {
 		project := &Project{}
-		stroke := DrawCmd{Op: "stroke", Path: &PathSpec{D: strings.Repeat("M12 90Q60 4 108 90", 140)}, Paint: &PaintSpec{Kind: "color", Color: "#ff0033"}, LineWidth: 3}
+		stroke := drawCmd{Op: "stroke", Path: &pathSpec{D: strings.Repeat("M12 90Q60 4 108 90", 140)}, Paint: &paintSpec{Kind: "color", Color: "#ff0033"}, LineWidth: 3}
 		draw := func(useCache bool) []byte {
 			t.Helper()
 			img, err := render.Still(render.Composition{Width: int(120 * density), Height: int(120 * density), Scale: density, Frames: 1, Transparent: true, View: func(render.Frame) {

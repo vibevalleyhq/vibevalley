@@ -10,10 +10,10 @@ import (
 func TestValueObjectKeysRoundTripAndPromptSignalCleanup(t *testing.T) {
 	// 1. SessionUIKey JSON map key MarshalText / UnmarshalText round-trip.
 	orig := map[SessionUIKey]string{
-		SessionKey("sess-42"):               "live",
-		RepoDraftKey("repo-a", "draft-tab"): "draft",
-		RepoRootKey("repo-b"):               "root",
-		DefaultSessionKey():                 "default",
+		intSessionKey("sess-42"):            "live",
+		repoDraftKey("repo-a", "draft-tab"): "draft",
+		repoRootKey("repo-b"):               "root",
+		defaultSessionKey():                 "default",
 	}
 	raw, err := json.Marshal(orig)
 	if err != nil {
@@ -28,16 +28,16 @@ func TestValueObjectKeysRoundTripAndPromptSignalCleanup(t *testing.T) {
 			t.Fatalf("restored[%v] = %q, want %q", k, got, want)
 		}
 	}
-	if sid, ok := SessionKey("sess-42").SessionID(); !ok || sid != "sess-42" {
+	if sid, ok := intSessionKey("sess-42").SessionID(); !ok || sid != "sess-42" {
 		t.Fatalf("SessionID() = (%q, %v), want (sess-42, true)", sid, ok)
 	}
-	if _, ok := RepoDraftKey("repo-a", "d1").SessionID(); ok {
+	if _, ok := repoDraftKey("repo-a", "d1").SessionID(); ok {
 		t.Fatalf("expected RepoDraftKey.SessionID() to return false")
 	}
 
 	// 2. ImageSourceKey discriminates disk paths from attachment IDs without string prefix collisions.
-	fileKey := FileImageKey("assets/diagram.png")
-	attKey := AttachmentImageKey("att-99")
+	fileKey := fileImageKey("assets/diagram.png")
+	attKey := attachmentImageKey("att-99")
 	if fileKey.IsAttachment() || fileKey.TabID() != "assets/diagram.png" {
 		t.Fatalf("unexpected FileImageKey: %+v", fileKey)
 	}

@@ -26,7 +26,7 @@ var (
 )
 
 // ClipboardRead reads plain text from the OS clipboard (or headless fallback buffer).
-func ClipboardRead() string {
+func clipboardRead() string {
 	if !IsAppRunning() {
 		headlessClipMu.Lock()
 		defer headlessClipMu.Unlock()
@@ -36,7 +36,7 @@ func ClipboardRead() string {
 }
 
 // ClipboardWrite writes plain text to the OS clipboard (or headless fallback buffer).
-func ClipboardWrite(text string) {
+func clipboardWriteImpl(text string) {
 	if !IsAppRunning() {
 		headlessClipMu.Lock()
 		headlessClipValue = text
@@ -49,7 +49,7 @@ func ClipboardWrite(text string) {
 }
 
 // ClipboardReadImage reads a PNG image from the OS clipboard (or headless fallback buffer).
-func ClipboardReadImage() []byte {
+func clipboardReadImageImpl() []byte {
 	if !IsAppRunning() {
 		headlessClipMu.Lock()
 		defer headlessClipMu.Unlock()
@@ -62,7 +62,7 @@ func ClipboardReadImage() []byte {
 }
 
 // ClipboardWriteImage writes image bytes to the OS clipboard as PNG (auto-converting JPEG/GIF if needed).
-func ClipboardWriteImage(data []byte) error {
+func clipboardWriteImageImpl(data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
@@ -79,7 +79,7 @@ func ClipboardWriteImage(data []byte) error {
 }
 
 // ClipboardReadFiles reads local file paths from the OS clipboard (e.g. Finder Cmd+C).
-func ClipboardReadFiles() []string {
+func clipboardReadFiles() []string {
 	if !IsAppRunning() {
 		headlessClipMu.Lock()
 		defer headlessClipMu.Unlock()
@@ -98,7 +98,7 @@ func ClipboardReadFiles() []string {
 }
 
 // SetHeadlessClipboardFiles sets file paths in the headless fallback clipboard for unit tests.
-func SetHeadlessClipboardFiles(paths []string) {
+func setHeadlessClipboardFiles(paths []string) {
 	headlessClipMu.Lock()
 	headlessClipFiles = append([]string(nil), paths...)
 	headlessClipValue = ""
@@ -106,18 +106,11 @@ func SetHeadlessClipboardFiles(paths []string) {
 	headlessClipMu.Unlock()
 }
 
-// PastedImage is a decoded image payload obtained from the OS clipboard (raw PNG or copied image file).
-type PastedImage struct {
-	Name string
-	Mime string
-	Data []byte
-}
-
 // ClipboardReadPastedFiles returns local filesystem paths copied to the OS clipboard
 // (e.g. Finder Cmd+C) when the paste action represents those files rather than ordinary text.
 // Callers should prefer referencing local files/videos/folders by path instead of duplicating bytes.
-func ClipboardReadPastedFiles(pastedText string) []string {
-	files := ClipboardReadFiles()
+func clipboardReadPastedFilesImpl(pastedText string) []string {
+	files := clipboardReadFiles()
 	if len(files) == 0 {
 		return nil
 	}
@@ -138,11 +131,11 @@ func ClipboardReadPastedFiles(pastedText string) []string {
 // ClipboardReadPastedImages checks whether the current paste action carries clipboard image data
 // (either Finder-copied image files or raw pasteboard image bytes like macOS screenshots / browser Copy Image).
 // Normal plain-text pastes return nil so text editing is never intercepted.
-func ClipboardReadPastedImages(pastedText string) []PastedImage {
+func clipboardReadPastedImagesImpl(pastedText string) []PastedImage {
 	trimmedText := strings.TrimSpace(pastedText)
 
 	// 1. Check Finder-copied local image files first (macOS often places filenames as plain text alongside file URLs).
-	if files := ClipboardReadFiles(); len(files) > 0 {
+	if files := clipboardReadFiles(); len(files) > 0 {
 		var imgPaths []string
 		for _, fp := range files {
 			if isClipboardImagePath(fp) {
@@ -196,7 +189,7 @@ func ClipboardReadPastedImages(pastedText string) []PastedImage {
 
 // SaveClipboardTempImage persists a pure-clipboard image payload into a local temporary
 // staging directory (sweeping files older than 24h) and returns its absolute file path.
-func SaveClipboardTempImage(name string, raw []byte) (string, error) {
+func saveClipboardTempImageImpl(name string, raw []byte) (string, error) {
 	if len(raw) == 0 {
 		return "", errors.New("empty clipboard image")
 	}

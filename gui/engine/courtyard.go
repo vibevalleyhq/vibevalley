@@ -11,7 +11,7 @@ import (
 )
 
 func bridgeHeight(x, z float32) float32 {
-	if z < BridgeMinZ || z > BridgeMaxZ {
+	if z < bridgeMinZ || z > bridgeMaxZ {
 		return 0
 	}
 	return mesh.BridgeDeckHeight(x - 8)
@@ -34,8 +34,8 @@ func (s *Surface) castShadow(p *myui.Painter, path *myui.Path, m *mesh.Mesh, tr 
 		for j := range f.Count {
 			v := tr.Apply(f.V[j])
 			q := v.Sub(ray.Mul(v.Y))
-			q.X = math3d.Clamp(q.X, 0, WorldSize)
-			q.Z = math3d.Clamp(q.Z, 0, WorldSize)
+			q.X = math3d.Clamp(q.X, 0, worldSize)
+			q.Z = math3d.Clamp(q.Z, 0, worldSize)
 			q.Y = 0
 			pts[j].X, pts[j].Y, _ = s.Camera.Project(q, ox, oy)
 		}
@@ -224,7 +224,7 @@ func (s *Surface) paintLightPools(p *myui.Painter, world *World, ox, oy float32,
 	}
 	for _, d := range world.Decorations {
 		if d.isLantern() {
-			margin := min(d.X, d.Z, WorldSize-d.X, WorldSize-d.Z)
+			margin := min(d.X, d.Z, worldSize-d.X, worldSize-d.Z)
 			paint(d.X, d.Z, min(2.25*d.Scale, margin*1.2))
 		}
 	}

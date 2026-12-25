@@ -11,15 +11,15 @@ import (
 func waypoint(tx, tz int) (x, z float32) {
 	x, z = float32(tx)+.5, float32(tz)+.5
 	switch tx {
-	case CanalMinX - 1:
+	case canalMinX - 1:
 		x = 6.01
-	case CanalMaxX:
+	case canalMaxX:
 		x = 9.99
 	}
-	if tx >= CanalMinX-1 && tx <= CanalMaxX && tz >= BridgeMinZ && tz < BridgeMaxZ {
-		z = 7.61 + .78*float32(tz-BridgeMinZ)
+	if tx >= canalMinX-1 && tx <= canalMaxX && tz >= bridgeMinZ && tz < bridgeMaxZ {
+		z = 7.61 + .78*float32(tz-bridgeMinZ)
 	}
-	if tx >= CanalMaxX && tz == 9 {
+	if tx >= canalMaxX && tz == 9 {
 		z = (eastRow2 + eastRow3) / 2
 	}
 	return x, z
@@ -110,7 +110,7 @@ func (w *World) syncHelpers(roster []HelperSync, layoutChanged bool) {
 				seed := mixString(0, hs.ID)
 				h = Helper{
 					ID: hs.ID, X: -1, Z: -1, Speed: 1.65,
-					HasHat: seed&4 == 0, Colors: DefaultHelperSwatches[seed%uint64(len(DefaultHelperSwatches))],
+					HasHat: seed&4 == 0, Colors: defaultHelperSwatches[seed%uint64(len(defaultHelperSwatches))],
 				}
 			}
 			h.Name, h.Activity = hs.Name, hs.Activity
@@ -164,7 +164,7 @@ func (w *World) destination(h *Helper) (x, z float32) {
 		return 3.5, 4.5
 	} else if h.State == HelperStateWorking {
 		// Restock on the same bank; through traffic uses the bridge.
-		if w.Plots[h.HomePlot].X > CanalMaxX {
+		if w.Plots[h.HomePlot].X > canalMaxX {
 			return 12.5, 4.5
 		}
 		return 3.5, 4.5
@@ -227,8 +227,8 @@ func (w *World) assignHelperPath(h *Helper) {
 	// Opposite directions take opposite lanes. A route changed mid-bridge
 	// joins the correct lane before continuing across the canal.
 	walkable := func(tx, tz int) bool {
-		if tx >= CanalMinX && tx < CanalMaxX {
-			if gx < CanalMinX && tz != BridgeMinZ || gx >= CanalMaxX && tz != BridgeMaxZ-1 {
+		if tx >= canalMinX && tx < canalMaxX {
+			if gx < canalMinX && tz != bridgeMinZ || gx >= canalMaxX && tz != bridgeMaxZ-1 {
 				return false
 			}
 		}

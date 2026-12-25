@@ -3,7 +3,6 @@ package channels
 import (
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -13,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 func (pg *Page) renderChannelMessageRow(s *state.App, p design.Palette, msg MessageView) {
@@ -342,10 +342,7 @@ func (pg *Page) attachChannelMessageShare(el myui.Element, s *state.App, msg Mes
 			if text == "" {
 				text = strings.TrimSpace(msg.Text)
 			}
-			ts := ""
-			if msg.At > 0 {
-				ts = time.UnixMilli(msg.At).Format("2006.01.02 15:04")
-			}
+			ts := date.FormatDateTime(msg.At)
 			src := "#" + msg.ChannelID
 			if msg.ChannelID == "" {
 				src = "Channels"

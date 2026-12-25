@@ -1,29 +1,14 @@
 package voiceio
 
-import "sync"
-
-// CaptureRing is a thread-safe fixed-capacity sliding-window ring buffer for
-// uplink 16 kHz mono PCM16 capture. On overflow it discards oldest complete
-// frame-aligned blocks (default 640 bytes = 20 ms) rather than breaking framing
-// or killing an active voice call.
-type CaptureRing struct {
-	mu           sync.Mutex
-	buf          []byte
-	frameBytes   int
-	head         int
-	length       int
-	droppedBytes uint64
-}
-
 // NewCaptureRing constructs a capture ring with the given byte capacity and
 // frame alignment. Zero values default to CaptureRingCapacity (160,000 bytes,
 // 5 seconds @ 16 kHz mono) and CaptureFrameBytes (640 bytes, 20 ms).
-func NewCaptureRing(capacity, frameBytes int) *CaptureRing {
+func newCaptureRingImpl(capacity, frameBytes int) *CaptureRing {
 	if frameBytes <= 0 {
-		frameBytes = CaptureFrameBytes
+		frameBytes = captureFrameBytes
 	}
 	if capacity < frameBytes {
-		capacity = CaptureRingCapacity
+		capacity = captureRingCapacity
 	}
 	return &CaptureRing{
 		buf:        make([]byte, capacity),

@@ -66,7 +66,7 @@ type darwinBindings struct {
 	cfDataGetBytes    func(data uintptr, loc, length int, buf *byte)
 	cfStringGetCStr   func(str uintptr, buf *byte, maxLen int, encoding uint32) bool
 
-	cgWindowListCopyInfo     func(option uint32, relWin uint32) uintptr
+	cgWindowListCopyInfo func(option uint32, relWin uint32) uintptr
 
 	cgPreflightScreenCapture func() bool
 	cgMainDisplayID          func() uint32
@@ -79,31 +79,31 @@ type darwinBindings struct {
 	cgDisplayModeGetPixWidth func(mode uintptr) uintptr
 	cgDisplayModeRelease     func(mode uintptr)
 
-	cgDisplayCreateImage      func(display uint32) uintptr
-	cgImageRelease            func(img uintptr)
-	cgImageGetWidth           func(img uintptr) uintptr
-	cgImageGetHeight          func(img uintptr) uintptr
-	cgImageGetBytesPerRow     func(img uintptr) uintptr
-	cgImageGetBitsPerPixel    func(img uintptr) uintptr
-	cgImageGetDataProvider    func(img uintptr) uintptr
-	cgDataProviderCopyData    func(prov uintptr) uintptr
+	cgDisplayCreateImage   func(display uint32) uintptr
+	cgImageRelease         func(img uintptr)
+	cgImageGetWidth        func(img uintptr) uintptr
+	cgImageGetHeight       func(img uintptr) uintptr
+	cgImageGetBytesPerRow  func(img uintptr) uintptr
+	cgImageGetBitsPerPixel func(img uintptr) uintptr
+	cgImageGetDataProvider func(img uintptr) uintptr
+	cgDataProviderCopyData func(prov uintptr) uintptr
 
-	cgEventCreateMouse       func(source uintptr, mouseType uint32, x, y float64, button uint32) uintptr
-	cgEventSetIntField       func(event uintptr, field uint32, val int64)
-	cgEventCreateScroll2     func(source uintptr, units uint32, wheelCount uint32, wheel1, wheel2, wheel3 int32) uintptr
-	cgEventCreateKeyboard    func(source uintptr, virtualKey uint16, keyDown bool) uintptr
-	cgEventSetUnicodeString  func(event uintptr, strLen uintptr, chars *uint16)
-	cgEventSetFlags          func(event uintptr, flags uint64)
-	cgEventPost              func(tap uint32, event uintptr)
-	cgEventSourceCreate      func(stateID int32) uintptr
-	cgEventSourceSecSince    func(stateID int32, eventType uint32) float64
-	cgEventSourceKeyState    func(stateID int32, key uint16) bool
+	cgEventCreateMouse      func(source uintptr, mouseType uint32, x, y float64, button uint32) uintptr
+	cgEventSetIntField      func(event uintptr, field uint32, val int64)
+	cgEventCreateScroll2    func(source uintptr, units uint32, wheelCount uint32, wheel1, wheel2, wheel3 int32) uintptr
+	cgEventCreateKeyboard   func(source uintptr, virtualKey uint16, keyDown bool) uintptr
+	cgEventSetUnicodeString func(event uintptr, strLen uintptr, chars *uint16)
+	cgEventSetFlags         func(event uintptr, flags uint64)
+	cgEventPost             func(tap uint32, event uintptr)
+	cgEventSourceCreate     func(stateID int32) uintptr
+	cgEventSourceSecSince   func(stateID int32, eventType uint32) float64
+	cgEventSourceKeyState   func(stateID int32, key uint16) bool
 
-	axIsProcessTrusted       func() bool
-	axCreateApp              func(pid int32) uintptr
-	axCopyAttrValue          func(elem, attr uintptr, out *uintptr) int32
-	axValueGetPointOrSize    func(val uintptr, valType uint32, out *[2]float64) bool
-	isSecureEventInput       func() bool
+	axIsProcessTrusted    func() bool
+	axCreateApp           func(pid int32) uintptr
+	axCopyAttrValue       func(elem, attr uintptr, out *uintptr) int32
+	axValueGetPointOrSize func(val uintptr, valType uint32, out *[2]float64) bool
+	isSecureEventInput    func() bool
 }
 
 var macAPI darwinBindings
@@ -206,8 +206,7 @@ func (b *darwinBindings) loadDarwinBindings() {
 
 type darwinDriver struct{}
 
-// NewNativeDriver returns the zero-CGo purego macOS desktop Driver.
-func NewNativeDriver() Driver {
+func newNativeDriver() Driver {
 	return darwinDriver{}
 }
 

@@ -41,7 +41,7 @@ func TestPickerProbeIsScopedAndKeepsSelection(t *testing.T) {
 		t.Fatal("freshness and retry")
 	}
 	pg.finishModelProbeLocked("codex", nil, protocol.RuntimeInfo{}, false)
-	if !RuntimeHasModel(pg.Runtimes, "codex", "new") || pg.activeUI().ActiveModel != "chosen" || !pg.modelProbes["codex"].failed {
+	if !runtimeHasModel(pg.Runtimes, "codex", "new") || pg.activeUI().ActiveModel != "chosen" || !pg.modelProbes["codex"].failed {
 		t.Fatal("late or failed probe discarded selection or models")
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"math"
 )
 
-func TrimPolyline(points []Point2, t float64) []Point2 {
+func trimPolyline(points []Point2, t float64) []Point2 {
 	clamped := clampF64(t, 0, 1)
 	if len(points) == 0 || clamped <= 0 {
 		return nil
@@ -43,18 +43,11 @@ func TrimPolyline(points []Point2, t float64) []Point2 {
 	return out
 }
 
-// RouteShape represents a routed connector as either a polyline or a cubic Bezier chain.
-type RouteShape struct {
-	IsCubic  bool
-	Polyline []Point2
-	Cubics   []CubicSegment
-}
-
 // TrimRouteShape progressively trims a RouteShape to arc-length fraction t in [0, 1].
-func TrimRouteShape(shape RouteShape, t float64) RouteShape {
+func trimRouteShapeImpl(shape RouteShape, t float64) RouteShape {
 	clamped := clampF64(t, 0, 1)
 	if !shape.IsCubic {
-		return RouteShape{IsCubic: false, Polyline: TrimPolyline(shape.Polyline, clamped)}
+		return RouteShape{IsCubic: false, Polyline: trimPolyline(shape.Polyline, clamped)}
 	}
 	segs := shape.Cubics
 	if len(segs) == 0 || clamped <= 0 {
@@ -96,7 +89,7 @@ func TrimRouteShape(shape RouteShape, t float64) RouteShape {
 }
 
 // TrimStrokePoints progressively trims freedraw StrokePoints along arc length t in [0, 1].
-func TrimStrokePoints(points []StrokePoint, t float64) []StrokePoint {
+func trimStrokePointsImpl(points []StrokePoint, t float64) []StrokePoint {
 	clamped := clampF64(t, 0, 1)
 	if len(points) == 0 || clamped <= 0 {
 		return nil
@@ -140,7 +133,7 @@ func TrimStrokePoints(points []StrokePoint, t float64) []StrokePoint {
 }
 
 // ProjectPointToPolyline projects pt onto points and returns normalized arc-length t in [0, 1].
-func ProjectPointToPolyline(points []Point2, pt Point2) float64 {
+func projectPointToPolyline(points []Point2, pt Point2) float64 {
 	if len(points) < 2 {
 		return 0.5
 	}
@@ -177,7 +170,7 @@ func ProjectPointToPolyline(points []Point2, pt Point2) float64 {
 }
 
 // AutoAnchorSides selects facing anchor sides between two rectangles.
-func AutoAnchorSides(from, to Rect2) (AnchorSide, AnchorSide) {
+func autoAnchorSides(from, to Rect2) (AnchorSide, AnchorSide) {
 	fc := from.Center()
 	tc := to.Center()
 	dx := tc.X - fc.X
@@ -195,7 +188,7 @@ func AutoAnchorSides(from, to Rect2) (AnchorSide, AnchorSide) {
 }
 
 // ResolveArrowEndpoints resolves start/end points and optional bound sides for an arrow.
-func ResolveArrowEndpoints(from, to ArrowEndpoint, lookup map[ElementID]Rect2) (start Point2, fromSide *AnchorSide, end Point2, toSide *AnchorSide, ok bool) {
+func resolveArrowEndpoints(from, to ArrowEndpoint, lookup map[ElementID]Rect2) (start Point2, fromSide *AnchorSide, end Point2, toSide *AnchorSide, ok bool) {
 	var fromRect, toRect Rect2
 	var expFrom, expTo *AnchorSide
 	var fromFree, toFree *Point2
@@ -203,7 +196,7 @@ func ResolveArrowEndpoints(from, to ArrowEndpoint, lookup map[ElementID]Rect2) (
 	if from.Bound {
 		r, exists := lookup[from.ID]
 		if !exists {
-			return ZeroPoint, nil, ZeroPoint, nil, false
+			return zeroPoint, nil, zeroPoint, nil, false
 		}
 		fromRect = r
 		expFrom = from.Side
@@ -216,7 +209,7 @@ func ResolveArrowEndpoints(from, to ArrowEndpoint, lookup map[ElementID]Rect2) (
 	if to.Bound {
 		r, exists := lookup[to.ID]
 		if !exists {
-			return ZeroPoint, nil, ZeroPoint, nil, false
+			return zeroPoint, nil, zeroPoint, nil, false
 		}
 		toRect = r
 		expTo = to.Side
@@ -226,7 +219,7 @@ func ResolveArrowEndpoints(from, to ArrowEndpoint, lookup map[ElementID]Rect2) (
 		toFree = &p
 	}
 
-	autoFrom, autoTo := AutoAnchorSides(fromRect, toRect)
+	autoFrom, autoTo := autoAnchorSides(fromRect, toRect)
 	fs := autoFrom
 	if expFrom != nil {
 		fs = *expFrom
@@ -239,28 +232,18 @@ func ResolveArrowEndpoints(from, to ArrowEndpoint, lookup map[ElementID]Rect2) (
 	if fromFree != nil {
 		start = *fromFree
 	} else {
-		start = AnchorPoint(fromRect, fs)
+		start = anchorPoint(fromRect, fs)
 		s := fs
 		fromSide = &s
 	}
 	if toFree != nil {
 		end = *toFree
 	} else {
-		end = AnchorPoint(toRect, ts)
+		end = anchorPoint(toRect, ts)
 		s := ts
 		toSide = &s
 	}
 	return start, fromSide, end, toSide, true
-}
-
-// ArrowGeometry holds the computed curve, endpoints, tangents, and label anchor of an arrow.
-type ArrowGeometry struct {
-	Shape    RouteShape
-	Start    Point2
-	End      Point2
-	StartDir Vec2
-	EndDir   Vec2
-	LabelPos Point2
 }
 
 // SamplePoints flattens the arrow geometry into a polyline.
@@ -283,7 +266,7 @@ func (g *ArrowGeometry) SamplePoints() []Point2 {
 
 // DistanceToPoint returns the minimum Euclidean distance from pt to the arrow curve.
 func (g *ArrowGeometry) DistanceToPoint(pt Point2) float64 {
-	return DistanceToPolyline(g.SamplePoints(), pt)
+	return distanceToPolyline(g.SamplePoints(), pt)
 }
 
 // SampleAtWithTangent returns the point and unit tangent at normalized arc length t in [0, 1].
@@ -327,7 +310,7 @@ func (g *ArrowGeometry) SampleAtWithTangent(t float64) (Point2, Vec2) {
 }
 
 // DistanceToPolyline returns the minimum Euclidean distance from pt to points.
-func DistanceToPolyline(points []Point2, pt Point2) float64 {
+func distanceToPolyline(points []Point2, pt Point2) float64 {
 	if len(points) == 0 {
 		return math.Inf(1)
 	}
@@ -336,7 +319,7 @@ func DistanceToPolyline(points []Point2, pt Point2) float64 {
 	}
 	minSq := math.Inf(1)
 	for i := 0; i+1 < len(points); i++ {
-		dSq := DistSqPointSegment(pt, points[i], points[i+1])
+		dSq := distSqPointSegment(pt, points[i], points[i+1])
 		if dSq < minSq {
 			minSq = dSq
 		}
@@ -345,7 +328,7 @@ func DistanceToPolyline(points []Point2, pt Point2) float64 {
 }
 
 // DistSqPointSegment returns the squared distance from p to segment a-b.
-func DistSqPointSegment(p, a, b Point2) float64 {
+func distSqPointSegment(p, a, b Point2) float64 {
 	dx := b.X - a.X
 	dy := b.Y - a.Y
 	lenSq := dx*dx + dy*dy
@@ -358,8 +341,8 @@ func DistSqPointSegment(p, a, b Point2) float64 {
 }
 
 // RouteArrow computes full connector geometry for an arrow.
-func RouteArrow(from, to ArrowEndpoint, bends []Point2, curve ArrowCurve, lookup map[ElementID]Rect2) (ArrowGeometry, bool) {
-	start, fromSide, end, toSide, ok := ResolveArrowEndpoints(from, to, lookup)
+func routeArrowImpl(from, to ArrowEndpoint, bends []Point2, curve ArrowCurve, lookup map[ElementID]Rect2) (ArrowGeometry, bool) {
+	start, fromSide, end, toSide, ok := resolveArrowEndpoints(from, to, lookup)
 	if !ok {
 		return ArrowGeometry{}, false
 	}
@@ -609,7 +592,7 @@ func unionOpt(a, b *Rect2) (Rect2, bool) {
 	case b != nil:
 		return *b, true
 	default:
-		return ZeroRect, false
+		return zeroRect, false
 	}
 }
 
@@ -636,26 +619,8 @@ func dedupCollinear(pts []Point2) []Point2 {
 	return out
 }
 
-// HeadShapeKind identifies arrowhead polygon/circle geometry.
-type HeadShapeKind uint8
-
-const (
-	HeadTriangle HeadShapeKind = iota + 1
-	HeadDiamond
-	HeadCircle
-)
-
-// HeadShape represents the geometric shape of an arrowhead.
-type HeadShape struct {
-	Kind     HeadShapeKind
-	Triangle [3]Point2
-	Diamond  [4]Point2
-	Center   Point2
-	Radius   float64
-}
-
 // ArrowheadGeometry computes arrowhead geometry at tip pointing along dir.
-func ArrowheadGeometry(tip Point2, dir Vec2, kind ArrowHead, scale float64) (HeadShape, bool) {
+func arrowheadGeometryImpl(tip Point2, dir Vec2, kind ArrowHead, scale float64) (HeadShape, bool) {
 	unit, ok := dir.Normalized()
 	if !ok {
 		return HeadShape{}, false

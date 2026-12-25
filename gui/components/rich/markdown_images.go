@@ -61,7 +61,7 @@ func getLocalImgCache() *cache.SyncByteWeightedLRU[localImgCacheKey, cachedLocal
 func startLocalImgWorkers() {
 	localImgWorkerOnce.Do(func() {
 		for range localImgWorkerCount {
-			go func() { //ward:allow bare-go bounded background local image decode worker pool (2 fixed workers)
+			go func() { //cse:allow bare-go bounded background local image decode worker pool (2 fixed workers)
 				for key := range localImgQueue {
 					entry, weight := loadLocalImageOffThread(key)
 					getLocalImgCache().Insert(key, entry, weight)

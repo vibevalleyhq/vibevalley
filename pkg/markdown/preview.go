@@ -2,16 +2,9 @@ package markdown
 
 import "strings"
 
-// Preview is a compact plain-text summary extracted from a Markdown document.
-type Preview struct {
-	Heading    string
-	Excerpt    string
-	BlockCount int
-}
-
 // ExtractPreview parses md and extracts its first heading, a plain-text excerpt truncated
 // to maxChars runes (when maxChars > 0), and its top-level/nested block count.
-func ExtractPreview(md string, maxChars int) Preview {
+func extractPreviewImpl(md string, maxChars int) Preview {
 	blocks := ParseBlocks(md)
 	var heading string
 	var excerptParts []string

@@ -9,42 +9,19 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 
+	"cmp"
 	"github.com/egoist/mygo"
+	"slices"
 )
 
 // AppletSocketFilename is the Unix domain socket filename for out-of-process applet shims.
-const AppletSocketFilename = "applet.sock"
-
-// AppletSpec describes one installed light-applet that can be launched in an isolated
-// sandboxed system WebView window via mygo.NewWindow (replacing Swift apps/shim).
-type AppletSpec struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	URL    string `json:"url"`
-	Width  int    `json:"width,omitempty"`
-	Height int    `json:"height,omitempty"`
-}
-
-// RemoteLayer represents a hosted out-of-process compositing surface descriptor
-// (matching apps/mac/src/platform/remote_layer_ffi.rs & hosted/applet/remote_layer.rs).
-// In pure Go + MyGo, applets run in isolated native MyGo WebView windows and expose
-// this structured RemoteLayer / CALayerHost-compatible context descriptor.
-type RemoteLayer struct {
-	ContextID uint32  `json:"contextId"`
-	NoteID    string  `json:"noteId"`
-	Width     float64 `json:"width"`
-	Height    float64 `json:"height"`
-	Scale     float64 `json:"scale"`
-	Kind      string  `json:"kind"` // "mygo-webview" or "CALayerHost"
-	Attached  bool    `json:"attached"`
-}
+const appletSocketFilename = "applet.sock"
 
 // AppletMessage is one JSON-line frame exchanged over the AppletBridge Unix socket
 // (mirroring apps/mac/src/hosted/applet/protocol.rs ShimToHost / HostToShim).
-type AppletMessage struct {
+type appletMessage struct {
 	Type      string  `json:"type"`
 	NoteID    string  `json:"noteId,omitempty"`
 	Width     float64 `json:"width,omitempty"`
@@ -59,19 +36,19 @@ type AppletMessage struct {
 
 // AppletBridge hosts the local Unix domain socket JSON-lines protocol between
 // VibeValley desktop and standalone note applet bundles.
-type AppletBridge struct {
+type appletBridge struct {
 	socketPath string
 	mu         sync.Mutex
 	ln         net.Listener
 	layers     map[string]RemoteLayer
 	nextCtxID  uint32
-	onMessage  func(AppletMessage) *AppletMessage
+	onMessage  func(appletMessage) *appletMessage
 }
 
 // NewAppletBridge creates a new AppletBridge bound to <home>/applet.sock.
-func NewAppletBridge(homeDir string, onMessage func(AppletMessage) *AppletMessage) *AppletBridge {
-	return &AppletBridge{
-		socketPath: filepath.Join(homeDir, AppletSocketFilename),
+func newAppletBridge(homeDir string, onMessage func(appletMessage) *appletMessage) *appletBridge {
+	return &appletBridge{
+		socketPath: filepath.Join(homeDir, appletSocketFilename),
 		layers:     make(map[string]RemoteLayer),
 		nextCtxID:  1,
 		onMessage:  onMessage,
@@ -79,10 +56,10 @@ func NewAppletBridge(homeDir string, onMessage func(AppletMessage) *AppletMessag
 }
 
 // SocketPath returns the bridge Unix socket path.
-func (b *AppletBridge) SocketPath() string { return b.socketPath }
+func (b *appletBridge) SocketPath() string { return b.socketPath }
 
 // Start begins listening on the Unix socket and dispatching NDJSON AppletMessage frames.
-func (b *AppletBridge) Start(ctx context.Context) error {
+func (b *appletBridge) Start(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Dir(b.socketPath), 0o700); err != nil {
 		return err
 	}
@@ -96,7 +73,7 @@ func (b *AppletBridge) Start(ctx context.Context) error {
 	b.ln = ln
 	b.mu.Unlock()
 
-	//ward:allow bare-go
+	//cse:allow bare-go
 	go func() {
 		defer func() { _ = ln.Close() }()
 		for {
@@ -104,22 +81,22 @@ func (b *AppletBridge) Start(ctx context.Context) error {
 			if err != nil {
 				return
 			}
-			//ward:allow bare-go
+			//cse:allow bare-go
 			go b.serveConn(ctx, conn)
 		}
 	}()
 	return nil
 }
 
-func (b *AppletBridge) serveConn(_ context.Context, conn net.Conn) {
+func (b *appletBridge) serveConn(_ context.Context, conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(make([]byte, 0, 16*1024), 1<<20)
 	enc := json.NewEncoder(conn)
 	for scanner.Scan() {
-		var msg AppletMessage
+		var msg appletMessage
 		if err := json.Unmarshal(scanner.Bytes(), &msg); err != nil {
-			_ = enc.Encode(AppletMessage{Type: "error", Error: err.Error()})
+			_ = enc.Encode(appletMessage{Type: "error", Error: err.Error()})
 			continue
 		}
 		reply := b.HandleMessage(msg)
@@ -130,7 +107,7 @@ func (b *AppletBridge) serveConn(_ context.Context, conn net.Conn) {
 }
 
 // HandleMessage processes one AppletMessage (attach/resize/detach) and updates RemoteLayer state.
-func (b *AppletBridge) HandleMessage(msg AppletMessage) *AppletMessage {
+func (b *appletBridge) HandleMessage(msg appletMessage) *appletMessage {
 	switch msg.Type {
 	case "attach":
 		b.mu.Lock()
@@ -147,7 +124,7 @@ func (b *AppletBridge) HandleMessage(msg AppletMessage) *AppletMessage {
 		}
 		b.layers[msg.NoteID] = layer
 		b.mu.Unlock()
-		return &AppletMessage{Type: "attached", NoteID: msg.NoteID, ContextID: ctxID}
+		return &appletMessage{Type: "attached", NoteID: msg.NoteID, ContextID: ctxID}
 	case "resize":
 		b.mu.Lock()
 		if layer, ok := b.layers[msg.NoteID]; ok {
@@ -159,21 +136,21 @@ func (b *AppletBridge) HandleMessage(msg AppletMessage) *AppletMessage {
 			b.layers[msg.NoteID] = layer
 		}
 		b.mu.Unlock()
-		return &AppletMessage{Type: "resized", NoteID: msg.NoteID}
+		return &appletMessage{Type: "resized", NoteID: msg.NoteID}
 	case "detach":
 		b.mu.Lock()
 		delete(b.layers, msg.NoteID)
 		b.mu.Unlock()
-		return &AppletMessage{Type: "detached", NoteID: msg.NoteID}
+		return &appletMessage{Type: "detached", NoteID: msg.NoteID}
 	}
 	if b.onMessage != nil {
 		return b.onMessage(msg)
 	}
-	return &AppletMessage{Type: "ack", NoteID: msg.NoteID}
+	return &appletMessage{Type: "ack", NoteID: msg.NoteID}
 }
 
 // RemoteLayers returns all currently attached RemoteLayer descriptors.
-func (b *AppletBridge) RemoteLayers() []RemoteLayer {
+func (b *appletBridge) RemoteLayers() []RemoteLayer {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := make([]RemoteLayer, 0, len(b.layers))
@@ -184,7 +161,7 @@ func (b *AppletBridge) RemoteLayers() []RemoteLayer {
 }
 
 // Close shuts down the AppletBridge listener and removes the socket file.
-func (b *AppletBridge) Close() error {
+func (b *appletBridge) Close() error {
 	b.mu.Lock()
 	ln := b.ln
 	b.ln = nil
@@ -197,17 +174,8 @@ func (b *AppletBridge) Close() error {
 	return err
 }
 
-// AppletRegistry manages installed light-applets, their optional sandboxed WebView windows,
-// and attached RemoteLayer compositing descriptors.
-type AppletRegistry struct {
-	mu      sync.Mutex
-	applets map[string]AppletSpec
-	windows map[string]*mygo.Window
-	layers  map[string]RemoteLayer
-}
-
 // NewAppletRegistry creates an empty AppletRegistry.
-func NewAppletRegistry() *AppletRegistry {
+func newAppletRegistryImpl() *AppletRegistry {
 	return &AppletRegistry{
 		applets: make(map[string]AppletSpec),
 		windows: make(map[string]*mygo.Window),
@@ -258,7 +226,7 @@ func (r *AppletRegistry) List() []AppletSpec {
 		out = append(out, spec)
 	}
 	r.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	slices.SortFunc(out, func(a, b AppletSpec) int { return cmp.Compare(a.ID, b.ID) })
 	return out
 }
 
@@ -280,7 +248,7 @@ func (r *AppletRegistry) RemoteLayers() []RemoteLayer {
 		out = append(out, l)
 	}
 	r.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].NoteID < out[j].NoteID })
+	slices.SortFunc(out, func(a, b RemoteLayer) int { return cmp.Compare(a.NoteID, b.NoteID) })
 	return out
 }
 

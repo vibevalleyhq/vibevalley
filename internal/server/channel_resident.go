@@ -126,37 +126,43 @@ func (o *Orchestration) resolveThreadFollowedAgents(ctx context.Context, chRow *
 			if excludeMsgID != "" && m.Id == excludeMsgID {
 				continue
 			}
-			if m.Actor.Kind == protocol.ActorKindAgent {
-				if ag, ok := o.agent.ResolveChannelAgent(ctx, channelMessageAgentID(m)); ok {
-					return []protocol.Agent{ag}
-				}
-			}
-			if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, m.Text); len(mentioned) > 0 {
-				return mentioned
+			if agents := o.agentsFromChannelMessage(ctx, m); len(agents) > 0 {
+				return agents
 			}
 		}
 	}
-	if chRow.ParentID != nil && *chRow.ParentID != "" {
-		parentID := *chRow.ParentID
-		if chRow.RootNumber != nil && *chRow.RootNumber > 0 {
-			if parentMsgs, pErr := o.channel.MessageList(ctx, protocol.ChannelMessageListInput{Id: parentID}); pErr == nil {
-				for _, pm := range parentMsgs {
-					if pm.Number == *chRow.RootNumber {
-						if pm.Actor.Kind == protocol.ActorKindAgent {
-							if ag, ok := o.agent.ResolveChannelAgent(ctx, channelMessageAgentID(pm)); ok {
-								return []protocol.Agent{ag}
-							}
-						}
-						if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, pm.Text); len(mentioned) > 0 {
-							return mentioned
-						}
-						break
-					}
-				}
-			}
+	if chRow.ParentID == nil || *chRow.ParentID == "" {
+		return nil
+	}
+	parentID := *chRow.ParentID
+	if chRow.RootNumber != nil && *chRow.RootNumber > 0 {
+		if agents := o.agentsFromParentRootMessage(ctx, parentID, *chRow.RootNumber); len(agents) > 0 {
+			return agents
 		}
-		if parentMembers := o.activeEnabledChannelAgents(ctx, parentID); len(parentMembers) == 1 {
-			return parentMembers
+	}
+	if parentMembers := o.activeEnabledChannelAgents(ctx, parentID); len(parentMembers) == 1 {
+		return parentMembers
+	}
+	return nil
+}
+
+func (o *Orchestration) agentsFromChannelMessage(ctx context.Context, m protocol.ChatMessage) []protocol.Agent {
+	if m.Actor.Kind == protocol.ActorKindAgent {
+		if ag, ok := o.agent.ResolveChannelAgent(ctx, channelMessageAgentID(m)); ok {
+			return []protocol.Agent{ag}
+		}
+	}
+	return o.agent.ExtractExplicitAgentMentions(ctx, m.Text)
+}
+
+func (o *Orchestration) agentsFromParentRootMessage(ctx context.Context, parentID string, rootNumber int64) []protocol.Agent {
+	parentMsgs, err := o.channel.MessageList(ctx, protocol.ChannelMessageListInput{Id: parentID})
+	if err != nil {
+		return nil
+	}
+	for _, pm := range parentMsgs {
+		if pm.Number == rootNumber {
+			return o.agentsFromChannelMessage(ctx, pm)
 		}
 	}
 	return nil

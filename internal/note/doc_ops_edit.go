@@ -8,7 +8,7 @@ import (
 )
 
 // SplitBlockAtSelection splits a text block at UTF-16 selection [selStart, selEnd].
-func SplitBlockAtSelection(blocks []protocol.DocBlock, blockID string, selStart, selEnd int, newID *string) (*BlocksWithFocus, bool) {
+func splitBlockAtSelectionImpl(blocks []protocol.DocBlock, blockID string, selStart, selEnd int, newID *string) (*BlocksWithFocus, bool) {
 	nid := NextBlockID("b")
 	if newID != nil && *newID != "" {
 		nid = *newID
@@ -52,7 +52,7 @@ func splitBlocksInList(blocks []protocol.DocBlock, blockID string, selStart, sel
 				before := rawText[:sByte]
 				after := rawText[eByte:]
 
-				if IsListItem(b) && rawText == "" {
+				if isListItem(b) && rawText == "" {
 					var kids *[]protocol.DocBlock
 					if b.Children != nil {
 						cp := deepCloneDocBlocks(*b.Children)
@@ -141,7 +141,7 @@ func splitBlocksInList(blocks []protocol.DocBlock, blockID string, selStart, sel
 }
 
 // MergeBlockBackward performs Backspace at the start of blockID following BackspaceAtStartRule.
-func MergeBlockBackward(blocks []protocol.DocBlock, blockID string) (*BlocksWithFocus, bool) {
+func mergeBlockBackwardImpl(blocks []protocol.DocBlock, blockID string) (*BlocksWithFocus, bool) {
 	nextBlocks, focus := mergeBackwardInList(blocks, blockID)
 	if focus == nil {
 		return nil, false
@@ -158,69 +158,7 @@ func mergeBackwardInList(blocks []protocol.DocBlock, blockID string) ([]protocol
 		}
 	}
 	if idx >= 0 {
-		cur := &blocks[idx]
-		var prev *protocol.DocBlock
-		var prevTB *TextBlock
-		if idx > 0 {
-			prev = &blocks[idx-1]
-			tb := textBlockKind(prev)
-			prevTB = &tb
-		}
-		curText, _ := textHolderText(cur)
-		switch BackspaceAtStartRule(textBlockKind(cur), prevTB, curText == "") {
-		case BackspaceBecomeParagraph:
-			next := deepCloneDocBlocks(blocks)
-			var kids *[]protocol.DocBlock
-			if cur.Children != nil {
-				cp := deepCloneDocBlocks(*cur.Children)
-				kids = &cp
-			}
-			next[idx] = protocol.DocBlock{
-				ID:       cur.ID,
-				Kind:     protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: curText}},
-				Children: kids,
-			}
-			return next, &BlockFocus{
-				BlockID: cur.ID,
-				Caret:   &FocusCaret{Kind: FocusCaretOffset, Offset: 0},
-			}
-		case BackspaceJoinPrevious:
-			if prev != nil {
-				if prevText, ok := textHolderText(prev); ok {
-					joinOffset := uint32(utf16Len(prevText))
-					mergedPrev := deepCloneDocBlock(*prev)
-					setTextHolderText(&mergedPrev, prevText+curText)
-					if cur.Children != nil && len(*cur.Children) > 0 {
-						var ch []protocol.DocBlock
-						if mergedPrev.Children != nil {
-							ch = append(ch, *mergedPrev.Children...)
-						}
-						ch = append(ch, deepCloneDocBlocks(*cur.Children)...)
-						mergedPrev.Children = &ch
-					}
-					out := make([]protocol.DocBlock, 0, len(blocks)-1)
-					out = append(out, deepCloneDocBlocks(blocks[:idx-1])...)
-					out = append(out, mergedPrev)
-					out = append(out, deepCloneDocBlocks(blocks[idx+1:])...)
-					return out, &BlockFocus{
-						BlockID: prev.ID,
-						Caret:   &FocusCaret{Kind: FocusCaretOffset, Offset: joinOffset},
-					}
-				}
-			}
-		case BackspaceRemoveEmpty:
-			if prev != nil {
-				out := make([]protocol.DocBlock, 0, len(blocks)-1)
-				out = append(out, deepCloneDocBlocks(blocks[:idx])...)
-				out = append(out, deepCloneDocBlocks(blocks[idx+1:])...)
-				return out, &BlockFocus{
-					BlockID: prev.ID,
-					Caret:   &FocusCaret{Kind: FocusCaretEnd},
-				}
-			}
-		case BackspaceNothing:
-		}
-		return deepCloneDocBlocks(blocks), nil
+		return mergeBackwardAtIndex(blocks, idx)
 	}
 
 	var focus *BlockFocus
@@ -239,18 +177,88 @@ func mergeBackwardInList(blocks []protocol.DocBlock, blockID string) ([]protocol
 	return out, focus
 }
 
+func mergeBackwardAtIndex(blocks []protocol.DocBlock, idx int) ([]protocol.DocBlock, *BlockFocus) {
+	cur := &blocks[idx]
+	var prev *protocol.DocBlock
+	var prevTB *textBlock
+	if idx > 0 {
+		prev = &blocks[idx-1]
+		tb := textBlockKind(prev)
+		prevTB = &tb
+	}
+	curText, _ := textHolderText(cur)
+	switch backspaceAtStartRule(textBlockKind(cur), prevTB, curText == "") {
+	case backspaceBecomeParagraph:
+		next := deepCloneDocBlocks(blocks)
+		var kids *[]protocol.DocBlock
+		if cur.Children != nil {
+			cp := deepCloneDocBlocks(*cur.Children)
+			kids = &cp
+		}
+		next[idx] = protocol.DocBlock{
+			ID:       cur.ID,
+			Kind:     protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: curText}},
+			Children: kids,
+		}
+		return next, &BlockFocus{
+			BlockID: cur.ID,
+			Caret:   &FocusCaret{Kind: FocusCaretOffset, Offset: 0},
+		}
+	case backspaceJoinPrevious:
+		if prev == nil {
+			break
+		}
+		prevText, ok := textHolderText(prev)
+		if !ok {
+			break
+		}
+		joinOffset := uint32(utf16Len(prevText))
+		mergedPrev := deepCloneDocBlock(*prev)
+		setTextHolderText(&mergedPrev, prevText+curText)
+		if cur.Children != nil && len(*cur.Children) > 0 {
+			var ch []protocol.DocBlock
+			if mergedPrev.Children != nil {
+				ch = append(ch, *mergedPrev.Children...)
+			}
+			ch = append(ch, deepCloneDocBlocks(*cur.Children)...)
+			mergedPrev.Children = &ch
+		}
+		out := make([]protocol.DocBlock, 0, len(blocks)-1)
+		out = append(out, deepCloneDocBlocks(blocks[:idx-1])...)
+		out = append(out, mergedPrev)
+		out = append(out, deepCloneDocBlocks(blocks[idx+1:])...)
+		return out, &BlockFocus{
+			BlockID: prev.ID,
+			Caret:   &FocusCaret{Kind: FocusCaretOffset, Offset: joinOffset},
+		}
+	case backspaceRemoveEmpty:
+		if prev == nil {
+			break
+		}
+		out := make([]protocol.DocBlock, 0, len(blocks)-1)
+		out = append(out, deepCloneDocBlocks(blocks[:idx])...)
+		out = append(out, deepCloneDocBlocks(blocks[idx+1:])...)
+		return out, &BlockFocus{
+			BlockID: prev.ID,
+			Caret:   &FocusCaret{Kind: FocusCaretEnd},
+		}
+	case backspaceNothing:
+	}
+	return deepCloneDocBlocks(blocks), nil
+}
+
 // ReplaceBlockWithMany replaces targetID with one or more blocks while preserving optional beforeText / afterText.
-func ReplaceBlockWithMany(blocks []protocol.DocBlock, targetID string, inserted []protocol.DocBlock, beforeText, afterText string) ReplaceManyResult {
+func replaceBlockWithMany(blocks []protocol.DocBlock, targetID string, inserted []protocol.DocBlock, beforeText, afterText string) replaceManyResult {
 	if len(inserted) == 0 {
 		id := targetID
-		return ReplaceManyResult{
+		return replaceManyResult{
 			Blocks:       deepCloneDocBlocks(blocks),
 			FocusBlockID: &id,
 		}
 	}
 	var focusBlockID *string
 	list, _ := replaceManyWalk(blocks, targetID, inserted, beforeText, afterText, &focusBlockID)
-	return ReplaceManyResult{Blocks: list, FocusBlockID: focusBlockID}
+	return replaceManyResult{Blocks: list, FocusBlockID: focusBlockID}
 }
 
 func replaceManyWalk(list []protocol.DocBlock, targetID string, inserted []protocol.DocBlock, beforeText, afterText string, focusBlockID **string) ([]protocol.DocBlock, bool) {
@@ -310,7 +318,7 @@ func replaceManyWalk(list []protocol.DocBlock, targetID string, inserted []proto
 }
 
 // ExtractTocEntries extracts heading TOC entries up to maxLevel (clamped to 1..6).
-func ExtractTocEntries(blocks []protocol.DocBlock, maxLevel uint8) []TocEntry {
+func extractTocEntriesImpl(blocks []protocol.DocBlock, maxLevel uint8) []TocEntry {
 	clamped := maxLevel
 	if clamped < 1 {
 		clamped = 1
@@ -318,7 +326,7 @@ func ExtractTocEntries(blocks []protocol.DocBlock, maxLevel uint8) []TocEntry {
 		clamped = 6
 	}
 	var out []TocEntry
-	VisitBlocks(blocks, func(b *protocol.DocBlock) {
+	visitBlocks(blocks, func(b *protocol.DocBlock) {
 		if b.Kind.Type == protocol.BlockKindTypeHeading && b.Kind.Heading != nil && b.Kind.Heading.Level <= clamped {
 			if trimmed := strings.TrimSpace(b.Kind.Heading.Text); trimmed != "" {
 				out = append(out, TocEntry{
@@ -333,7 +341,7 @@ func ExtractTocEntries(blocks []protocol.DocBlock, maxLevel uint8) []TocEntry {
 }
 
 // ComputeDocStats computes block, word, and slide counts for a doc block tree.
-func ComputeDocStats(blocks []protocol.DocBlock) DocStats {
+func computeDocStats(blocks []protocol.DocBlock) docStats {
 	var blockCount, wordCount, pageBreaks uint32
 	wc := func(s string) uint32 {
 		return uint32(len(strings.Fields(s)))
@@ -344,7 +352,7 @@ func ComputeDocStats(blocks []protocol.DocBlock) DocStats {
 		}
 		return wc(*s)
 	}
-	VisitBlocks(blocks, func(b *protocol.DocBlock) {
+	visitBlocks(blocks, func(b *protocol.DocBlock) {
 		blockCount++
 		switch b.Kind.Type {
 		case protocol.BlockKindTypeProse:
@@ -425,7 +433,7 @@ func ComputeDocStats(blocks []protocol.DocBlock) DocStats {
 			pageBreaks++
 		}
 	})
-	return DocStats{
+	return docStats{
 		BlockCount: blockCount,
 		WordCount:  wordCount,
 		SlideCount: pageBreaks + 1,
@@ -433,10 +441,10 @@ func ComputeDocStats(blocks []protocol.DocBlock) DocStats {
 }
 
 // ComputeSlideIndices returns each PageBreak block ID with its 1-based slide index (starting at 2).
-func ComputeSlideIndices(blocks []protocol.DocBlock) []SlideIndexEntry {
+func computeSlideIndicesImpl(blocks []protocol.DocBlock) []SlideIndexEntry {
 	var out []SlideIndexEntry
 	var slide uint32 = 1
-	VisitBlocks(blocks, func(b *protocol.DocBlock) {
+	visitBlocks(blocks, func(b *protocol.DocBlock) {
 		if b.Kind.Type == protocol.BlockKindTypePageBreak {
 			slide++
 			out = append(out, SlideIndexEntry{BlockID: b.ID, SlideIndex: slide})
@@ -446,9 +454,9 @@ func ComputeSlideIndices(blocks []protocol.DocBlock) []SlideIndexEntry {
 }
 
 // NeighborBlockID returns the pre-order previous (prev=true) or next (prev=false) block ID relative to currentID.
-func NeighborBlockID(blocks []protocol.DocBlock, currentID string, prev bool) (string, bool) {
+func neighborBlockIDImpl(blocks []protocol.DocBlock, currentID string, prev bool) (string, bool) {
 	var flat []string
-	VisitBlocks(blocks, func(b *protocol.DocBlock) {
+	visitBlocks(blocks, func(b *protocol.DocBlock) {
 		flat = append(flat, b.ID)
 	})
 	idx := -1
@@ -474,7 +482,7 @@ func NeighborBlockID(blocks []protocol.DocBlock, currentID string, prev bool) (s
 }
 
 // ExtractBlockText returns the primary textual representation of any DocBlock.
-func ExtractBlockText(block *protocol.DocBlock) string {
+func extractBlockText(block *protocol.DocBlock) string {
 	if block == nil {
 		return ""
 	}
@@ -599,11 +607,11 @@ func ExtractBlockText(block *protocol.DocBlock) string {
 
 // TurnBlockInto converts block into targetType (prose, heading, bulleted, numbered, todo, quote,
 // toggle, callout, code, math, diagram). Returns (_, false) for types that should construct a fresh default block.
-func TurnBlockInto(block *protocol.DocBlock, targetType string, headingLevel *uint8) (protocol.DocBlock, bool) {
+func turnBlockIntoImpl(block *protocol.DocBlock, targetType string, headingLevel *uint8) (protocol.DocBlock, bool) {
 	if block == nil {
 		return protocol.DocBlock{}, false
 	}
-	text := ExtractBlockText(block)
+	text := extractBlockText(block)
 	var children *[]protocol.DocBlock
 	if block.Children != nil && len(*block.Children) > 0 {
 		cp := deepCloneDocBlocks(*block.Children)

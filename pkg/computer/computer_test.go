@@ -10,11 +10,11 @@ import (
 )
 
 type fakeDriver struct {
-	mu          sync.Mutex
-	perms       PermissionsStatus
-	displays    []DisplayInfo
-	frontmost   string
-	secureInput bool
+	mu            sync.Mutex
+	perms         PermissionsStatus
+	displays      []DisplayInfo
+	frontmost     string
+	secureInput   bool
 	clicks        [][2]float64
 	typed         []string
 	keys          []string
@@ -105,7 +105,7 @@ func (f *fakeDriver) MouseClick(lx, ly float64, _ string, _ int) error {
 	return nil
 }
 
-func (f *fakeDriver) MouseMove(float64, float64) error               { return nil }
+func (f *fakeDriver) MouseMove(float64, float64) error                 { return nil }
 func (f *fakeDriver) MouseScroll(float64, float64, int32, int32) error { return nil }
 
 func (f *fakeDriver) TypeText(text string) error {

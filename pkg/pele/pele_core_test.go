@@ -11,31 +11,31 @@ import (
 )
 
 func TestUtilAndPreprocess(t *testing.T) {
-	if !IsSpace(' ') || !IsSpace('\u00a0') || IsSpace('a') {
+	if !isSpace(' ') || !isSpace('\u00a0') || isSpace('a') {
 		t.Fatal("IsSpace mismatch")
 	}
-	if !IsUnicodeLetter('中') || !IsUnicodeLetter('é') || IsUnicodeLetter('a') {
+	if !isUnicodeLetter('中') || !isUnicodeLetter('é') || isUnicodeLetter('a') {
 		t.Fatal("IsUnicodeLetter mismatch")
 	}
-	if got := DecodeEntities("A &amp; B #35; &#65; &#x42;"); got != "A & B #35; A B" {
+	if got := decodeEntities("A &amp; B #35; &#65; &#x42;"); got != "A & B #35; A B" {
 		t.Fatalf("DecodeEntities got %q", got)
 	}
-	enc := EncodeEntities("A #quot;hello#35; world", nil)
-	if got := DecodeEntities(enc); got != `A "hello# world` {
+	enc := encodeEntities("A #quot;hello#35; world", nil)
+	if got := decodeEntities(enc); got != `A "hello# world` {
 		t.Fatalf("Encode/Decode entities got %q", got)
 	}
-	if got := WrittenCodes(enc); got != "A #quot;hello#35; world" {
+	if got := writtenCodes(enc); got != "A #quot;hello#35; world" {
 		t.Fatalf("WrittenCodes got %q", got)
 	}
-	if SanitizeURL("javascript:alert(1)") != "about:blank" {
+	if sanitizeURL("javascript:alert(1)") != "about:blank" {
 		t.Fatal("SanitizeURL did not reject javascript:")
 	}
-	if SanitizeURL("https://vibevalley.dev/docs") != "https://vibevalley.dev/docs" {
-		t.Fatalf("SanitizeURL unexpectedly changed valid URL: %q", SanitizeURL("https://vibevalley.dev/docs"))
+	if sanitizeURL("https://vibevalley.dev/docs") != "https://vibevalley.dev/docs" {
+		t.Fatalf("SanitizeURL unexpectedly changed valid URL: %q", sanitizeURL("https://vibevalley.dev/docs"))
 	}
 
 	src := "---\ntitle: Demo Title\nconfig:\n  flowchart:\n    nodeSpacing: 60\n---\n%% comment\nflowchart LR\n  A --> B\n"
-	pre, err := Preprocess(src)
+	pre, err := preprocess(src)
 	if err != nil {
 		t.Fatalf("Preprocess failed: %v", err)
 	}
@@ -99,13 +99,13 @@ func TestDetectAllDiagramTypes(t *testing.T) {
 }
 
 func TestStreamingPrefixRepair(t *testing.T) {
-	if _, ok := RepairStreamingPrefix("flowchart LR\n"); ok {
+	if _, ok := repairStreamingPrefix("flowchart LR\n"); ok {
 		t.Fatal("expected none for header-only flowchart")
 	}
-	if _, ok := RepairStreamingPrefix("---\ntitle: Demo\n"); ok {
+	if _, ok := repairStreamingPrefix("---\ntitle: Demo\n"); ok {
 		t.Fatal("expected none for unclosed frontmatter")
 	}
-	okPref, ok := RepairStreamingPrefix("---\ntitle: Demo\n---\nflowchart LR\n  A --> B\n")
+	okPref, ok := repairStreamingPrefix("---\ntitle: Demo\n---\nflowchart LR\n  A --> B\n")
 	if !ok || okPref.SyntheticClosures != 0 {
 		t.Fatalf("unexpected frontmatter repair: %+v, %v", okPref, ok)
 	}
@@ -114,8 +114,8 @@ func TestStreamingPrefixRepair(t *testing.T) {
 	frames := 0
 	for i := 0; i < len(fullFlow); i++ {
 		if fullFlow[i] == '\n' {
-			if rep, ok := RepairStreamingPrefix(fullFlow[:i+1]); ok {
-				res, err := Render(rep.Source, DefaultRenderOptions())
+			if rep, ok := repairStreamingPrefix(fullFlow[:i+1]); ok {
+				res, err := Render(rep.Source, defaultRenderOptions())
 				if err != nil {
 					t.Fatalf("repaired flowchart failed to render: %v\nsource:\n%s", err, rep.Source)
 				}
@@ -134,8 +134,8 @@ func TestStreamingPrefixRepair(t *testing.T) {
 	seqFrames := 0
 	for i := 0; i < len(fullSeq); i++ {
 		if fullSeq[i] == '\n' {
-			if rep, ok := RepairStreamingPrefix(fullSeq[:i+1]); ok {
-				res, err := Render(rep.Source, DefaultRenderOptions())
+			if rep, ok := repairStreamingPrefix(fullSeq[:i+1]); ok {
+				res, err := Render(rep.Source, defaultRenderOptions())
 				if err != nil {
 					t.Fatalf("repaired sequence failed: %v", err)
 				}
@@ -150,28 +150,28 @@ func TestStreamingPrefixRepair(t *testing.T) {
 		t.Fatalf("expected >=5 progressive sequence frames, got %d", seqFrames)
 	}
 
-	clsRep, ok := RepairStreamingPrefix("classDiagram\n  class StreamEngine {\n    +usize cursor\n")
+	clsRep, ok := repairStreamingPrefix("classDiagram\n  class StreamEngine {\n    +usize cursor\n")
 	if !ok || clsRep.SyntheticClosures != 1 || !strings.HasSuffix(clsRep.Source, "\n}") {
 		t.Fatalf("unexpected class repair: %+v", clsRep)
 	}
-	if _, err := Render(clsRep.Source, DefaultRenderOptions()); err != nil {
+	if _, err := Render(clsRep.Source, defaultRenderOptions()); err != nil {
 		t.Fatalf("repaired classDiagram failed: %v", err)
 	}
 }
 
 func TestHitMapAndLinkTargets(t *testing.T) {
-	if lt := ParseLinkTarget("Fix #188"); lt == nil || lt.Kind != LinkTargetIssue || lt.Issue != 188 {
+	if lt := parseLinkTarget("Fix #188"); lt == nil || lt.Kind != LinkTargetIssue || lt.Issue != 188 {
 		t.Fatalf("unexpected issue target: %+v", lt)
 	}
-	if lt := ParseLinkTarget("See [[note:doc_123|Spec Doc]]"); lt == nil || lt.Kind != LinkTargetNote || lt.NoteID != "doc_123" || lt.Alias != "Spec Doc" {
+	if lt := parseLinkTarget("See [[note:doc_123|Spec Doc]]"); lt == nil || lt.Kind != LinkTargetNote || lt.NoteID != "doc_123" || lt.Alias != "Spec Doc" {
 		t.Fatalf("unexpected note target: %+v", lt)
 	}
-	if lt := ParseLinkTarget("https://vibevalley.dev/docs"); lt == nil || lt.Kind != LinkTargetURL || lt.URL != "https://vibevalley.dev/docs" {
+	if lt := parseLinkTarget("https://vibevalley.dev/docs"); lt == nil || lt.Kind != LinkTargetURL || lt.URL != "https://vibevalley.dev/docs" {
 		t.Fatalf("unexpected url target: %+v", lt)
 	}
 
 	src := "flowchart LR\n  A[\"Ingest #188\"] --> B[Analyze]\n  B --> C[\"Deliver [[note:n_42|Release Note]]\"]\n  click B \"https://vibevalley.dev\"\n"
-	res, err := Render(src, DefaultRenderOptions())
+	res, err := Render(src, defaultRenderOptions())
 	if err != nil {
 		t.Fatalf("Render failed: %v", err)
 	}
@@ -333,7 +333,7 @@ func TestCoreDiagramsSVGAndPNGAndMyGoPainter(t *testing.T) {
 
 	for _, tc := range diagrams {
 		t.Run(tc.name, func(t *testing.T) {
-			res, err := Render(tc.src, DefaultRenderOptions())
+			res, err := Render(tc.src, defaultRenderOptions())
 			if err != nil {
 				t.Fatalf("Render(%s) failed: %v", tc.name, err)
 			}
@@ -365,7 +365,7 @@ func TestCoreDiagramsSVGAndPNGAndMyGoPainter(t *testing.T) {
 			if len(scene.Ops) == 0 {
 				t.Fatalf("Scene(%s) produced zero draw ops", tc.name)
 			}
-			svgTarget := NewSVGTarget()
+			svgTarget := newSVGTarget()
 			scene.Replay(svgTarget)
 			if !strings.Contains(svgTarget.SVG(), "<svg ") {
 				t.Fatalf("SVGTarget replay failed for %s", tc.name)

@@ -118,7 +118,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 		}
 	case protocol.BlockKindTypeCode:
 		if block.Kind.Code != nil {
-			out.WriteString(RenderCodeHTML(block.Kind.Code.Language, block.Kind.Code.Code))
+			out.WriteString(renderCodeHTML(block.Kind.Code.Language, block.Kind.Code.Code))
 		}
 	case protocol.BlockKindTypeTable:
 		if block.Kind.Table != nil {
@@ -130,7 +130,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 			if block.Kind.Math.Display != nil {
 				display = *block.Kind.Math.Display
 			}
-			if rendered, ok := RenderMathHTML(block.Kind.Math.Expression, display); ok {
+			if rendered, ok := renderMathHTML(block.Kind.Math.Expression, display); ok {
 				if display {
 					fmt.Fprintf(out, `<div class="math-block">%s</div>`, rendered)
 				} else {
@@ -143,7 +143,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 	case protocol.BlockKindTypeChart:
 		if block.Kind.Chart != nil {
 			c := block.Kind.Chart
-			fmt.Fprintf(out, "<figure>%s</figure>", RenderChartSVG(c.Title, c.Kind, c.Labels, c.Series))
+			fmt.Fprintf(out, "<figure>%s</figure>", renderChartSVG(c.Title, c.Kind, c.Labels, c.Series))
 		}
 	case protocol.BlockKindTypeDiagram:
 		if block.Kind.Diagram != nil {
@@ -155,7 +155,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 					if t, ok := nonEmptyStr(d.Title); ok {
 						caption = fmt.Sprintf("<figcaption>%s</figcaption>", html.EscapeString(t))
 					}
-					fmt.Fprintf(out, "<figure>%s%s</figure>", SanitizeDocSvgMarkup(svg), caption)
+					fmt.Fprintf(out, "<figure>%s%s</figure>", sanitizeDocSvgMarkup(svg), caption)
 				} else {
 					errMsg := "diagram render unavailable"
 					if err != nil {
@@ -171,7 +171,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 					fmt.Fprintf(out, "<p><strong>%s</strong></p>", html.EscapeString(t))
 				}
 				lang := "mermaid"
-				out.WriteString(RenderCodeHTML(&lang, d.Source))
+				out.WriteString(renderCodeHTML(&lang, d.Source))
 			}
 		}
 	case protocol.BlockKindTypeSvgArtifact:
@@ -206,7 +206,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 			if ctx.input.MotionPosterRenderer != nil {
 				svg, err := ctx.input.MotionPosterRenderer(ms.Source, at)
 				if err == nil && strings.TrimSpace(svg) != "" {
-					fmt.Fprintf(out, "<figure>%s<figcaption>%s · %.1fs (frame %.1fs)</figcaption></figure>", SanitizeDocSvgMarkup(svg), html.EscapeString(label), dur, at)
+					fmt.Fprintf(out, "<figure>%s<figcaption>%s · %.1fs (frame %.1fs)</figcaption></figure>", sanitizeDocSvgMarkup(svg), html.EscapeString(label), dur, at)
 				} else {
 					errMsg := "motion scene render failed"
 					if err != nil {
@@ -247,7 +247,7 @@ func renderBlockHTML(out *strings.Builder, block *protocol.DocBlock, ctx *export
 		if block.Kind.Media != nil {
 			m := block.Kind.Media
 			if m.MediaKind == protocol.MediaKindImage {
-				if data, ok := NoteAssetDataURI(m.Src, ctx.input.Assets); ok {
+				if data, ok := noteAssetDataURI(m.Src, ctx.input.Assets); ok {
 					caption := ""
 					if c, ok := nonEmptyStr(m.Caption); ok {
 						caption = fmt.Sprintf("<figcaption>%s</figcaption>", html.EscapeString(c))
@@ -576,7 +576,7 @@ func renderInlineHTML(input string) string {
 		if c == '$' {
 			if end, ok := findClosingRunes(chars, i+1, []rune{'$'}); ok {
 				tex := string(chars[i+1 : end])
-				if mathML, ok := RenderMathHTML(tex, false); ok {
+				if mathML, ok := renderMathHTML(tex, false); ok {
 					flush()
 					fmt.Fprintf(&out, "<span>%s</span>", mathML)
 					i = end + 1

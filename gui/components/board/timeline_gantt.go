@@ -130,11 +130,11 @@ func (c *tgCtx) jumpToday() {
 }
 
 func tgText(text string, size float32, weight int, col style.Color, mono bool) myui.Element {
-	font := design.DefaultTypography.Sans
+	font := design.FontSans()
 	if mono {
-		font = design.DefaultTypography.Mono
+		font = design.FontMono()
 	}
-	return myui.Text(text).Style(style.Font(font), style.FontSize(size), style.FontWeight(weight), style.TextColor(col), style.SingleLine(true), style.FontFeatures("tnum"))
+	return myui.Text(text).Style(font, style.FontSize(size), style.FontWeight(weight), style.TextColor(col), style.SingleLine(true), style.FontFeatures("tnum"))
 }
 
 func tgNote(p design.Palette, label, title, hint string) {

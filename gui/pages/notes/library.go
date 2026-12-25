@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -12,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 func renderNotesLibraryTopBar(p design.Palette, s *state.App, st *Page) {
@@ -157,7 +157,7 @@ func renderNotesLibraryGallery(p design.Palette, s *state.App, st *Page, entries
 									if card.Example {
 										kind += " · " + locales.NotesDemo()
 									} else if card.Updated > 0 {
-										kind += " · " + time.UnixMilli(card.Updated).Format("2006-01-02 15:04")
+										kind += " · " + date.FormatDateTime(card.Updated)
 									}
 									myui.ButtonBase().
 										Label(fmt.Sprintf("notes-lib-card-%d", idx)).

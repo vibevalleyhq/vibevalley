@@ -35,12 +35,12 @@ func TestPolygonEdges(t *testing.T) {
 func TestPolygonPixels(t *testing.T) {
 	p := &Project{}
 	defer p.Close()
-	solid := func(hex string) *PaintSpec { return &PaintSpec{Kind: "color", Color: hex} }
-	fill := DrawCmd{Op: "fill", Path: &PathSpec{D: "M8 8L56 8L8 56Z"}, Paint: solid("#ff0000")}
-	stroke := DrawCmd{Op: "stroke", Path: &PathSpec{D: "M72 8L72 56L120 56L120 8Z"}, Paint: solid("#00ff00"), LineWidth: 6, LineJoin: "miter"}
-	layer := DrawCmd{
+	solid := func(hex string) *paintSpec { return &paintSpec{Kind: "color", Color: hex} }
+	fill := drawCmd{Op: "fill", Path: &pathSpec{D: "M8 8L56 8L8 56Z"}, Paint: solid("#ff0000")}
+	stroke := drawCmd{Op: "stroke", Path: &pathSpec{D: "M72 8L72 56L120 56L120 8Z"}, Paint: solid("#00ff00"), LineWidth: 6, LineJoin: "miter"}
+	layer := drawCmd{
 		Op: "cachedLayer", LayerKey: "blue", SW: 56, SH: 56, DX: 130, DY: 4, Alpha: 0.5,
-		Children: []DrawCmd{{Op: "fill", Path: &PathSpec{Box: &[4]float64{0, 0, 56, 56}}, Paint: solid("#0000ff")}},
+		Children: []drawCmd{{Op: "fill", Path: &pathSpec{Box: &[4]float64{0, 0, 56, 56}}, Paint: solid("#0000ff")}},
 	}
 	img, err := render.Still(render.Composition{
 		Width: 192, Height: 64, Frames: 1, Transparent: true,
@@ -76,11 +76,11 @@ func TestPolygonPixels(t *testing.T) {
 }
 
 func TestOutlinedGradientOrder(t *testing.T) {
-	path := &PathSpec{D: "M12 12L84 12L84 84L12 84Z"}
-	draws := []DrawCmd{
-		{Op: "fill", Path: path, Paint: &PaintSpec{Kind: "linear", Y1: 1, Stops: []VectorGradStop{{0, "#ff0000"}, {1, "#0000ff"}}}},
-		{Op: "stroke", Path: path, Paint: &PaintSpec{Kind: "color", Color: "#00ff00"}, LineWidth: 10},
-		{Op: "stroke", Path: path, Paint: &PaintSpec{Kind: "color", Color: "#ffffff"}, LineWidth: 4, Alpha: 0.5},
+	path := &pathSpec{D: "M12 12L84 12L84 84L12 84Z"}
+	draws := []drawCmd{
+		{Op: "fill", Path: path, Paint: &paintSpec{Kind: "linear", Y1: 1, Stops: []vectorGradStop{{0, "#ff0000"}, {1, "#0000ff"}}}},
+		{Op: "stroke", Path: path, Paint: &paintSpec{Kind: "color", Color: "#00ff00"}, LineWidth: 10},
+		{Op: "stroke", Path: path, Paint: &paintSpec{Kind: "color", Color: "#ffffff"}, LineWidth: 4, Alpha: 0.5},
 	}
 	img, err := render.Still(render.Composition{Width: 96, Height: 96, Frames: 1, Transparent: true, View: func(render.Frame) {
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(g *ui.Painter, _ ui.Rect) {
@@ -89,7 +89,7 @@ func TestOutlinedGradientOrder(t *testing.T) {
 			}
 			dashed := draws[1]
 			dashed.Dash = []float64{2, 2}
-			if n := paintOutlinedPolygon(g, []DrawCmd{draws[0], dashed}, 1, 1, 1); n != 0 {
+			if n := paintOutlinedPolygon(g, []drawCmd{draws[0], dashed}, 1, 1, 1); n != 0 {
 				t.Errorf("included dashed stroke")
 			}
 		})

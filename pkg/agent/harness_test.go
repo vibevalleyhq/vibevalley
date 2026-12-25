@@ -97,8 +97,8 @@ func TestHarnessWorkerPromptForkAndStandInRecovery(t *testing.T) {
 	conv := agent.WorkerConversation("s1")
 
 	var evMu sync.Mutex
-	var recorded []agent.AgentEvent
-	if err := h.AttachWorker(ctx, conv, brain, func(ev agent.AgentEvent) {
+	var recorded []agent.Event
+	if err := h.AttachWorker(ctx, conv, brain, func(ev agent.Event) {
 		evMu.Lock()
 		recorded = append(recorded, ev)
 		evMu.Unlock()

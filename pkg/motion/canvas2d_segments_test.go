@@ -12,16 +12,16 @@ import (
 func TestIndependentSegmentsKeepSubpixelGeometry(t *testing.T) {
 	p := &Project{}
 	defer p.Close()
-	pairs := DrawCmd{
+	pairs := drawCmd{
 		Op: "stroke", LineWidth: 0.375,
-		Path:  &PathSpec{D: "M10.5 8L22.25 42 M65 20L20.5 35"},
-		Paint: &PaintSpec{Kind: "color", Color: "#ff0000"},
+		Path:  &pathSpec{D: "M10.5 8L22.25 42 M65 20L20.5 35"},
+		Paint: &paintSpec{Kind: "color", Color: "#ff0000"},
 	}
-	lines := DrawCmd{Op: "lines", Lines: []LineSeg{
+	lines := drawCmd{Op: "lines", Lines: []lineSeg{
 		{X0: 10, Y0: 5, X1: 10, Y1: 35, Width: 0.7, Color: "#ff0000"},
 		{X0: 50, Y0: 15, X1: 15, Y1: 15, Width: 1.25, Color: "#ff0000"},
 	}}
-	want := []LineSeg{
+	want := []lineSeg{
 		{X0: 10.5, Y0: 8, X1: 22.25, Y1: 42, Width: 0.375},
 		{X0: 65, Y0: 20, X1: 20.5, Y1: 35, Width: 0.375},
 		lines.Lines[0], lines.Lines[1],
@@ -68,10 +68,10 @@ func TestIndependentSegmentsKeepSubpixelGeometry(t *testing.T) {
 func TestConnectedTranslucentStrokeKeepsSharedMask(t *testing.T) {
 	p := &Project{}
 	defer p.Close()
-	cmd := DrawCmd{
+	cmd := drawCmd{
 		Op: "stroke", LineWidth: 2,
-		Path:  &PathSpec{D: "M5 5L40 40L40 5L5 40"},
-		Paint: &PaintSpec{Kind: "color", Color: "#ff0000"},
+		Path:  &pathSpec{D: "M5 5L40 40L40 5L5 40"},
+		Paint: &paintSpec{Kind: "color", Color: "#ff0000"},
 	}
 	rec := ui.NewRecorder(func() {
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(g *ui.Painter, _ ui.Rect) {

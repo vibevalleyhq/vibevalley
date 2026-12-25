@@ -19,7 +19,7 @@ func TestBuildChatFeedRowsSynthesizesHeaderForHeadlessToolRun(t *testing.T) {
 		{Step: &protocol.SessionEvent{Seq: 7, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"ls"}`), Ok: new(true)}},
 	}
 
-	rows, payload := buildChatFeedRows(sh, ChatFeedOptions{SessionID: "s1"}, entries, nil)
+	rows, payload := buildChatFeedRows(sh, chatFeedOptions{SessionID: "s1"}, entries, nil)
 
 	// First run starts with Thinking -> NO synthetic header.
 	if rows[0].Kind != chatFeedRowStep || rows[0].Seq != 1 || rows[0].SpineAbove || !rows[0].SpineBelow {
@@ -60,7 +60,7 @@ func TestSpineActiveHighlightsOnlyFinalRunningSegment(t *testing.T) {
 		{Step: &protocol.SessionEvent{Seq: 3, Type: protocol.SessionEventTypeAssistantThinking, Text: "step 2"}},
 		{Step: &protocol.SessionEvent{Seq: 4, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"go test"}`), Ok: nil}},
 	}
-	rows, _ := buildChatFeedRows(sh, ChatFeedOptions{SessionID: "s1", Working: true}, entries, nil)
+	rows, _ := buildChatFeedRows(sh, chatFeedOptions{SessionID: "s1", Working: true}, entries, nil)
 	if len(rows) != 4 {
 		t.Fatalf("expected 4 spine rows, got %d", len(rows))
 	}

@@ -9,58 +9,24 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 )
 
-// HookOutcomeKind discriminates the control action returned by an extension hook.
-type HookOutcomeKind uint8
-
-const (
-	HookContinue HookOutcomeKind = iota
-	HookPark
-	HookDeny
-	HookRetry
-)
-
-// HookOutcome is returned by extension lifecycle hooks to continue, park, deny, or retry.
-type HookOutcome struct {
-	Kind          HookOutcomeKind
-	Signal        string
-	UntilMS       *int64
-	Reason        string
-	Overridable   bool
-	FeedbackEntry json.RawMessage
-}
-
-func OutcomeContinue() HookOutcome {
+func outcomeContinueImpl() HookOutcome {
 	return HookOutcome{Kind: HookContinue}
 }
 
-func OutcomePark(signal string, untilMS *int64) HookOutcome {
+func outcomeParkImpl(signal string, untilMS *int64) HookOutcome {
 	return HookOutcome{Kind: HookPark, Signal: signal, UntilMS: untilMS}
 }
 
-func OutcomeDeny(reason string, overridable bool) HookOutcome {
+func outcomeDenyImpl(reason string, overridable bool) HookOutcome {
 	return HookOutcome{Kind: HookDeny, Reason: reason, Overridable: overridable}
 }
 
-func OutcomeRetry(feedbackEntry json.RawMessage) HookOutcome {
+func outcomeRetryImpl(feedbackEntry json.RawMessage) HookOutcome {
 	return HookOutcome{Kind: HookRetry, FeedbackEntry: feedbackEntry}
 }
 
-// Rubric defines acceptance criteria and iteration limit for outcome grading.
-type Rubric struct {
-	Markdown      string `json:"markdown"`
-	MaxIterations uint32 `json:"maxIterations"`
-}
-
-// RubricVerdict is the structured JSON verdict produced by the outcome grader.
-type RubricVerdict struct {
-	Satisfied  bool     `json:"satisfied"`
-	Summary    string   `json:"summary"`
-	UnmetItems []string `json:"unmetItems"`
-	Iteration  uint32   `json:"iteration"`
-}
-
 // ReviewRequest is passed to a ReviewProvider to assemble acceptance evidence.
-type ReviewRequest struct {
+type reviewRequest struct {
 	Conversation string
 	RequestID    string
 	Prompt       string
@@ -69,7 +35,7 @@ type ReviewRequest struct {
 }
 
 // Explicit converts an explicit Rubric on ReviewRequest into an OutcomeReview.
-func (r ReviewRequest) Explicit() *OutcomeReview {
+func (r reviewRequest) Explicit() *outcomeReview {
 	if r.Rubric == nil || len(r.Rubric.Markdown) == 0 {
 		return nil
 	}
@@ -77,7 +43,7 @@ func (r ReviewRequest) Explicit() *OutcomeReview {
 	if trimmed == "" {
 		return nil
 	}
-	return &OutcomeReview{
+	return &outcomeReview{
 		TaskPrompt: r.Prompt,
 		Rubric:     *r.Rubric,
 	}
@@ -96,7 +62,7 @@ func trimSpace(s string) string {
 }
 
 // OutcomeReview holds the prompt, rubric, and deliverables evaluated by a grader.
-type OutcomeReview struct {
+type outcomeReview struct {
 	TaskPrompt        string
 	Rubric            Rubric
 	Deliverables      string
@@ -104,128 +70,25 @@ type OutcomeReview struct {
 }
 
 // DeterministicCheckEvidence records one objective automated check result for the grader gate.
-type DeterministicCheckEvidence struct {
+type deterministicCheckEvidence struct {
 	Name    string `json:"name"`
 	Passed  bool   `json:"passed"`
 	Summary string `json:"summary"`
 }
 
 // DetailedOutcomeReview extends OutcomeReview with deterministic verification checks.
-type DetailedOutcomeReview struct {
-	Review                       OutcomeReview
-	DeterministicChecks          []DeterministicCheckEvidence
+type detailedOutcomeReview struct {
+	Review                       outcomeReview
+	DeterministicChecks          []deterministicCheckEvidence
 	RequireDeterministicEvidence bool
 }
 
-// DurableHookCtx carries durable store, task, brain, and event emission access into extension hooks.
-type DurableHookCtx struct {
-	Store          *durable.Store
-	Scheduler      *durable.Scheduler
-	TC             *durable.TaskContext
-	Brain          *Brain
-	ConversationID string
-	TaskID         string
-	Step           int
-	Iteration      uint32
-	Prompt         string
-	LastOutput     string
-	SubmissionID   string
-	RequestID      string
-	Cancel         ai.CancelToken
-	Rubric         *Rubric
-	Observer       func(AgentEvent)
-}
-
-// Emit forwards an AgentEvent to the configured observer.
-func (c *DurableHookCtx) Emit(event AgentEvent) {
+// Emit forwards an Event to the configured observer.
+func (c *DurableHookCtx) Emit(event Event) {
 	if c != nil && c.Observer != nil {
 		c.Observer(event)
 	}
 }
-
-// ToolCallHookCtx carries tool invocation details into before/after tool hooks.
-type ToolCallHookCtx struct {
-	Hook       *DurableHookCtx
-	ToolCallID string
-	ToolName   string
-	Args       json.RawMessage
-	IsMCP      bool
-	Entries    []durable.Entry
-	Output     *tools.ToolOutput
-}
-
-// CompactCtx carries compaction trigger details into on_before_compact hooks.
-type CompactCtx struct {
-	Store           *durable.Store
-	ConversationID  string
-	Level           Level
-	EstimatedTokens int
-}
-
-// RunEndCtx carries turn completion details into on_after_run hooks (such as GraderExtension).
-type RunEndCtx struct {
-	Hook                 *DurableHookCtx
-	Usage                ai.Usage
-	Verdict              *RubricVerdict
-	MaxIterationsReached bool
-}
-
-// CommandContext carries runtime context when a slash command is invoked.
-type CommandContext struct {
-	ConversationID string
-	Store          *durable.Store
-	UI             PluginUI
-}
-
-// CommandEntry is a custom plugin state entry appended to the durable conversation log.
-type CommandEntry struct {
-	Kind    string          `json:"kind"`
-	Payload json.RawMessage `json:"payload"`
-}
-
-// CommandResult is the declarative outcome returned by a SlashCommand.
-type CommandResult struct {
-	Text            string         `json:"text,omitempty"`
-	SendUserMessage string         `json:"sendUserMessage,omitempty"`
-	Steer           string         `json:"steer,omitempty"`
-	FollowUp        string         `json:"followUp,omitempty"`
-	Entries         []CommandEntry `json:"entries,omitempty"`
-}
-
-// SlashCommand is an extension-registered `/command` invocable from chat or CLI.
-type SlashCommand struct {
-	Name        string
-	Description string
-	Usage       string
-	Run         func(ctx context.Context, args string, cctx *CommandContext) (CommandResult, error)
-}
-
-// PluginUI defines declarative, host-safe UI interactions callable by extensions/plugins.
-type PluginUI interface {
-	Notify(level, message string)
-	Confirm(ctx context.Context, title, message string) (bool, error)
-	SetStatus(key, text string)
-}
-
-// Extension plugs custom tools, prompt sections, slash commands, durable phases, and lifecycle hooks into Engine.
-type Extension interface {
-	Name() string
-	Tools() []tools.Tool
-	Sections() []PromptSection
-	Commands() []SlashCommand
-	RegisterPhases(scheduler *durable.Scheduler, engine *Engine)
-	DispatchTool(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (bool, durable.Transition, error)
-	OnBeforeTurn(ctx context.Context, hctx *DurableHookCtx) (HookOutcome, error)
-	OnContext(ctx context.Context, hctx *DurableHookCtx, messages *[]AgentMessage) error
-	OnBeforeTool(ctx context.Context, tctx *ToolCallHookCtx) (HookOutcome, error)
-	OnAfterTool(ctx context.Context, tctx *ToolCallHookCtx) (HookOutcome, error)
-	OnBeforeCompact(ctx context.Context, cctx *CompactCtx) (HookOutcome, error)
-	OnAfterRun(ctx context.Context, rctx *RunEndCtx) (HookOutcome, error)
-	OnTaskAborted(taskIDs []string)
-}
-
-// BaseExtension provides default no-op implementations for every optional Extension method.
-type BaseExtension struct{}
 
 func (BaseExtension) Tools() []tools.Tool                            { return nil }
 func (BaseExtension) Sections() []PromptSection                      { return nil }
@@ -237,7 +100,7 @@ func (BaseExtension) DispatchTool(_ context.Context, _ *ai.ToolCall, _ *durable.
 func (BaseExtension) OnBeforeTurn(_ context.Context, _ *DurableHookCtx) (HookOutcome, error) {
 	return OutcomeContinue(), nil
 }
-func (BaseExtension) OnContext(_ context.Context, _ *DurableHookCtx, _ *[]AgentMessage) error {
+func (BaseExtension) OnContext(_ context.Context, _ *DurableHookCtx, _ *[]Message) error {
 	return nil
 }
 func (BaseExtension) OnBeforeTool(_ context.Context, _ *ToolCallHookCtx) (HookOutcome, error) {
@@ -254,13 +117,8 @@ func (BaseExtension) OnAfterRun(_ context.Context, _ *RunEndCtx) (HookOutcome, e
 }
 func (BaseExtension) OnTaskAborted(_ []string) {}
 
-// ExtensionRunner orchestrates an ordered list of Extensions.
-type ExtensionRunner struct {
-	extensions []Extension
-}
-
 // NewExtensionRunner creates an ExtensionRunner over extensions.
-func NewExtensionRunner(extensions []Extension) *ExtensionRunner {
+func newExtensionRunner(extensions []Extension) *ExtensionRunner {
 	cp := make([]Extension, len(extensions))
 	copy(cp, extensions)
 	return &ExtensionRunner{extensions: cp}
@@ -271,7 +129,7 @@ func (r *ExtensionRunner) Clone() *ExtensionRunner {
 	if r == nil {
 		return &ExtensionRunner{}
 	}
-	return NewExtensionRunner(r.extensions)
+	return newExtensionRunner(r.extensions)
 }
 
 // Tools collects all tools from registered extensions.
@@ -368,7 +226,7 @@ func (r *ExtensionRunner) RunBeforeTurn(ctx context.Context, hctx *DurableHookCt
 	return OutcomeContinue(), nil
 }
 
-func (r *ExtensionRunner) RunContext(ctx context.Context, hctx *DurableHookCtx, messages *[]AgentMessage) error {
+func (r *ExtensionRunner) RunContext(ctx context.Context, hctx *DurableHookCtx, messages *[]Message) error {
 	if r == nil {
 		return nil
 	}

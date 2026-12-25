@@ -19,24 +19,24 @@ const (
 )
 
 // CodexRuntime drives Codex via `codex app-server --listen stdio://`.
-type CodexRuntime struct{}
+type codexRuntime struct{}
 
-func NewCodexRuntime() *CodexRuntime { return &CodexRuntime{} }
+func newCodexRuntime() *codexRuntime { return &codexRuntime{} }
 
-func (r *CodexRuntime) ID() string          { return codexID }
-func (r *CodexRuntime) DisplayName() string { return "Codex" }
-func (r *CodexRuntime) RefusedOptions() []core.RefusableOption {
+func (r *codexRuntime) ID() string          { return codexID }
+func (r *codexRuntime) DisplayName() string { return "Codex" }
+func (r *codexRuntime) RefusedOptions() []core.RefusableOption {
 	return core.RuntimeRefusedOptions(codexID)
 }
-func (r *CodexRuntime) ProbesStartAgent() bool { return false }
+func (r *codexRuntime) ProbesStartAgent() bool { return false }
 
-func (r *CodexRuntime) Capabilities() core.Capabilities {
+func (r *codexRuntime) Capabilities() core.Capabilities {
 	spec, _ := core.LookupRuntimeSpec(codexID)
 	return spec.Capabilities
 }
 
 // CodexLoginStatus interprets `codex login status` output.
-func CodexLoginStatus(ok bool, text string) core.LoginStatus {
+func codexLoginStatus(ok bool, text string) core.LoginStatus {
 	for line := range strings.SplitSeq(text, "\n") {
 		if strings.EqualFold(strings.TrimSpace(line), "not logged in") {
 			return core.LoginSignedOut
@@ -50,11 +50,11 @@ func CodexLoginStatus(ok bool, text string) core.LoginStatus {
 
 var codexLoginCheck = &core.LoginCheck{
 	Args:   []string{"login", "status"},
-	Status: CodexLoginStatus,
+	Status: codexLoginStatus,
 }
 
 // CodexPolicy maps PermissionMode to Codex thread/start (approvalPolicy, sandbox).
-func CodexPolicy(mode core.PermissionMode) (approvalPolicy, sandbox string) {
+func codexPolicy(mode core.PermissionMode) (approvalPolicy, sandbox string) {
 	switch mode.Effective() {
 	case core.PermissionAcceptEdits:
 		return "untrusted", "workspace-write"
@@ -68,7 +68,7 @@ func CodexPolicy(mode core.PermissionMode) (approvalPolicy, sandbox string) {
 }
 
 // CodexTurnPolicy maps PermissionMode to Codex turn/start (approvalPolicy, SandboxPolicy.type).
-func CodexTurnPolicy(mode core.PermissionMode) (approvalPolicy, sandboxType string) {
+func codexTurnPolicy(mode core.PermissionMode) (approvalPolicy, sandboxType string) {
 	switch mode.Effective() {
 	case core.PermissionAcceptEdits:
 		return "untrusted", "workspaceWrite"
@@ -106,12 +106,12 @@ func validateCodexServiceTier(tier *string) (string, error) {
 }
 
 // CodexOpenRequest builds the initial `thread/start`, `thread/resume`, or `thread/fork` JSON-RPC method and params.
-func CodexOpenRequest(opts *core.SessionOptions) (string, json.RawMessage) {
+func codexOpenRequest(opts *core.SessionOptions) (string, json.RawMessage) {
 	fields := map[string]json.RawMessage{
 		"cwd": mustMarshalRaw(opts.Cwd),
 	}
 	if !opts.InheritsNativePermissions() {
-		approval, sandbox := CodexPolicy(opts.PermissionMode)
+		approval, sandbox := codexPolicy(opts.PermissionMode)
 		fields["approvalPolicy"] = mustMarshalRaw(approval)
 		fields["sandbox"] = mustMarshalRaw(sandbox)
 	}
@@ -197,11 +197,11 @@ var codexToolItems = []string{
 	"imageView",
 }
 
-func (r *CodexRuntime) Installation(ctx context.Context) core.Installation {
+func (r *codexRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, codexID, codexLoginCheck)
 }
 
-func (r *CodexRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, error) {
+func (r *codexRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, error) {
 	binary, err := core.RequireBinary(codexID)
 	if err != nil {
 		return core.AccountUsage{}, err
@@ -238,14 +238,14 @@ func (r *CodexRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, err
 		}
 		return core.AccountUsage{}, err
 	}
-	usage, ok := CodexUsageOf(limits, email)
+	usage, ok := codexUsageOf(limits, email)
 	if !ok {
 		return core.AccountUsage{}, core.ProtocolError("codex returned no usable account usage windows")
 	}
 	return *usage, nil
 }
 
-func (r *CodexRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
+func (r *codexRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 	binary, err := core.RequireBinary(codexID)
 	if err != nil {
 		return nil, err
@@ -321,12 +321,12 @@ func (r *CodexRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error)
 	if cfgRaw, cfgErr := shared.call(ctx, "config/read", struct{}{}); cfgErr == nil {
 		_ = json.Unmarshal(cfgRaw, &cfgReply)
 	}
-	return ApplyCodexConfiguredDefault(models, cfgReply.Config.Model, cfgReply.Config.ModelReasoningEffort), nil
+	return applyCodexConfiguredDefault(models, cfgReply.Config.Model, cfgReply.Config.ModelReasoningEffort), nil
 }
 
 // ApplyCodexConfiguredDefault reconciles Codex's model/list catalog with the user's
 // configured model and reasoning effort from config/read (~/.codex/config.toml).
-func ApplyCodexConfiguredDefault(models []core.ModelInfo, configuredModel, configuredEffort *string) []core.ModelInfo {
+func applyCodexConfiguredDefault(models []core.ModelInfo, configuredModel, configuredEffort *string) []core.ModelInfo {
 	var targetModel string
 	if m := trimNonEmptyPtr(configuredModel); m != nil {
 		targetModel = *m
@@ -381,7 +381,7 @@ func ApplyCodexConfiguredDefault(models []core.ModelInfo, configuredModel, confi
 	return append([]core.ModelInfo{custom}, models...)
 }
 
-func (r *CodexRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
+func (r *codexRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(codexID); err != nil {
 		return nil, err
 	}
@@ -397,7 +397,7 @@ func (r *CodexRuntime) Open(ctx context.Context, opts core.SessionOptions) (core
 	if err != nil {
 		return nil, err
 	}
-	method, params := CodexOpenRequest(&opts)
+	method, params := codexOpenRequest(&opts)
 	reply, err := shared.call(ctx, method, params)
 	if err != nil {
 		shared.proc.KillChild(ctx)
@@ -448,7 +448,7 @@ func (r *CodexRuntime) Open(ctx context.Context, opts core.SessionOptions) (core
 	}
 	sess := &codexSessionState{
 		core:               sc,
-		projector:          NewCodexProjector(threadID),
+		projector:          newCodexProjector(threadID),
 		threadID:           threadID,
 		sessionTitle:       initialTitle,
 		approvals:          core.NewPendingTable[codexPendingApproval](),
@@ -517,7 +517,7 @@ type wireCodexRateBucket struct {
 }
 
 // CodexUsageOf projects Codex's `account/rateLimits/read` result into AccountUsage.
-func CodexUsageOf(result json.RawMessage, email *string) (*core.AccountUsage, bool) {
+func codexUsageOf(result json.RawMessage, email *string) (*core.AccountUsage, bool) {
 	cleanText := func(s *string) (string, bool) {
 		if s == nil {
 			return "", false

@@ -8,7 +8,7 @@ import (
 )
 
 // FixtureName returns a realistic or worst-case person/agent name.
-func FixtureName(d Dataset) string {
+func fixtureName(d Dataset) string {
 	if d == DataWorstCase {
 		return "沈括-Alexander-Bartholomew-von-Humboldt-الرحمن-🚀🔥-ExtremelyLongUnbreakableTeammateIdentifier"
 	}
@@ -16,7 +16,7 @@ func FixtureName(d Dataset) string {
 }
 
 // FixtureShortName returns a single-character or normal name.
-func FixtureShortName(d Dataset) string {
+func fixtureShortName(d Dataset) string {
 	if d == DataWorstCase {
 		return "X"
 	}
@@ -24,7 +24,7 @@ func FixtureShortName(d Dataset) string {
 }
 
 // FixtureEmail returns a normal or unbreakable stress email.
-func FixtureEmail(d Dataset) string {
+func fixtureEmail(d Dataset) string {
 	if d == DataWorstCase {
 		return "super.long.unbreakable.service-account+vibevalley-production-cluster-eu-west-01@sub.enterprise.example.engineering"
 	}
@@ -32,7 +32,7 @@ func FixtureEmail(d Dataset) string {
 }
 
 // FixtureTitle returns a normal or overflow-stress heading.
-func FixtureTitle(d Dataset) string {
+func fixtureTitleImpl(d Dataset) string {
 	if d == DataWorstCase {
 		return "【紧急 P0】网关 OAuth2 PKCE 令牌轮换与多租户限流改造 + Zero-Downtime Failover Verification Across 128 Shards 🚀"
 	}
@@ -40,7 +40,7 @@ func FixtureTitle(d Dataset) string {
 }
 
 // FixtureSubtitle returns a normal or stress description.
-func FixtureSubtitle(d Dataset) string {
+func fixtureSubtitle(d Dataset) string {
 	if d == DataWorstCase {
 		return "包含超长路径 /Users/administrator/workspaces/vibevalley-monorepo/internal/server/gateway/rate_limiter_sliding_window_v2.go、CJK 混排、العربية 与极值数字 99,999,999。"
 	}
@@ -48,7 +48,7 @@ func FixtureSubtitle(d Dataset) string {
 }
 
 // FixtureCount returns a normal or extreme count.
-func FixtureCount(d Dataset) int {
+func fixtureCount(d Dataset) int {
 	if d == DataWorstCase {
 		return 99999
 	}
@@ -56,7 +56,7 @@ func FixtureCount(d Dataset) int {
 }
 
 // FixtureTags returns normal or stress tag labels.
-func FixtureTags(d Dataset) []string {
+func fixtureTags(d Dataset) []string {
 	if d == DataWorstCase {
 		return []string{
 			"Backend-Infrastructure-Core-Gateway",
@@ -71,7 +71,7 @@ func FixtureTags(d Dataset) []string {
 }
 
 // FixtureCode returns Go source code for CodeBlock / DiffView / ViewerSurface stories.
-func FixtureCode(d Dataset) string {
+func fixtureCode(d Dataset) string {
 	if d == DataWorstCase {
 		return `package gateway
 
@@ -97,7 +97,7 @@ func StoryPalette(dark bool) Palette {
 }
 
 // FixtureDiffPair returns (oldText, newText) for DiffView stories.
-func FixtureDiffPair(d Dataset) (string, string) {
+func fixtureDiffPair(d Dataset) (string, string) {
 	if d == DataWorstCase {
 		return "const maxRetries = 3\nconst endpoint = \"https://api.old-cluster.internal/v1/sessions/stream?token=redacted_very_long_query_parameter_segment\"\n",
 			"const maxRetries = 12\nconst endpoint = \"https://api.v2-multi-region-failover.vibevalley.dev/v2/sessions/stream?mode=sse&compress=zstd&shard=128\"\nconst enableCircuitBreaker = true\n"
@@ -107,12 +107,12 @@ func FixtureDiffPair(d Dataset) (string, string) {
 }
 
 // FixtureMarkdown returns sample Markdown for VvMarkdown stories.
-func FixtureMarkdown(d Dataset) string {
+func fixtureMarkdown(d Dataset) string {
 	if d == DataWorstCase {
 		return "# 超长标题 · " + FixtureTitle(d) + "\n\n" +
-			"联系 `" + FixtureEmail(d) + "` 查看 `gui/pages/story/view.go:1-120`。\n\n" +
+			"联系 `" + fixtureEmail(d) + "` 查看 `gui/pages/story/view.go:1-120`。\n\n" +
 			"- [x] 零 `Untracked` 信号读取\n- [ ] 极端长度表格与 emoji 🚀🔥\n\n" +
-			"```go\n" + FixtureCode(d) + "```\n"
+			"```go\n" + fixtureCode(d) + "```\n"
 	}
 	return "## Story Workbench\n\n" +
 		"VibeValley runs **Run-Once** MyGo 1.0 components across Light & Dark paper themes.\n\n" +
@@ -122,7 +122,7 @@ func FixtureMarkdown(d Dataset) string {
 }
 
 // FixtureSampleIssues returns realistic or stress protocol.Issue items.
-func FixtureSampleIssues(d Dataset) []protocol.Issue {
+func fixtureSampleIssues(d Dataset) []protocol.Issue {
 	if d == DataWorstCase {
 		return []protocol.Issue{
 			{Id: "iss_99999", Number: 99999, Title: FixtureTitle(d), Status: protocol.IssueStatusInProgress, Priority: "urgent"},
@@ -137,7 +137,7 @@ func FixtureSampleIssues(d Dataset) []protocol.Issue {
 }
 
 // FixtureTreeNodes returns sample TreeView nodes.
-func FixtureTreeNodes(d Dataset) []design.TreeItemNode {
+func fixtureTreeNodes(d Dataset) []design.TreeItemNode {
 	if d == DataWorstCase {
 		return []design.TreeItemNode{
 			{
@@ -167,7 +167,7 @@ func FixtureTreeNodes(d Dataset) []design.TreeItemNode {
 }
 
 // FixtureGitChanges returns sample ide.ChangeItem slices.
-func FixtureGitChanges(d Dataset) []ide.ChangeItem {
+func fixtureGitChanges(d Dataset) []ide.ChangeItem {
 	if d == DataWorstCase {
 		return []ide.ChangeItem{
 			{Path: "gui/pages/story/extremely_long_component_story_file_name_for_overflow_testing.go", Status: "M", Added: 9999, Removed: 4321, Staged: true},
@@ -182,7 +182,7 @@ func FixtureGitChanges(d Dataset) []ide.ChangeItem {
 }
 
 // FixtureFileTree returns sample ide.FileTreeNode items.
-func FixtureFileTree(d Dataset) []ide.FileTreeNode {
+func fixtureFileTree(d Dataset) []ide.FileTreeNode {
 	if d == DataWorstCase {
 		return []ide.FileTreeNode{
 			{ID: "very-long", Label: "very-long-workspace-folder-name-without-spaces-0123456789", IsDir: true, Children: []ide.FileTreeNode{
@@ -211,8 +211,8 @@ func toFloatPtrs(vals []float64) []*float64 {
 	return out
 }
 
-// FixtureChartSpec builds a valid kit/chart.ChartSpec for chart card stories.
-func FixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
+// FixtureChartSpec builds a valid kit/chart.Spec for chart card stories.
+func fixtureChartSpec(kind chart.Type, d Dataset) *chart.Spec {
 	labels := []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 	valsA := []float64{24, 38, 31, 52, 47, 63, 58}
 	valsB := []float64{18, 22, 29, 34, 41, 39, 46}
@@ -225,10 +225,10 @@ func FixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 	if d == DataWorstCase {
 		title = FixtureTitle(d)
 	}
-	var ck chart.ChartKind
+	var ck chart.Kind
 	switch kind {
 	case chart.ChartTypeBar:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeBar,
 			Bar: &chart.BarSpec{
 				Categories: labels,
@@ -239,7 +239,7 @@ func FixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 			},
 		}
 	case chart.ChartTypeArea:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeArea,
 			Area: &chart.AreaSpec{
 				Categories: labels,
@@ -250,7 +250,7 @@ func FixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 			},
 		}
 	case chart.ChartTypeCombo:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeCombo,
 			Combo: &chart.ComboSpec{
 				Categories: labels,
@@ -263,14 +263,14 @@ func FixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 		for i := range valsA {
 			pts[i] = chart.ScatterPoint{X: float64(i+1) * 10, Y: valsA[i], Label: chart.StringPtr(labels[i])}
 		}
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeScatter,
 			Scatter: &chart.ScatterSpec{
 				Series: []chart.ScatterSeries{{Name: "Latency vs Load", Points: pts}},
 			},
 		}
 	case chart.ChartTypeHeatmap:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeHeatmap,
 			Heatmap: &chart.HeatmapSpec{
 				YLabels: []string{"AM", "PM", "Eve"},
@@ -283,7 +283,7 @@ func FixtureChartSpec(kind chart.ChartType, d Dataset) *chart.ChartSpec {
 			},
 		}
 	default:
-		ck = chart.ChartKind{
+		ck = chart.Kind{
 			Type: chart.ChartTypeLine,
 			Line: &chart.LineSpec{
 				Categories: labels,

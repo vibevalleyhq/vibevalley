@@ -3,26 +3,26 @@ package chart
 import "fmt"
 
 // ErrorKind classifies structured errors returned when parsing, validating, or rendering a chart.
-type ErrorKind uint8
+type errorKind uint8
 
 const (
-	ErrInputTooLarge ErrorKind = iota + 1
-	ErrJsoncSyntax
-	ErrJsonParse
-	ErrInvalidDimension
-	ErrEmptyData
-	ErrLengthMismatch
-	ErrNonFiniteValue
-	ErrOutOfRange
-	ErrInvalidAxis
-	ErrInvalidColor
-	ErrLimitExceeded
-	ErrRender
+	intErrInputTooLarge errorKind = iota + 1
+	intErrJsoncSyntax
+	intErrJsonParse
+	intErrInvalidDimension
+	intErrEmptyData
+	intErrLengthMismatch
+	intErrNonFiniteValue
+	intErrOutOfRange
+	intErrInvalidAxis
+	intErrInvalidColor
+	intErrLimitExceeded
+	intErrRender
 )
 
 // ChartError is a structured error returned when parsing, validating, or rendering a chart.
-type ChartError struct {
-	Kind        ErrorKind
+type chartError struct {
+	Kind        errorKind
 	Field       string
 	Axis        string
 	Value       string
@@ -37,37 +37,37 @@ type ChartError struct {
 }
 
 // Error implements the error interface with messages matching v/chart/src/error.rs.
-func (e *ChartError) Error() string {
+func (e *chartError) Error() string {
 	if e == nil {
 		return "<nil>"
 	}
 	switch e.Kind {
-	case ErrInputTooLarge:
+	case intErrInputTooLarge:
 		return fmt.Sprintf("chart input exceeds maximum size of %d bytes (got %d bytes)", e.MaxBytes, e.ActualBytes)
-	case ErrJsoncSyntax:
+	case intErrJsoncSyntax:
 		return fmt.Sprintf("JSONC syntax error at byte %d: %s", e.Offset, e.Message)
-	case ErrJsonParse:
+	case intErrJsonParse:
 		if e.Cause != nil {
 			return fmt.Sprintf("failed to parse chart specification JSON: %v", e.Cause)
 		}
 		return fmt.Sprintf("failed to parse chart specification JSON: %s", e.Message)
-	case ErrInvalidDimension:
+	case intErrInvalidDimension:
 		return fmt.Sprintf("invalid chart dimension `%s`: %s", e.Field, e.Message)
-	case ErrEmptyData:
+	case intErrEmptyData:
 		return fmt.Sprintf("empty dataset in `%s`: %s", e.Field, e.Message)
-	case ErrLengthMismatch:
+	case intErrLengthMismatch:
 		return fmt.Sprintf("mismatched length in `%s`: expected %d, got %d", e.Field, e.Expected, e.Actual)
-	case ErrNonFiniteValue:
+	case intErrNonFiniteValue:
 		return fmt.Sprintf("non-finite number (NaN or Infinity) in `%s`", e.Field)
-	case ErrOutOfRange:
+	case intErrOutOfRange:
 		return fmt.Sprintf("out-of-range value in `%s`: %s", e.Field, e.Message)
-	case ErrInvalidAxis:
+	case intErrInvalidAxis:
 		return fmt.Sprintf("invalid axis `%s`: %s", e.Axis, e.Message)
-	case ErrInvalidColor:
+	case intErrInvalidColor:
 		return fmt.Sprintf("invalid color `%s` in `%s`: %s", e.Value, e.Field, e.Message)
-	case ErrLimitExceeded:
+	case intErrLimitExceeded:
 		return fmt.Sprintf("guardrail limit exceeded for `%s`: maximum is %d, got %d", e.Field, e.Max, e.Actual)
-	case ErrRender:
+	case intErrRender:
 		if e.Cause != nil {
 			return fmt.Sprintf("chart render failed: %s: %v", e.Message, e.Cause)
 		}
@@ -81,7 +81,7 @@ func (e *ChartError) Error() string {
 }
 
 // Unwrap returns the underlying error cause, if any.
-func (e *ChartError) Unwrap() error {
+func (e *chartError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -89,49 +89,49 @@ func (e *ChartError) Unwrap() error {
 }
 
 func errInputTooLarge(actualBytes, maxBytes int) error {
-	return &ChartError{Kind: ErrInputTooLarge, ActualBytes: actualBytes, MaxBytes: maxBytes}
+	return &chartError{Kind: intErrInputTooLarge, ActualBytes: actualBytes, MaxBytes: maxBytes}
 }
 
 func errJsoncSyntax(offset int, message string) error {
-	return &ChartError{Kind: ErrJsoncSyntax, Offset: offset, Message: message}
+	return &chartError{Kind: intErrJsoncSyntax, Offset: offset, Message: message}
 }
 
 func errJsonParse(cause error) error {
-	return &ChartError{Kind: ErrJsonParse, Cause: cause}
+	return &chartError{Kind: intErrJsonParse, Cause: cause}
 }
 
 func errInvalidDimension(field, message string) error {
-	return &ChartError{Kind: ErrInvalidDimension, Field: field, Message: message}
+	return &chartError{Kind: intErrInvalidDimension, Field: field, Message: message}
 }
 
 func errEmptyData(field, message string) error {
-	return &ChartError{Kind: ErrEmptyData, Field: field, Message: message}
+	return &chartError{Kind: intErrEmptyData, Field: field, Message: message}
 }
 
 func errLengthMismatch(field string, expected, actual int) error {
-	return &ChartError{Kind: ErrLengthMismatch, Field: field, Expected: expected, Actual: actual}
+	return &chartError{Kind: intErrLengthMismatch, Field: field, Expected: expected, Actual: actual}
 }
 
 func errNonFiniteValue(field string) error {
-	return &ChartError{Kind: ErrNonFiniteValue, Field: field}
+	return &chartError{Kind: intErrNonFiniteValue, Field: field}
 }
 
 func errOutOfRange(field, message string) error {
-	return &ChartError{Kind: ErrOutOfRange, Field: field, Message: message}
+	return &chartError{Kind: intErrOutOfRange, Field: field, Message: message}
 }
 
 func errInvalidAxis(axis, message string) error {
-	return &ChartError{Kind: ErrInvalidAxis, Axis: axis, Message: message}
+	return &chartError{Kind: intErrInvalidAxis, Axis: axis, Message: message}
 }
 
 func errInvalidColor(field, value, message string) error {
-	return &ChartError{Kind: ErrInvalidColor, Field: field, Value: value, Message: message}
+	return &chartError{Kind: intErrInvalidColor, Field: field, Value: value, Message: message}
 }
 
 func errLimitExceeded(field string, maxVal, actual int) error {
-	return &ChartError{Kind: ErrLimitExceeded, Field: field, Max: maxVal, Actual: actual}
+	return &chartError{Kind: intErrLimitExceeded, Field: field, Max: maxVal, Actual: actual}
 }
 
 func errRender(message string, cause error) error {
-	return &ChartError{Kind: ErrRender, Message: message, Cause: cause}
+	return &chartError{Kind: intErrRender, Message: message, Cause: cause}
 }

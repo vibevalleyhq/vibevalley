@@ -15,7 +15,7 @@ func defaultHistogramYFormat(mode HistogramMode) NumberFormat {
 }
 
 // ComputeBoxStats computes Tukey five-number summary, 1.5*IQR whiskers, outliers, and mean from raw samples.
-func ComputeBoxStats(samples []float64) BoxStats {
+func computeBoxStats(samples []float64) BoxStats {
 	sorted := make([]float64, 0, len(samples))
 	for _, v := range samples {
 		if isFinite(v) {
@@ -90,10 +90,10 @@ type resolvedBoxGroup struct {
 	color string
 }
 
-func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderBoxplot(spec *Spec, bp *BoxplotSpec, ctx drawCtx, sink drawSink) HitMap {
 	chrome := computeChromeLayout(spec, ctx, nil, resolvedLegendNone)
 	chrome.drawHeader(sink, ctx.tokens)
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap := newChartHitMap(ctx.width, ctx.height)
 
 	resolved := make([]resolvedBoxGroup, len(bp.Groups))
 	labels := make([]string, len(bp.Groups))
@@ -104,11 +104,11 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 		var st BoxStats
 		switch {
 		case len(g.Samples) > 0:
-			st = ComputeBoxStats(g.Samples)
+			st = computeBoxStats(g.Samples)
 		case g.Stats != nil:
 			st = *g.Stats
 		default:
-			st = ComputeBoxStats(nil)
+			st = computeBoxStats(nil)
 		}
 		color := ctx.tokens.seriesColor(i, g.Color, spec.Palette)
 		resolved[i] = resolvedBoxGroup{label: g.Label, stats: st, color: color}
@@ -132,7 +132,7 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 
 	switch bp.Orientation.effective() {
 	case BarVertical:
-		yScale := BuildNumericScale(minV, maxV, &spec.YAxis, false, FormatNumber)
+		yScale := buildNumericScale(minV, maxV, &spec.YAxis, false, FormatNumber)
 		axes := cartesianAxes{
 			xAxis:       &spec.XAxis,
 			yAxis:       &spec.YAxis,
@@ -180,17 +180,17 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 			sink.line(cx-boxW*0.5, yMed, cx+boxW*0.5, yMed, paintStroke(color, 2.4))
 
 			iqrStr := fmt.Sprintf("Q1–Q3: %s–%s",
-				FormatValue(st.Q1, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals),
-				FormatValue(st.Q3, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals),
+				formatValue(st.Q1, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals),
+				formatValue(st.Q3, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals),
 			)
 			nr := hitMap.NormRect(cx-boxW*0.5, math.Min(yMax, yMin), boxW, math.Max(math.Abs(yMin-yMax), boxH))
-			hitMap.Points = append(hitMap.Points, ChartPointHit{
+			hitMap.Points = append(hitMap.Points, PointHit{
 				SeriesIndex:    0,
 				SeriesName:     "Median",
 				Category:       g.label,
 				Color:          color,
 				Value:          st.Median,
-				FormattedValue: FormatValue(st.Median, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals),
+				FormattedValue: formatValue(st.Median, spec.YAxis.Format, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals),
 				FormattedDelta: &iqrStr,
 				XNorm:          hitMap.NormX(cx),
 				YNorm:          hitMap.NormY(yMed),
@@ -218,7 +218,7 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 		drawAnnotationsFront(sink, plot, spec.Annotations, &annScales, ctx)
 
 	case BarHorizontal:
-		xScale := BuildNumericScale(minV, maxV, &spec.XAxis, false, FormatNumber)
+		xScale := buildNumericScale(minV, maxV, &spec.XAxis, false, FormatNumber)
 		plot, maxCatPx := computeHorizontalPlot(chrome.content, &spec.XAxis, &spec.YAxis, labels, ctx.measurer)
 		hitMap.SetPlot(plot)
 		hitMap.Categories = append([]string(nil), labels...)
@@ -228,7 +228,7 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 		if lblMax < 1.0 {
 			lblMax = 1.0
 		}
-		dummyY := BuildNumericScale(0.0, lblMax, &spec.YAxis, true, FormatNumber)
+		dummyY := buildNumericScale(0.0, lblMax, &spec.YAxis, true, FormatNumber)
 		annScales := annotationScales{
 			xMap:  xAxisMapping{numericScale: &xScale},
 			yLeft: &dummyY,
@@ -264,13 +264,13 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 			sink.line(xMed, cy-boxH*0.5, xMed, cy+boxH*0.5, paintStroke(color, 2.4))
 
 			nr := hitMap.NormRect(math.Min(xMin, xMax), cy-boxH*0.5, math.Max(math.Abs(xMax-xMin), w), boxH)
-			hitMap.Points = append(hitMap.Points, ChartPointHit{
+			hitMap.Points = append(hitMap.Points, PointHit{
 				SeriesIndex:    0,
 				SeriesName:     "Median",
 				Category:       g.label,
 				Color:          color,
 				Value:          st.Median,
-				FormattedValue: FormatValue(st.Median, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals),
+				FormattedValue: formatValue(st.Median, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals),
 				XNorm:          hitMap.NormX(xMed),
 				YNorm:          hitMap.NormY(cy),
 				RectNorm:       &nr,
@@ -299,7 +299,7 @@ func renderBoxplot(spec *ChartSpec, bp *BoxplotSpec, ctx drawCtx, sink drawSink)
 }
 
 // HistogramBin is a single computed histogram bin.
-type HistogramBin struct {
+type histogramBin struct {
 	X0     float64
 	X1     float64
 	Count  int
@@ -308,7 +308,7 @@ type HistogramBin struct {
 
 // ComputeHistogramBins bins values into histogram bars using explicit edges, explicit bin count,
 // or Freedman-Diaconis / Sturges auto-binning snapped to Heckbert nice numbers.
-func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []float64, mode HistogramMode) []HistogramBin {
+func computeHistogramBins(values []float64, explicitBins *int, explicitEdges []float64, mode HistogramMode) []histogramBin {
 	sorted := make([]float64, 0, len(values))
 	for _, v := range values {
 		if isFinite(v) {
@@ -343,7 +343,7 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 			edges[len(edges)-1] = hi
 		} else {
 			binCount = autoBinCount(sorted)
-			step := NiceNumber((hi-lo)/float64(binCount), true)
+			step := niceNumber((hi-lo)/float64(binCount), true)
 			start := math.Floor(lo/step) * step
 			end := math.Ceil(hi/step) * step
 			count := min(max(int(math.Round((end-start)/step)), 1), 200)
@@ -382,7 +382,7 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 
 	total := float64(len(sorted))
 	effMode := mode.effective()
-	bins := make([]HistogramBin, nBins)
+	bins := make([]histogramBin, nBins)
 	for i := range nBins {
 		x0 := edges[i]
 		x1 := edges[i+1]
@@ -397,7 +397,7 @@ func ComputeHistogramBins(values []float64, explicitBins *int, explicitEdges []f
 		default:
 			h = float64(c)
 		}
-		bins[i] = HistogramBin{X0: x0, X1: x1, Count: c, Height: h}
+		bins[i] = histogramBin{X0: x0, X1: x1, Count: c, Height: h}
 	}
 	return bins
 }
@@ -426,12 +426,12 @@ func autoBinCount(sorted []float64) int {
 	return sturges
 }
 
-func renderHistogram(spec *ChartSpec, hist *HistogramSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderHistogram(spec *Spec, hist *HistogramSpec, ctx drawCtx, sink drawSink) HitMap {
 	chrome := computeChromeLayout(spec, ctx, nil, resolvedLegendNone)
 	chrome.drawHeader(sink, ctx.tokens)
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap := newChartHitMap(ctx.width, ctx.height)
 
-	bins := ComputeHistogramBins(hist.Values, hist.Bins, hist.BinEdges, hist.Normalize)
+	bins := computeHistogramBins(hist.Values, hist.Bins, hist.BinEdges, hist.Normalize)
 	if len(bins) == 0 {
 		return hitMap
 	}
@@ -454,8 +454,8 @@ func renderHistogram(spec *ChartSpec, hist *HistogramSpec, ctx drawCtx, sink dra
 	if xAxis.Max == nil {
 		xAxis.Max = new(xMax)
 	}
-	xScale := BuildNumericScale(xMin, xMax, &xAxis, false, FormatNumber)
-	yScale := BuildNumericScale(0.0, yMax, &spec.YAxis, spec.YAxis.Scale.effective() == AxisScaleLinear, defaultYFmt)
+	xScale := buildNumericScale(xMin, xMax, &xAxis, false, FormatNumber)
+	yScale := buildNumericScale(0.0, yMax, &spec.YAxis, spec.YAxis.Scale.effective() == AxisScaleLinear, defaultYFmt)
 
 	axes := cartesianAxes{
 		xAxis:  &xAxis,
@@ -497,14 +497,14 @@ func renderHistogram(spec *ChartSpec, hist *HistogramSpec, ctx drawCtx, sink dra
 			d := roundedBarPath(x, top, w, h, 2.0, barRoundTop)
 			sink.path(d, paintFill(color).withFillOpacity(0.85))
 		}
-		txt := FormatValue(bin.Height, yFmt, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
+		txt := formatValue(bin.Height, yFmt, spec.YAxis.CurrencySymbol, spec.YAxis.Decimals)
 		nr := hitMap.NormRect(x, plot.Y, w, plot.Height)
-		hitMap.Points = append(hitMap.Points, ChartPointHit{
+		hitMap.Points = append(hitMap.Points, PointHit{
 			SeriesIndex: 0,
 			SeriesName:  "Bin",
 			Category: fmt.Sprintf("%s–%s",
-				FormatValue(bin.X0, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals),
-				FormatValue(bin.X1, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals),
+				formatValue(bin.X0, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals),
+				formatValue(bin.X1, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals),
 			),
 			Color:          color,
 			Value:          bin.Height,
@@ -529,7 +529,7 @@ func renderHistogram(spec *ChartSpec, hist *HistogramSpec, ctx drawCtx, sink dra
 		if mx >= plot.X && mx <= plot.Right() {
 			sink.openGroup("histogram-mean")
 			sink.line(mx, plot.Y, mx, plot.Bottom(), paintStroke(ctx.tokens.annotation, 1.5).withDash("5,3"))
-			lbl := fmt.Sprintf("Mean %s", FormatValue(mean, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals))
+			lbl := fmt.Sprintf("Mean %s", formatValue(mean, spec.XAxis.Format, spec.XAxis.CurrencySymbol, spec.XAxis.Decimals))
 			anchor := textAnchorStart
 			if mx > plot.Right()-64.0 {
 				anchor = textAnchorEnd

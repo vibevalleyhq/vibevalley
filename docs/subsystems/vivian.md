@@ -58,4 +58,4 @@ flowchart LR
 ## 怎么验证
 
 - `go test -race ./pkg/agent/... ./internal/agent/...`
-- `go run ./cmd/ward all --strict`
+- `go run ./cmd/cse all --strict`

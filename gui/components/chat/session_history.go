@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // SessionHistoryItem represents one conversation session row in SessionHistory.
@@ -215,8 +216,8 @@ func renderSessionRow(p design.Palette, item SessionHistoryItem, nowMs int64, pr
 	}
 	relTime := strings.TrimSpace(cur.RelativeTime)
 	if relTime == "" && cur.UpdatedAtMs > 0 {
-		relTime = design.FormatRelativeTime(cur.UpdatedAtMs, nowMs, design.RelativeTimeOptions{
-			Zh:      props.Zh,
+		relTime = date.FormatRelativeTime(cur.UpdatedAtMs, nowMs, date.RelativeTimeOptions{
+			Locale:  date.Locale(props.Zh),
 			Compact: true,
 			MaxDays: 7,
 		})

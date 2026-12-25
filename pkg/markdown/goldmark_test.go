@@ -140,7 +140,7 @@ $$
 }
 
 func TestGoldmarkConcurrentParse(t *testing.T) {
-	p := NewParser()
+	p := newParser()
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {

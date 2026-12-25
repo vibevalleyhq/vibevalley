@@ -33,7 +33,7 @@ func (p *Project) repeatedCurve(key curveStroke) bool {
 	return false
 }
 
-func (p *Project) paintRepeatedCurve(g *ui.Painter, cmd *DrawCmd, scale float32, alpha float64, m ui.Matrix) bool {
+func (p *Project) paintRepeatedCurve(g *ui.Painter, cmd *drawCmd, scale float32, alpha float64, m ui.Matrix) bool {
 	if cmd.Path == nil || len(cmd.Path.D) < 2048 || len(cmd.Path.D) > 256<<10 || !strings.ContainsAny(cmd.Path.D, "QqCc") || strings.ContainsAny(cmd.Path.D, "Aa") ||
 		cmd.Paint == nil || cmd.Paint.Kind != "color" || cmd.Shadow != nil || len(cmd.Dash) > 0 || cmd.LineWidth <= 0 || cmd.LineCap != "" || cmd.LineJoin != "" || cmd.Blur != 0 || cmd.Blend != "" ||
 		m.A != 1 || m.D != 1 || m.B != 0 || m.C != 0 {

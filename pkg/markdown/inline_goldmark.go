@@ -60,7 +60,7 @@ func flattenGoldmarkInlines(parent gast.Node, src []byte, activeMarks *[]InlineM
 		case *gast.CodeSpan:
 			code := goldmarkNodePlainText(n, src)
 			if code != "" {
-				*activeMarks = append(*activeMarks, CodeMark())
+				*activeMarks = append(*activeMarks, codeMark())
 				marks := canonicalMarks(*activeMarks)
 				*activeMarks = (*activeMarks)[:len(*activeMarks)-1]
 				pushTextSpan(out, code, marks)
@@ -91,21 +91,21 @@ func flattenGoldmarkInlines(parent gast.Node, src []byte, activeMarks *[]InlineM
 			})
 
 		case *gast.Link:
-			*activeMarks = append(*activeMarks, LinkMark(string(n.Destination)))
+			*activeMarks = append(*activeMarks, linkMark(string(n.Destination)))
 			flattenGoldmarkInlines(n, src, activeMarks, out)
 			*activeMarks = (*activeMarks)[:len(*activeMarks)-1]
 
 		case *gast.Emphasis:
-			mark := ItalicMark()
+			mark := italicMark()
 			if n.Level == 2 {
-				mark = BoldMark()
+				mark = boldMark()
 			}
 			*activeMarks = append(*activeMarks, mark)
 			flattenGoldmarkInlines(n, src, activeMarks, out)
 			*activeMarks = (*activeMarks)[:len(*activeMarks)-1]
 
 		case *extast.Strikethrough:
-			*activeMarks = append(*activeMarks, StrikeMark())
+			*activeMarks = append(*activeMarks, strikeMark())
 			flattenGoldmarkInlines(n, src, activeMarks, out)
 			*activeMarks = (*activeMarks)[:len(*activeMarks)-1]
 

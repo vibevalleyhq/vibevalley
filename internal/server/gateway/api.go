@@ -18,7 +18,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
-	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // CallerPrincipalKind identifies how a caller authenticated at the gateway boundary.
@@ -374,12 +374,6 @@ type RemoteDeviceIdentity struct {
 	Name     string
 }
 
-// RemoteAuth verifies paired remote device bearer tokens and short-lived signed media URLs.
-type RemoteAuth interface {
-	AuthenticateDevice(ctx context.Context, token string) (RemoteDeviceIdentity, bool)
-	VerifyMediaSignature(path string, expMS int64, sig string) bool
-}
-
 // MediaPort serves attachment, note cover/export, and media input binary HTTP routes.
 type MediaPort interface {
 	OpenAttachment(ctx context.Context, id string) (*storage.MediaFile, *protocol.ApiError)
@@ -392,7 +386,7 @@ type MediaPort interface {
 // GatewayPorts aggregates non-RPC HTTP ports attached to the gateway listener.
 type GatewayPorts struct {
 	MCP        McpDoor
-	RemoteAuth RemoteAuth
+	RemoteAuth *RemoteManager
 	UserAuth   UserAuth
 	Media      MediaPort
 	Storage    storage.Backend
@@ -468,9 +462,9 @@ func RunRPC(
 		trimmedTrace = protocol.NewTraceID()
 	}
 	caller.TraceID = trimmedTrace
-	ctx = core.WithTraceID(ctx, trimmedTrace)
+	ctx = xid.WithTrace(ctx, trimmedTrace)
 
-	started := time.Now() //ward:allow time-now
+	started := time.Now() //cse:allow time-now
 	isDebug := strings.HasPrefix(op, "debug.")
 
 	var obs InvokeObserver

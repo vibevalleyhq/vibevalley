@@ -1,21 +1,19 @@
 ---
 name: vv-arch
-description: 架构收敛与深模块审查：结合 cmd/ward（guard/doctor/modernize/docs）、接缝四分类与 Design-It-Twice 收敛模块边界。
+description: 架构收敛与深模块审查：结合 pkg/cse + cmd/cse（guard/doctor/metrics/modernize/docs）、接缝四分类与 Design-It-Twice 收敛模块边界。
 ---
 
 # 架构收敛（`vv-arch`）
 
-融合深模块哲学与 `cmd/ward` 静态门禁；统一用 **Module / Interface / Seam / Adapter / Depth / Locality** 与 [用语表](../../../docs/README.md#用语)。
+融合深模块哲学与 `cmd/cse`（Code Self-Examination）静态自省引擎；统一用 **Module / Interface / Seam / Adapter / Depth / Locality** 与 [用语表](../../../docs/README.md#用语)。
 
-## 1. 基线采样（`cmd/ward`）
+## 1. 基线采样（`cmd/cse`）
 
-先锁定当前架构、热点与可达性基线：
+先锁定当前七维反熵增、热点与可达性基线：
 
 ```bash
-go run ./cmd/ward guard
-go run ./cmd/ward doctor
-go run ./cmd/ward modernize
-go run ./cmd/ward docs
+go run ./cmd/cse metrics
+go run ./cmd/cse all --strict
 ```
 
 重点识别单实现假接口（1 实现 = 假接缝）、跨包镜像 DTO 与超过 800 行的热点文件；同时排查违背分层 DAG 的反向导入，以及对 `cmd/*` 入口不可达的死包。
@@ -38,4 +36,4 @@ go run ./cmd/ward docs
 ## 4. 验算与门禁咬合
 
 1. 给出 Before/After 依赖图与量化对比（文件数、热点行数、公开符号数）。
-2. 运行 `make check && go run ./cmd/ward docs && make build` 确认全部门禁咬合通过，并按需补跑 [vv-acceptance](../vv-acceptance/SKILL.md)。
+2. 运行 `make check && go run ./cmd/cse docs && make build` 确认全部门禁咬合通过，并按需补跑 [vv-acceptance](../vv-acceptance/SKILL.md)。

@@ -10,106 +10,17 @@ import (
 	"sync"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
-	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 const streamFlushInterval = 2500 * time.Millisecond
 
-// LiveAttachment carries a local file or image attachment forwarded to a live OAR turn.
-type LiveAttachment struct {
-	Path     string
-	MimeType string
-}
-
-// LiveSessionOpen carries resolved workspace options for opening a live OAR session.
-type LiveSessionOpen struct {
-	SessionID             string
-	MachineID             string
-	RuntimeID             string
-	Cwd                   string
-	Model                 *string
-	Effort                *string
-	PermissionMode        protocol.SessionPermissionMode
-	UserQuestions         *bool
-	BinPath               *string
-	Env                   map[string]string
-	Resume                *string
-	AppendSystemPrompt    *string
-	HandoffContext        func() string
-	AdditionalDirectories []string
-}
-
-// LiveTurnRequest executes one user prompt turn on a persistent live OAR session.
-type LiveTurnRequest struct {
-	Open        LiveSessionOpen
-	RunID       string
-	Prompt      string
-	Attachments []LiveAttachment
-}
-
-// LiveTurnSink receives incremental streaming events from a live OAR session turn.
-type LiveTurnSink struct {
-	OnResumeID           func(resumeID *string)
-	OnSessionTitle       func(title string)
-	OnThinkingDelta      func(delta string)
-	OnTextDelta          func(delta string)
-	OnToolCallStart      func(callID, name string, input json.RawMessage)
-	OnToolCallEnd        func(callID, name string, ok bool, output string)
-	OnPermissionRequest  func(req protocol.SessionPermissionRequest)
-	OnInteractionRequest func(req protocol.SessionInteractionRequest)
-	OnPlanProposed       func(requestID, plan string)
-	OnContextCompacted   func(summary string)
-	OnSubagentActivity   func(act sessionmodel.SubagentActivity)
-	OnUsage              func(tokens protocol.EventTokens)
-	OnError              func(message string)
-	OnTurnFinished       func(outcome protocol.Outcome, reason string)
-}
-
-// RuntimePort is the single unified runtime boundary used by agent.Service for both
-// live OAR runtimes (*Bridge) and deterministic offline fakes (*ScriptedRuntimePort).
-type RuntimePort interface {
-	IsFake() bool
-	NormalizeRuntimeID(id string) string
-	CachedRuntimeInfo(id string, settings protocol.RuntimeSettings) (protocol.RuntimeInfo, bool)
-	SetCachedProbe(id string, info protocol.RuntimeInfo)
-	InvalidateRuntimeProbe(id string)
-	BumpCredentialGen() uint64
-	ProbeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings, includeModels bool) (protocol.RuntimeInfo, bool)
-	ProbeAllRuntimes(ctx context.Context, settings map[string]protocol.RuntimeSettings) map[string]protocol.RuntimeInfo
-	OpenSession(ctx context.Context, req LiveSessionOpen) error
-	HasActiveTurn(sessionID string) bool
-	SendTurn(ctx context.Context, req LiveTurnRequest, sink LiveTurnSink) error
-	SteerSession(ctx context.Context, sessionID, text string) (bool, error)
-	StopSession(ctx context.Context, sessionID string) error
-	CloseSession(ctx context.Context, sessionID string) error
-	RespondPermission(ctx context.Context, sessionID, requestID string, decision protocol.SessionPermissionDecision, message *string) error
-	RespondInteraction(ctx context.Context, sessionID, requestID string, cancelled bool, answers map[string]protocol.SessionQuestionItemAnswer) error
-	EvictIdleSession(sessionID string)
-	SetConfig(ctx context.Context, sessionID string, model, effort *string, mode *protocol.SessionPermissionMode, userQuestions *bool) error
-	CompactSession(ctx context.Context, sessionID string) (string, error)
-	ReadChildTranscript(sessionID, conversationID string, limit int) []protocol.SessionChildStep
-	InstallRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeInstallResult
-	UpgradeRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeUpgradeResult
-	AuthLoginRuntime(ctx context.Context, req protocol.RuntimeAuthLoginInput, settings protocol.RuntimeSettings, onSettled func(normID string, loggedIn bool)) protocol.RuntimeAuthLoginResult
-	AuthLogoutRuntime(ctx context.Context, id string, settings protocol.RuntimeSettings) protocol.RuntimeAuthLogoutResult
-	SetCrewHooks(onCrewChange func(sessionID string), onIdleReport func(sessionID string, reports []sessionmodel.SubagentReport))
-	CrewMcpToolDefs() []oarmcp.ToolDef
-	CallCrewMcpTool(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError)
-	CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot
-	CrewSend(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
-	CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)
-	ProtocolMachines() []protocol.Machine
-	ExecMachine(ctx context.Context, machineID string, req protocol.MachineExecInput) (protocol.MachineExecResult, *protocol.ApiError)
-}
-
 // NormalizeRuntimeAlias canonicalizes CLI aliases such as "agy" and "acp:antigravity"
 // to VibeValley's wire runtime ID ("antigravity").
-func NormalizeRuntimeAlias(id string) string {
+func normalizeRuntimeAliasImpl(id string) string {
 	trimmed := strings.TrimSpace(id)
 	lower := strings.ToLower(trimmed)
 	lower = strings.TrimPrefix(lower, "acp:")
@@ -658,22 +569,31 @@ func (a *Service) reconcileSessionsOnBoot(ctx context.Context) {
 		cfg := configs[s.Id]
 		hasExplicitTitle := cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
 		if s.Controller == protocol.SessionControllerUser && !hasExplicitTitle && isDefaultSessionName(s.Name, s.Runtime) {
-			if evs, evErr := a.sessionRepo.ListEventsAfter(ctx, s.Id, "", 0, 20); evErr == nil {
-				for _, ev := range evs {
-					if ev.Type == protocol.SessionEventTypeUserMessage {
-						if derived := deriveSessionTitleFromPrompt(ev.Text); derived != "" {
-							s.Name = derived
-							changed = true
-							break
-						}
-					}
-				}
+			if derived := a.deriveFirstPromptTitle(ctx, s.Id); derived != "" {
+				s.Name = derived
+				changed = true
 			}
 		}
 		if changed {
 			_ = a.sessionRepo.Put(ctx, &s, false)
 		}
 	}
+}
+
+func (a *Service) deriveFirstPromptTitle(ctx context.Context, id protocol.SessionId) string {
+	evs, err := a.sessionRepo.ListEventsAfter(ctx, id, "", 0, 20)
+	if err != nil {
+		return ""
+	}
+	for _, ev := range evs {
+		if ev.Type != protocol.SessionEventTypeUserMessage {
+			continue
+		}
+		if derived := deriveSessionTitleFromPrompt(ev.Text); derived != "" {
+			return derived
+		}
+	}
+	return ""
 }
 
 func isDefaultSessionName(name, runtimeID string) bool {
@@ -739,7 +659,7 @@ func (a *Service) updateSessionTitleFromRuntime(ctx context.Context, sessionID, 
 }
 
 func (a *Service) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {
-	if len(ids) == 0 || a.storageRepo == nil || a.storage == nil {
+	if len(ids) == 0 || a.storageRepo == nil || a.readAttachment == nil {
 		return nil
 	}
 	cacheDir := filepath.Join(os.TempDir(), "vibevalley-turn-attachments")
@@ -757,7 +677,7 @@ func (a *Service) resolveLiveAttachments(ctx context.Context, ids []string) []Li
 		if err != nil || att == nil {
 			continue
 		}
-		data, _, ok, err := a.storage.Get(ctx, storage.AttachmentKey(id))
+		data, ok, err := a.readAttachment(ctx, id)
 		if err != nil || !ok || len(data) == 0 {
 			continue
 		}

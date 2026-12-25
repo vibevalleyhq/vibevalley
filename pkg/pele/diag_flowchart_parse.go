@@ -8,15 +8,15 @@ import (
 
 // --- Flowchart Parser ---
 
-func parseFlowchart(src string, ctx *ParseContext, dt DiagramType) (*FlowDb, *PeleError) {
-	db := NewFlowDb(dt, ctx.MaxEdges, ctx.Config.Flowchart.InheritDir)
+func parseFlowchart(src string, ctx *parseContext, dt DiagramType) (*flowDb, *Error) {
+	db := newFlowDb(dt, ctx.MaxEdges, ctx.Config.Flowchart.InheritDir)
 	if ctx.Title != "" {
 		db.Title = ctx.Title
 	}
 
 	lines := splitFlowStatements(src)
 	if len(lines) == 0 {
-		return nil, SyntaxError(dt, src, 0, "Empty diagram", false, ctx.Origin)
+		return nil, syntaxError(dt, src, 0, "Empty diagram", false, ctx.Origin)
 	}
 
 	headerIdx := -1
@@ -29,7 +29,7 @@ func parseFlowchart(src string, ctx *ParseContext, dt DiagramType) (*FlowDb, *Pe
 		break
 	}
 	if headerIdx < 0 {
-		return nil, SyntaxError(dt, src, 0, "Missing diagram header", false, ctx.Origin)
+		return nil, syntaxError(dt, src, 0, "Missing diagram header", false, ctx.Origin)
 	}
 
 	header := strings.TrimSpace(lines[headerIdx])
@@ -41,7 +41,7 @@ func parseFlowchart(src string, ctx *ParseContext, dt DiagramType) (*FlowDb, *Pe
 		}
 	}
 
-	var sgStack []*FlowSubgraph
+	var sgStack []*flowSubgraph
 	sgAutoIdx := 0
 
 	for li := headerIdx + 1; li < len(lines); li++ {
@@ -52,7 +52,7 @@ func parseFlowchart(src string, ctx *ParseContext, dt DiagramType) (*FlowDb, *Pe
 		}
 		// Accessibility directives
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				db.AccTitle = v
 			}
 			continue
@@ -69,10 +69,10 @@ func parseFlowchart(src string, ctx *ParseContext, dt DiagramType) (*FlowDb, *Pe
 						break
 					}
 				}
-				if v := AccDescrValue(accBuf.String()); v != "" {
+				if v := accDescrValue(accBuf.String()); v != "" {
 					db.AccDescr = v
 				}
-			} else if v := AccDescrValue(line); v != "" {
+			} else if v := accDescrValue(line); v != "" {
 				db.AccDescr = v
 			}
 			continue
@@ -91,10 +91,10 @@ func parseFlowchart(src string, ctx *ParseContext, dt DiagramType) (*FlowDb, *Pe
 		// Subgraph opening
 		if rest, ok := cutKeyword(line, "subgraph"); ok {
 			sgID, sgTitle := parseSubgraphHeader(strings.TrimSpace(rest), &sgAutoIdx)
-			sg := &FlowSubgraph{
+			sg := &flowSubgraph{
 				ID:        sgID,
 				Title:     sgTitle,
-				LabelType: FlowLabelText,
+				LabelType: flowLabelText,
 			}
 			if len(sgStack) > 0 {
 				sg.ParentID = sgStack[len(sgStack)-1].ID
@@ -272,7 +272,7 @@ func parseSubgraphHeader(rest string, autoIdx *int) (string, string) {
 	return rest, rest
 }
 
-func parseClassDef(rest string, db *FlowDb) {
+func parseClassDef(rest string, db *flowDb) {
 	idx := strings.IndexAny(rest, " \t")
 	if idx <= 0 {
 		return
@@ -286,14 +286,14 @@ func parseClassDef(rest string, db *FlowDb) {
 		}
 		cd, ok := db.ClassDefs[name]
 		if !ok {
-			cd = &FlowClassDef{ID: name}
+			cd = &flowClassDef{ID: name}
 			db.ClassDefs[name] = cd
 		}
 		cd.Styles = append(cd.Styles, styles...)
 	}
 }
 
-func parseClassAssign(rest string, db *FlowDb) {
+func parseClassAssign(rest string, db *flowDb) {
 	idx := strings.LastIndexAny(rest, " \t")
 	if idx <= 0 {
 		return
@@ -317,7 +317,7 @@ func parseClassAssign(rest string, db *FlowDb) {
 	}
 }
 
-func parseStyleStmt(rest string, db *FlowDb) {
+func parseStyleStmt(rest string, db *flowDb) {
 	idx := strings.IndexAny(rest, " \t")
 	if idx <= 0 {
 		return
@@ -332,7 +332,7 @@ func parseStyleStmt(rest string, db *FlowDb) {
 	n.Styles = append(n.Styles, styles...)
 }
 
-func parseLinkStyleStmt(rest string, db *FlowDb) {
+func parseLinkStyleStmt(rest string, db *flowDb) {
 	idx := strings.IndexAny(rest, " \t")
 	if idx <= 0 {
 		return
@@ -350,7 +350,7 @@ func parseLinkStyleStmt(rest string, db *FlowDb) {
 	}
 }
 
-func parseClickStmt(rest string, db *FlowDb) {
+func parseClickStmt(rest string, db *flowDb) {
 	// click nodeId "url" "tooltip" _blank
 	// click nodeId href "url" "tooltip" _blank
 	tokens := splitClickTokens(rest)
@@ -375,7 +375,7 @@ func parseClickStmt(rest string, db *FlowDb) {
 		return
 	}
 	if i < len(tokens) {
-		n.Link = SafeURL(unquoteFlowText(tokens[i]))
+		n.Link = safeURL(unquoteFlowText(tokens[i]))
 		i++
 	}
 	if i < len(tokens) && strings.HasPrefix(tokens[i], "\"") {

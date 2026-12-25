@@ -9,103 +9,103 @@ import (
 )
 
 func registerDiag_er() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramEr,
 		Section: "er",
 		Math:    true,
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseErDiagram(src, ctx)
 		},
 	})
 }
 
-type ErAttribute struct {
+type erAttribute struct {
 	Type    string
 	Name    string
 	Keys    []string
 	Comment string
 }
 
-type ErEntity struct {
+type erEntity struct {
 	ID         string
 	Alias      string
-	Attributes []ErAttribute
+	Attributes []erAttribute
 	Classes    []string
 	Styles     []string
 }
 
-type ErCard uint8
+type erCard uint8
 
 const (
-	ErZeroOrOne ErCard = iota
-	ErOnlyOne
-	ErZeroOrMore
-	ErOneOrMore
+	erZeroOrOne erCard = iota
+	erOnlyOne
+	erZeroOrMore
+	erOneOrMore
 )
 
-type ErRelationship struct {
+type erRelationship struct {
 	EntityA     string
 	EntityB     string
-	CardA       ErCard
-	CardB       ErCard
+	CardA       erCard
+	CardB       erCard
 	Identifying bool
 	Role        string
 }
 
-type ErDb struct {
+type erDb struct {
 	Title         string
 	AccTitle      string
 	AccDescr      string
 	Direction     string
-	Entities      []*ErEntity
-	EntityByID    map[string]*ErEntity
-	Relationships []ErRelationship
-	ClassDefs     map[string]*FlowClassDef
+	Entities      []*erEntity
+	EntityByID    map[string]*erEntity
+	Relationships []erRelationship
+	ClassDefs     map[string]*flowClassDef
 }
 
-func (db *ErDb) DiagramType() DiagramType { return DiagramEr }
+func (db *erDb) DiagramType() DiagramType { return DiagramEr }
 
-func (db *ErDb) ensureEntity(id string) *ErEntity {
+func (db *erDb) ensureEntity(id string) *erEntity {
 	if e, ok := db.EntityByID[id]; ok {
 		return e
 	}
-	e := &ErEntity{ID: id}
+	e := &erEntity{ID: id}
 	db.Entities = append(db.Entities, e)
 	db.EntityByID[id] = e
 	return e
 }
 
-func (db *ErDb) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(db.Entities))
+func (db *erDb) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(db.Entities))
 	for _, e := range db.Entities {
 		lbl := e.Alias
 		if lbl == "" {
 			lbl = e.ID
 		}
-		nodes[e.ID] = ModelNodeMeta{ID: e.ID, Label: lbl}
+		nodes[e.ID] = modelNodeMeta{ID: e.ID, Label: lbl}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(db.Relationships))
+	edges := make([]modelEdgeMeta, 0, len(db.Relationships))
 	for i, r := range db.Relationships {
-		edges = append(edges, ModelEdgeMeta{
+		edges = append(edges, modelEdgeMeta{
 			ID:     fmt.Sprintf("er-rel-%d", i),
 			FromID: r.EntityA,
 			ToID:   r.EntityB,
 			Label:  r.Role,
 		})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func parseErDiagram(src string, ctx *ParseContext) (*ErDb, *PeleError) {
-	db := &ErDb{
+func parseErDiagram(src string, ctx *parseContext) (*erDb, *Error) {
+	db := &erDb{
 		Title:      ctx.Title,
 		Direction:  "TB",
-		EntityByID: make(map[string]*ErEntity),
-		ClassDefs:  make(map[string]*FlowClassDef),
+		EntityByID: make(map[string]*erEntity),
+		ClassDefs:  make(map[string]*flowClassDef),
 	}
 	lines := strings.Split(src, "\n")
 	started := false
-	var activeEnt *ErEntity
+	var activeEnt *erEntity
 
 	for _, raw := range lines {
 		line := strings.TrimSpace(raw)
@@ -117,16 +117,16 @@ func parseErDiagram(src string, ctx *ParseContext) (*ErDb, *PeleError) {
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramEr, src, 0, "Expected erDiagram header", false, ctx.Origin)
+			return nil, syntaxError(DiagramEr, src, 0, "Expected erDiagram header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				db.AccTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				db.AccDescr = v
 			}
 			continue
@@ -151,7 +151,7 @@ func parseErDiagram(src string, ctx *ParseContext) (*ErDb, *PeleError) {
 			idx := strings.IndexAny(rest, " \t")
 			if idx > 0 {
 				name := strings.TrimSpace(rest[:idx])
-				db.ClassDefs[name] = &FlowClassDef{ID: name, Styles: splitStyleDecls(strings.TrimSpace(rest[idx+1:]))}
+				db.ClassDefs[name] = &flowClassDef{ID: name, Styles: splitStyleDecls(strings.TrimSpace(rest[idx+1:]))}
 			}
 			continue
 		}
@@ -192,7 +192,7 @@ func parseErDiagram(src string, ctx *ParseContext) (*ErDb, *PeleError) {
 		// Relationship: `CUSTOMER ||--o{ ORDER : places`
 		if rel, ok := parseErRelationship(line, db); ok {
 			if len(db.Relationships) >= ctx.MaxEdges {
-				return nil, NewPeleError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", ctx.MaxEdges), ErrorLimit).WithDiagramType(DiagramEr)
+				return nil, newError(fmt.Sprintf("Maximum number of edges (%d) exceeded.", ctx.MaxEdges), ErrorLimit).WithDiagramType(DiagramEr)
 			}
 			db.Relationships = append(db.Relationships, rel)
 			continue
@@ -216,7 +216,7 @@ func parseErEntityHeader(head string) (string, string) {
 	return strings.Trim(strings.TrimSpace(head), "\""), ""
 }
 
-func parseErAttribute(line string) (ErAttribute, bool) {
+func parseErAttribute(line string) (erAttribute, bool) {
 	comment := ""
 	if q1 := strings.IndexByte(line, '"'); q1 >= 0 {
 		if q2 := strings.LastIndexByte(line, '"'); q2 > q1 {
@@ -226,9 +226,9 @@ func parseErAttribute(line string) (ErAttribute, bool) {
 	}
 	fields := strings.Fields(line)
 	if len(fields) < 2 {
-		return ErAttribute{}, false
+		return erAttribute{}, false
 	}
-	attr := ErAttribute{
+	attr := erAttribute{
 		Type:    fields[0],
 		Name:    fields[1],
 		Comment: comment,
@@ -243,10 +243,10 @@ func parseErAttribute(line string) (ErAttribute, bool) {
 	return attr, true
 }
 
-func parseErRelationship(line string, db *ErDb) (ErRelationship, bool) {
+func parseErRelationship(line string, db *erDb) (erRelationship, bool) {
 	head, role, hasColon := strings.Cut(line, ":")
 	if !hasColon {
-		return ErRelationship{}, false
+		return erRelationship{}, false
 	}
 	role = unquoteFlowText(strings.TrimSpace(role))
 	// Find `--` or `..` connector
@@ -257,25 +257,25 @@ func parseErRelationship(line string, db *ErDb) (ErRelationship, bool) {
 		identifying = false
 	}
 	if connIdx < 2 {
-		return ErRelationship{}, false
+		return erRelationship{}, false
 	}
 	leftAll := strings.TrimSpace(head[:connIdx])
 	rightAll := strings.TrimSpace(head[connIdx+2:])
 	leftSplit := strings.LastIndexAny(leftAll, " \t")
 	rightSplit := strings.IndexAny(rightAll, " \t")
 	if leftSplit <= 0 || rightSplit <= 0 {
-		return ErRelationship{}, false
+		return erRelationship{}, false
 	}
 	entA := strings.Trim(strings.TrimSpace(leftAll[:leftSplit]), "\"")
 	cardAStr := strings.TrimSpace(leftAll[leftSplit+1:])
 	cardBStr := strings.TrimSpace(rightAll[:rightSplit])
 	entB := strings.Trim(strings.TrimSpace(rightAll[rightSplit+1:]), "\"")
 	if entA == "" || entB == "" {
-		return ErRelationship{}, false
+		return erRelationship{}, false
 	}
 	db.ensureEntity(entA)
 	db.ensureEntity(entB)
-	return ErRelationship{
+	return erRelationship{
 		EntityA:     entA,
 		EntityB:     entB,
 		CardA:       parseErCard(cardAStr),
@@ -285,24 +285,24 @@ func parseErRelationship(line string, db *ErDb) (ErRelationship, bool) {
 	}, true
 }
 
-func parseErCard(s string) ErCard {
+func parseErCard(s string) erCard {
 	hasMany := strings.ContainsAny(s, "{}")
 	hasZero := strings.ContainsRune(s, 'o') || strings.ContainsRune(s, '0')
 	if hasMany {
 		if hasZero {
-			return ErZeroOrMore
+			return erZeroOrMore
 		}
-		return ErOneOrMore
+		return erOneOrMore
 	}
 	if hasZero {
-		return ErZeroOrOne
+		return erZeroOrOne
 	}
-	return ErOnlyOne
+	return erOnlyOne
 }
 
 // --- ER Diagram Renderer ---
 
-func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (db *erDb) Render(ctx *renderContext) (intRendered, *Error) {
 	size := 14.0
 	if ctx.Options != nil && ctx.Options.FontSize != nil {
 		size = *ctx.Options.FontSize
@@ -310,18 +310,18 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	attrSize := math.Max(size-1.5, 11.0)
 	attrMeasurer := ctx.Measurer
 	if ctx.Options != nil && ctx.Options.HasMonospace(MonoAttributes) {
-		attrMeasurer = MonoMeasurer{Inner: ctx.Measurer}
+		attrMeasurer = monoMeasurer{Inner: ctx.Measurer}
 	}
 
 	type erBox struct {
-		titleLbl Label
+		titleLbl intLabel
 		w, h     float64
 		headH    float64
 		rowH     float64
 		colTypeW float64
 		colNameW float64
 		colKeyW  float64
-		style    ResolvedStyle
+		style    resolvedStyle
 	}
 
 	cnodes := make([]layout.CNode, len(db.Entities))
@@ -331,12 +331,12 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for i, ent := range db.Entities {
 		idxByID[ent.ID] = i
 		compiled := compileFlowClasses(ent.Classes, db.ClassDefs)
-		st := ResolveCombinedStyle(compiled, ent.Styles)
+		st := resolveCombinedStyle(compiled, ent.Styles)
 		titleText := ent.Alias
 		if titleText == "" {
 			titleText = ent.ID
 		}
-		titleLbl := LayoutLabel(titleText, false, ctx.Measurer, size, 260.0, TextStyleBold, ctx.Icons, ctx.Math)
+		titleLbl := layoutLabel(titleText, false, ctx.Measurer, size, 260.0, TextStyleBold, ctx.Icons, ctx.Math)
 		headH := math.Max(titleLbl.Height+14.0, 34.0)
 		rowH := math.Round(attrSize*1.5) + 6.0
 		var colTypeW, colNameW, colKeyW float64
@@ -367,14 +367,14 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	}
 
 	var cedges []layout.CEdge
-	var relLabels []Label
+	var relLabels []intLabel
 	for _, rel := range db.Relationships {
 		s, ok1 := idxByID[rel.EntityA]
 		d, ok2 := idxByID[rel.EntityB]
 		if !ok1 || !ok2 {
 			continue
 		}
-		lbl := LayoutLabel(rel.Role, false, ctx.Measurer, attrSize, 200.0, TextStyleNone, ctx.Icons, ctx.Math)
+		lbl := layoutLabel(rel.Role, false, ctx.Measurer, attrSize, 200.0, TextStyleNone, ctx.Icons, ctx.Math)
 		relLabels = append(relLabels, lbl)
 		lw, lh := 0.0, 0.0
 		if lbl.Width > 0 {
@@ -389,7 +389,7 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	opt.RankSep = 68.0
 	opt.HeadRoom = 14.0
 	res := layout.CompoundLayout(cnodes, cedges, rootDir, opt)
-	framed := FrameCompoundLayout(cnodes, cedges, res, db.Title, size+2.0, 4000.0, ctx)
+	framed := frameCompoundLayout(cnodes, cedges, res, db.Title, size+2.0, 4000.0, ctx)
 
 	var content strings.Builder
 	content.WriteString(framed.TitleSVG(ctx))
@@ -400,7 +400,7 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			continue
 		}
 		ce := &cedges[i]
-		path := RoutePath(ce.Route, "", 12.0, 12.0, nil, nil)
+		path := routePath(ce.Route, "", 12.0, 12.0, nil, nil)
 		dashAttr := ""
 		if !rel.Identifying {
 			dashAttr = ` stroke-dasharray="4 3"`
@@ -411,10 +411,10 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			erCardMarker(rel.CardB, path.EX, path.EY, path.EDX, path.EDY, ctx.Theme),
 		))
 		if relLabels[i].Width > 0 {
-			labelsOut.WriteString(EdgeLabelSVG(fmt.Sprintf("er-rel-%d", i), &relLabels[i], ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
+			labelsOut.WriteString(edgeLabelSVG(fmt.Sprintf("er-rel-%d", i), &relLabels[i], ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
 		}
 	}
-	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &attrSize, ctx.Theme)
+	appendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &attrSize, ctx.Theme)
 
 	var nodesOut strings.Builder
 	for i, ent := range db.Entities {
@@ -423,58 +423,58 @@ func (db *ErDb) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		x0, y0 := -b.w/2.0, -b.h/2.0
 		var box strings.Builder
 		box.WriteString(fmt.Sprintf(`<rect %s%s fill="%s" stroke="%s"%s/>`,
-			RectBox(x0, y0, b.w, b.h), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border(), b.style.Shape))
-		box.WriteString(LabelSVG(&b.titleLbl, 0, y0+b.headH/2.0, b.style.Text, ctx.Theme, ctx.Icons))
+			rectBox(x0, y0, b.w, b.h), ctx.Theme.RoundedStandalone(), ctx.Theme.Surface(), ctx.Theme.Border(), b.style.Shape))
+		box.WriteString(labelSVG(&b.titleLbl, 0, y0+b.headH/2.0, b.style.Text, ctx.Theme, ctx.Icons))
 		for ri, attr := range ent.Attributes {
 			ry := y0 + b.headH + float64(ri)*b.rowH
 			if ri%2 == 1 {
-				box.WriteString(fmt.Sprintf(`<rect %s fill="%s" fill-opacity="0.45"/>`, RectBox(x0+1, ry, b.w-2, b.rowH), ctx.Theme.SurfaceAlt()))
+				box.WriteString(fmt.Sprintf(`<rect %s fill="%s" fill-opacity="0.45"/>`, rectBox(x0+1, ry, b.w-2, b.rowH), ctx.Theme.SurfaceAlt()))
 			}
 			box.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.5"/>`,
-				Num(x0), Num(ry), Num(x0+b.w), Num(ry), ctx.Theme.Border()))
+				intNum(x0), intNum(ry), intNum(x0+b.w), intNum(ry), ctx.Theme.Border()))
 			ty := ry + b.rowH/2.0 + attrSize*0.35
 			box.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-				Num(x0+10.0), Num(ty), Num(attrSize), ctx.Theme.Muted(), Esc(attr.Type)))
+				intNum(x0+10.0), intNum(ty), intNum(attrSize), ctx.Theme.Muted(), intEsc(attr.Type)))
 			box.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s">%s</text>`,
-				Num(x0+20.0+b.colTypeW), Num(ty), Num(attrSize), Esc(attr.Name)))
+				intNum(x0+20.0+b.colTypeW), intNum(ty), intNum(attrSize), intEsc(attr.Name)))
 			if len(attr.Keys) > 0 {
 				box.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="bold" text-anchor="end" fill="%s">%s</text>`,
-					Num(x0+b.w-10.0), Num(ty), Num(attrSize-1.0), ctx.Theme.Accent(), Esc(strings.Join(attr.Keys, ","))))
+					intNum(x0+b.w-10.0), intNum(ty), intNum(attrSize-1.0), ctx.Theme.Accent(), intEsc(strings.Join(attr.Keys, ","))))
 			}
 		}
 		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-er-entity" data-id="%s" %s>%s</g>`,
-			EscText(ent.ID), TranslateAttr(c.X, c.Y), box.String()))
+			escText(ent.ID), translateAttr(c.X, c.Y), box.String()))
 	}
 	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
 
-	return ctx.FinishPlain("er", framed.Width, framed.Height, size, Accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String()), nil
+	return ctx.FinishPlain("er", framed.Width, framed.Height, size, accessible{AccTitle: db.AccTitle, AccDescr: db.AccDescr}, content.String()), nil
 }
 
-func erCardMarker(card ErCard, x, y, dx, dy float64, theme *SvgTheme) string {
+func erCardMarker(card erCard, x, y, dx, dy float64, theme *SvgTheme) string {
 	nx, ny := -dy, dx
 	line := func(dist, half float64) string {
 		px, py := x-dx*dist, y-dy*dist
-		return fmt.Sprintf("M%s,%sL%s,%s", Num(px-nx*half), Num(py-ny*half), Num(px+nx*half), Num(py+ny*half))
+		return fmt.Sprintf("M%s,%sL%s,%s", intNum(px-nx*half), intNum(py-ny*half), intNum(px+nx*half), intNum(py+ny*half))
 	}
 	crow := func() string {
 		bx, by := x-dx*10.0, y-dy*10.0
 		return fmt.Sprintf("M%s,%sL%s,%sM%s,%sL%s,%sM%s,%sL%s,%s",
-			Num(bx), Num(by), Num(x), Num(y),
-			Num(bx), Num(by), Num(x+nx*6.0), Num(y+ny*6.0),
-			Num(bx), Num(by), Num(x-nx*6.0), Num(y-ny*6.0))
+			intNum(bx), intNum(by), intNum(x), intNum(y),
+			intNum(bx), intNum(by), intNum(x+nx*6.0), intNum(y+ny*6.0),
+			intNum(bx), intNum(by), intNum(x-nx*6.0), intNum(y-ny*6.0))
 	}
 	circle := func(dist float64) string {
 		return fmt.Sprintf(`<circle class="pele-marker" cx="%s" cy="%s" r="3.5" fill="%s" stroke="%s"/>`,
-			Num(x-dx*dist), Num(y-dy*dist), theme.Bg(), theme.Line())
+			intNum(x-dx*dist), intNum(y-dy*dist), theme.Bg(), theme.Line())
 	}
 	switch card {
-	case ErOnlyOne:
+	case erOnlyOne:
 		return fmt.Sprintf(`<path class="pele-marker" d="%s%s" fill="none" stroke="%s"/>`, line(5.0, 5.5), line(9.0, 5.5), theme.Line())
-	case ErZeroOrOne:
+	case erZeroOrOne:
 		return fmt.Sprintf(`<path class="pele-marker" d="%s" fill="none" stroke="%s"/>%s`, line(5.0, 5.5), theme.Line(), circle(11.0))
-	case ErOneOrMore:
+	case erOneOrMore:
 		return fmt.Sprintf(`<path class="pele-marker" d="%s%s" fill="none" stroke="%s"/>`, crow(), line(10.0, 5.5), theme.Line())
-	case ErZeroOrMore:
+	case erZeroOrMore:
 		return fmt.Sprintf(`<path class="pele-marker" d="%s" fill="none" stroke="%s"/>%s`, crow(), theme.Line(), circle(13.0))
 	default:
 		return ""

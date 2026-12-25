@@ -27,13 +27,13 @@ const (
 )
 
 // Summarizer produces a Markdown continuation summary for a compacted slice of entries.
-type Summarizer interface {
-	Summarize(ctx context.Context, level Level, entries []durable.Entry, fileOps *FileOps) (string, error)
+type intSummarizer interface {
+	Summarize(ctx context.Context, level Level, entries []durable.Entry, fileOps *intFileOps) (string, error)
 }
 
 // LlmSummarizer summarizes compacted entries using a ModelClient, with automatic budget halving
 // and deterministic fallback on ContextOverflow.
-type LlmSummarizer struct {
+type llmSummarizer struct {
 	Client ai.ModelClient
 	Model  string
 }
@@ -88,7 +88,7 @@ func buildBoundedTranscript(level Level, entries []durable.Entry, charBudget int
 	return b.String()
 }
 
-func fallbackSummary(level Level, entries []durable.Entry, fileOps *FileOps) string {
+func fallbackSummary(level Level, entries []durable.Entry, fileOps *intFileOps) string {
 	var first, last int64
 	if len(entries) > 0 {
 		first = entries[0].Seq
@@ -98,7 +98,7 @@ func fallbackSummary(level Level, entries []durable.Entry, fileOps *FileOps) str
 		"Conversation compacted (%s, %d entries, seq %d..%d) after context overflow.",
 		level.Name(), len(entries), first, last,
 	)
-	if opsBlock := RenderFileOps(fileOps); opsBlock != "" {
+	if opsBlock := renderFileOps(fileOps); opsBlock != "" {
 		summary += "\n\n" + opsBlock
 	}
 	return summary
@@ -106,7 +106,7 @@ func fallbackSummary(level Level, entries []durable.Entry, fileOps *FileOps) str
 
 // Summarize calls the backing LLM to summarize entries, retrying once with half the budget
 // on ContextOverflow before falling back to a deterministic structural summary.
-func (s *LlmSummarizer) Summarize(ctx context.Context, level Level, entries []durable.Entry, fileOps *FileOps) (string, error) {
+func (s *llmSummarizer) Summarize(ctx context.Context, level Level, entries []durable.Entry, fileOps *intFileOps) (string, error) {
 	budget := summarizerCharBudget(s.Model)
 	var lastErr error
 	for attempt := range 2 {
@@ -121,7 +121,7 @@ func (s *LlmSummarizer) Summarize(ctx context.Context, level Level, entries []du
 		resp, err := s.Client.Complete(ctx, req, func(ai.Delta) {})
 		if err == nil {
 			summary := strings.TrimSpace(resp.Message.ContentText())
-			if opsBlock := RenderFileOps(fileOps); opsBlock != "" {
+			if opsBlock := renderFileOps(fileOps); opsBlock != "" {
 				if summary != "" {
 					summary += "\n\n"
 				}
@@ -147,10 +147,10 @@ func (s *LlmSummarizer) Summarize(ctx context.Context, level Level, entries []du
 }
 
 // DeterministicSummarizer is an offline summarizer for tests without a ModelClient.
-type DeterministicSummarizer struct{}
+type deterministicSummarizer struct{}
 
 // Summarize formats entries deterministically with appended file_ops metadata.
-func (DeterministicSummarizer) Summarize(_ context.Context, level Level, entries []durable.Entry, fileOps *FileOps) (string, error) {
+func (deterministicSummarizer) Summarize(_ context.Context, level Level, entries []durable.Entry, fileOps *intFileOps) (string, error) {
 	var first, last int64
 	if len(entries) > 0 {
 		first = entries[0].Seq
@@ -169,7 +169,7 @@ func (DeterministicSummarizer) Summarize(_ context.Context, level Level, entries
 		}
 		fmt.Fprintf(&b, "\n%d:%s=%s", e.Seq, e.Kind, payloadStr)
 	}
-	if opsBlock := RenderFileOps(fileOps); opsBlock != "" {
+	if opsBlock := renderFileOps(fileOps); opsBlock != "" {
 		b.WriteString("\n\n")
 		b.WriteString(opsBlock)
 	}

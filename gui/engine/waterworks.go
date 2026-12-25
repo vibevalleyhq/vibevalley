@@ -122,7 +122,7 @@ func buildWaterworks() *mesh.Mesh {
 	}
 	// Waterline on the visible retaining wall, down to the lowest trough.
 	v := math3d.V3
-	for i := range WorldSize {
+	for i := range worldSize {
 		z := float32(i)
 		face := func(lo, hi float32, c math3d.ColorRGB) {
 			m.AddQuad(v(7, lo, z+.002), v(7, hi, z+.002), v(7, hi, z+.998), v(7, lo, z+.998), c)

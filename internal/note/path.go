@@ -10,40 +10,22 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-const (
-	// ManifestFile is the canonical manifest filename at the root of a note directory.
-	ManifestFile = "manifest.json"
-	// StructureDir holds structured content files (Markdown, JSON, HTML, CSS, JS, Mermaid).
-	StructureDir = "structure"
-	// AssetDir holds media and binary/raw assets referenced via `asset/<name>`.
-	AssetDir = "asset"
-
-	// StructureFileMaxBytes is the maximum byte size for a single file inside `structure/`.
-	StructureFileMaxBytes = 2 * 1024 * 1024
-	// AssetFileMaxBytes is the maximum byte size for a single file inside `asset/`.
-	AssetFileMaxBytes = 32 * 1024 * 1024
-	// FileMaxCount is the maximum file count within one note directory.
-	FileMaxCount = 500
-	// PathMaxLen is the maximum UTF-16 code-unit length for a relative note path.
-	PathMaxLen = 240
-)
-
 // NotePathZone identifies the logical zone inside `<storage>/note/<id>/`.
-type NotePathZone string
+type notePathZone string
 
 const (
-	NotePathZoneManifest  NotePathZone = "manifest"
-	NotePathZoneStructure NotePathZone = "structure"
-	NotePathZoneAsset     NotePathZone = "asset"
+	notePathZoneManifest  notePathZone = "manifest"
+	notePathZoneStructure notePathZone = "structure"
+	notePathZoneAsset     notePathZone = "asset"
 )
 
 // MaxBytes returns the per-file size limit for this zone.
-func (z NotePathZone) MaxBytes() int {
+func (z notePathZone) MaxBytes() int {
 	switch z {
-	case NotePathZoneAsset:
-		return AssetFileMaxBytes
+	case notePathZoneAsset:
+		return assetFileMaxBytes
 	default:
-		return StructureFileMaxBytes
+		return structureFileMaxBytes
 	}
 }
 
@@ -72,8 +54,8 @@ func validateRelativeSegments(path string) error {
 	if path == "" {
 		return invalidInputErr("empty path", nil)
 	}
-	if utf16Len(path) > PathMaxLen {
-		return invalidInputErr(fmt.Sprintf("path exceeds %d characters", PathMaxLen), nil)
+	if utf16Len(path) > pathMaxLen {
+		return invalidInputErr(fmt.Sprintf("path exceeds %d characters", pathMaxLen), nil)
 	}
 	if hasControlChar(path) {
 		return invalidInputErr("path contains control characters", nil)
@@ -97,36 +79,36 @@ func validateRelativeSegments(path string) error {
 
 // ValidateNotePath validates a relative file path inside `<storage>/note/<id>/`.
 // Only `manifest.json`, `structure/<rel>`, and `asset/<rel>` are permitted.
-func ValidateNotePath(path string) (NotePathZone, error) {
+func validateNotePath(path string) (notePathZone, error) {
 	if err := validateRelativeSegments(path); err != nil {
 		return "", err
 	}
 	if path == ManifestFile {
-		return NotePathZoneManifest, nil
+		return notePathZoneManifest, nil
 	}
 	if rest, ok := strings.CutPrefix(path, "structure/"); ok && rest != "" {
-		return NotePathZoneStructure, nil
+		return notePathZoneStructure, nil
 	}
 	if rest, ok := strings.CutPrefix(path, "asset/"); ok && rest != "" {
-		return NotePathZoneAsset, nil
+		return notePathZoneAsset, nil
 	}
 	return "", invalidInputErr("path must be manifest.json or under structure/ or asset/", nil)
 }
 
 // ValidateDeletablePath validates a relative path that may be deleted (`structure/*` or `asset/*`; never `manifest.json`).
-func ValidateDeletablePath(path string) (NotePathZone, error) {
-	zone, err := ValidateNotePath(path)
+func validateDeletablePath(path string) (notePathZone, error) {
+	zone, err := validateNotePath(path)
 	if err != nil {
 		return "", err
 	}
-	if zone == NotePathZoneManifest {
+	if zone == notePathZoneManifest {
 		return "", invalidInputErr("manifest.json cannot be deleted", nil)
 	}
 	return zone, nil
 }
 
 // ValidatePrefix validates an optional directory prefix filter passed to `note.file.list`.
-func ValidatePrefix(prefix string) error {
+func validatePrefix(prefix string) error {
 	if prefix == "" {
 		return nil
 	}
@@ -136,7 +118,7 @@ func ValidatePrefix(prefix string) error {
 	}
 	top, _, _ := strings.Cut(trimmed, "/")
 	switch top {
-	case ManifestFile, StructureDir, AssetDir:
+	case ManifestFile, structureDir, intAssetDir:
 		return nil
 	default:
 		return invalidInputErr("prefix must start with manifest.json, structure/, or asset/", nil)
@@ -155,7 +137,7 @@ func extOf(path string) string {
 }
 
 // InferMIME infers a canonical MIME type from a file path extension.
-func InferMIME(path string) string {
+func inferMIME(path string) string {
 	switch extOf(path) {
 	case ".json":
 		return "application/json"
@@ -225,7 +207,7 @@ func InferMIME(path string) string {
 }
 
 // IsTextMIME returns true when mime is safe to read and write as UTF-8 text.
-func IsTextMIME(mime string) bool {
+func isTextMIME(mime string) bool {
 	return strings.HasPrefix(mime, "text/") ||
 		mime == "application/json" ||
 		mime == "application/javascript" ||
@@ -233,11 +215,11 @@ func IsTextMIME(mime string) bool {
 }
 
 // IsTextFile returns true when either mime or path's extension indicates UTF-8 text content.
-func IsTextFile(mime, path string) bool {
-	if IsTextMIME(mime) {
+func isTextFile(mime, path string) bool {
+	if isTextMIME(mime) {
 		return true
 	}
-	if IsTextMIME(InferMIME(path)) {
+	if isTextMIME(inferMIME(path)) {
 		return true
 	}
 	switch extOf(path) {
@@ -249,15 +231,15 @@ func IsTextFile(mime, path string) bool {
 }
 
 // InferEncoding infers whether a file should be transported as UTF-8 text or base64 bytes.
-func InferEncoding(path string) protocol.NoteFileEncoding {
-	if IsTextMIME(InferMIME(path)) {
+func inferEncoding(path string) protocol.NoteFileEncoding {
+	if isTextMIME(inferMIME(path)) {
 		return protocol.NoteFileEncodingUtf8
 	}
 	return protocol.NoteFileEncodingBase64
 }
 
 // ApplyJSONMergePatch applies an RFC 7396 JSON Merge Patch to an optional existing JSON string.
-func ApplyJSONMergePatch(currentRaw *string, patchRaw string) (string, error) {
+func applyJSONMergePatch(currentRaw *string, patchRaw string) (string, error) {
 	if !json.Valid([]byte(patchRaw)) {
 		return "", invalidInputErr("invalid JSON merge patch", nil)
 	}

@@ -8,7 +8,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func (c *channelService) resolveParticipantInput(ctx context.Context, raw string) (participantID string, kind protocol.ActorKind, displayName string, apiErr *protocol.ApiError) {
@@ -297,7 +296,7 @@ func (c *channelService) EnsureAgentMember(ctx context.Context, channelID string
 			}
 		}
 	}
-	_ = c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	_ = c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		return c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
 			ChannelID: channelID, ID: pid, Kind: protocol.ActorKindAgent, Name: name, AgentID: &id, JoinedAt: c.nowMS(),
 		})
@@ -313,7 +312,7 @@ func (c *channelService) RemoveDeletedAgent(ctx context.Context, agentID string)
 	if id == "" {
 		return
 	}
-	_ = c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	_ = c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		return c.chRepo.ParticipantLeftInTx(ctx, tx, protocol.ParticipantAgent(id).String(), c.nowMS())
 	})
 }
@@ -402,7 +401,7 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 		peerPID := protocol.ParticipantAgent(cleanAgentPeer).String()
 		selfPID := caller.ParticipantString()
 		now := c.nowMS()
-		if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+		if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 			if existing, _ := c.findChannel(ctx, id); existing == nil {
 				if err := c.chRepo.CreateDirectInTx(ctx, tx, id, now); err != nil {
 					return err
@@ -442,7 +441,7 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 	}
 
 	now := c.nowMS()
-	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		if existing, _ := c.findChannel(ctx, dmID); existing == nil {
 			if err := c.chRepo.CreateDirectInTx(ctx, tx, dmID, now); err != nil {
 				return err
@@ -493,7 +492,7 @@ func (c *channelService) MemberAdd(ctx context.Context, req protocol.ChannelMemb
 		}
 		agPtr = &agID
 	}
-	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		return c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
 			ChannelID: ch.ID, ID: pid, Kind: kind, Name: name, AgentID: agPtr, JoinedAt: c.nowMS(),
 		})

@@ -269,7 +269,7 @@ func (o *Orchestration) drainMediaOutbox(ctx context.Context) {
 			return
 		}
 		for _, item := range items {
-			var ann domainmedia.MediaAnnouncement
+			var ann domainmedia.Announcement
 			if uerr := json.Unmarshal([]byte(item.PayloadJSON), &ann); uerr != nil {
 				_ = o.store.SQL.Outbox.Fail(ctx, item.ID, "invalid media.announcement payload: "+uerr.Error())
 				continue
@@ -401,7 +401,7 @@ func sweepOldTurnAttachments(dir string, cutoff time.Time) int {
 	return removed
 }
 
-// ChannelName implements connector.ConnectorHost, resolving a bound channel id to its display title.
+// ChannelName implements connector.Host, resolving a bound channel id to its display title.
 func (o *Orchestration) ChannelName(ctx context.Context, channelID *string) string {
 	target := ""
 	if channelID != nil {
@@ -413,8 +413,8 @@ func (o *Orchestration) ChannelName(ctx context.Context, channelID *string) stri
 	return o.channel.ChannelTitle(ctx, target)
 }
 
-// HandleInbound implements connector.ConnectorHost, posting inbound IM text idempotently to the bound channel.
-func (o *Orchestration) HandleInbound(ctx context.Context, req connector.ConnectorInboundDispatch) (string, string, error) {
+// HandleInbound implements connector.Host, posting inbound IM text idempotently to the bound channel.
+func (o *Orchestration) HandleInbound(ctx context.Context, req connector.InboundDispatch) (string, string, error) {
 	targetCh := o.channel.DefaultChannelID(ctx)
 	if req.BoundChannelID != nil && strings.TrimSpace(*req.BoundChannelID) != "" {
 		targetCh = strings.TrimSpace(*req.BoundChannelID)

@@ -454,11 +454,11 @@ func (p *Project) flushPredecodedVideoBitmaps() {
 }
 
 // predecodeReactiveVideoRGBAs decodes visible video frames into CPU RGBA buffers off the main thread.
-func (p *Project) predecodeReactiveVideoRGBAs(frame *ReactiveFrame) {
+func (p *Project) predecodeReactiveVideoRGBAs(frame *reactiveFrame) {
 	if p == nil || frame == nil || p.closed.Load() {
 		return
 	}
-	var cmds, hiddenCmds []*DrawCmd
+	var cmds, hiddenCmds []*drawCmd
 	for _, layer := range frame.Layers {
 		collectNodeVideos(layer.Root, &cmds, &hiddenCmds, false)
 	}
@@ -508,7 +508,7 @@ type pendingVideoDecode struct {
 	img *image.RGBA
 }
 
-func collectVideoCmds(cmds []DrawCmd, out *[]*DrawCmd) {
+func collectVideoCmds(cmds []drawCmd, out *[]*drawCmd) {
 	for i := range cmds {
 		c := &cmds[i]
 		if c.Op == "video" && c.ImgSrc != "" {
@@ -520,7 +520,7 @@ func collectVideoCmds(cmds []DrawCmd, out *[]*DrawCmd) {
 	}
 }
 
-func collectNodeVideos(n *ReactiveNode, visibleOut, hiddenOut *[]*DrawCmd, ancestorHidden bool) {
+func collectNodeVideos(n *reactiveNode, visibleOut, hiddenOut *[]*drawCmd, ancestorHidden bool) {
 	if n == nil {
 		return
 	}
@@ -564,7 +564,7 @@ func (vc *videoDecoderCache) prewarmStreamAsync(key videoFrameKey, pa *platformV
 	}
 }
 
-func (p *Project) prewarmVideoCmd(cmd *DrawCmd, leadSecs float64) {
+func (p *Project) prewarmVideoCmd(cmd *drawCmd, leadSecs float64) {
 	if p == nil || cmd == nil || cmd.ImgSrc == "" {
 		return
 	}
@@ -585,11 +585,11 @@ func (p *Project) prewarmVideoCmd(cmd *DrawCmd, leadSecs float64) {
 
 // predecodeReactiveVideos warms upcoming hidden video streams asynchronously and decodes visible
 // in-frame video clips concurrently via native hardware AVAssetReader lookahead rings.
-func (p *Project) predecodeReactiveVideos(frame *ReactiveFrame) {
+func (p *Project) predecodeReactiveVideos(frame *reactiveFrame) {
 	if p == nil || frame == nil {
 		return
 	}
-	var cmds, hiddenCmds []*DrawCmd
+	var cmds, hiddenCmds []*drawCmd
 	for _, layer := range frame.Layers {
 		collectNodeVideos(layer.Root, &cmds, &hiddenCmds, false)
 	}

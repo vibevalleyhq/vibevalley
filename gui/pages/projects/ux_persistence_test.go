@@ -40,7 +40,7 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 	pg.ActiveRepoID = repo.ID
 	tabA, _ := repo.Layout.FindChatBySessionID("sess-a")
 	repo.Layout.Activate(tabA)
-	pg.restoreSessionUILocked(SessionKey("sess-a"), "antigravity")
+	pg.restoreSessionUILocked(intSessionKey("sess-a"), "antigravity")
 
 	// Configure Session A layout + composer draft.
 	pg.openFileInPrimarySource(s, repo, "alpha.go")
@@ -435,10 +435,10 @@ func TestActiveUISinglePointerIdentityAcrossSessionSwitch(t *testing.T) {
 	pg.Repos = []*RepoEntry{repo}
 	pg.ActiveRepoID = repo.ID
 	repo.Layout.Activate("sess-a")
-	pg.restoreSessionUILocked(SessionKey("sess-a"), "antigravity")
+	pg.restoreSessionUILocked(intSessionKey("sess-a"), "antigravity")
 
 	ptrA := pg.activeUI()
-	if ptrA != pg.SessionUI[SessionKey("sess-a")] {
+	if ptrA != pg.SessionUI[intSessionKey("sess-a")] {
 		t.Fatalf("expected activeUI() to return canonical SessionUI[sess-a] pointer")
 	}
 	ptrA.DiffMode = design.DiffSplit
@@ -452,7 +452,7 @@ func TestActiveUISinglePointerIdentityAcrossSessionSwitch(t *testing.T) {
 		t.Fatalf("expected switch to sess-b")
 	}
 	ptrB := pg.activeUI()
-	if ptrB != pg.SessionUI[SessionKey("sess-b")] || ptrB == ptrA {
+	if ptrB != pg.SessionUI[intSessionKey("sess-b")] || ptrB == ptrA {
 		t.Fatalf("expected distinct canonical SessionUI[sess-b] pointer")
 	}
 	if ptrB.DiffMode != design.DiffUnified || ptrB.ExpandedTreeDirs["internal"] || ptrB.ChatExpandedKeys["tool:1"] || ptrB.TaskHudOpen || ptrB.SwarmOpen || ptrB.ActiveModel == "gemini-2.5-pro" {

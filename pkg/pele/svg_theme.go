@@ -8,41 +8,20 @@ import (
 	"unicode"
 )
 
-var DefaultSeriesColors = [8]string{
+var defaultSeriesColors = [8]string{
 	"#4c78a8", "#f58518", "#54a24b", "#e45756",
 	"#72b7b2", "#eeca3b", "#b279a2", "#9d755d",
 }
 
 const (
-	RootStyleVars = "--_bg:var(--pele-bg,#fff);--_fg:var(--pele-fg,#1f1f1f);--_m:var(--pele-muted,#6e6e6e);" +
+	rootStyleVars = "--_bg:var(--pele-bg,#fff);--_fg:var(--pele-fg,#1f1f1f);--_m:var(--pele-muted,#6e6e6e);" +
 		"--_l:var(--pele-line,#1f1f1f);--_s:var(--pele-surface,#f3f3f3);--_a:var(--pele-surface-alt,#e6e6e6);" +
 		"--_b:var(--pele-border,#8a8a8a);--_c:var(--pele-accent,#5b7bd5);color:var(--_fg)"
-	RadiusVar  = "var(--pele-radius,4px)"
-	RoundedVar = ` style="rx:var(--_r)"`
+	radiusVar  = "var(--pele-radius,4px)"
+	roundedVar = ` style="rx:var(--_r)"`
 )
 
-type ThemePalette struct {
-	Bg             string    `json:"bg"`
-	Fg             string    `json:"fg"`
-	Muted          string    `json:"muted"`
-	Line           string    `json:"line"`
-	Surface        string    `json:"surface"`
-	SurfaceAlt     string    `json:"surface_alt"`
-	Border         string    `json:"border"`
-	Accent         string    `json:"accent"`
-	Critical       string    `json:"critical"`
-	FgOnLight      string    `json:"fg_on_light"`
-	FgOnDark       string    `json:"fg_on_dark"`
-	Series         [8]string `json:"series"`
-	Radius         float64   `json:"radius"`
-	FontFamily     string    `json:"font_family"`
-	FontFamilyMono string    `json:"font_family_mono"`
-	TitleWeight    string    `json:"title_weight"`
-	HeadingWeight  string    `json:"heading_weight"`
-	BoldWeight     string    `json:"bold_weight"`
-}
-
-func LightPalette() ThemePalette {
+func lightPalette() ThemePalette {
 	return ThemePalette{
 		Bg:             "#ffffff",
 		Fg:             "#1f1f1f",
@@ -55,7 +34,7 @@ func LightPalette() ThemePalette {
 		Critical:       "#e45756",
 		FgOnLight:      "#1f1f1f",
 		FgOnDark:       "#ffffff",
-		Series:         DefaultSeriesColors,
+		Series:         defaultSeriesColors,
 		Radius:         4.0,
 		FontFamily:     "sans-serif",
 		FontFamilyMono: "monospace",
@@ -65,7 +44,7 @@ func LightPalette() ThemePalette {
 	}
 }
 
-func DarkPalette() ThemePalette {
+func darkPalette() ThemePalette {
 	return ThemePalette{
 		Bg:             "#1e1e1e",
 		Fg:             "#e6e6e6",
@@ -88,39 +67,13 @@ func DarkPalette() ThemePalette {
 	}
 }
 
-type ThemeModeKind uint8
-
-const (
-	ThemeModeResolved ThemeModeKind = iota
-	ThemeModeCSSVariables
-)
-
-type ThemeMode struct {
-	Kind    ThemeModeKind
-	Palette ThemePalette
+func themeModeCSSVars() ThemeMode {
+	return ThemeMode{Kind: ThemeModeCSSVariables, Palette: lightPalette()}
 }
 
-func ThemeModeLight() ThemeMode {
-	return ThemeMode{Kind: ThemeModeResolved, Palette: LightPalette()}
-}
-
-func ThemeModeDark() ThemeMode {
-	return ThemeMode{Kind: ThemeModeResolved, Palette: DarkPalette()}
-}
-
-func ThemeModeCSSVars() ThemeMode {
-	return ThemeMode{Kind: ThemeModeCSSVariables, Palette: LightPalette()}
-}
-
-type SvgTheme struct {
-	mode           ThemeMode
-	fontFamily     string
-	fontFamilyMono string
-}
-
-func NewSvgTheme(mode ThemeMode, optFontFamily, optFontMono string) *SvgTheme {
+func newSvgTheme(mode ThemeMode, optFontFamily, optFontMono string) *SvgTheme {
 	if mode.Kind == ThemeModeResolved && mode.Palette.Bg == "" {
-		mode.Palette = LightPalette()
+		mode.Palette = lightPalette()
 	}
 	defaultFont := "sans-serif"
 	defaultMono := "monospace"
@@ -134,8 +87,8 @@ func NewSvgTheme(mode ThemeMode, optFontFamily, optFontMono string) *SvgTheme {
 	}
 	return &SvgTheme{
 		mode:           mode,
-		fontFamily:     SafeFontFamilies(optFontFamily, defaultFont),
-		fontFamilyMono: SafeFontFamilies(optFontMono, defaultMono),
+		fontFamily:     safeFontFamilies(optFontFamily, defaultFont),
+		fontFamilyMono: safeFontFamilies(optFontMono, defaultMono),
 	}
 }
 
@@ -258,9 +211,9 @@ func (t *SvgTheme) LineAttrs() string {
 
 func (t *SvgTheme) RoundedStandalone() string {
 	if t.IsResolved() {
-		return fmt.Sprintf(` rx="%s"`, Num(t.mode.Palette.Radius))
+		return fmt.Sprintf(` rx="%s"`, intNum(t.mode.Palette.Radius))
 	}
-	return RoundedVar
+	return roundedVar
 }
 
 func (t *SvgTheme) Rounded(attrs string) string {
@@ -268,11 +221,11 @@ func (t *SvgTheme) Rounded(attrs string) string {
 		if strings.Contains(attrs, " rx=") || strings.Contains(attrs, "rx:") {
 			return attrs
 		}
-		return fmt.Sprintf(`%s rx="%s"`, attrs, Num(t.mode.Palette.Radius))
+		return fmt.Sprintf(`%s rx="%s"`, attrs, intNum(t.mode.Palette.Radius))
 	}
 	idx := strings.Index(attrs, ` style="`)
 	if idx < 0 {
-		return attrs + RoundedVar
+		return attrs + roundedVar
 	}
 	return attrs[:idx+8] + "rx:var(--_r);" + attrs[idx+8:]
 }
@@ -291,14 +244,14 @@ func (t *SvgTheme) SeriesColor(index int, overrides *PaletteOverrides) string {
 		}
 		return t.mode.Palette.Series[k]
 	}
-	return fmt.Sprintf("var(--pele-series-%d,%s)", k+1, DefaultSeriesColors[k])
+	return fmt.Sprintf("var(--pele-series-%d,%s)", k+1, defaultSeriesColors[k])
 }
 
 func (t *SvgTheme) ClusterHalo(depth int) string {
 	weight := 1.0 - math.Pow(0.5, float64(depth))
 	if t.IsResolved() {
-		ar, ag, ab, ok1 := ParseHexRGB(t.mode.Palette.SurfaceAlt)
-		br, bg, bb, ok2 := ParseHexRGB(t.mode.Palette.Bg)
+		ar, ag, ab, ok1 := parseHexRGB(t.mode.Palette.SurfaceAlt)
+		br, bg, bb, ok2 := parseHexRGB(t.mode.Palette.Bg)
 		if ok1 && ok2 {
 			mix := func(a, b uint8) uint8 {
 				return uint8(math.Round(float64(a)*weight + float64(b)*(1.0-weight)))
@@ -307,19 +260,19 @@ func (t *SvgTheme) ClusterHalo(depth int) string {
 		}
 		return t.mode.Palette.Bg
 	}
-	return fmt.Sprintf("color-mix(in srgb,var(--_a) %s%%,var(--_bg))", Num(100.0*weight))
+	return fmt.Sprintf("color-mix(in srgb,var(--_a) %s%%,var(--_bg))", intNum(100.0*weight))
 }
 
 func (t *SvgTheme) RootFontStyle(size float64) string {
 	return fmt.Sprintf(
 		";--_fm:var(--pele-font-mono,%s);font:%spx sans-serif;letter-spacing:normal;word-spacing:normal;text-transform:none;direction:ltr;font-family:var(--pele-font,%s)",
 		t.fontFamilyMono,
-		Num(size),
+		intNum(size),
 		t.fontFamily,
 	)
 }
 
-func SafeFontFamilies(list, generic string) string {
+func safeFontFamilies(list, generic string) string {
 	if list != "" && isValidFontFamilyList(list) {
 		return list
 	}
@@ -403,7 +356,7 @@ func isUnsafeStyleValue(value string) bool {
 	return false
 }
 
-type ResolvedStyle struct {
+type resolvedStyle struct {
 	Shape    string
 	Line     string
 	Text     string
@@ -413,7 +366,7 @@ type ResolvedStyle struct {
 	FontSize *float64
 }
 
-func (r ResolvedStyle) TextStyle() TextStyle {
+func (r resolvedStyle) TextStyle() TextStyle {
 	ts := TextStyleNone
 	if r.Bold {
 		ts |= TextStyleBold
@@ -424,20 +377,20 @@ func (r ResolvedStyle) TextStyle() TextStyle {
 	return ts
 }
 
-func ResolveCombinedStyle(base, extra []string) ResolvedStyle {
+func resolveCombinedStyle(base, extra []string) resolvedStyle {
 	if len(extra) == 0 {
-		return ResolveStyle(base)
+		return resolveStyle(base)
 	}
 	if len(base) == 0 {
-		return ResolveStyle(extra)
+		return resolveStyle(extra)
 	}
 	combined := make([]string, 0, len(base)+len(extra))
 	combined = append(combined, base...)
 	combined = append(combined, extra...)
-	return ResolveStyle(combined)
+	return resolveStyle(combined)
 }
 
-func SetsFill(shape string) bool {
+func setsFill(shape string) bool {
 	return strings.Contains(shape, `"fill:`) || strings.Contains(shape, `;fill:`)
 }
 
@@ -465,9 +418,9 @@ func getOrderedKV(pairs []kvPair, k string) (string, bool) {
 	return "", false
 }
 
-func ResolveStyle(declarations []string) ResolvedStyle {
+func resolveStyle(declarations []string) resolvedStyle {
 	if len(declarations) == 0 {
-		return ResolvedStyle{}
+		return resolvedStyle{}
 	}
 	var shape, text []kvPair
 	for _, decl := range declarations {
@@ -477,7 +430,7 @@ func ResolveStyle(declarations []string) ResolvedStyle {
 		}
 		prop := strings.ToLower(strings.TrimSpace(decl[:at]))
 		value := strings.TrimSpace(stripImportant(decl[at+1:]))
-		if value == "" || isUnsafeStyleValue(value) || HasInvalidXMLChar(value) {
+		if value == "" || isUnsafeStyleValue(value) || hasInvalidXMLChar(value) {
 			continue
 		}
 		if isShapeProp(prop) {
@@ -492,7 +445,7 @@ func ResolveStyle(declarations []string) ResolvedStyle {
 		}
 	}
 	if len(shape) == 0 && len(text) == 0 {
-		return ResolvedStyle{}
+		return resolvedStyle{}
 	}
 	var shapeCSS, lineCSS, textCSS strings.Builder
 	for _, p := range shape {
@@ -544,20 +497,20 @@ func ResolveStyle(declarations []string) ResolvedStyle {
 		}
 	}
 	stroke, _ := getOrderedKV(shape, "stroke")
-	res := ResolvedStyle{
+	res := resolvedStyle{
 		Stroke:   stroke,
 		Bold:     bold,
 		Italic:   italic,
 		FontSize: fontSize,
 	}
 	if shapeCSS.Len() > 0 {
-		res.Shape = fmt.Sprintf(` style="%s"`, Esc(shapeCSS.String()))
+		res.Shape = fmt.Sprintf(` style="%s"`, intEsc(shapeCSS.String()))
 	}
 	if lineCSS.Len() > 0 {
-		res.Line = fmt.Sprintf(` style="%s"`, Esc(lineCSS.String()))
+		res.Line = fmt.Sprintf(` style="%s"`, intEsc(lineCSS.String()))
 	}
 	if textCSS.Len() > 0 {
-		res.Text = fmt.Sprintf(` style="%s"`, Esc(textCSS.String()))
+		res.Text = fmt.Sprintf(` style="%s"`, intEsc(textCSS.String()))
 	}
 	return res
 }
@@ -583,11 +536,11 @@ func stripImportant(s string) string {
 	return out.String()
 }
 
-func ClassNames(raw string) string {
+func classNames(raw string) string {
 	var out strings.Builder
 	inWord := false
 	for _, ch := range raw {
-		if IsWord(ch) || ch == '-' {
+		if isWord(ch) || ch == '-' {
 			if !inWord {
 				out.WriteByte(' ')
 				inWord = true

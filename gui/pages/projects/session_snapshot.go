@@ -14,8 +14,8 @@ type projectSessionPaneSnapshot struct {
 	ActiveSessionID string
 	Swarm           *SessionSwarmState
 	Crew            *protocol.SessionCrewSnapshot
-	FeedOpts        ChatFeedOptions
-	ComposerOpts    ChatComposerOptions
+	FeedOpts        chatFeedOptions
+	ComposerOpts    chatComposerOptions
 }
 
 func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
@@ -164,16 +164,16 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	telemetry := derived.telemetry
 
 	resolved = CollectResolvedRequestIDs(mergedEvents, resolved)
-	pendingPrompts, _ := CollectPendingPrompts(mergedEvents, resolved)
+	pendingPrompts, _ := collectPendingPrompts(mergedEvents, resolved)
 	pendingPromptCount := len(pendingPrompts)
 	eventWorking := derived.eventWorking
 	// Sync L1 server facts into single-source TurnMachine and read canonical L2 TurnPhase.
 	syncKey := queueKey
 	if activeSessionID != "" {
-		syncKey = SessionKey(activeSessionID)
+		syncKey = intSessionKey(activeSessionID)
 	}
-	_ = pg.stepTurnLocked(syncKey, TurnEvent{
-		Kind:        TurnEvSyncServerFacts,
+	_ = pg.stepTurnLocked(syncKey, turnEvent{
+		Kind:        turnEvSyncServerFacts,
 		EventWork:   eventWorking,
 		LiveActive:  liveWorking,
 		HasEvents:   len(mergedEvents) > 0 || pg.turnFactsLocked(syncKey).HasEvents,
@@ -192,7 +192,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	hudIssues := ResolveHudIssues(issues, activeSessionID, mentionedIssues, 4)
 	hudSummary := SummarizeTaskHud(todos, subagents, swarm, hudIssues, editedFiles, pendingPromptCount, working)
 
-	composerOpts := ChatComposerOptions{
+	composerOpts := chatComposerOptions{
 		SessionID:        activeSessionID,
 		Repo:             repo,
 		ActiveRuntime:    activeRuntime,
@@ -236,7 +236,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		QueuedPrompts:         queuedPrompts,
 	}
 
-	feedOpts := ChatFeedOptions{
+	feedOpts := chatFeedOptions{
 		SessionID:         activeSessionID,
 		Repo:              repo,
 		ActiveRuntime:     activeRuntime,
@@ -280,10 +280,10 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	return out
 }
 
-func (pg *Page) snapshotChatFeedOptions(s *state.App) ChatFeedOptions {
+func (pg *Page) snapshotChatFeedOptions(s *state.App) chatFeedOptions {
 	return pg.snapshotSessionPane(s).FeedOpts
 }
 
-func (pg *Page) snapshotComposerOptions(s *state.App) ChatComposerOptions {
+func (pg *Page) snapshotComposerOptions(s *state.App) chatComposerOptions {
 	return pg.snapshotSessionPane(s).ComposerOpts
 }

@@ -2,7 +2,7 @@ package chart
 
 import "math"
 
-func drawYGridlines(sink drawSink, plot Rect, yScale *NumericScale, yAxis *AxisSpec, tokens *paintTokens) {
+func drawYGridlines(sink drawSink, plot Rect, yScale *intNumericScale, yAxis *AxisSpec, tokens *paintTokens) {
 	if yAxis.Gridlines != nil && !*yAxis.Gridlines {
 		return
 	}
@@ -17,7 +17,7 @@ func drawYGridlines(sink drawSink, plot Rect, yScale *NumericScale, yAxis *AxisS
 	sink.closeGroup()
 }
 
-func drawXGridlines(sink drawSink, plot Rect, xScale *NumericScale, xAxis *AxisSpec, defaultOn bool, tokens *paintTokens) {
+func drawXGridlines(sink drawSink, plot Rect, xScale *intNumericScale, xAxis *AxisSpec, defaultOn bool, tokens *paintTokens) {
 	enabled := defaultOn
 	if xAxis.Gridlines != nil {
 		enabled = *xAxis.Gridlines
@@ -36,7 +36,7 @@ func drawXGridlines(sink drawSink, plot Rect, xScale *NumericScale, xAxis *AxisS
 	sink.closeGroup()
 }
 
-func drawLeftYAxis(sink drawSink, plot Rect, contentLeft float64, yScale *NumericScale, yAxis *AxisSpec, tokens *paintTokens) {
+func drawLeftYAxis(sink drawSink, plot Rect, contentLeft float64, yScale *intNumericScale, yAxis *AxisSpec, tokens *paintTokens) {
 	sink.openGroup("y-axis")
 	sink.line(plot.X, plot.Y, plot.X, plot.Bottom(), paintStroke(tokens.axis, 1.0))
 	for i, tick := range yScale.Ticks {
@@ -66,7 +66,7 @@ func drawLeftYAxis(sink drawSink, plot Rect, contentLeft float64, yScale *Numeri
 	sink.closeGroup()
 }
 
-func drawRightYAxis(sink drawSink, plot Rect, contentRight float64, y2Scale *NumericScale, y2Axis *AxisSpec, tokens *paintTokens) {
+func drawRightYAxis(sink drawSink, plot Rect, contentRight float64, y2Scale *intNumericScale, y2Axis *AxisSpec, tokens *paintTokens) {
 	sink.openGroup("y2-axis")
 	sink.line(plot.Right(), plot.Y, plot.Right(), plot.Bottom(), paintStroke(tokens.axis, 1.0))
 	for i, tick := range y2Scale.Ticks {
@@ -96,7 +96,7 @@ func drawRightYAxis(sink drawSink, plot Rect, contentRight float64, y2Scale *Num
 	sink.closeGroup()
 }
 
-func drawCategoryXAxis(sink drawSink, plot Rect, categories []string, plan *CategoryXPlan, xAxis *AxisSpec, centerInSlot bool, ctx drawCtx) {
+func drawCategoryXAxis(sink drawSink, plot Rect, categories []string, plan *categoryXPlan, xAxis *AxisSpec, centerInSlot bool, ctx drawCtx) {
 	sink.openGroup("x-axis")
 	sink.line(plot.X, plot.Bottom(), plot.Right(), plot.Bottom(), paintStroke(ctx.tokens.axis, 1.0))
 
@@ -113,7 +113,7 @@ func drawCategoryXAxis(sink drawSink, plot Rect, categories []string, plan *Cate
 		px := categoryXCenter(plot, idx, count, centerInSlot)
 		sink.line(px, plot.Bottom(), px, plot.Bottom()+4.0, paintStroke(ctx.tokens.axis, 1.0))
 
-		label := TruncateText(cat, plan.MaxLabelPx, tickFont, false, ctx.measurer)
+		label := truncateText(cat, plan.MaxLabelPx, tickFont, false, ctx.measurer)
 		if plan.RotationDeg != nil {
 			sink.text(
 				px+2.0,
@@ -142,7 +142,7 @@ func drawCategoryXAxis(sink drawSink, plot Rect, categories []string, plan *Cate
 	sink.closeGroup()
 }
 
-func drawNumericXAxis(sink drawSink, plot Rect, xScale *NumericScale, xAxis *AxisSpec, ctx drawCtx) {
+func drawNumericXAxis(sink drawSink, plot Rect, xScale *intNumericScale, xAxis *AxisSpec, ctx drawCtx) {
 	sink.openGroup("x-axis")
 	sink.line(plot.X, plot.Bottom(), plot.Right(), plot.Bottom(), paintStroke(ctx.tokens.axis, 1.0))
 
@@ -190,7 +190,7 @@ func drawCategoryYAxis(sink drawSink, plot Rect, contentLeft float64, categories
 	for idx, cat := range categories {
 		cy := plot.Y + (float64(idx)+0.5)*slotH
 		sink.line(plot.X-4.0, cy, plot.X, cy, paintStroke(ctx.tokens.axis, 1.0))
-		label := TruncateText(cat, maxLabelPx, tickFont, false, ctx.measurer)
+		label := truncateText(cat, maxLabelPx, tickFont, false, ctx.measurer)
 		sink.text(
 			plot.X-7.0,
 			cy,
@@ -226,7 +226,7 @@ func categoryXCenter(plot Rect, idx, count int, centerInSlot bool) float64 {
 type xAxisMapping struct {
 	categories   []string
 	centerInSlot bool
-	numericScale *NumericScale
+	numericScale *intNumericScale
 }
 
 func (m xAxisMapping) resolve(xref XRef, plot Rect) (float64, bool) {
@@ -259,8 +259,8 @@ func (m xAxisMapping) resolve(xref XRef, plot Rect) (float64, bool) {
 
 type annotationScales struct {
 	xMap   xAxisMapping
-	yLeft  *NumericScale
-	yRight *NumericScale
+	yLeft  *intNumericScale
+	yRight *intNumericScale
 }
 
 func drawAnnotationsBack(sink drawSink, plot Rect, annotations []Annotation, scales *annotationScales, tokens *paintTokens) {

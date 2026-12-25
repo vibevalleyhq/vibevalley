@@ -44,7 +44,7 @@ func NewTimeline(capacity int, enabled bool) *Timeline {
 		capacity = 16
 	}
 	tl := &Timeline{
-		origin:   time.Now(), //ward:allow time-now
+		origin:   time.Now(), //cse:allow time-now
 		pid:      os.Getpid(),
 		capacity: capacity,
 		events:   make([]traceEvent, 0, min(capacity, 1024)),
@@ -217,7 +217,7 @@ func encodeRedactedAttrs(attrs []slog.Attr) json.RawMessage {
 		return nil
 	}
 	redactor := core.GlobalRedactor()
-	out := make(map[string]any, len(attrs)) //ward:allow map-any
+	out := make(map[string]any, len(attrs)) //cse:allow map-any
 	for _, a := range attrs {
 		a.Value = a.Value.Resolve()
 		if a.Key == "" {

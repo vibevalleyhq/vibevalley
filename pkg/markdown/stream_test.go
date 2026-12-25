@@ -35,7 +35,7 @@ func TestScanSafeBoundaryCommitsBeforeOpenFenceAndAdvancesCursorInODelta(t *test
 }
 
 func TestStreamScannerHandlesAllBlockConstructs(t *testing.T) {
-	scanner := NewStreamScanner()
+	scanner := newStreamScanner()
 
 	// 1. Streaming paragraph followed by heading commits paragraph.
 	s1 := scanner.Update("First para\n# Second\n")
@@ -90,7 +90,7 @@ func TestStreamScannerHandlesAllBlockConstructs(t *testing.T) {
 }
 
 func TestStreamScannerHandlesTildeFenceOpenAndCloseAndReset(t *testing.T) {
-	scanner := NewStreamScanner()
+	scanner := newStreamScanner()
 
 	s1 := scanner.Update("Intro\n\n~~~go title=\"main.go\"\npackage main\n")
 	if s1.OpenFence == nil {
@@ -124,7 +124,7 @@ func TestStreamScannerHandlesTildeFenceOpenAndCloseAndReset(t *testing.T) {
 }
 
 func TestSplitStableAndDeferredRefDefs(t *testing.T) {
-	stable, unstable, open := SplitStable("Para 1\n\n[vv]: https://vibevalley.dev\n\nPara 2")
+	stable, unstable, open := splitStable("Para 1\n\n[vv]: https://vibevalley.dev\n\nPara 2")
 	if open != nil {
 		t.Fatalf("expected no open fence")
 	}
@@ -140,22 +140,22 @@ func TestSplitStableAndDeferredRefDefs(t *testing.T) {
 }
 
 func TestFenceHelpers(t *testing.T) {
-	ch, n, lang, ok := ParseOpeningFence("   ````Rust extra")
+	ch, n, lang, ok := parseOpeningFence("   ````Rust extra")
 	if !ok || ch != '`' || n != 4 || lang != "rust" {
 		t.Fatalf("unexpected ParseOpeningFence: %c %d %q %v", ch, n, lang, ok)
 	}
 	// Backtick info string cannot contain backticks per CommonMark.
-	if _, _, _, ok := ParseOpeningFence("```go `bad`"); ok {
+	if _, _, _, ok := parseOpeningFence("```go `bad`"); ok {
 		t.Fatalf("backtick info containing backtick must be rejected")
 	}
 	// 4 spaces is indented code block, not fence.
-	if _, _, _, ok := ParseOpeningFence("    ```go"); ok {
+	if _, _, _, ok := parseOpeningFence("    ```go"); ok {
 		t.Fatalf("4-space indent must not parse as opening fence")
 	}
-	if !IsClosingFence("  ````  ", '`', 4) {
+	if !isClosingFence("  ````  ", '`', 4) {
 		t.Fatalf("expected valid closing fence")
 	}
-	if IsClosingFence("```", '`', 4) {
+	if isClosingFence("```", '`', 4) {
 		t.Fatalf("shorter closing fence must not match")
 	}
 }

@@ -15,22 +15,22 @@ import (
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-func (o *OarExtension) phaseOpen(ctx context.Context, tc *durable.TaskContext, engine *Engine) (durable.Transition, error) {
+func (o *oarExtension) phaseOpen(ctx context.Context, tc *durable.TaskContext, engine *Engine) (durable.Transition, error) {
 	var cp oarRunCheckpoint
 	if err := json.Unmarshal(tc.Task.Checkpoint, &cp); err != nil {
 		return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode oar checkpoint", err)
 	}
 
-	var existing *OarSessionState
+	var existing *oarSessionState
 	if err := engine.Store().Read(ctx, func(r *durable.Read) error {
 		var err error
-		existing, err = ReadDocOpt(r, OarSessionDoc, TaskScope, tc.Task.ID)
+		existing, err = readDocOpt(r, oarSessionDoc, taskScope, tc.Task.ID)
 		return err
 	}); err != nil {
 		return durable.Transition{}, err
 	}
 	if existing != nil && existing.VendorSessionID != "" {
-		return durable.NextPhase(OarPhaseRun, nil), nil
+		return durable.NextPhase(oarPhaseRun, nil), nil
 	}
 
 	o.inner.pruneTerminalActive(ctx)
@@ -67,7 +67,7 @@ func (o *OarExtension) phaseOpen(ctx context.Context, tc *durable.TaskContext, e
 	}
 
 	vendorSessionID := resolveSessionID(session)
-	state := OarSessionState{
+	state := oarSessionState{
 		RuntimeID:       cp.Runtime,
 		VendorSessionID: vendorSessionID,
 		Cwd:             cp.Cwd,
@@ -91,7 +91,7 @@ func (o *OarExtension) phaseOpen(ctx context.Context, tc *durable.TaskContext, e
 	o.inner.mu.Lock()
 	o.inner.active[tc.Task.ID] = activeOarRecord{
 		store: engine.Store(),
-		entry: ActiveOarSession{
+		entry: activeOarSession{
 			TaskID:          tc.Task.ID,
 			ConversationID:  cp.ParentConvID,
 			RuntimeID:       cp.Runtime,
@@ -109,7 +109,7 @@ func (o *OarExtension) phaseOpen(ctx context.Context, tc *durable.TaskContext, e
 	if cp.Label != nil && *cp.Label != "" {
 		label = *cp.Label
 	}
-	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, AgentEvent{
+	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, Event{
 		Kind:                 EventSubagentSpawned,
 		ParentConversationID: cp.ParentConvID,
 		ChildConversationID:  childConvLabel,
@@ -117,7 +117,7 @@ func (o *OarExtension) phaseOpen(ctx context.Context, tc *durable.TaskContext, e
 		Label:                label,
 		Brief:                cp.Prompt,
 	})
-	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, AgentEvent{
+	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, Event{
 		Kind:                EventSubagentStatusChanged,
 		ChildConversationID: childConvLabel,
 		TaskID:              tc.Task.ID,
@@ -125,7 +125,7 @@ func (o *OarExtension) phaseOpen(ctx context.Context, tc *durable.TaskContext, e
 		Message:             "",
 	})
 
-	return durable.NextPhase(OarPhaseRun, nil), nil
+	return durable.NextPhase(oarPhaseRun, nil), nil
 }
 
 type oarInterruptedResult struct {
@@ -146,12 +146,12 @@ type oarCompletedResult struct {
 	Error           *string            `json:"error"`
 }
 
-func (o *OarExtension) completeInterruptedRun(
+func (o *oarExtension) completeInterruptedRun(
 	ctx context.Context,
 	tc *durable.TaskContext,
 	engine *Engine,
 	cp *oarRunCheckpoint,
-	doc *OarSessionState,
+	doc *oarSessionState,
 	childConvLabel string,
 ) (durable.Transition, error) {
 	o.inner.mu.Lock()
@@ -162,7 +162,7 @@ func (o *OarExtension) completeInterruptedRun(
 		removed.entry.Session.Dispose(ctx)
 	}
 
-	gitSummary := GitStatusSummary(ctx, doc.Cwd)
+	gitSummary := gitStatusSummary(ctx, doc.Cwd)
 	var gitStatusPtr *string
 	if gitSummary != "" {
 		gitStatusPtr = &gitSummary
@@ -171,7 +171,7 @@ func (o *OarExtension) completeInterruptedRun(
 	if err := persistOarDoc(ctx, engine, tc.Task.ID, doc); err != nil {
 		return durable.Transition{}, err
 	}
-	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, AgentEvent{
+	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, Event{
 		Kind:                EventSubagentStatusChanged,
 		ChildConversationID: childConvLabel,
 		TaskID:              tc.Task.ID,
@@ -196,12 +196,12 @@ func (o *OarExtension) completeInterruptedRun(
 	return durable.Complete(resultBytes), nil
 }
 
-func (o *OarExtension) acquireOrReopenSession(
+func (o *oarExtension) acquireOrReopenSession(
 	ctx context.Context,
 	tc *durable.TaskContext,
 	engine *Engine,
 	cp *oarRunCheckpoint,
-	doc *OarSessionState,
+	doc *oarSessionState,
 ) (oarcore.Session, error) {
 	o.inner.mu.Lock()
 	if rec, ok := o.inner.active[tc.Task.ID]; ok {
@@ -235,7 +235,7 @@ func (o *OarExtension) acquireOrReopenSession(
 	o.inner.mu.Lock()
 	o.inner.active[tc.Task.ID] = activeOarRecord{
 		store: engine.Store(),
-		entry: ActiveOarSession{
+		entry: activeOarSession{
 			TaskID:          tc.Task.ID,
 			ConversationID:  cp.ParentConvID,
 			RuntimeID:       cp.Runtime,
@@ -250,13 +250,13 @@ func (o *OarExtension) acquireOrReopenSession(
 	return reopened, nil
 }
 
-func (o *OarExtension) abortActiveRun(
+func (o *oarExtension) abortActiveRun(
 	ctx context.Context,
 	tc *durable.TaskContext,
 	engine *Engine,
 	cp *oarRunCheckpoint,
 	session oarcore.Session,
-	doc *OarSessionState,
+	doc *oarSessionState,
 	childConvLabel string,
 ) durable.Transition {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -264,7 +264,7 @@ func (o *OarExtension) abortActiveRun(
 	abortAndDispose(cleanupCtx, session, tc.Task.ID, "phase_run_cancelled")
 	doc.Status = "aborted"
 	persistOarDocBestEffort(cleanupCtx, engine, tc.Task.ID, doc, "aborted")
-	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, AgentEvent{
+	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, Event{
 		Kind:                EventSubagentStatusChanged,
 		ChildConversationID: childConvLabel,
 		TaskID:              tc.Task.ID,
@@ -274,12 +274,12 @@ func (o *OarExtension) abortActiveRun(
 	return durable.Fail("aborted")
 }
 
-func (o *OarExtension) failSessionRun(
+func (o *oarExtension) failSessionRun(
 	ctx context.Context,
 	tc *durable.TaskContext,
 	engine *Engine,
 	session oarcore.Session,
-	doc *OarSessionState,
+	doc *oarSessionState,
 	errMsg string,
 	phase string,
 ) (durable.Transition, error) {
@@ -291,13 +291,13 @@ func (o *OarExtension) failSessionRun(
 	return durable.Transition{}, durable.NewError(durable.ErrInvalid, errMsg)
 }
 
-func (o *OarExtension) finishTurnRun(
+func (o *oarExtension) finishTurnRun(
 	ctx context.Context,
 	tc *durable.TaskContext,
 	engine *Engine,
 	cp *oarRunCheckpoint,
 	session oarcore.Session,
-	doc *OarSessionState,
+	doc *oarSessionState,
 	childConvLabel string,
 	reason oarcore.StopReason,
 	usage oarcore.Usage,
@@ -328,7 +328,7 @@ func (o *OarExtension) finishTurnRun(
 		c := int64(math.Round(*usage.CostUSD * 1_000_000.0))
 		costMicros = &c
 	}
-	totals := UsageTotals{
+	totals := intUsageTotals{
 		InputTokens:  inTok,
 		OutputTokens: outTok,
 		CostMicros:   costMicros,
@@ -339,7 +339,7 @@ func (o *OarExtension) finishTurnRun(
 		if err := totals.RecordTask(tx, tc.Task.ID); err != nil {
 			return err
 		}
-		_, err := WriteDoc(tx, OarSessionDoc, TaskScope, tc.Task.ID, &docWrite)
+		_, err := writeDoc(tx, oarSessionDoc, taskScope, tc.Task.ID, &docWrite)
 		return err
 	}); err != nil {
 		return durable.Transition{}, err
@@ -362,7 +362,7 @@ func (o *OarExtension) finishTurnRun(
 	}); err != nil {
 		return durable.Transition{}, err
 	}
-	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, AgentEvent{
+	engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, Event{
 		Kind:                EventSubagentStatusChanged,
 		ChildConversationID: childConvLabel,
 		TaskID:              tc.Task.ID,
@@ -372,7 +372,7 @@ func (o *OarExtension) finishTurnRun(
 	return durable.Complete(resultBytes), nil
 }
 
-func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, engine *Engine) (durable.Transition, error) {
+func (o *oarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, engine *Engine) (durable.Transition, error) {
 	if saved, ok := lookupMemoKey(tc.Task.Memo, "turnResult"); ok {
 		o.inner.mu.Lock()
 		delete(o.inner.active, tc.Task.ID)
@@ -385,10 +385,10 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 		return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode oar run checkpoint", err)
 	}
 
-	var doc OarSessionState
+	var doc oarSessionState
 	if err := engine.Store().Read(ctx, func(r *durable.Read) error {
 		var err error
-		doc, err = ReadDoc(r, OarSessionDoc, TaskScope, tc.Task.ID)
+		doc, err = readDoc(r, oarSessionDoc, taskScope, tc.Task.ID)
 		return err
 	}); err != nil {
 		return durable.Transition{}, err
@@ -455,7 +455,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 			switch ev.Kind.Type {
 			case oarcore.EventTextDelta:
 				output.WriteString(ev.Kind.Text)
-				engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, AgentEvent{
+				engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, Event{
 					Kind: EventToolUpdate,
 					ID:   cp.CallID,
 					Name: "oar_run",
@@ -463,7 +463,7 @@ func (o *OarExtension) phaseRun(ctx context.Context, tc *durable.TaskContext, en
 				})
 
 			case oarcore.EventToolCallStarted:
-				engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, AgentEvent{
+				engine.Emit(cp.ParentConvID, cp.ParentToolTaskID, Event{
 					Kind:                EventSubagentStatusChanged,
 					ChildConversationID: childConvLabel,
 					TaskID:              tc.Task.ID,
@@ -532,15 +532,15 @@ func abortAndDispose(ctx context.Context, session oarcore.Session, taskID, reaso
 	session.Dispose(ctx)
 }
 
-func persistOarDoc(ctx context.Context, engine *Engine, taskID string, doc *OarSessionState) error {
+func persistOarDoc(ctx context.Context, engine *Engine, taskID string, doc *oarSessionState) error {
 	docWrite := *doc
 	return engine.Store().Write(ctx, func(tx *durable.Tx) error {
-		_, err := WriteDoc(tx, OarSessionDoc, TaskScope, taskID, &docWrite)
+		_, err := writeDoc(tx, oarSessionDoc, taskScope, taskID, &docWrite)
 		return err
 	})
 }
 
-func persistOarDocBestEffort(ctx context.Context, engine *Engine, taskID string, doc *OarSessionState, phase string) {
+func persistOarDocBestEffort(ctx context.Context, engine *Engine, taskID string, doc *oarSessionState, phase string) {
 	if err := persistOarDoc(ctx, engine, taskID, doc); err != nil {
 		slog.Warn("agent.oar failed to persist session state",
 			slog.String("task_id", taskID),
@@ -550,7 +550,7 @@ func persistOarDocBestEffort(ctx context.Context, engine *Engine, taskID string,
 	}
 }
 
-func findActiveSession(inner *oarInner, target string) (ActiveOarSession, bool) {
+func findActiveSession(inner *oarInner, target string) (activeOarSession, bool) {
 	inner.mu.Lock()
 	defer inner.mu.Unlock()
 	if rec, ok := inner.active[target]; ok {
@@ -561,10 +561,10 @@ func findActiveSession(inner *oarInner, target string) (ActiveOarSession, bool) 
 			return rec.entry, true
 		}
 	}
-	return ActiveOarSession{}, false
+	return activeOarSession{}, false
 }
 
-func removeActiveSession(inner *oarInner, target string) (ActiveOarSession, bool) {
+func removeActiveSession(inner *oarInner, target string) (activeOarSession, bool) {
 	inner.mu.Lock()
 	defer inner.mu.Unlock()
 	if rec, ok := inner.active[target]; ok {
@@ -577,7 +577,7 @@ func removeActiveSession(inner *oarInner, target string) (ActiveOarSession, bool
 			return rec.entry, true
 		}
 	}
-	return ActiveOarSession{}, false
+	return activeOarSession{}, false
 }
 
 func resolveSessionID(session oarcore.Session) string {
@@ -613,7 +613,7 @@ func sessionOptions(cp *oarRunCheckpoint, resume *string) oarcore.SessionOptions
 	}
 }
 
-func runtimeAllowed(policy OarPolicy, runtimeID string) bool {
+func runtimeAllowed(policy oarPolicy, runtimeID string) bool {
 	if policy.AllowedRuntimes == nil {
 		return true
 	}
@@ -706,7 +706,7 @@ func computeOarDepth(ctx context.Context, store *durable.Store, startTaskID stri
 			if err != nil {
 				break
 			}
-			if task.Kind == OarTaskKind {
+			if task.Kind == oarTaskKind {
 				if sqlDepth < math.MaxUint32 {
 					sqlDepth++
 				}

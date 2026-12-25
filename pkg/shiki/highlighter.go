@@ -21,16 +21,13 @@ type highlightCacheKey struct {
 	digest    cache.DigestKey
 }
 
-// Option configures a Highlighter.
-type Option func(*highlighterConfig)
-
 type highlighterConfig struct {
 	cacheMaxEntries int
 	cacheMaxBytes   int
 }
 
 // WithCacheBudget overrides the LRU cache entry count and heap-byte budget.
-func WithCacheBudget(maxEntries, maxBytes int) Option {
+func withCacheBudget(maxEntries, maxBytes int) Option {
 	return func(c *highlighterConfig) {
 		if maxEntries > 0 {
 			c.cacheMaxEntries = maxEntries
@@ -41,17 +38,6 @@ func WithCacheBudget(maxEntries, maxBytes int) Option {
 	}
 }
 
-// Highlighter is a concurrency-safe syntax highlighting engine backed by chroma/v2
-// with bounded LRU caching, custom themes, language aliases, and incremental streaming support.
-type Highlighter struct {
-	mu          sync.RWMutex
-	themes      map[string]*Theme
-	themeOrder  []string
-	aliases     map[string]string
-	customLexer map[string]chroma.Lexer
-	cache       *cache.SyncByteWeightedLRU[highlightCacheKey, *HighlightedCode]
-}
-
 var (
 	defaultHighlighterOnce sync.Once
 	defaultHighlighterInst *Highlighter
@@ -59,7 +45,7 @@ var (
 
 // DefaultHighlighter returns the process-wide shared Highlighter preloaded with
 // VibeValley's warm light and warm dark themes.
-func DefaultHighlighter() *Highlighter {
+func defaultHighlighterImpl() *Highlighter {
 	defaultHighlighterOnce.Do(func() {
 		defaultHighlighterInst = NewHighlighter()
 	})
@@ -68,7 +54,7 @@ func DefaultHighlighter() *Highlighter {
 
 // NewHighlighter constructs an isolated Highlighter preloaded with VibeValley's
 // warm light and warm dark themes and default language aliases.
-func NewHighlighter(opts ...Option) *Highlighter {
+func newHighlighterImpl(opts ...Option) *Highlighter {
 	cfg := highlighterConfig{
 		cacheMaxEntries: defaultCacheMaxEntries,
 		cacheMaxBytes:   defaultCacheMaxBytes,
@@ -81,9 +67,9 @@ func NewHighlighter(opts ...Option) *Highlighter {
 	h := &Highlighter{
 		themes: map[string]*Theme{
 			ThemeWarmLight: builtinWarmLight,
-			ThemeWarmDark:  builtinWarmDark,
+			themeWarmDark:  builtinWarmDark,
 		},
-		themeOrder:  []string{ThemeWarmLight, ThemeWarmDark},
+		themeOrder:  []string{ThemeWarmLight, themeWarmDark},
 		aliases:     defaultLangAliases(),
 		customLexer: make(map[string]chroma.Lexer),
 		cache:       cache.NewSyncByteWeightedLRU[highlightCacheKey, *HighlightedCode](cfg.cacheMaxEntries, cfg.cacheMaxBytes),
@@ -94,7 +80,7 @@ func NewHighlighter(opts ...Option) *Highlighter {
 // RegisterTheme registers or replaces a custom Theme and clears the highlight cache.
 func (h *Highlighter) RegisterTheme(theme *Theme) error {
 	if theme == nil || strings.TrimSpace(theme.Name) == "" || theme.style == nil {
-		return &Error{Kind: ErrKindInvalidTheme, Detail: "nil theme or empty name"}
+		return &intError{Kind: errKindInvalidTheme, Detail: "nil theme or empty name"}
 	}
 	key := strings.ToLower(strings.TrimSpace(theme.Name))
 	h.mu.Lock()
@@ -109,7 +95,7 @@ func (h *Highlighter) RegisterTheme(theme *Theme) error {
 
 // RegisterThemePalette compiles and registers a ThemePalette.
 func (h *Highlighter) RegisterThemePalette(palette ThemePalette) (*Theme, error) {
-	theme, err := NewThemeFromPalette(palette)
+	theme, err := newThemeFromPalette(palette)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +114,7 @@ func (h *Highlighter) Theme(name string) (*Theme, bool) {
 	if ok {
 		return t, true
 	}
-	return ResolveBuiltinTheme(name)
+	return resolveBuiltinTheme(name)
 }
 
 // ResolveLanguage resolves a language name or alias to its canonical name and reports whether
@@ -189,7 +175,7 @@ func (h *Highlighter) CacheStats() cache.ByteCacheStats {
 func (h *Highlighter) Highlight(code, language, themeName string) (*HighlightedCode, error) {
 	theme, ok := h.Theme(themeName)
 	if !ok {
-		return nil, &Error{Kind: ErrKindMissingTheme, Detail: themeName}
+		return nil, &intError{Kind: errKindMissingTheme, Detail: themeName}
 	}
 	resolvedLang := h.resolveAlias(language)
 	cacheKey := highlightCacheKey{
@@ -210,17 +196,17 @@ func (h *Highlighter) Highlight(code, language, themeName string) (*HighlightedC
 func (h *Highlighter) HighlightMode(code, language string, dark bool) *HighlightedCode {
 	themeName := ThemeWarmLight
 	if dark {
-		themeName = ThemeWarmDark
+		themeName = themeWarmDark
 	}
 	res, err := h.Highlight(code, language, themeName)
 	if err != nil {
-		return plainHighlightedCode(code, language, ThemeForMode(dark))
+		return plainHighlightedCode(code, language, themeForMode(dark))
 	}
 	return res
 }
 
 // HighlightMode is a package-level convenience using DefaultHighlighter().
-func HighlightMode(code, language string, dark bool) *HighlightedCode {
+func highlightModeImpl(code, language string, dark bool) *HighlightedCode {
 	return DefaultHighlighter().HighlightMode(code, language, dark)
 }
 
@@ -247,33 +233,6 @@ func (h *Highlighter) highlightUncached(code, resolvedLang string, theme *Theme)
 	}
 }
 
-// StreamHighlighter is an incremental line-cached syntax highlighter for streaming code blocks.
-//
-// Completed '\n'-terminated lines are cached once and reused across updates so streaming appends
-// only re-highlight newly appended lines (O(delta)), while ground-state checkpointing ensures
-// multiline constructs (/* ... */, docstrings, raw strings) remain 100% syntactically accurate.
-type StreamHighlighter struct {
-	highlighter *Highlighter
-	language    string
-	resolved    string
-	themeName   string
-	theme       *Theme
-	lexer       chroma.Lexer
-	canonical   string
-
-	// Cached committed ('\n'-terminated) lines.
-	committedTexts  []string
-	committedLines  []HighlightedLine
-	committedGround []bool // true when committedLines[i] ended in ground state
-
-	// Cached unfinished trailing line (without '\n').
-	hasTrailingCache bool
-	trailingText     string
-	trailingLine     HighlightedLine
-
-	totalLinesTokenized int
-}
-
 // NewStreamHighlighter creates an incremental StreamHighlighter bound to h.
 // If themeName is unknown, it gracefully falls back to WarmLightTheme().
 func (h *Highlighter) NewStreamHighlighter(language, themeName string) *StreamHighlighter {
@@ -284,10 +243,10 @@ func (h *Highlighter) NewStreamHighlighter(language, themeName string) *StreamHi
 
 // NewStreamHighlighterForMode creates an incremental StreamHighlighter using DefaultHighlighter()
 // and VibeValley's warm dark (dark=true) or warm light (dark=false) theme.
-func NewStreamHighlighterForMode(language string, dark bool) *StreamHighlighter {
+func newStreamHighlighterForModeImpl(language string, dark bool) *StreamHighlighter {
 	themeName := ThemeWarmLight
 	if dark {
-		themeName = ThemeWarmDark
+		themeName = themeWarmDark
 	}
 	return DefaultHighlighter().NewStreamHighlighter(language, themeName)
 }
@@ -344,7 +303,7 @@ func (s *StreamHighlighter) UpdateWithTailMode(code string, highlightPartialTail
 		norm = strings.ReplaceAll(strings.ReplaceAll(code, "\r\n", "\n"), "\r", "\n")
 	}
 
-	rawLines := SplitLines(norm)
+	rawLines := splitLines(norm)
 	// Lines 0..committedCount-1 are '\n'-terminated; the final entry is the trailing partial line
 	// (which is empty when norm == "" or norm ends with '\n').
 	committedCount := max(0, len(rawLines)-1)
@@ -451,7 +410,7 @@ func (s *StreamHighlighter) Finish(code string) *HighlightedCode {
 
 func (s *StreamHighlighter) tokenizeSlice(chunk string, expectedLines int) ([]HighlightedLine, []bool) {
 	if s.lexer == nil {
-		raw := SplitLines(strings.TrimSuffix(chunk, "\n"))
+		raw := splitLines(strings.TrimSuffix(chunk, "\n"))
 		lines := plainLinesWithGround(raw, s.theme)
 		if len(lines) > expectedLines {
 			lines = lines[:expectedLines]
@@ -461,7 +420,7 @@ func (s *StreamHighlighter) tokenizeSlice(chunk string, expectedLines int) ([]Hi
 	s.totalLinesTokenized += expectedLines
 	lines, ground, ok := tokenizeToLinesWithState(chunk, s.lexer, s.theme)
 	if !ok {
-		raw := SplitLines(strings.TrimSuffix(chunk, "\n"))
+		raw := splitLines(strings.TrimSuffix(chunk, "\n"))
 		lines = plainLinesWithGround(raw, s.theme)
 		ground = makeTrueSlice(len(lines))
 	}

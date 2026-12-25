@@ -12,8 +12,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -52,26 +50,7 @@ type cdpReply struct {
 	err    error
 }
 
-// EventHandler receives asynchronous CDP domain events from a CDPConn.
-type EventHandler func(sessionID, method string, params json.RawMessage)
-
-// CDPConn multiplexes Chrome DevTools Protocol JSON-RPC calls and events over one WebSocket.
-type CDPConn struct {
-	ws      *kitnet.WSConn
-	tasks   *kitcore.TaskGroup
-	readCtx context.Context
-	cancel  context.CancelFunc
-	onEvent EventHandler
-
-	nextID    atomic.Int64
-	mu        sync.Mutex
-	pending   map[int64]chan cdpReply
-	closedErr error
-	closeOnce sync.Once
-}
-
-// DialCDP connects to a CDP WebSocket endpoint (ws://... or http://127.0.0.1:<port>).
-func DialCDP(ctx context.Context, endpoint string, onEvent EventHandler) (*CDPConn, error) {
+func dialCDP(ctx context.Context, endpoint string, onEvent EventHandler) (*CDPConn, error) {
 	wsURL, err := resolveCDPWebSocketURL(ctx, endpoint)
 	if err != nil {
 		return nil, err
@@ -237,23 +216,7 @@ func (c *CDPConn) Close() error {
 	return closeErr
 }
 
-// LaunchOptions configures launching a local isolated Chromium-family browser process.
-type LaunchOptions struct {
-	BinaryPath string
-	ProfileDir string
-	Headless   bool
-}
-
-// LaunchedBrowser holds a running local Chromium subprocess and its discovered CDP WebSocket URL.
-type LaunchedBrowser struct {
-	WSURL string
-	cmd   *exec.Cmd
-	tasks *kitcore.TaskGroup
-	once  sync.Once
-}
-
-// FindBrowserBinary locates an installed Chromium-family browser executable on the host.
-func FindBrowserBinary() (string, error) {
+func findBrowserBinary() (string, error) {
 	if envBin := strings.TrimSpace(os.Getenv("VIBEVALLEY_BROWSER_BIN")); envBin != "" {
 		if st, err := os.Stat(envBin); err == nil && !st.IsDir() {
 			return envBin, nil
@@ -284,11 +247,10 @@ func FindBrowserBinary() (string, error) {
 	return "", errors.New("browser: no local Chrome/Brave/Edge/Chromium binary found (set VIBEVALLEY_BROWSER_BIN or CDPURL)")
 }
 
-// LaunchChromium spawns an isolated Chromium subprocess and waits for its DevTools WebSocket URL.
-func LaunchChromium(ctx context.Context, opts LaunchOptions) (*LaunchedBrowser, error) {
+func launchChromium(ctx context.Context, opts LaunchOptions) (*LaunchedBrowser, error) {
 	bin := strings.TrimSpace(opts.BinaryPath)
 	if bin == "" {
-		found, err := FindBrowserBinary()
+		found, err := findBrowserBinary()
 		if err != nil {
 			return nil, err
 		}

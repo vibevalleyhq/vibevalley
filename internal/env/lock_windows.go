@@ -13,11 +13,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// HomeLock is an exclusive file lock guard on $VIBEVALLEY_HOME/server.lock.
-type HomeLock struct {
-	file *os.File
-}
-
 func (l *HomeLock) Close() error {
 	if l == nil || l.file == nil {
 		return nil
@@ -29,11 +24,11 @@ func (l *HomeLock) Close() error {
 	return err
 }
 
-func AcquireLock(home string) (*HomeLock, error) {
+func acquireLock(home string) (*HomeLock, error) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
-		return nil, &HomeLockError{Path: filepath.Join(home, LockFile), Cause: err}
+		return nil, &HomeLockError{Path: filepath.Join(home, lockFile), Cause: err}
 	}
-	path := filepath.Join(home, LockFile)
+	path := filepath.Join(home, lockFile)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, &HomeLockError{Path: path, Cause: err}
@@ -57,7 +52,7 @@ func AcquireLock(home string) (*HomeLock, error) {
 	return &HomeLock{file: f}, nil
 }
 
-func IsPIDAlive(pid uint32) bool {
+func isPIDAlive(pid uint32) bool {
 	if pid == 0 {
 		return false
 	}

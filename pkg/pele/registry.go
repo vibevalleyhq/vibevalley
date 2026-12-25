@@ -9,64 +9,18 @@ import (
 )
 
 const (
-	DefaultLimit       = 50_000
-	DefaultOutputLimit = 4_000_000
-	DefaultMaxEdges    = 5_000
+	defaultLimit       = 50_000
+	defaultOutputLimit = 4_000_000
+	defaultMaxEdges    = 5_000
 )
 
-type IconResolver func(name string) string
-
-type MathSvg struct {
-	SVG    string
-	Width  float64
-	Height float64
-}
-
-type MathResolver func(tex string, fontSize float64) *MathSvg
-
-type MonospacePart uint8
-
-const (
-	MonoMembers MonospacePart = iota
-	MonoAttributes
-	MonoFiles
-	MonoMessages
-)
-
-type ParseOptions struct {
+type parseOptions struct {
 	Limit    int
 	MaxEdges int
 	Config   *DiagramConfig
 }
 
-type RenderOptions struct {
-	Measurer            TextMeasurer
-	ThemeMode           ThemeMode
-	FontFamily          string
-	FontFamilyMono      string
-	Monospace           []MonospacePart
-	FontSize            *float64
-	IDPrefix            string
-	Responsive          *bool
-	MaxWidth            *float64
-	AutoDirection       *bool
-	DirectionBreakpoint *float64
-	Padding             *float64
-	Limit               int
-	OutputLimit         int
-	MaxEdges            int
-	LinkSchemes         []string
-	ImageSchemes        []string
-	DisableLinks        bool
-	DisableImages       bool
-	LinkRel             *string
-	Icons               IconResolver
-	Math                MathResolver
-	Config              *DiagramConfig
-	NowMs               *int64
-}
-
-func DefaultRenderOptions() RenderOptions {
+func defaultRenderOptions() RenderOptions {
 	return RenderOptions{
 		ThemeMode: ThemeModeLight(),
 	}
@@ -93,39 +47,22 @@ func (o *RenderOptions) HasMonospace(part MonospacePart) bool {
 	return slices.Contains(o.Monospace, part)
 }
 
-type LinkInfo struct {
-	ID       string
-	Href     string
-	Internal bool
-}
-
-type Rendered struct {
+type intRendered struct {
 	SVG    string
 	Width  float64
 	Height float64
 	Links  []LinkInfo
 }
 
-type RenderResult struct {
-	DiagramType DiagramType
-	MermaidType MermaidType
-	SVG         string
-	Width       float64
-	Height      float64
-	Links       []LinkInfo
-	HitMap      DiagramHitMap
-	Theme       *SvgTheme
-}
-
-type ParseContext struct {
+type parseContext struct {
 	Config     *DiagramConfig
 	Title      string
 	LineOffset int
 	MaxEdges   int
-	Origin     *SourceMap
+	Origin     *sourceMap
 }
 
-type RenderContext struct {
+type renderContext struct {
 	Config     *DiagramConfig
 	Options    *RenderOptions
 	Responsive bool
@@ -136,12 +73,12 @@ type RenderContext struct {
 	Math       MathResolver
 }
 
-func (c *RenderContext) SVGDoc(kind string, width, height, fontSize float64, acc Accessible, content string) string {
-	return SVGDocument(kind, width, height, fontSize, c.Options, c.Responsive, c.Theme, c.Palette, acc, content)
+func (c *renderContext) SVGDoc(kind string, width, height, fontSize float64, acc accessible, content string) string {
+	return svgDocument(kind, width, height, fontSize, c.Options, c.Responsive, c.Theme, c.Palette, acc, content)
 }
 
-func (c *RenderContext) Finish(kind string, width, height, fontSize float64, acc Accessible, content string, links []LinkInfo) Rendered {
-	return Rendered{
+func (c *renderContext) Finish(kind string, width, height, fontSize float64, acc accessible, content string, links []LinkInfo) intRendered {
+	return intRendered{
 		SVG:    c.SVGDoc(kind, width, height, fontSize, acc, content),
 		Width:  width,
 		Height: height,
@@ -149,46 +86,46 @@ func (c *RenderContext) Finish(kind string, width, height, fontSize float64, acc
 	}
 }
 
-func (c *RenderContext) FinishPlain(kind string, width, height, fontSize float64, acc Accessible, content string) Rendered {
+func (c *renderContext) FinishPlain(kind string, width, height, fontSize float64, acc accessible, content string) intRendered {
 	return c.Finish(kind, width, height, fontSize, acc, content, nil)
 }
 
 // DiagramModel is implemented by every parsed Mermaid diagram model.
-type DiagramModel interface {
+type diagramModel interface {
 	DiagramType() DiagramType
-	Render(ctx *RenderContext) (Rendered, *PeleError)
+	Render(ctx *renderContext) (intRendered, *Error)
 }
 
 // DiagramSpec is implemented by each diagram family so the registry can parse and dispatch uniformly.
-type DiagramSpec interface {
+type diagramSpec interface {
 	DiagramType() DiagramType
 	SectionName() string
 	KeepComments() bool
 	SupportsMath() bool
-	ParseModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
+	ParseModel(src string, ctx *parseContext) (diagramModel, *Error)
 }
 
 // FuncDiagramSpec is a convenient adapter for registering diagram families.
-type FuncDiagramSpec struct {
+type funcDiagramSpec struct {
 	Type    DiagramType
 	Section string
 	Keep    bool
 	Math    bool
-	ParseFn func(src string, ctx *ParseContext) (DiagramModel, *PeleError)
+	ParseFn func(src string, ctx *parseContext) (diagramModel, *Error)
 }
 
-func (f FuncDiagramSpec) DiagramType() DiagramType { return f.Type }
-func (f FuncDiagramSpec) SectionName() string      { return f.Section }
-func (f FuncDiagramSpec) KeepComments() bool       { return f.Keep }
-func (f FuncDiagramSpec) SupportsMath() bool       { return f.Math }
-func (f FuncDiagramSpec) ParseModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func (f funcDiagramSpec) DiagramType() DiagramType { return f.Type }
+func (f funcDiagramSpec) SectionName() string      { return f.Section }
+func (f funcDiagramSpec) KeepComments() bool       { return f.Keep }
+func (f funcDiagramSpec) SupportsMath() bool       { return f.Math }
+func (f funcDiagramSpec) ParseModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	return f.ParseFn(src, ctx)
 }
 
-type ParsedDiagram struct {
+type parsedDiagram struct {
 	DiagramType  DiagramType
 	MermaidType  MermaidType
-	Model        DiagramModel
+	Model        diagramModel
 	Config       DiagramConfig
 	SectionName  string
 	SupportsMath bool
@@ -197,7 +134,7 @@ type ParsedDiagram struct {
 var (
 	builtinOnce  sync.Once
 	builtinMu    sync.RWMutex
-	builtinSpecs = make(map[DiagramType]DiagramSpec)
+	builtinSpecs = make(map[DiagramType]diagramSpec)
 )
 
 func ensureBuiltinsRegistered() {
@@ -239,70 +176,70 @@ func ensureBuiltinsRegistered() {
 }
 
 // RegisterBuiltin registers a built-in diagram spec (called from init() in diagram files).
-func RegisterBuiltin(spec DiagramSpec) {
+func registerBuiltin(spec diagramSpec) {
 	builtinMu.Lock()
 	builtinSpecs[spec.DiagramType()] = spec
 	builtinMu.Unlock()
 }
 
-type Registry struct {
-	diagrams map[DiagramType]DiagramSpec
+type registry struct {
+	diagrams map[DiagramType]diagramSpec
 }
 
-func NewRegistry() *Registry {
-	return &Registry{diagrams: make(map[DiagramType]DiagramSpec)}
+func newRegistry() *registry {
+	return &registry{diagrams: make(map[DiagramType]diagramSpec)}
 }
 
-func NewBuiltinRegistry() *Registry {
+func newBuiltinRegistry() *registry {
 	ensureBuiltinsRegistered()
-	r := NewRegistry()
+	r := newRegistry()
 	builtinMu.RLock()
 	maps.Copy(r.diagrams, builtinSpecs)
 	builtinMu.RUnlock()
 	return r
 }
 
-func (r *Registry) Registered(dt DiagramType) bool {
+func (r *registry) Registered(dt DiagramType) bool {
 	_, ok := r.diagrams[dt]
 	return ok
 }
 
-func (r *Registry) RegisteredCount() int {
+func (r *registry) RegisteredCount() int {
 	return len(r.diagrams)
 }
 
-func (r *Registry) DetectType(text string) (DiagramType, bool) {
-	pre, err := Preprocess(text)
+func (r *registry) DetectType(text string) (DiagramType, bool) {
+	pre, err := preprocess(text)
 	if err != nil {
 		return 0, false
 	}
 	return Detect(pre.Text)
 }
 
-func (r *Registry) Supports(text string) bool {
+func (r *registry) Supports(text string) bool {
 	dt, ok := r.DetectType(text)
 	return ok && r.Registered(dt)
 }
 
-func (r *Registry) Parse(text string, options ParseOptions) (*ParsedDiagram, *PeleError) {
+func (r *registry) Parse(text string, options parseOptions) (*parsedDiagram, *Error) {
 	limit := options.Limit
 	if limit <= 0 {
-		limit = DefaultLimit
+		limit = defaultLimit
 	}
 	if utf8.RuneCountInString(text) > limit {
-		return nil, NewPeleError(fmt.Sprintf("Diagram source is longer than the limit of %d characters.", limit), ErrorLimit)
+		return nil, newError(fmt.Sprintf("Diagram source is longer than the limit of %d characters.", limit), ErrorLimit)
 	}
-	pre, err := Preprocess(text)
+	pre, err := preprocess(text)
 	if err != nil {
 		return nil, err
 	}
-	found, ok := DetectDiagram(pre.Text)
+	found, ok := detectDiagram(pre.Text)
 	if !ok {
-		return nil, NewPeleError("No diagram type detected for the given text.", ErrorUnsupportedDiagram)
+		return nil, newError("No diagram type detected for the given text.", ErrorUnsupportedDiagram)
 	}
 	diagram, ok := r.diagrams[found.DiagramType]
 	if !ok {
-		return nil, NewPeleError(
+		return nil, newError(
 			fmt.Sprintf(`Diagram type "%s" is not supported yet.`, found.DiagramType.String()),
 			ErrorUnsupportedDiagram,
 		).WithDetected(found)
@@ -318,17 +255,17 @@ func (r *Registry) Parse(text string, options ParseOptions) (*ParsedDiagram, *Pe
 	if keepComments {
 		body = pre.WithComments
 	}
-	parsedSrc := EncodeEntities(body, nil) + "\n"
-	origin := NewSourceMap(parsedSrc, text, keepComments)
+	parsedSrc := encodeEntities(body, nil) + "\n"
+	origin := newSourceMap(parsedSrc, text, keepComments)
 	title := ""
 	if pre.Title != nil {
 		title = *pre.Title
 	}
 	maxEdges := options.MaxEdges
 	if maxEdges <= 0 {
-		maxEdges = DefaultMaxEdges
+		maxEdges = defaultMaxEdges
 	}
-	ctx := &ParseContext{
+	ctx := &parseContext{
 		Config:     &cfg,
 		Title:      title,
 		LineOffset: pre.LineOffset,
@@ -337,9 +274,9 @@ func (r *Registry) Parse(text string, options ParseOptions) (*ParsedDiagram, *Pe
 	}
 	model, err := diagram.ParseModel(parsedSrc, ctx)
 	if err != nil {
-		return nil, tagPeleError(err, found)
+		return nil, tagError(err, found)
 	}
-	return &ParsedDiagram{
+	return &parsedDiagram{
 		DiagramType:  found.DiagramType,
 		MermaidType:  found.MermaidType,
 		Model:        model,
@@ -349,7 +286,7 @@ func (r *Registry) Parse(text string, options ParseOptions) (*ParsedDiagram, *Pe
 	}, nil
 }
 
-func (r *Registry) RenderModel(parsed *ParsedDiagram, options RenderOptions) (*RenderResult, *PeleError) {
+func (r *registry) RenderModel(parsed *parsedDiagram, options RenderOptions) (*RenderResult, *Error) {
 	section := parsed.SectionName
 	if section == "" {
 		section = parsed.DiagramType.String()
@@ -362,22 +299,22 @@ func (r *Registry) RenderModel(parsed *ParsedDiagram, options RenderOptions) (*R
 	if options.Responsive != nil {
 		responsive = *options.Responsive
 	}
-	theme := NewSvgTheme(options.ThemeMode, options.FontFamily, options.FontFamilyMono)
-	palette := BuildPaletteOverrides(parsed.DiagramType, &parsed.Config.ThemeVariables)
+	theme := newSvgTheme(options.ThemeMode, options.FontFamily, options.FontFamilyMono)
+	palette := buildPaletteOverrides(parsed.DiagramType, &parsed.Config.ThemeVariables)
 	measurer := options.Measurer
 	if measurer == nil {
-		measurer = DefaultMeasurer
+		measurer = defaultMeasurer
 	}
 	var wrappedIcons IconResolver
 	if options.Icons != nil {
 		fn := options.Icons
-		wrappedIcons = func(name string) string { return fn(DecodeEntities(name)) }
+		wrappedIcons = func(name string) string { return fn(decodeEntities(name)) }
 	}
 	var mathRef MathResolver
 	if parsed.SupportsMath {
 		mathRef = options.Math
 	}
-	ctx := &RenderContext{
+	ctx := &renderContext{
 		Config:     &parsed.Config,
 		Options:    &options,
 		Responsive: responsive,
@@ -393,22 +330,22 @@ func (r *Registry) RenderModel(parsed *ParsedDiagram, options RenderOptions) (*R
 	}
 	rendered, err := parsed.Model.Render(ctx)
 	if err != nil {
-		return nil, tagPeleError(err, found)
+		return nil, tagError(err, found)
 	}
 	outLimit := options.OutputLimit
 	if outLimit <= 0 {
-		outLimit = DefaultOutputLimit
+		outLimit = defaultOutputLimit
 	}
 	if len(rendered.SVG) > outLimit {
-		return nil, NewPeleError(
+		return nil, newError(
 			fmt.Sprintf("Diagram output is longer than the limit of %d characters.", outLimit),
 			ErrorLimit,
 		).WithDetected(found)
 	}
 	for i := range rendered.Links {
-		rendered.Links[i].ID = DecodeEntities(rendered.Links[i].ID)
+		rendered.Links[i].ID = decodeEntities(rendered.Links[i].ID)
 	}
-	hitMap := BuildDiagramHitMap(parsed.Model, rendered.SVG, rendered.Width, rendered.Height, rendered.Links)
+	hitMap := buildDiagramHitMap(parsed.Model, rendered.SVG, rendered.Width, rendered.Height, rendered.Links)
 	return &RenderResult{
 		DiagramType: parsed.DiagramType,
 		MermaidType: parsed.MermaidType,
@@ -421,8 +358,8 @@ func (r *Registry) RenderModel(parsed *ParsedDiagram, options RenderOptions) (*R
 	}, nil
 }
 
-func (r *Registry) Render(text string, options RenderOptions) (*RenderResult, *PeleError) {
-	parsed, err := r.Parse(text, ParseOptions{
+func (r *registry) Render(text string, options RenderOptions) (*RenderResult, *Error) {
+	parsed, err := r.Parse(text, parseOptions{
 		Limit:    options.Limit,
 		MaxEdges: options.MaxEdges,
 		Config:   options.Config,
@@ -433,38 +370,34 @@ func (r *Registry) Render(text string, options RenderOptions) (*RenderResult, *P
 	return r.RenderModel(parsed, options)
 }
 
-func tagPeleError(err *PeleError, found Detected) *PeleError {
+func tagError(err *Error, found Detected) *Error {
 	return err.WithDetected(found).RestoreWrittenCodes()
 }
 
 var (
 	defaultRegOnce sync.Once
-	defaultReg     *Registry
+	defaultReg     *registry
 )
 
-func DefaultRegistry() *Registry {
+func defaultRegistry() *registry {
 	defaultRegOnce.Do(func() {
-		defaultReg = NewBuiltinRegistry()
+		defaultReg = newBuiltinRegistry()
 	})
 	return defaultReg
 }
 
-func DetectType(text string) (DiagramType, bool) {
-	return DefaultRegistry().DetectType(text)
+func detectType(text string) (DiagramType, bool) {
+	return defaultRegistry().DetectType(text)
 }
 
-func Supports(text string) bool {
-	return DefaultRegistry().Supports(text)
+func supports(text string) bool {
+	return defaultRegistry().Supports(text)
 }
 
-func Parse(text string, options ParseOptions) (*ParsedDiagram, *PeleError) {
-	return DefaultRegistry().Parse(text, options)
+func parse(text string, options parseOptions) (*parsedDiagram, *Error) {
+	return defaultRegistry().Parse(text, options)
 }
 
-func RenderModel(parsed *ParsedDiagram, options RenderOptions) (*RenderResult, *PeleError) {
-	return DefaultRegistry().RenderModel(parsed, options)
-}
-
-func Render(text string, options RenderOptions) (*RenderResult, *PeleError) {
-	return DefaultRegistry().Render(text, options)
+func renderModel(parsed *parsedDiagram, options RenderOptions) (*RenderResult, *Error) {
+	return defaultRegistry().RenderModel(parsed, options)
 }

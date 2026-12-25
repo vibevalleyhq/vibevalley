@@ -9,7 +9,7 @@ import (
 )
 
 func registerDiag_c4() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramC4,
 		Section: "c4",
 		ParseFn: parseC4Model,
@@ -42,22 +42,22 @@ type c4Model struct {
 
 func (m *c4Model) DiagramType() DiagramType { return DiagramC4 }
 
-func (m *c4Model) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(m.elems))
+func (m *c4Model) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(m.elems))
 	for _, el := range m.elems {
 		if el.isBoundary {
 			continue
 		}
-		nodes[el.id] = ModelNodeMeta{ID: el.id, Label: el.label}
+		nodes[el.id] = modelNodeMeta{ID: el.id, Label: el.label}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(m.rels))
+	edges := make([]modelEdgeMeta, 0, len(m.rels))
 	for _, r := range m.rels {
-		edges = append(edges, ModelEdgeMeta{ID: r.id, FromID: r.from, ToID: r.to, Label: r.label})
+		edges = append(edges, modelEdgeMeta{ID: r.id, FromID: r.from, ToID: r.to, Label: r.label})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func (m *c4Model) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *c4Model) Render(ctx *renderContext) (intRendered, *Error) {
 	return drawC4(m, ctx), nil
 }
 
@@ -120,7 +120,7 @@ func c4Arg(args []string, idx int) string {
 	return ""
 }
 
-func parseC4Model(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseC4Model(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &c4Model{
 		kind:  "C4Context",
 		title: ctx.Title,
@@ -148,16 +148,16 @@ func parseC4Model(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramC4, src, 0, "Expected C4 header", false, ctx.Origin)
+			return nil, syntaxError(DiagramC4, src, 0, "Expected C4 header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -209,13 +209,13 @@ func parseC4Model(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				from, to = to, from
 			}
 			if _, ok1 := m.byID[from]; !ok1 {
-				return nil, NewPeleError(fmt.Sprintf("C4 relationship references unknown source %q", from), ErrorSemantic).WithDiagramType(DiagramC4)
+				return nil, newError(fmt.Sprintf("C4 relationship references unknown source %q", from), ErrorSemantic).WithDiagramType(DiagramC4)
 			}
 			if _, ok2 := m.byID[to]; !ok2 {
-				return nil, NewPeleError(fmt.Sprintf("C4 relationship references unknown target %q", to), ErrorSemantic).WithDiagramType(DiagramC4)
+				return nil, newError(fmt.Sprintf("C4 relationship references unknown target %q", to), ErrorSemantic).WithDiagramType(DiagramC4)
 			}
 			m.rels = append(m.rels, c4Rel{
-				id: fmt.Sprintf("L-%s-%s-%d", from, to, len(m.rels)),
+				id:   fmt.Sprintf("L-%s-%s-%d", from, to, len(m.rels)),
 				from: from, to: to, label: label, tech: tech,
 				bi: strings.HasPrefix(low, "birel"),
 			})
@@ -248,12 +248,12 @@ func parseC4Model(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 	}
 
 	if !started {
-		return nil, SyntaxError(DiagramC4, src, 0, "Expected C4 header", false, ctx.Origin)
+		return nil, syntaxError(DiagramC4, src, 0, "Expected C4 header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func drawC4(m *c4Model, ctx *RenderContext) Rendered {
+func drawC4(m *c4Model, ctx *renderContext) intRendered {
 	size := spOptFloat(ctx.Options.FontSize, 15.0)
 	small := math.Round(size * 0.8)
 	tiny := math.Round(size * 0.72)
@@ -264,7 +264,7 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 		index[el.id] = i
 		if el.isBoundary {
 			w := math.Max(140.0, ctx.Measurer.Width(el.label, small, TextStyleBold)+36.0)
-			cnodes[i] = GroupCNode(nil, 24.0, 36.0, 20.0, w)
+			cnodes[i] = groupCNode(nil, 24.0, 36.0, 20.0, w)
 		} else {
 			w := math.Max(165.0, ctx.Measurer.Width(el.label, size, TextStyleBold)+32.0)
 			if el.descr != "" {
@@ -289,7 +289,7 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 	}
 
 	cedges := make([]layout.CEdge, 0, len(m.rels))
-	edgeLabels := make([]Label, 0, len(m.rels))
+	edgeLabels := make([]intLabel, 0, len(m.rels))
 	drawn := make([]c4Rel, 0, len(m.rels))
 	for _, r := range m.rels {
 		src, ok1 := index[r.from]
@@ -301,7 +301,7 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 		if r.tech != "" {
 			txt += "\n[" + r.tech + "]"
 		}
-		lbl := LayoutLabel(txt, false, ctx.Measurer, small, 180.0, TextStyleNone, nil, nil)
+		lbl := layoutLabel(txt, false, ctx.Measurer, small, 180.0, TextStyleNone, nil, nil)
 		lw, lh := 0.0, 0.0
 		if lbl.Width > 0 {
 			lw, lh = lbl.Width+10, lbl.Height+4
@@ -314,14 +314,14 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 	res := layout.CompoundLayout(cnodes, cedges, layout.DirTB, layout.LayeredOptions{
 		NodeSep: 42.0, EdgeSep: 18.0, RankSep: 64.0, PortSep: 20.0,
 	})
-	framed := FrameCompoundLayout(cnodes, cedges, res, m.title, size, 4000.0, ctx)
+	framed := frameCompoundLayout(cnodes, cedges, res, m.title, size, 4000.0, ctx)
 
 	var clusters, nodesOut, edgesOut, labelsOut strings.Builder
 	surface, surfaceAlt, border, accent, muted, lineCol := ctx.Theme.Surface(), ctx.Theme.SurfaceAlt(), ctx.Theme.Border(), ctx.Theme.Accent(), ctx.Theme.Muted(), ctx.Theme.Line()
 
 	for i, el := range m.elems {
 		c := &cnodes[i]
-		idAttr := EscText(el.id)
+		idAttr := escText(el.id)
 		if el.isBoundary {
 			x, y := c.X-c.W/2, c.Y-c.H/2
 			titleText := el.label
@@ -329,8 +329,8 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 				titleText += " [" + el.tech + "]"
 			}
 			clusters.WriteString(fmt.Sprintf(`<g class="pele-cluster pele-c4-boundary" data-id="%s"><rect %s rx="6" fill="%s" fill-opacity="0.45" stroke="%s" stroke-dasharray="5 3"/><text x="%s" y="%s" font-size="%s" font-weight="%s" fill="%s">%s</text></g>`,
-				idAttr, RectBox(x, y, c.W, c.H), surfaceAlt, border,
-				Num(x+12), Num(y+20), Num(small), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), EscText(titleText)))
+				idAttr, rectBox(x, y, c.W, c.H), surfaceAlt, border,
+				intNum(x+12), intNum(y+20), intNum(small), ctx.Theme.HeadingWeight(), ctx.Theme.Fg(), escText(titleText)))
 			continue
 		}
 
@@ -344,28 +344,28 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 		if el.isDB {
 			rx, ry := c.W/2, 10.0
 			shape = fmt.Sprintf(`<path d="M%s,%sA%s,%s 0 0,0 %s,%sV%sA%s,%s 0 0,0 %s,%sZ" fill="%s" stroke="%s" stroke-width="1.4"/><ellipse cx="0" cy="%s" rx="%s" ry="%s" fill="%s" stroke="%s" stroke-width="1.4"/>`,
-				Num(-rx), Num(-c.H/2+ry), Num(rx), Num(ry), Num(rx), Num(-c.H/2+ry), Num(c.H/2-ry), Num(rx), Num(ry), Num(-rx), Num(c.H/2-ry), fill, stroke,
-				Num(-c.H/2+ry), Num(rx), Num(ry), fill, stroke)
+				intNum(-rx), intNum(-c.H/2+ry), intNum(rx), intNum(ry), intNum(rx), intNum(-c.H/2+ry), intNum(c.H/2-ry), intNum(rx), intNum(ry), intNum(-rx), intNum(c.H/2-ry), fill, stroke,
+				intNum(-c.H/2+ry), intNum(rx), intNum(ry), fill, stroke)
 		} else {
-			shape = fmt.Sprintf(`<rect %s rx="6" fill="%s" stroke="%s" stroke-width="1.4"/>`, RectBox(-c.W/2, -c.H/2, c.W, c.H), fill, stroke)
+			shape = fmt.Sprintf(`<rect %s rx="6" fill="%s" stroke="%s" stroke-width="1.4"/>`, rectBox(-c.W/2, -c.H/2, c.W, c.H), fill, stroke)
 		}
 		yOff := -c.H/2 + 22.0
 		if el.isPerson {
-			shape += fmt.Sprintf(`<circle cx="0" cy="%s" r="9" fill="%s" stroke="%s" stroke-width="1.3"/>`, Num(-c.H/2+15), surfaceAlt, stroke)
+			shape += fmt.Sprintf(`<circle cx="0" cy="%s" r="9" fill="%s" stroke="%s" stroke-width="1.3"/>`, intNum(-c.H/2+15), surfaceAlt, stroke)
 			yOff = -c.H/2 + 38.0
 		}
-		lbl := LayoutLabel(el.label, false, ctx.Measurer, size, c.W-16, TextStyleBold, nil, nil)
-		text := LabelSVG(&lbl, 0, yOff, fmt.Sprintf(` class="pele-label" font-weight="%s"`, ctx.Theme.BoldWeight()), ctx.Theme, ctx.Icons)
+		lbl := layoutLabel(el.label, false, ctx.Measurer, size, c.W-16, TextStyleBold, nil, nil)
+		text := labelSVG(&lbl, 0, yOff, fmt.Sprintf(` class="pele-label" font-weight="%s"`, ctx.Theme.BoldWeight()), ctx.Theme, ctx.Icons)
 		subY := yOff + lbl.Height/2 + 12.0
 		if el.tech != "" {
-			text += fmt.Sprintf(`<text x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">[%s]</text>`, Num(subY), Num(tiny), muted, EscText(el.tech))
+			text += fmt.Sprintf(`<text x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">[%s]</text>`, intNum(subY), intNum(tiny), muted, escText(el.tech))
 			subY += 14.0
 		}
 		if el.descr != "" {
-			dLbl := LayoutLabel(el.descr, false, ctx.Measurer, tiny, c.W-18, TextStyleNone, nil, nil)
-			text += LabelSVG(&dLbl, 0, subY+dLbl.Height/2-4, fmt.Sprintf(` font-size="%s" fill="%s"`, Num(tiny), muted), ctx.Theme, ctx.Icons)
+			dLbl := layoutLabel(el.descr, false, ctx.Measurer, tiny, c.W-18, TextStyleNone, nil, nil)
+			text += labelSVG(&dLbl, 0, subY+dLbl.Height/2-4, fmt.Sprintf(` font-size="%s" fill="%s"`, intNum(tiny), muted), ctx.Theme, ctx.Icons)
 		}
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-c4-node" data-id="%s" %s>%s%s</g>`, idAttr, TranslateAttr(c.X, c.Y), shape, text))
+		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-c4-node" data-id="%s" %s>%s%s</g>`, idAttr, translateAttr(c.X, c.Y), shape, text))
 	}
 
 	for i := range cedges {
@@ -377,20 +377,20 @@ func drawC4(m *c4Model, ctx *RenderContext) Rendered {
 		if r.bi {
 			stType = "arrow_point"
 		}
-		path := RoutePath(ce.Route, "", MarkerTrim(stType), MarkerTrim("arrow_point"), nil, nil)
-		marks := Marker(stType, path.SX, path.SY, path.SDX, path.SDY, lineCol, "none") +
-			Marker("arrow_point", path.EX, path.EY, path.EDX, path.EDY, lineCol, "none")
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-c4-rel" data-id="%s"><path d="%s" stroke-dasharray="4 3"/>%s</g>`, EscText(r.id), path.D, marks))
+		path := routePath(ce.Route, "", markerTrim(stType), markerTrim("arrow_point"), nil, nil)
+		marks := marker(stType, path.SX, path.SY, path.SDX, path.SDY, lineCol, "none") +
+			marker("arrow_point", path.EX, path.EY, path.EDX, path.EDY, lineCol, "none")
+		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-c4-rel" data-id="%s"><path d="%s" stroke-dasharray="4 3"/>%s</g>`, escText(r.id), path.D, marks))
 		if lbl.Width > 0 {
-			labelsOut.WriteString(EdgeLabelSVG(r.id, lbl, ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
+			labelsOut.WriteString(edgeLabelSVG(r.id, lbl, ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
 		}
 	}
 
 	var content strings.Builder
 	content.WriteString(framed.TitleSVG(ctx))
-	PushGroup(&content, "pele-clusters", clusters.String())
-	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
+	pushGroup(&content, "pele-clusters", clusters.String())
+	appendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
 	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
 
-	return ctx.Finish("c4", framed.Width, framed.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
+	return ctx.Finish("c4", framed.Width, framed.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
 }

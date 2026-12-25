@@ -1,7 +1,3 @@
-// Package notes implements the desktop Notes workbench page (PageTree, block doc editor,
-// CRDT collaborative suggestions, Base 4-views, embedded Whiteboard, Chart/Motion previews,
-// Notes Library gallery, Media-Note records, backlinks, and file/history drawers).
-// All UI state lives on the MyGo main thread using Solid-2 Stores and Signals with zero mutexes.
 package notes
 
 import (
@@ -12,13 +8,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/chart"
 	"vibevalley.dev/vibevalley/pkg/crdt"
-	"vibevalley.dev/vibevalley/pkg/motion"
-
-	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 var opAttachmentFile = protocol.OpNativeAttachmentFile
@@ -178,156 +169,7 @@ type notesUXState struct {
 	LastSelEnd         uint32
 }
 
-// Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks
-// on the MyGo main thread with zero mutexes.
-type Page struct {
-	chromeRev   *myui.Signal[uint64]
-	docRev      *myui.Signal[uint64]
-	overlayRev  *myui.Signal[uint64]
-	blockLayout *docBlockLayout
-	blockRevs   map[string]*myui.Signal[uint64]
-	docScroll   *myui.ScrollState
-
-	// PageTree hierarchy & filtering
-	Entries        []noteEntry
-	SelectedNoteID *myui.Signal[string]
-	SearchQuery    *myui.Signal[string]
-	SearchOpen     bool
-	FavoritesOnly  bool
-	TreeCollapsed  map[string]bool
-	ActiveTab      notesTab
-	ActiveOutline  string
-	TocExpanded    bool
-	ToggleExpanded bool
-	Tasks          []noteTaskItem
-	NextNoteSeq    int
-	CoverWorld     *engine.World
-	CoverSurface   *engine.Surface
-	CoverPreset    string
-	CoverCleared   bool
-	CoverCustom    string
-
-	// Server-synced metadata, version & real editable doc blocks
-	bootstrapped                      bool
-	loading                           bool
-	lastSubRoute                      string
-	noteLoadID                        string
-	ServerSynced                      bool
-	ActiveNote                        *protocol.Note
-	ActiveVersion                     int64
-	DocBlocks                         []protocol.DocBlock
-	lastPersistedBlocks               []protocol.DocBlock
-	pendingWrite                      *docWrite
-	LoadedCustomDoc                   bool
-	EditingBlockID                    string
-	EditDraft                         *myui.Signal[string]
-	pendingCaret                      int
-	docSave                           DocSaveMachine
-	editingTableCell                  string
-	tableCellDraft                    *myui.Signal[string]
-	NextBlockSeq                      int
-	MentionMenuOpen, BlockActionsOpen bool
-	MentionMenuIdx                    int
-	BaseEmbedFilter                   *myui.Signal[string]
-	MotionBlockPlaying                map[string]bool
-
-	// Block-document Undo/Redo stacks (max 50 entries, VV-071)
-	docUndoStack [][]protocol.DocBlock
-	docRedoStack [][]protocol.DocBlock
-
-	// Single-source Track 1 Popover & Drawer signals (all false by default to preserve 1440x900 visual parity)
-	newMenuSig            *myui.Signal[bool]
-	moreMenuSig           *myui.Signal[bool]
-	backlinksSig          *myui.Signal[bool]
-	coverPickerSig        *myui.Signal[bool]
-	baseSortOpen          *myui.Signal[bool]
-	baseAddColSig         *myui.Signal[bool]
-	wbTemplateSig         *myui.Signal[bool]
-	CoverCustomInput      *myui.Signal[string]
-	SlashMenuOpen         bool
-	SlashMenuIdx          int
-	SlashAfterBlockID     string
-	HistoryOpen           bool
-	HistoryEntries        []protocol.NoteHistoryEntry
-	HistorySelected       string
-	HistoryPreview        *protocol.NoteHistoryPreviewResult
-	UnfurlOpen            bool
-	UnfurlURL             *myui.Signal[string]
-	UnfurlResults         []protocol.EmbedMeta
-	AssetPanelOpen        bool
-	assetAnchor           string
-	AssetPathInput        *myui.Signal[string]
-	AssetSetAsCover       bool
-	Attachments           []noteAttachmentItem
-	FilesDrawerOpen       bool
-	NoteFiles             []protocol.NoteFileMeta
-	SelectedFilePath      string
-	ConfirmDeleteFilePath string
-	FileOpError           string
-	FileEditorDraft       *myui.Signal[string]
-	NewFilePathInput      *myui.Signal[string]
-	ExportResult          *protocol.NoteExportHtmlResult
-	LastPresenceBlock     string
-	PresenceUpdates       int
-
-	// Collaborative CRDT document
-	CRDT                     *crdt.Doc
-	BlockKeys                []string
-	notice                   noteNotice
-	Suggestions              []noteSuggestionItem
-	LastAgentOrig            string
-	embedSource, embedTarget string
-	LastUndoCount            int
-	LastStatusMsg            string
-	LogicalClock             int64
-
-	// Base 4-view state
-	BaseDocs         map[string]*note.BaseDocument
-	BaseViewKind     protocol.BaseViewKind
-	BaseSelectedID   *myui.Signal[string]
-	BaseOptions      *myui.Signal[string]
-	BaseError        *myui.Signal[string]
-	baseFocusPending bool
-	baseRevealRow    string
-	BaseEditRowID    string
-	BaseEditColID    string
-	BaseEditDraft    *myui.Signal[string]
-	BaseNewColName   *myui.Signal[string]
-	BaseNewColKind   protocol.BaseColumnKind
-	BaseFilterQuery  *myui.Signal[string]
-	BaseSortColID    string
-	BaseSortDesc     bool
-	BaseGroupByCol   string
-
-	// Embedded whiteboard state
-	WBCtrl          *wb.WhiteboardController
-	WBCamera        design.CameraState
-	WBGuidance      wb.CanvasGuidance
-	WBFollowActive  bool
-	WBInteracting   bool
-	wbHideMap       bool
-	wbEdit          *wb.InlineEditTarget
-	wbTitle, wbBody *myui.Signal[string]
-	wbFocus         bool
-	WBLastTemplate  protocol.WhiteboardMeetingTemplateId
-
-	// Inline Chart & Motion preview specs
-	ChartSpec      chart.ChartSpec
-	MotionProject  *motion.Project
-	MotionTimeSecs float64
-	MotionPlaying  bool
-
-	// Notes Library Gallery ("全部最近") & Media-Note ("媒体记录") state
-	LibraryCategory                                               string
-	MediaSubTab                                                   string
-	recording                                                     meetingRecording
-	MediaHideAnnotations, MediaUnresolvedOnly, MediaBoxSelectMode bool
-	MediaSelectedPin                                              int
-	ux                                                            *notesUXState
-}
-
-// New constructs a Notes workbench page initialized with seeded documents, CRDT, Base, and Whiteboard state.
-func New() *Page {
+func newPage() *Page {
 	doc := crdt.NewDoc()
 	_ = doc.TextInsert("b0", 0, "研发与人事协同总纲：网关高可用与 Q4 入职")
 	_ = doc.TextInsert("b1", 0, "本文汇总 core-gateway 双周高可用改造与 12 月首批新员工集中入职的跨团队排期；核心鉴权方案与入职协同单已在下方关联。")

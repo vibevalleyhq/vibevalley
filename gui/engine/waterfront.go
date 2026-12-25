@@ -47,19 +47,19 @@ func buildWaterfront() *mesh.Mesh {
 			t := float32(i) * .5
 			d := .065 + .029*float32(i*7%5)
 			rock := c(0x8c9a92).Mul(.9 + .044*float32(i%4))
-			box(t, -.18, WorldSize-.01, t+.498, .008, WorldSize+d, rock, rock.Mul(.7))
+			box(t, -.18, worldSize-.01, t+.498, .008, worldSize+d, rock, rock.Mul(.7))
 			if i%6 == 0 || i%7 == 3 {
-				box(t, -.166, WorldSize+d, t+.56, -.09, WorldSize+d+.15, c(0x87aa4d), c(0x698150))
+				box(t, -.166, worldSize+d, t+.56, -.09, worldSize+d+.15, c(0x87aa4d), c(0x698150))
 			}
 		}
 		start := 2.5 + float32(side*4)
 		for j := range 18 {
 			x := start + float32(j)*.17
 			col := c(0xbe804a).Mul(.94 + .04*float32(j%4))
-			box(x, .005, WorldSize-.04, x+.162, .086, WorldSize+1.16, col, c(0x804127))
+			box(x, .005, worldSize-.04, x+.162, .086, worldSize+1.16, col, c(0x804127))
 		}
 		for _, d := range []float32{.12, 1.46, 2.94} {
-			for _, z := range []float32{WorldSize + .12, WorldSize + 1.07} {
+			for _, z := range []float32{worldSize + .12, worldSize + 1.07} {
 				x := start + d
 				box(x-.064, -.16, z-.064, x+.064, .33, z+.064, c(0xbf9564), c(0x6c4732))
 				box(x-.075, .22, z-.075, x+.075, .288, z+.075, c(0xe6bf83), c(0xc8a170))
@@ -67,7 +67,7 @@ func buildWaterfront() *mesh.Mesh {
 		}
 		// Mooring crates and a pair of tied shipping bales.
 		for j := range 3 {
-			x, z := start+.33+.51*float32(j%2), WorldSize+.23+.4*float32(j/2)
+			x, z := start+.33+.51*float32(j%2), worldSize+.23+.4*float32(j/2)
 			box(x, .09, z, x+.44, .42, z+.335, c(0xe4b362), c(0xb77638))
 			for _, dx := range []float32{.07, .32} {
 				box(x+dx, .09, z-.008, x+dx+.048, .434, z+.347, c(0x87613d), c(0x855a35))
@@ -81,7 +81,7 @@ func buildWaterfront() *mesh.Mesh {
 			for k := range 13 {
 				a := float64(k) * 2.4
 				x := t + float32(math.Cos(a))*.073*float32(k)
-				z := WorldSize + .45 + .056*float32(k) + float32(math.Sin(a))*.33
+				z := worldSize + .45 + .056*float32(k) + float32(math.Sin(a))*.33
 				o := pt(x, -.136, z)
 				r := .085 + float32(k%4)*.043
 				pad := c(0x6f9f40).Mix(c(0xbdd769), float32(k%5)*.16)
@@ -96,7 +96,7 @@ func buildWaterfront() *mesh.Mesh {
 			}
 			for j := range 9 {
 				x := t + .066*float32(j) - .24
-				z := WorldSize + .28 + .06*float32(j%3)
+				z := worldSize + .28 + .06*float32(j%3)
 				m.AddTriEx(pt(x, -.14, z), pt(x+.075, -.14, z), pt(x+.064*float32(j%5-2), .12+.11*float32(j%4), z+.08), c(0x80a855), 1, 0, true)
 			}
 		}
@@ -117,45 +117,7 @@ func buildFoothills() *mesh.Mesh {
 		x, z, r, h := site[0], site[1], site[2], site[3]
 		mesh.AddCylinder(m, x, -.25, z, r*1.1, r*1.09, .09, 13, c(0x66ab9c), c(0x47867e))
 		for j, spur := range [...][4]float32{{-.42, .18, .55, .72}, {.32, -.28, .58, .63}, {0, 0, .69, 1}, {.43, .22, .39, .42}} {
-			base := v(x+spur[0]*r, -.17, z+spur[1]*r)
-			height := h * spur[3]
-			radius := r * spur[2]
-			offset := v(-.18*radius, height, .08*radius)
-			if i%2 == 0 {
-				offset.X, offset.Z = -offset.Z, offset.X
-			}
-			var prev [8]math3d.Vec3
-			for tier, profile := range [...][2]float32{{0, 1}, {.28, .76}, {.79, .48}, {.96, .35}} {
-				var ring [8]math3d.Vec3
-				for k := range ring {
-					a := float32(k)*math.Pi/4 + .19*float32(i+j)
-					t := profile[0] + .024*float32((k*7+j)%4)
-					d := radius * profile[1] * (.8 + .078*float32((k*5+i+j)%5))
-					ring[k] = base.Add(offset.Mul(t)).Add(v(d, 0, 0).RotateY(a))
-					if tier == 0 {
-						ring[k].Y = -.17
-					}
-				}
-				if tier > 0 {
-					for k, a := range prev {
-						n := (k + 1) % len(ring)
-						rock := c(0x436f77).Mix(c(0x89a697), .106*float32((k*5+i*3+j)%7))
-						if tier == 3 || (k+j)%5 == 0 {
-							rock = rock.Mix(c(0x619261), .72)
-						}
-						m.AddTri(a, prev[n], ring[n], rock)
-						m.AddTri(a, ring[n], ring[k], rock.Mul(1.07))
-					}
-				}
-				prev = ring
-			}
-			top := base.Add(offset.Mul(1.064))
-			for k, a := range prev {
-				m.AddTri(a, prev[(k+1)%len(prev)], top, c(0x8ca657))
-			}
-			if j == 0 || j == 2 && i%2 == 0 {
-				ridgePine(m, top, .38*radius, i+j)
-			}
+			addFoothillSpur(m, i, j, x, z, r, h, spur)
 		}
 		for k := range 16 {
 			sn, cs := math.Sincos(float64(k)*.215 - .7)
@@ -168,6 +130,48 @@ func buildFoothills() *mesh.Mesh {
 		}
 	}
 	return m
+}
+
+func addFoothillSpur(m *mesh.Mesh, i, j int, x, z, r, h float32, spur [4]float32) {
+	c, v := math3d.HexRGB, math3d.V3
+	base := v(x+spur[0]*r, -.17, z+spur[1]*r)
+	height, radius := h*spur[3], r*spur[2]
+	offset := v(-.18*radius, height, .08*radius)
+	if i%2 == 0 {
+		offset.X, offset.Z = -offset.Z, offset.X
+	}
+	var prev [8]math3d.Vec3
+	for tier, profile := range [...][2]float32{{0, 1}, {.28, .76}, {.79, .48}, {.96, .35}} {
+		var ring [8]math3d.Vec3
+		for k := range ring {
+			a := float32(k)*math.Pi/4 + .19*float32(i+j)
+			t := profile[0] + .024*float32((k*7+j)%4)
+			d := radius * profile[1] * (.8 + .078*float32((k*5+i+j)%5))
+			ring[k] = base.Add(offset.Mul(t)).Add(v(d, 0, 0).RotateY(a))
+			if tier == 0 {
+				ring[k].Y = -.17
+			}
+		}
+		if tier > 0 {
+			for k, a := range prev {
+				n := (k + 1) % len(ring)
+				rock := c(0x436f77).Mix(c(0x89a697), .106*float32((k*5+i*3+j)%7))
+				if tier == 3 || (k+j)%5 == 0 {
+					rock = rock.Mix(c(0x619261), .72)
+				}
+				m.AddTri(a, prev[n], ring[n], rock)
+				m.AddTri(a, ring[n], ring[k], rock.Mul(1.07))
+			}
+		}
+		prev = ring
+	}
+	top := base.Add(offset.Mul(1.064))
+	for k, a := range prev {
+		m.AddTri(a, prev[(k+1)%len(prev)], top, c(0x8ca657))
+	}
+	if j == 0 || j == 2 && i%2 == 0 {
+		ridgePine(m, top, .38*radius, i+j)
+	}
 }
 
 // Cluster flattened fans of needles along the trunk, with the highest

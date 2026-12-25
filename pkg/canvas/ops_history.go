@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func ApplyHistoryStep(doc *BoardDoc, entry *HistoryEntry, isUndo, includeIfRev bool) []WhiteboardWriteInput {
+func applyHistoryStep(doc *BoardDoc, entry *HistoryEntry, isUndo, includeIfRev bool) []WhiteboardWriteInput {
 	var writes []WhiteboardWriteInput
 	for i := range entry.ElementDeltas {
 		d := &entry.ElementDeltas[i]
@@ -20,12 +20,12 @@ func ApplyHistoryStep(doc *BoardDoc, entry *HistoryEntry, isUndo, includeIfRev b
 		if target != nil {
 			restored := target.Clone()
 			restored.Rev = currentRev
-			writes = append(writes, EncodeElementWrite(&restored, includeIfRev))
+			writes = append(writes, encodeElementWrite(&restored, includeIfRev))
 			retainElements(doc, func(e *ElementRecord) bool { return e.ID != d.ID })
 			doc.Elements = append(doc.Elements, restored)
 		} else {
 			retainElements(doc, func(e *ElementRecord) bool { return e.ID != d.ID })
-			writes = append(writes, EncodeElementDelete(d.ID, currentRev, includeIfRev))
+			writes = append(writes, encodeElementDelete(d.ID, currentRev, includeIfRev))
 		}
 	}
 	if entry.MetaChange != nil {
@@ -34,14 +34,14 @@ func ApplyHistoryStep(doc *BoardDoc, entry *HistoryEntry, isUndo, includeIfRev b
 			m = entry.MetaChange.Before
 		}
 		doc.Meta = m.Clone()
-		writes = append(writes, EncodeMetaWrite(&doc.Meta))
+		writes = append(writes, encodeMetaWrite(&doc.Meta))
 	}
 	doc.SortByZ()
 	return writes
 }
 
 // ApplyRemoteEntries merges remote store updates and deletes into doc, returning deleted element IDs.
-func ApplyRemoteEntries(doc *BoardDoc, updated []WhiteboardEntry, deletedPaths []string, nextSeq int64) []ElementID {
+func applyRemoteEntries(doc *BoardDoc, updated []WhiteboardEntry, deletedPaths []string, nextSeq int64) []ElementID {
 	if nextSeq > doc.Seq {
 		doc.Seq = nextSeq
 	}
@@ -64,12 +64,12 @@ func ApplyRemoteEntries(doc *BoardDoc, updated []WhiteboardEntry, deletedPaths [
 		raw := *entry.Value
 		switch {
 		case entry.Path == "board/meta":
-			if m, err := DecodeMeta(raw); err == nil {
+			if m, err := decodeMeta(raw); err == nil {
 				doc.Meta = m
 			}
 		case strings.HasPrefix(entry.Path, "elements/"):
 			id := strings.TrimPrefix(entry.Path, "elements/")
-			if el, err := DecodeElement(id, entry.Rev, raw); err == nil {
+			if el, err := decodeElement(id, entry.Rev, raw); err == nil {
 				if el.Z == 0 {
 					if old := doc.Element(el.ID); old != nil {
 						el.Z = old.Z
@@ -82,7 +82,7 @@ func ApplyRemoteEntries(doc *BoardDoc, updated []WhiteboardEntry, deletedPaths [
 			}
 		case strings.HasPrefix(entry.Path, "presence/"):
 			pid := strings.TrimPrefix(entry.Path, "presence/")
-			if p, err := DecodePresence(pid, entry.Rev, raw); err == nil {
+			if p, err := decodePresence(pid, entry.Rev, raw); err == nil {
 				retainPresences(doc, func(existing *Presence) bool { return existing.ID != p.ID })
 				doc.Presences = append(doc.Presences, p)
 			}
@@ -93,7 +93,7 @@ func ApplyRemoteEntries(doc *BoardDoc, updated []WhiteboardEntry, deletedPaths [
 }
 
 // MakeStickyOrShape constructs a standard card, sticky note, or geometric shape record.
-func MakeStickyOrShape(id string, x, y float64, shape ShapeKind, title, body string, fill WbFill) ElementRecord {
+func makeStickyOrShape(id string, x, y float64, shape ShapeKind, title, body string, fill WbFill) ElementRecord {
 	h := 88.0
 	if shape == ShapeSticky || shape == ShapeCard {
 		h = 112.0

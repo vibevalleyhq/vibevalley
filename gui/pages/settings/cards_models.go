@@ -15,63 +15,8 @@ import (
 // modelsPickerLimit caps how many matching models a scene picker lists at once.
 const modelsPickerLimit = 10
 
-// ModelsPolicyPanelProps configures the pure Models (scene binding + fallback policy) panel.
-//
-// Picker state is caller-owned: PickerOpen / PickerQuery are keyed "<scene>:bind" for the
-// primary-binding picker and "<scene>:fallback" for the fallback picker. A nil source keeps the
-// corresponding picker closed.
-type ModelsPolicyPanelProps struct {
-	Zh        bool
-	Providers []protocol.Provider
-	Readiness map[protocol.Feature]protocol.Readiness
-
-	// Bindings holds the primary binding of each scene; absent means "not set".
-	// BindingsFromStatus derives it from a protocol.ProviderStatus.
-	Bindings map[protocol.ProviderScene]protocol.ProviderBinding
-	// Policies carries the ordered fallbacks (and the orchestrator web-search flag) per scene.
-	Policies []protocol.ProviderScenePolicy
-
-	PickerOpen  BoolSource
-	PickerQuery FieldSource
-
-	// AdvancedOpen enables progressive disclosure on the Models page when non-nil:
-	// only the 3 core daily scenes (Orchestrator, Vision, Image) render by default, and clicking
-	// "高级路由 ▾" expands the remaining 7 granular sub-scenes & fallback chains.
-	AdvancedOpen *myui.Signal[bool]
-
-	// WebSearchOn is the caller-owned orchestrator `webSearch` toggle.
-	WebSearchOn *myui.Signal[bool]
-
-	// Deep Web Search block.
-	SearchEngine       protocol.WebSearchEngine
-	SearchKeyStatus    protocol.KeyStatus
-	SearchKeyDraft     *myui.Signal[string]
-	SearchKeyRemoving  bool
-	SearchBaseURLDraft *myui.Signal[string]
-	SearchBaseURLSet   bool // a base URL is already saved/drafted: show the field even for non-searxng engines
-
-	Dirty  bool
-	Busy   bool
-	Error  string
-	Notice string
-
-	OnVerifyProvider  func(id, picker string)
-	UndoScene         protocol.ProviderScene
-	OnUndoSwitch      func()
-	OnBind            func(scene protocol.ProviderScene, b protocol.ProviderBinding)
-	OnClearBinding    func(scene protocol.ProviderScene)
-	OnFallbackAdd     func(scene protocol.ProviderScene, b protocol.ProviderBinding)
-	OnFallbackMove    func(scene protocol.ProviderScene, index, delta int) // delta is -1 (up) or +1 (down)
-	OnFallbackRemove  func(scene protocol.ProviderScene, index int)
-	OnSelectEngine    func(engine protocol.WebSearchEngine)
-	OnRemoveSearchKey func(removing bool)
-	OnSave            func()
-	OnUndo            func()
-	OnFix             func(tab string, missing protocol.Missing)
-}
-
 // BindingsFromStatus lifts the per-scene primary bindings out of a provider status snapshot.
-func BindingsFromStatus(s protocol.ProviderStatus) map[protocol.ProviderScene]protocol.ProviderBinding {
+func bindingsFromStatusImpl(s protocol.ProviderStatus) map[protocol.ProviderScene]protocol.ProviderBinding {
 	out := map[protocol.ProviderScene]protocol.ProviderBinding{}
 	for scene, b := range map[protocol.ProviderScene]*protocol.ProviderBinding{
 		protocol.ProviderSceneOrchestrator:  s.Orchestrator,
@@ -111,7 +56,7 @@ func modelsSceneGroups(zh bool) []modelsSceneGroup {
 }
 
 // SceneLabel returns the concise <=4-char human title of a provider scene.
-func SceneLabel(zh bool, s protocol.ProviderScene) string {
+func sceneLabel(zh bool, s protocol.ProviderScene) string {
 	switch s {
 	case protocol.ProviderSceneOrchestrator:
 		return tr(zh, "Primary Chat (Vivian)", "主力对话（Vivian）")
@@ -190,7 +135,7 @@ func modelsBindingText(providers []protocol.Provider, b protocol.ProviderBinding
 
 // ModelsPolicyPanel renders the Models routing form: readiness, core default scenes (with progressive
 // disclosure for granular sub-scenes when AdvancedOpen != nil), and Deep Web Search.
-func ModelsPolicyPanel(p design.Palette, props ModelsPolicyPanelProps) {
+func modelsPolicyPanelImpl(p design.Palette, props ModelsPolicyPanelProps) {
 	fallbacks := map[protocol.ProviderScene][]protocol.ProviderBinding{}
 	for _, pol := range props.Policies {
 		fallbacks[pol.Scene] = pol.Fallbacks
@@ -227,7 +172,7 @@ func ModelsPolicyPanel(p design.Palette, props ModelsPolicyPanelProps) {
 					protocol.ProviderSceneSpeakers,
 					protocol.ProviderSceneVoiceDesign,
 				}
-				Group(p, tr(props.Zh, "Default Models", "默认模型"), tr(props.Zh, "Instant apply", "即选即生效"), func() {
+				group(p, tr(props.Zh, "Default Models", "默认模型"), tr(props.Zh, "Instant apply", "即选即生效"), func() {
 					for _, sc := range coreScenes {
 						modelsSceneRow(p, props, sc, fallbacks[sc], false)
 					}
@@ -275,7 +220,7 @@ func ModelsPolicyPanel(p design.Palette, props ModelsPolicyPanelProps) {
 			} else {
 				for _, g := range modelsSceneGroups(props.Zh) {
 					grp := g
-					Group(p, grp.title, grp.note, func() {
+					group(p, grp.title, grp.note, func() {
 						for i, scene := range grp.scenes {
 							modelsSceneRow(p, props, scene, fallbacks[scene], i == len(grp.scenes)-1)
 						}
@@ -302,7 +247,7 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 	myui.Column().Label("models-scene-" + sid).Style(attrs...).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				caption(p, SceneLabel(props.Zh, scene), 13.5, design.FontWeightRegular, p.Ink)
+				caption(p, sceneLabel(props.Zh, scene), 13.5, design.FontWeightRegular, p.Ink)
 				caption(p, modelsSceneHint(props.Zh, scene), 12, 400, p.Muted)
 			})
 			if bound {
@@ -591,8 +536,8 @@ func modelsSearchGroup(p design.Palette, props ModelsPolicyPanelProps) {
 	}
 	showKey := engine != protocol.WebSearchEngineAuto && engine != protocol.WebSearchEngineSearxng
 	showBase := engine == protocol.WebSearchEngineSearxng || props.SearchBaseURLSet
-	Group(p, tr(props.Zh, "Web Search", "联网检索"), "", func() {
-		Row(p, tr(props.Zh, "Search engine", "搜索引擎"), tr(props.Zh, "Auto uses the best engine available.", "自动模式选用当前最合适的检索源"), !showKey && !showBase, func() {
+	group(p, tr(props.Zh, "Web Search", "联网检索"), "", func() {
+		intRow(p, tr(props.Zh, "Search engine", "搜索引擎"), tr(props.Zh, "Auto uses the best engine available.", "自动模式选用当前最合适的检索源"), !showKey && !showBase, func() {
 			opts := make([]design.SegmentedOption, 0, len(protocol.AllWebSearchEngines))
 			for _, e := range protocol.AllWebSearchEngines {
 				opts = append(opts, design.SegmentedOption{ID: string(e), TestLabel: "models-search-engine-" + string(e), Label: modelsEngineLabel(props.Zh, e)})
@@ -618,7 +563,7 @@ func modelsSearchGroup(p design.Palette, props ModelsPolicyPanelProps) {
 			})
 		}
 		if showBase && props.SearchBaseURLDraft != nil {
-			InputRow(p, tr(props.Zh, "Search base URL", "搜索服务地址"), tr(props.Zh, "Your SearXNG instance, e.g. http://127.0.0.1:8080", "你的 SearXNG 实例地址，如 http://127.0.0.1:8080"), "https://", "models-search-baseurl", props.SearchBaseURLDraft, true)
+			inputRow(p, tr(props.Zh, "Search base URL", "搜索服务地址"), tr(props.Zh, "Your SearXNG instance, e.g. http://127.0.0.1:8080", "你的 SearXNG 实例地址，如 http://127.0.0.1:8080"), "https://", "models-search-baseurl", props.SearchBaseURLDraft, true)
 		}
 	})
 }

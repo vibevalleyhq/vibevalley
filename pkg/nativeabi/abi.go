@@ -1,10 +1,3 @@
-// Package nativeabi provides a zero-CGO, zero-panic isolation bulkhead around
-// dynamic native library loading and symbol binding.
-//
-// Unlike raw purego library-symbol registration—which panics when a symbol is
-// missing or moved in a future OS release—Library.Bind and Library.BindOptional
-// resolve symbols explicitly and guard trampoline registration with panic
-// recovery so callers can degrade gracefully across OS upgrades.
 package nativeabi
 
 import (
@@ -15,20 +8,7 @@ import (
 	"sync"
 )
 
-// Library tracks an opened dynamic shared library and the outcome of every
-// required and optional symbol binding performed against it.
-type Library struct {
-	path            string
-	handle          uintptr
-	bound           int
-	total           int
-	missing         []string
-	optionalMissing []string
-}
-
-// Open dynamically loads the shared library at path with lazy/global symbol
-// visibility on supported Unix platforms (darwin, linux).
-func Open(path string) (*Library, error) {
+func openLibrary(path string) (*Library, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("nativeabi: empty library path")
 	}
@@ -136,9 +116,7 @@ func (l *Library) BindOptional(fptr any, symbol string) bool {
 	return true
 }
 
-// RegisterAddr binds a pre-resolved C function address to fptr inside a panic-recovery
-// safety net, returning false if registration fails or panics.
-func RegisterAddr(fptr any, addr uintptr) (ok bool) {
+func registerAddr(fptr any, addr uintptr) (ok bool) {
 	if fptr == nil || addr == 0 {
 		return false
 	}
@@ -160,19 +138,7 @@ func safeDlsym(handle uintptr, symbol string) (addr uintptr, err error) {
 	return sysDlsym(handle, symbol)
 }
 
-// ProbeReport summarizes the live symbol binding health of a native subsystem.
-type ProbeReport struct {
-	Subsystem string   `json:"subsystem"`
-	Available bool     `json:"available"`
-	Degraded  bool     `json:"degraded,omitempty"`
-	Bound     int      `json:"bound"`
-	Total     int      `json:"total"`
-	Missing   []string `json:"missing,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
-}
-
-// Summarize aggregates one or more Library binding states into a subsystem ProbeReport.
-func Summarize(subsystem string, libs ...*Library) ProbeReport {
+func summarizeLibs(subsystem string, libs ...*Library) ProbeReport {
 	rep := ProbeReport{
 		Subsystem: subsystem,
 		Available: len(libs) > 0,
@@ -205,8 +171,7 @@ var (
 	probes   = make(map[string]func() ProbeReport)
 )
 
-// RegisterProbe registers a named subsystem ABI health probe.
-func RegisterProbe(subsystem string, fn func() ProbeReport) {
+func registerProbe(subsystem string, fn func() ProbeReport) {
 	subsystem = strings.TrimSpace(subsystem)
 	if subsystem == "" || fn == nil {
 		return
@@ -216,9 +181,7 @@ func RegisterProbe(subsystem string, fn func() ProbeReport) {
 	probesMu.Unlock()
 }
 
-// RunProbes executes all registered subsystem probes and returns their reports
-// sorted deterministically by Subsystem.
-func RunProbes() []ProbeReport {
+func runProbes() []ProbeReport {
 	probesMu.RLock()
 	names := make([]string, 0, len(probes))
 	snapshot := make(map[string]func() ProbeReport, len(probes))

@@ -32,7 +32,7 @@ func TestApplyCodexConfiguredDefault(t *testing.T) {
 	}
 
 	cfgModel := "gpt-6.3-astra"
-	got := ApplyCodexConfiguredDefault(append([]core.ModelInfo(nil), catalog...), &cfgModel, &high)
+	got := applyCodexConfiguredDefault(append([]core.ModelInfo(nil), catalog...), &cfgModel, &high)
 	if len(got) != 2 {
 		t.Fatalf("len(got) = %d, want 2", len(got))
 	}
@@ -47,7 +47,7 @@ func TestApplyCodexConfiguredDefault(t *testing.T) {
 	}
 
 	customModel := "custom-provider/my-codex-model"
-	gotCustom := ApplyCodexConfiguredDefault(append([]core.ModelInfo(nil), catalog...), &customModel, &high)
+	gotCustom := applyCodexConfiguredDefault(append([]core.ModelInfo(nil), catalog...), &customModel, &high)
 	if len(gotCustom) != 3 {
 		t.Fatalf("len(gotCustom) = %d, want 3", len(gotCustom))
 	}
@@ -139,7 +139,7 @@ for raw in sys.stdin:
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	rt := NewCodexRuntime()
+	rt := newCodexRuntime()
 	startModel := "gpt-6.2-sol"
 	sess, err := rt.Open(ctx, core.SessionOptions{
 		Cwd:     dir,
@@ -240,7 +240,7 @@ for raw in sys.stdin:
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	models, err := NewCodexRuntime().ListModels(ctx)
+	models, err := newCodexRuntime().ListModels(ctx)
 	if err != nil {
 		t.Fatalf("ListModels: %v", err)
 	}

@@ -2,24 +2,9 @@ package crdt
 
 import "slices"
 
-// TreeParentKind discriminates the parent of a MoveTree node.
-type TreeParentKind uint8
-
-const (
-	TreeParentRoot  TreeParentKind = 0
-	TreeParentTrash TreeParentKind = 1
-	TreeParentNode  TreeParentKind = 2
-)
-
-// TreeParent identifies the parent of a node in MoveTree.
-type TreeParent struct {
-	Kind TreeParentKind
-	Node OpID // valid only when Kind == TreeParentNode
-}
-
-func RootParent() TreeParent        { return TreeParent{Kind: TreeParentRoot} }
-func TrashParent() TreeParent       { return TreeParent{Kind: TreeParentTrash} }
-func NodeParent(id OpID) TreeParent { return TreeParent{Kind: TreeParentNode, Node: id} }
+func rootParentImpl() TreeParent        { return TreeParent{Kind: TreeParentRoot} }
+func trashParent() TreeParent           { return TreeParent{Kind: TreeParentTrash} }
+func nodeParentImpl(id OpID) TreeParent { return TreeParent{Kind: TreeParentNode, Node: id} }
 
 func (p TreeParent) Equal(other TreeParent) bool {
 	if p.Kind != other.Kind {
@@ -33,8 +18,8 @@ func (p TreeParent) Equal(other TreeParent) bool {
 
 // TreeMoveOp is a Kleppmann (2021) movable tree operation (covers create, move,
 // reorder, and delete-to-trash uniformly).
-type TreeMoveOp struct {
-	Stamp    LamportStamp
+type treeMoveOp struct {
+	Stamp    lamportStamp
 	Target   OpID
 	Parent   TreeParent
 	OrderKey string
@@ -46,7 +31,7 @@ type treeNodeState struct {
 }
 
 type treeLogEntry struct {
-	op        TreeMoveOp
+	op        treeMoveOp
 	oldExists bool
 	oldParent TreeParent
 	oldKey    string
@@ -55,15 +40,15 @@ type treeLogEntry struct {
 
 // MoveTree implements Kleppmann et al. (2021) cycle-free movable tree CRDT with
 // jitter-free base62 fractional indexing.
-type MoveTree struct {
+type moveTree struct {
 	nodes map[OpID]treeNodeState
 	log   []treeLogEntry // strictly sorted ascending by op.Stamp
 	seen  map[OpID]struct{}
 }
 
 // NewMoveTree creates an empty MoveTree.
-func NewMoveTree() *MoveTree {
-	return &MoveTree{
+func newMoveTree() *moveTree {
+	return &moveTree{
 		nodes: make(map[OpID]treeNodeState),
 		seen:  make(map[OpID]struct{}),
 	}
@@ -71,13 +56,13 @@ func NewMoveTree() *MoveTree {
 
 // Apply integrates a TreeMoveOp via Kleppmann's Undo-Do-Redo algorithm,
 // guaranteeing acyclicity and strong eventual consistency under arbitrary reorder.
-func (mt *MoveTree) Apply(op TreeMoveOp) {
+func (mt *moveTree) Apply(op treeMoveOp) {
 	if _, dup := mt.seen[op.Stamp.ID]; dup {
 		return
 	}
 	mt.seen[op.Stamp.ID] = struct{}{}
 
-	idx, _ := slices.BinarySearchFunc(mt.log, op.Stamp, func(e treeLogEntry, target LamportStamp) int {
+	idx, _ := slices.BinarySearchFunc(mt.log, op.Stamp, func(e treeLogEntry, target lamportStamp) int {
 		return e.op.Stamp.Compare(target)
 	})
 
@@ -96,7 +81,7 @@ func (mt *MoveTree) Apply(op TreeMoveOp) {
 	}
 }
 
-func (mt *MoveTree) undoEntry(e *treeLogEntry) {
+func (mt *moveTree) undoEntry(e *treeLogEntry) {
 	if !e.applied {
 		return
 	}
@@ -110,7 +95,7 @@ func (mt *MoveTree) undoEntry(e *treeLogEntry) {
 	}
 }
 
-func (mt *MoveTree) doOp(op TreeMoveOp) treeLogEntry {
+func (mt *moveTree) doOp(op treeMoveOp) treeLogEntry {
 	old, oldExists := mt.nodes[op.Target]
 	if mt.wouldCycle(op.Target, op.Parent) {
 		return treeLogEntry{
@@ -135,7 +120,7 @@ func (mt *MoveTree) doOp(op TreeMoveOp) treeLogEntry {
 }
 
 // wouldCycle reports whether setting target's parent to newParent creates a cycle.
-func (mt *MoveTree) wouldCycle(target OpID, newParent TreeParent) bool {
+func (mt *moveTree) wouldCycle(target OpID, newParent TreeParent) bool {
 	if newParent.Kind != TreeParentNode {
 		return false
 	}
@@ -158,18 +143,18 @@ func (mt *MoveTree) wouldCycle(target OpID, newParent TreeParent) bool {
 
 // WouldCycle checks whether moving target under newParent would create a cycle
 // in the current live state.
-func (mt *MoveTree) WouldCycle(target OpID, newParent TreeParent) bool {
+func (mt *moveTree) WouldCycle(target OpID, newParent TreeParent) bool {
 	return mt.wouldCycle(target, newParent)
 }
 
 // Exists reports whether target exists in the tree (live or trashed).
-func (mt *MoveTree) Exists(target OpID) bool {
+func (mt *moveTree) Exists(target OpID) bool {
 	_, ok := mt.nodes[target]
 	return ok
 }
 
 // IsDeleted reports whether target is missing, trashed, or under a trashed ancestor.
-func (mt *MoveTree) IsDeleted(target OpID) bool {
+func (mt *moveTree) IsDeleted(target OpID) bool {
 	cur := target
 	steps := 0
 	limit := len(mt.nodes) + 2
@@ -192,7 +177,7 @@ func (mt *MoveTree) IsDeleted(target OpID) bool {
 }
 
 // Parent returns the current parent of target (if present and not deleted).
-func (mt *MoveTree) Parent(target OpID) (TreeParent, bool) {
+func (mt *moveTree) Parent(target OpID) (TreeParent, bool) {
 	st, ok := mt.nodes[target]
 	if !ok || mt.IsDeleted(target) {
 		return TreeParent{}, false
@@ -201,7 +186,7 @@ func (mt *MoveTree) Parent(target OpID) (TreeParent, bool) {
 }
 
 // FractionalIndex returns the current base62 order_key of target.
-func (mt *MoveTree) FractionalIndex(target OpID) (string, bool) {
+func (mt *moveTree) FractionalIndex(target OpID) (string, bool) {
 	st, ok := mt.nodes[target]
 	if !ok || mt.IsDeleted(target) {
 		return "", false
@@ -211,7 +196,7 @@ func (mt *MoveTree) FractionalIndex(target OpID) (string, bool) {
 
 // Children returns all live direct children of parent sorted deterministically
 // by (OrderKey, TreeID.Peer, TreeID.Counter).
-func (mt *MoveTree) Children(parent TreeParent) []OpID {
+func (mt *moveTree) Children(parent TreeParent) []OpID {
 	if parent.Kind == TreeParentTrash {
 		return nil
 	}
@@ -245,7 +230,7 @@ func (mt *MoveTree) Children(parent TreeParent) []OpID {
 }
 
 // LiveNodes returns all live node IDs in deterministic OpID order.
-func (mt *MoveTree) LiveNodes() []OpID {
+func (mt *moveTree) LiveNodes() []OpID {
 	out := make([]OpID, 0, len(mt.nodes))
 	for id := range mt.nodes {
 		if !mt.IsDeleted(id) {
@@ -260,7 +245,7 @@ func (mt *MoveTree) LiveNodes() []OpID {
 // at child index `idx` under `parent` (excluding `exclude` if non-nil).
 // Returns the new order key, plus optional rebalance moves if concurrent peers
 // previously produced identical order keys at the insertion boundary.
-func (mt *MoveTree) ComputeOrderKey(parent TreeParent, idx int, exclude *OpID) (string, error) {
+func (mt *moveTree) ComputeOrderKey(parent TreeParent, idx int, exclude *OpID) (string, error) {
 	kids := mt.Children(parent)
 	filtered := make([]OpID, 0, len(kids))
 	for _, k := range kids {
@@ -285,22 +270,22 @@ func (mt *MoveTree) ComputeOrderKey(parent TreeParent, idx int, exclude *OpID) (
 	// If concurrent inserts generated identical order keys at the boundary,
 	// extend leftKey slightly so OrderKeyBetween still yields a valid key.
 	if leftKey != "" && rightKey != "" && leftKey == rightKey {
-		return OrderKeyBetween(leftKey, "")
+		return orderKeyBetween(leftKey, "")
 	}
-	return OrderKeyBetween(leftKey, rightKey)
+	return orderKeyBetween(leftKey, rightKey)
 }
 
 // shallowTreeNode captures one node's materialized state for shallow snapshots.
 type shallowTreeNode struct {
 	id       OpID
-	stamp    LamportStamp
+	stamp    lamportStamp
 	parent   TreeParent
 	orderKey string
 }
 
 // exportShallowNodes exports the latest applied move per node in stamp order.
-func (mt *MoveTree) exportShallowNodes() []shallowTreeNode {
-	latest := make(map[OpID]LamportStamp, len(mt.nodes))
+func (mt *moveTree) exportShallowNodes() []shallowTreeNode {
+	latest := make(map[OpID]lamportStamp, len(mt.nodes))
 	for _, e := range mt.log {
 		if e.applied {
 			latest[e.op.Target] = e.op.Stamp
@@ -310,7 +295,7 @@ func (mt *MoveTree) exportShallowNodes() []shallowTreeNode {
 	for id, st := range mt.nodes {
 		stamp := latest[id]
 		if stamp.ID == (OpID{}) {
-			stamp = LamportStamp{Lamport: 1, ID: id}
+			stamp = lamportStamp{Lamport: 1, ID: id}
 		}
 		out = append(out, shallowTreeNode{
 			id:       id,
@@ -325,9 +310,9 @@ func (mt *MoveTree) exportShallowNodes() []shallowTreeNode {
 	return out
 }
 
-func (mt *MoveTree) importShallowNodes(nodes []shallowTreeNode) {
+func (mt *moveTree) importShallowNodes(nodes []shallowTreeNode) {
 	for _, n := range nodes {
-		mt.Apply(TreeMoveOp{
+		mt.Apply(treeMoveOp{
 			Stamp:    n.stamp,
 			Target:   n.id,
 			Parent:   n.parent,

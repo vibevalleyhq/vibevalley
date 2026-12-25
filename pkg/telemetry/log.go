@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // RedactingHandler is a slog.Handler that automatically redacts sensitive attribute keys
@@ -81,7 +82,7 @@ func (h *RedactingHandler) Handle(ctx context.Context, r slog.Record) error {
 	msg, _ := redactor.RedactString(r.Message)
 
 	var fields []string
-	if traceID := core.TraceIDFromContext(ctx); traceID != "" {
+	if traceID := xid.TraceFromContext(ctx); traceID != "" {
 		fields = append(fields, "trace_id="+traceID)
 	}
 	prefix := ""

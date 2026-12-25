@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
@@ -14,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
@@ -51,7 +51,7 @@ func repoSourceLabel(repo *RepoEntry) string {
 }
 
 func buildChatMessageShareRequest(
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	ev protocol.SessionEvent,
 	selectedText string,
 	imageRaw []byte,
@@ -65,13 +65,10 @@ func buildChatMessageShareRequest(
 	author := "User"
 	model := ""
 	if ev.Type != protocol.SessionEventTypeUserMessage {
-		author = RuntimeDisplayName(nil, opts.ActiveRuntime)
-		model = RuntimeDisplayName(nil, opts.ActiveRuntime)
+		author = runtimeDisplayName(nil, opts.ActiveRuntime)
+		model = runtimeDisplayName(nil, opts.ActiveRuntime)
 	}
-	ts := ""
-	if ev.Time > 0 {
-		ts = time.UnixMilli(ev.Time).Format("2006.01.02 15:04")
-	}
+	ts := date.FormatDateTime(ev.Time)
 	return state.ShareCardRequest{
 		Text:        text,
 		ImageRaw:    imageRaw,
@@ -102,7 +99,7 @@ func (pg *Page) attachShareContextMenu(el myui.Element, s *state.App, reqFn func
 	})
 }
 
-func (pg *Page) attachChatMessageShare(el myui.Element, s *state.App, opts ChatFeedOptions, ev protocol.SessionEvent) {
+func (pg *Page) attachChatMessageShare(el myui.Element, s *state.App, opts chatFeedOptions, ev protocol.SessionEvent) {
 	pg.attachShareContextMenu(el, s, func(selected string) state.ShareCardRequest {
 		var imgRaw []byte
 		var imgName string

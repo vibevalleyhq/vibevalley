@@ -12,51 +12,44 @@ import (
 
 // StandInTool is a synthesized placeholder tool kept across restarts when a
 // dynamic extension has not yet reattached, preserving the prompt/tool prefix cache.
-type StandInTool struct {
+type standInTool struct {
 	ToolSpec ai.ToolSpec
 }
 
 // NewStandInTool wraps spec in a StandInTool placeholder.
-func NewStandInTool(spec ai.ToolSpec) *StandInTool {
-	return &StandInTool{ToolSpec: spec}
+func newStandInTool(spec ai.ToolSpec) *standInTool {
+	return &standInTool{ToolSpec: spec}
 }
 
-func (s *StandInTool) Spec() ai.ToolSpec { return s.ToolSpec }
-func (s *StandInTool) IsMCP() bool       { return false }
-func (s *StandInTool) ReplaySafe() bool  { return false }
+func (s *standInTool) Spec() ai.ToolSpec { return s.ToolSpec }
+func (s *standInTool) IsMCP() bool       { return false }
+func (s *standInTool) ReplaySafe() bool  { return false }
 
-func (s *StandInTool) Execute(_ context.Context, _ json.RawMessage, _ *tools.ToolContext) tools.ToolOutput {
+func (s *standInTool) Execute(_ context.Context, _ json.RawMessage, _ *tools.ToolContext) tools.ToolOutput {
 	return tools.ToolOutputError(fmt.Sprintf(
 		"extension tool `%s` is currently unavailable after restart; reattach its extension before calling it",
 		s.ToolSpec.Name,
 	))
 }
 
-// StandInRecovery reports prompt sections and tool stubs that were persisted
-// before a restart but are missing from the currently registered extensions.
-type StandInRecovery struct {
-	MissingSections []PromptSection
-	StubTools       []tools.Tool
-}
-
 // SaveStandIn persists the active extension prompt sections and tool specs for conv.
-func SaveStandIn(tx *durable.Tx, conv string, sections []PromptSection, toolSpecs []ai.ToolSpec) error {
+func saveStandIn(tx *durable.Tx, conv string, sections []PromptSection, toolSpecs []ai.ToolSpec) error {
 	secCopy := make([]PromptSection, len(sections))
 	copy(secCopy, sections)
 	specCopy := make([]ai.ToolSpec, len(toolSpecs))
 	copy(specCopy, toolSpecs)
-	state := StandInState{
+	state := standInState{
 		Sections:  secCopy,
 		ToolSpecs: specCopy,
 	}
-	_, err := WriteDoc(tx, StandInDoc, ConversationScope, conv, &state)
+	_, err := writeDoc(tx, standInDoc, conversationScope, conv, &state)
 	return err
 }
 
 // ReconcileStandIn computes missing sections and placeholder tools compared to the
 // last saved stand-in state for conv.
-func ReconcileStandIn(r *durable.Read, conv string, activeSections []PromptSection, activeTools []ai.ToolSpec) (StandInRecovery, error) {
-	saved, err := ReadDoc(r, StandInDoc, ConversationScope, conv)
+func reconcileStandInImpl(r *durable.Read, conv string, activeSections []PromptSection, activeTools []ai.ToolSpec) (StandInRecovery, error) {
+	saved, err := readDoc(r, standInDoc, conversationScope, conv)
 	if err != nil {
 		return StandInRecovery{}, err
 	}
@@ -78,7 +71,7 @@ func ReconcileStandIn(r *durable.Read, conv string, activeSections []PromptSecti
 	var stubTools []tools.Tool
 	for _, spec := range saved.ToolSpecs {
 		if _, ok := presentTools[spec.Name]; !ok {
-			stubTools = append(stubTools, NewStandInTool(spec))
+			stubTools = append(stubTools, newStandInTool(spec))
 		}
 	}
 	return StandInRecovery{

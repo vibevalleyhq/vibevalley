@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func isGroupableEditEntry(entry ChatFeedEntry, opts ChatFeedOptions) bool {
+func isGroupableEditEntry(entry ChatFeedEntry, opts chatFeedOptions) bool {
 	if entry.Step == nil || entry.Step.Type != protocol.SessionEventTypeToolCall {
 		return false
 	}
@@ -29,7 +29,7 @@ func buildChatEditGroupRowItem(
 	sid string,
 	repoID string,
 	zh bool,
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	groupEntries []ChatFeedEntry,
 	rowIndex int,
 	payload *chatFeedPayloadCache,
@@ -331,7 +331,7 @@ func renderChatEditGroupRow(
 	p design.Palette,
 	s *state.App,
 	pg *Page,
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	item chatFeedRowItem,
 	groupEntries []ChatFeedEntry,
 ) {

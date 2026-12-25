@@ -163,11 +163,11 @@ func startErrFromLock(err error) *StartError {
 }
 
 func startErrFromDB(err error, dbPath string) *StartError {
-	if report := store.SchemaMismatch(err); report != nil {
+	if msg, ok := store.SchemaMismatchMessage(err); ok {
 		return &StartError{
 			Kind:    StartErrorKindDatabaseSchema,
-			Message: report.Error(),
-			Detail:  report.Error(),
+			Message: msg,
+			Detail:  msg,
 			DBPath:  dbPath,
 			Cause:   err,
 		}

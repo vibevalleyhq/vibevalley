@@ -59,7 +59,7 @@ func TestClipboardPastedFilesCompanionTextAndTempStaging(t *testing.T) {
 	if err := os.WriteFile(tmpVid, []byte("fake-mp4"), 0o600); err != nil {
 		t.Fatalf("write temp video: %v", err)
 	}
-	SetHeadlessClipboardFiles([]string{tmpVid})
+	setHeadlessClipboardFiles([]string{tmpVid})
 	if files := ClipboardReadPastedFiles("demo.mp4"); len(files) != 1 || files[0] != tmpVid {
 		t.Fatalf("expected Finder-copied video path, got %+v", files)
 	}

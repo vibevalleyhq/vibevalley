@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // ShareCardStyle selects the visual theme of a VibeValley Share Card.
@@ -65,7 +66,7 @@ func normalizeShareCardConfig(cfg ShareCardConfig) ShareCardConfig {
 		cfg.Aspect = ShareCardAspectAuto
 	}
 	if cfg.Timestamp == "" {
-		cfg.Timestamp = time.Now().Format("2006.01.02 15:04")
+		cfg.Timestamp = date.FormatDateTime(time.Now().UnixMilli())
 	}
 	return cfg
 }

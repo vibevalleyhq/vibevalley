@@ -38,18 +38,18 @@ var claudeParentSessionMarkers = []string{
 var claudeFileTools = []string{"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 // ClaudeRuntime drives Claude Code via `claude -p --input-format stream-json --output-format stream-json`.
-type ClaudeRuntime struct{}
+type claudeRuntime struct{}
 
-func NewClaudeRuntime() *ClaudeRuntime { return &ClaudeRuntime{} }
+func newClaudeRuntime() *claudeRuntime { return &claudeRuntime{} }
 
-func (r *ClaudeRuntime) ID() string          { return claudeID }
-func (r *ClaudeRuntime) DisplayName() string { return "Claude Code" }
-func (r *ClaudeRuntime) RefusedOptions() []core.RefusableOption {
+func (r *claudeRuntime) ID() string          { return claudeID }
+func (r *claudeRuntime) DisplayName() string { return "Claude Code" }
+func (r *claudeRuntime) RefusedOptions() []core.RefusableOption {
 	return core.RuntimeRefusedOptions(claudeID)
 }
-func (r *ClaudeRuntime) ProbesStartAgent() bool { return false }
+func (r *claudeRuntime) ProbesStartAgent() bool { return false }
 
-func (r *ClaudeRuntime) Capabilities() core.Capabilities {
+func (r *claudeRuntime) Capabilities() core.Capabilities {
 	spec, _ := core.LookupRuntimeSpec(claudeID)
 	return spec.Capabilities
 }
@@ -83,7 +83,7 @@ func claudePermissionModeOf(flag string) (core.PermissionMode, bool) {
 }
 
 // ClaudeLoginStatus interprets `claude auth status` output.
-func ClaudeLoginStatus(ok bool, text string) core.LoginStatus {
+func claudeLoginStatus(ok bool, text string) core.LoginStatus {
 	start := max(strings.IndexByte(text, '{'), 0)
 	var status struct {
 		LoggedIn *bool `json:"loggedIn"`
@@ -102,11 +102,11 @@ func ClaudeLoginStatus(ok bool, text string) core.LoginStatus {
 
 var claudeLoginCheck = &core.LoginCheck{
 	Args:   []string{"auth", "status"},
-	Status: ClaudeLoginStatus,
+	Status: claudeLoginStatus,
 }
 
 // ClaudeLaunchArgs builds CLI arguments for launching Claude Code.
-func ClaudeLaunchArgs(sessionID string, opts *core.SessionOptions) []string {
+func claudeLaunchArgs(sessionID string, opts *core.SessionOptions) []string {
 	args := []string{
 		"-p",
 		"--input-format", "stream-json",
@@ -179,7 +179,7 @@ type claudeStarted struct {
 }
 
 func buildClaudeLaunch(sessionID string, opts *core.SessionOptions) (streamLaunch, error) {
-	args := ClaudeLaunchArgs(sessionID, opts)
+	args := claudeLaunchArgs(sessionID, opts)
 	var secretsDir string
 	if len(opts.McpServers) > 0 {
 		dir, err := core.PrivateDir("oar-claude-")
@@ -210,13 +210,13 @@ func startClaudeStream(ctx context.Context, binary string, opts *core.SessionOpt
 	shared := &claudeShared{
 		core:               sc,
 		proc:               core.NewChildProcess(),
-		projector:          NewClaudeProjector(),
+		projector:          newClaudeProjector(),
 		pending:            core.NewPendingTable[claudePendingPermission](),
 		asks:               make(map[string]*claudePendingAsk),
 		modes:              newClaudeModes(opts.PermissionMode),
 		inheritPermissions: opts.InheritsNativePermissions(),
 		hostQuestions:      opts.HostsUserQuestions(),
-		control:            core.NewPendingRPCCalls[string, ClaudeControlResult](),
+		control:            core.NewPendingRPCCalls[string, claudeControlResult](),
 		cwd:                opts.Cwd,
 		timeout:            timeout,
 		secretsDir:         launch.secretsDir,
@@ -325,7 +325,7 @@ type wireClaudeInit struct {
 }
 
 // ClaudeCommandsOf extracts SlashCommands from Claude's initialize reply.
-func ClaudeCommandsOf(init json.RawMessage) []core.SlashCommand {
+func claudeCommandsOf(init json.RawMessage) []core.SlashCommand {
 	var parsed wireClaudeInit
 	if json.Unmarshal(init, &parsed) != nil {
 		return nil
@@ -407,7 +407,7 @@ func finishClaudeOpen(started *claudeStarted, opts *core.SessionOptions, caps co
 		SessionID: shared.core.SessionID(),
 		Model:     claudeResolvedModel(started.init, opts.Model),
 	})
-	if cmds := ClaudeCommandsOf(started.init); len(cmds) > 0 {
+	if cmds := claudeCommandsOf(started.init); len(cmds) > 0 {
 		shared.core.EmitRoot(core.EventKind{Type: core.EventCommandsAvailable, Commands: cmds})
 	}
 	shared.opened.Store(true)
@@ -419,7 +419,7 @@ func finishClaudeOpen(started *claudeStarted, opts *core.SessionOptions, caps co
 	return cs
 }
 
-func (r *ClaudeRuntime) Installation(ctx context.Context) core.Installation {
+func (r *claudeRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, claudeID, claudeLoginCheck)
 }
 
@@ -436,7 +436,7 @@ func validateClaudeServiceTier(tier *string) (string, error) {
 	}
 }
 
-func (r *ClaudeRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
+func (r *claudeRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(claudeID); err != nil {
 		return nil, err
 	}
@@ -512,7 +512,7 @@ type wireClaudeUsageReply struct {
 }
 
 // ClaudeUsageOf projects Claude's `get_usage` reply into AccountUsage.
-func ClaudeUsageOf(reply json.RawMessage, email *string) (*core.AccountUsage, bool) {
+func claudeUsageOf(reply json.RawMessage, email *string) (*core.AccountUsage, bool) {
 	var parsed wireClaudeUsageReply
 	if json.Unmarshal(reply, &parsed) != nil {
 		return nil, false
@@ -587,7 +587,7 @@ func claudeUsageFromReply(parsed *wireClaudeUsageReply, email *string) (*core.Ac
 	}, true
 }
 
-func (r *ClaudeRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, error) {
+func (r *claudeRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, error) {
 	binary, err := core.RequireBinary(claudeID)
 	if err != nil {
 		return core.AccountUsage{}, err
@@ -599,7 +599,7 @@ func (r *ClaudeRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, er
 	return readClaudeAccountUsage(ctx, binary)
 }
 
-func (r *ClaudeRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
+func (r *claudeRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 	binary, err := core.RequireBinary(claudeID)
 	if err != nil {
 		return nil, err

@@ -10,7 +10,7 @@ import (
 //go:embed prompts.json
 var rawPromptsJSON []byte
 
-type TodoStatePrompts struct {
+type todoStatePrompts struct {
 	Waiting string `json:"waiting"`
 	Working string `json:"working"`
 	Done    string `json:"done"`
@@ -18,12 +18,12 @@ type TodoStatePrompts struct {
 	Skipped string `json:"skipped"`
 }
 
-type GraderPrompts struct {
+type graderPrompts struct {
 	EvalSystem      string `json:"eval_system"`
 	ExtensionSystem string `json:"extension_system"`
 }
 
-type MemoryPrompts struct {
+type memoryPrompts struct {
 	RememberDescription string `json:"remember_description"`
 	EmptyNote           string `json:"empty_note"`
 	Remembered          string `json:"remembered"`
@@ -32,7 +32,7 @@ type MemoryPrompts struct {
 	SectionHeading      string `json:"section_heading"`
 }
 
-type SubagentPrompts struct {
+type subagentPrompts struct {
 	SpawnDescription string `json:"spawn_description"`
 	HelperSystem     string `json:"helper_system"`
 	EmptyBrief       string `json:"empty_brief"`
@@ -40,7 +40,7 @@ type SubagentPrompts struct {
 	Failed           string `json:"failed"`
 }
 
-type TodoPrompts struct {
+type todoPrompts struct {
 	DupID             string `json:"dup_id"`
 	SelfWait          string `json:"self_wait"`
 	MissingDep        string `json:"missing_dep"`
@@ -66,7 +66,7 @@ type TodoPrompts struct {
 	ListDescription   string `json:"list_description"`
 }
 
-type McpPrompts struct {
+type mcpPrompts struct {
 	InvalidConfig       string `json:"invalid_config"`
 	ResourcePlaceholder string `json:"resource_placeholder"`
 	ConnectFailed       string `json:"connect_failed"`
@@ -74,7 +74,7 @@ type McpPrompts struct {
 	EmptyContent        string `json:"empty_content"`
 }
 
-type SkillsPrompts struct {
+type skillsPrompts struct {
 	None            string `json:"none"`
 	ListSep         string `json:"list_sep"`
 	NotFound        string `json:"not_found"`
@@ -84,23 +84,23 @@ type SkillsPrompts struct {
 	SectionHeading  string `json:"section_heading"`
 }
 
-type AgentPrompts struct {
-	TodoState TodoStatePrompts `json:"todo_state"`
-	Grader    GraderPrompts    `json:"grader"`
-	Memory    MemoryPrompts    `json:"memory"`
-	Subagent  SubagentPrompts  `json:"subagent"`
-	Todo      TodoPrompts      `json:"todo"`
-	Mcp       McpPrompts       `json:"mcp"`
-	Skills    SkillsPrompts    `json:"skills"`
+type agentPrompts struct {
+	TodoState todoStatePrompts `json:"todo_state"`
+	Grader    graderPrompts    `json:"grader"`
+	Memory    memoryPrompts    `json:"memory"`
+	Subagent  subagentPrompts  `json:"subagent"`
+	Todo      todoPrompts      `json:"todo"`
+	Mcp       mcpPrompts       `json:"mcp"`
+	Skills    skillsPrompts    `json:"skills"`
 }
 
 var (
 	promptsOnce   sync.Once
-	cachedPrompts AgentPrompts
+	cachedPrompts agentPrompts
 )
 
 // Prompts returns the embedded agent prompt templates.
-func Prompts() *AgentPrompts {
+func prompts() *agentPrompts {
 	promptsOnce.Do(func() {
 		if err := json.Unmarshal(rawPromptsJSON, &cachedPrompts); err != nil {
 			panic("invalid embedded agent prompts.json: " + err.Error())
@@ -110,13 +110,13 @@ func Prompts() *AgentPrompts {
 }
 
 // PromptVar is a key-value substitution pair for RenderPrompt.
-type PromptVar struct {
+type promptVar struct {
 	Key   string
 	Value string
 }
 
 // RenderPrompt replaces `{key}` placeholders in template with their values.
-func RenderPrompt(template string, vars ...PromptVar) string {
+func renderPrompt(template string, vars ...promptVar) string {
 	out := template
 	for _, v := range vars {
 		out = strings.ReplaceAll(out, "{"+v.Key+"}", v.Value)

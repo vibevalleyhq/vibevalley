@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/core"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func (a *Service) bindCrewHooks() {
@@ -51,7 +51,7 @@ func (a *Service) deliverIdleSubagentReports(ctx context.Context, sessionID stri
 		return
 	}
 	cfg, _ := a.sessionRepo.Config(ctx, sid)
-	runID := core.PrefixedID("run")
+	runID := xid.Prefixed("run")
 	var lastSeq int64
 	prompts := make([]string, 0, len(reports))
 	for _, rep := range reports {

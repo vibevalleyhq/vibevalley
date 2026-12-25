@@ -7,40 +7,40 @@ import (
 
 // Sentinel errors for errors.Is checks.
 var (
-	ErrMissingTheme = errors.New("shiki: theme not found")
-	ErrInvalidTheme = errors.New("shiki: invalid theme")
-	ErrInvalidColor = errors.New("shiki: invalid hex color")
-	ErrTokenize     = errors.New("shiki: tokenization failed")
+	errMissingTheme = errors.New("shiki: theme not found")
+	errInvalidTheme = errors.New("shiki: invalid theme")
+	errInvalidColor = errors.New("shiki: invalid hex color")
+	errTokenize     = errors.New("shiki: tokenization failed")
 )
 
 // ErrorKind classifies structured Shiki errors.
-type ErrorKind uint8
+type errorKind uint8
 
 const (
-	ErrKindMissingTheme ErrorKind = iota
-	ErrKindInvalidTheme
-	ErrKindInvalidColor
-	ErrKindTokenize
+	errKindMissingTheme errorKind = iota
+	errKindInvalidTheme
+	errKindInvalidColor
+	errKindTokenize
 )
 
 // Error is the typed error returned by kit/shiki operations.
-type Error struct {
-	Kind   ErrorKind
+type intError struct {
+	Kind   errorKind
 	Detail string
 	Cause  error
 }
 
 // Error implements error.
-func (e *Error) Error() string {
+func (e *intError) Error() string {
 	base := "shiki error"
 	switch e.Kind {
-	case ErrKindMissingTheme:
+	case errKindMissingTheme:
 		base = "shiki: missing theme"
-	case ErrKindInvalidTheme:
+	case errKindInvalidTheme:
 		base = "shiki: invalid theme"
-	case ErrKindInvalidColor:
+	case errKindInvalidColor:
 		base = "shiki: invalid color"
-	case ErrKindTokenize:
+	case errKindTokenize:
 		base = "shiki: tokenize"
 	}
 	if e.Detail != "" && e.Cause != nil {
@@ -56,7 +56,7 @@ func (e *Error) Error() string {
 }
 
 // Unwrap returns the underlying sentinel or cause error for errors.Is / errors.As.
-func (e *Error) Unwrap() error {
+func (e *intError) Unwrap() error {
 	if e.Cause != nil {
 		return e.Cause
 	}
@@ -64,20 +64,20 @@ func (e *Error) Unwrap() error {
 }
 
 // Is supports matching against package sentinel errors even when Cause is also set.
-func (e *Error) Is(target error) bool {
+func (e *intError) Is(target error) bool {
 	return target == e.sentinel()
 }
 
-func (e *Error) sentinel() error {
+func (e *intError) sentinel() error {
 	switch e.Kind {
-	case ErrKindMissingTheme:
-		return ErrMissingTheme
-	case ErrKindInvalidTheme:
-		return ErrInvalidTheme
-	case ErrKindInvalidColor:
-		return ErrInvalidColor
-	case ErrKindTokenize:
-		return ErrTokenize
+	case errKindMissingTheme:
+		return errMissingTheme
+	case errKindInvalidTheme:
+		return errInvalidTheme
+	case errKindInvalidColor:
+		return errInvalidColor
+	case errKindTokenize:
+		return errTokenize
 	default:
 		return nil
 	}

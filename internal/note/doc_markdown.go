@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -176,7 +177,7 @@ func parseFencedBlock(lang *string, code string) protocol.BlockKind {
 				}
 			}
 			var meta *protocol.EmbedMeta
-			if m, err := ParseEmbedURL(rawURL); err == nil {
+			if m, err := parseEmbedURL(rawURL); err == nil {
 				meta = &m
 			}
 			return protocol.BlockKind{
@@ -213,7 +214,7 @@ func parseFencedBlock(lang *string, code string) protocol.BlockKind {
 }
 
 // MarkdownToBlocks converts Markdown text into a sequence of structured DocBlocks via pkg/markdown.
-func MarkdownToBlocks(md string) []protocol.DocBlock {
+func markdownToBlocks(md string) []protocol.DocBlock {
 	astBlocks := markdown.SplitStandaloneImages(markdown.ParseBlocks(md))
 	idx := 1
 	return convertASTBlocksToDoc(astBlocks, &idx)
@@ -325,51 +326,7 @@ func convertASTBlocksToDoc(astBlocks []markdown.Block, idx *int) []protocol.DocB
 			}
 
 		case markdown.BlockTable:
-			headers := make([]string, len(b.Header))
-			for i, cell := range b.Header {
-				headers[i] = strings.TrimSpace(markdown.InlinesToMarkdown(cell.Inlines))
-			}
-			rows := make([][]string, 0, len(b.Rows))
-			for _, r := range b.Rows {
-				row := make([]string, len(headers))
-				for i := range headers {
-					if i < len(r) {
-						row[i] = strings.TrimSpace(markdown.InlinesToMarkdown(r[i].Inlines))
-					}
-				}
-				rows = append(rows, row)
-			}
-			var alignments *[]protocol.ColumnAlign
-			hasAlign := false
-			for _, a := range b.Alignments {
-				if a != markdown.AlignNone {
-					hasAlign = true
-					break
-				}
-			}
-			if hasAlign {
-				resolved := make([]protocol.ColumnAlign, len(headers))
-				for i := range headers {
-					resolved[i] = protocol.ColumnAlignLeft
-					if i < len(b.Alignments) {
-						switch b.Alignments[i] {
-						case markdown.AlignCenter:
-							resolved[i] = protocol.ColumnAlignCenter
-						case markdown.AlignRight:
-							resolved[i] = protocol.ColumnAlignRight
-						}
-					}
-				}
-				alignments = &resolved
-			}
-			blocks = append(blocks, leaf(protocol.BlockKind{
-				Type: protocol.BlockKindTypeTable,
-				Table: &protocol.BlockTable{
-					Headers:    headers,
-					Rows:       rows,
-					Alignments: alignments,
-				},
-			}))
+			blocks = append(blocks, leaf(convertASTTable(b)))
 
 		case markdown.BlockDetails:
 			toggleID := nextID()
@@ -439,6 +396,48 @@ func convertASTBlocksToDoc(astBlocks []markdown.Block, idx *int) []protocol.DocB
 		}
 	}
 	return blocks
+}
+
+func convertASTTable(b markdown.Block) protocol.BlockKind {
+	headers := make([]string, len(b.Header))
+	for i, cell := range b.Header {
+		headers[i] = strings.TrimSpace(markdown.InlinesToMarkdown(cell.Inlines))
+	}
+	rows := make([][]string, 0, len(b.Rows))
+	for _, r := range b.Rows {
+		row := make([]string, len(headers))
+		for i := range headers {
+			if i < len(r) {
+				row[i] = strings.TrimSpace(markdown.InlinesToMarkdown(r[i].Inlines))
+			}
+		}
+		rows = append(rows, row)
+	}
+	var alignments *[]protocol.ColumnAlign
+	if slices.ContainsFunc(b.Alignments, func(a markdown.TableAlign) bool { return a != markdown.AlignNone }) {
+		resolved := make([]protocol.ColumnAlign, len(headers))
+		for i := range headers {
+			resolved[i] = protocol.ColumnAlignLeft
+			if i >= len(b.Alignments) {
+				continue
+			}
+			switch b.Alignments[i] {
+			case markdown.AlignCenter:
+				resolved[i] = protocol.ColumnAlignCenter
+			case markdown.AlignRight:
+				resolved[i] = protocol.ColumnAlignRight
+			}
+		}
+		alignments = &resolved
+	}
+	return protocol.BlockKind{
+		Type: protocol.BlockKindTypeTable,
+		Table: &protocol.BlockTable{
+			Headers:    headers,
+			Rows:       rows,
+			Alignments: alignments,
+		},
+	}
 }
 
 func convertListItemToDoc(item markdown.ListItem, ordered bool, idx *int) protocol.DocBlock {

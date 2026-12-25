@@ -58,7 +58,7 @@ function __vvEvalFrame(t, wantOutline) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var want ReactiveFrame
+		var want reactiveFrame
 		if err := json.Unmarshal(data, &want); err != nil {
 			t.Fatal(err)
 		}

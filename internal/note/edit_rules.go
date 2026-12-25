@@ -1,77 +1,70 @@
-// Package note implements VibeValley's unified 3+1 directory-backed note domain:
-// primitives (doc, base, canvas, media), atomic managed directory storage,
-// pure-Go CRDT collaboration (kit/crdt), presence hub, OriginWriteBatcher,
-// human-touch note_suggestion anti-overwrite flow, Doc 30-block projection &
-// Markdown round-trip, Base 4-view projection / formula engine / acceptance
-// table locking, PageTree helpers, entity_link extraction, URL unfurling,
-// and self-contained HTML export.
 package note
 
 // TextBlock classifies the text blocks that Enter and Backspace edit rules act on.
-type TextBlock string
+type textBlock string
 
 const (
-	TextBlockProse    TextBlock = "prose"
-	TextBlockHeading  TextBlock = "heading"
-	TextBlockTodo     TextBlock = "todo"
-	TextBlockQuote    TextBlock = "quote"
-	TextBlockBulleted TextBlock = "bulleted"
-	TextBlockNumbered TextBlock = "numbered"
-	TextBlockOther    TextBlock = "other"
+	textBlockProse    textBlock = "prose"
+	textBlockHeading  textBlock = "heading"
+	textBlockTodo     textBlock = "todo"
+	textBlockQuote    textBlock = "quote"
+	textBlockBulleted textBlock = "bulleted"
+	textBlockNumbered textBlock = "numbered"
+	textBlockOther    textBlock = "other"
 )
 
-func (b TextBlock) holdsText() bool {
-	return b != TextBlockOther
+func (b textBlock) holdsText() bool {
+	return b != textBlockOther
 }
 
 // ListEnter describes what pressing Enter inside a list item does.
-type ListEnter string
+type listEnter string
 
 const (
-	ListEnterSplit     ListEnter = "split"
-	ListEnterOutdent   ListEnter = "outdent"
-	ListEnterLeaveList ListEnter = "leaveList"
+	listEnterSplit     listEnter = "split"
+	listEnterOutdent   listEnter = "outdent"
+	listEnterLeaveList listEnter = "leaveList"
 )
 
 // ListItemEnter returns the action for Enter in a list item whose text before
 // and after the caret is empty (both sides blank) or non-empty.
-func ListItemEnter(empty bool, nestedInListItem bool) ListEnter {
+func listItemEnter(empty bool, nestedInListItem bool) listEnter {
 	if !empty {
-		return ListEnterSplit
+		return listEnterSplit
 	}
 	if nestedInListItem {
-		return ListEnterOutdent
+		return listEnterOutdent
 	}
-	return ListEnterLeaveList
+	return listEnterLeaveList
 }
 
 // BackspaceAtStart describes what pressing Backspace at the start of a block does.
-type BackspaceAtStart string
+type backspaceAtStart string
 
 const (
-	BackspaceBecomeParagraph BackspaceAtStart = "becomeParagraph"
-	BackspaceJoinPrevious    BackspaceAtStart = "joinPrevious"
-	BackspaceRemoveEmpty     BackspaceAtStart = "removeEmpty"
-	BackspaceNothing         BackspaceAtStart = "nothing"
+	backspaceBecomeParagraph backspaceAtStart = "becomeParagraph"
+	backspaceJoinPrevious    backspaceAtStart = "joinPrevious"
+	backspaceRemoveEmpty     backspaceAtStart = "removeEmpty"
+	backspaceNothing         backspaceAtStart = "nothing"
 )
 
 // BackspaceAtStartRule computes the Backspace action at the start of block,
 // given its optional previous sibling and whether block is empty.
-func BackspaceAtStartRule(block TextBlock, previous *TextBlock, empty bool) BackspaceAtStart {
-	if block == TextBlockOther {
-		return BackspaceNothing
+func backspaceAtStartRule(block textBlock, previous *textBlock, empty bool) backspaceAtStart {
+	if block == textBlockOther {
+		return backspaceNothing
 	}
-	if block == TextBlockProse {
+	if block == textBlockProse {
 		if previous == nil {
-			return BackspaceNothing
+			return backspaceNothing
 		}
 		if previous.holdsText() {
-			return BackspaceJoinPrevious
+			return backspaceJoinPrevious
 		}
 		if empty {
-			return BackspaceRemoveEmpty
+			return backspaceRemoveEmpty
 		}
-		return BackspaceNothing
+		return backspaceNothing
 	}
-	return BackspaceBecomeParagraph
+	return backspaceBecomeParagraph
 }

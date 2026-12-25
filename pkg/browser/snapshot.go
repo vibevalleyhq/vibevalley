@@ -8,12 +8,6 @@ import (
 
 const defaultMaxSnapshotNodes = 300
 
-// AXValue represents a CDP Accessibility.AXValue object.
-type AXValue struct {
-	Type  string          `json:"type"`
-	Value json.RawMessage `json:"value,omitempty"`
-}
-
 // String decodes AXValue into a compact human-readable string.
 func (v *AXValue) String() string {
 	if v == nil || len(v.Value) == 0 {
@@ -30,40 +24,7 @@ func (v *AXValue) String() string {
 	return raw
 }
 
-// AXProperty represents one named property on a CDP AXNode.
-type AXProperty struct {
-	Name  string   `json:"name"`
-	Value *AXValue `json:"value,omitempty"`
-}
-
-// RawAXNode matches one node returned by CDP Accessibility.getFullAXTree.
-type RawAXNode struct {
-	NodeID           string       `json:"nodeId"`
-	Ignored          bool         `json:"ignored"`
-	Role             *AXValue     `json:"role,omitempty"`
-	Name             *AXValue     `json:"name,omitempty"`
-	Value            *AXValue     `json:"value,omitempty"`
-	Description      *AXValue     `json:"description,omitempty"`
-	BackendDOMNodeID int64        `json:"backendDOMNodeId,omitempty"`
-	ChildIDs         []string     `json:"childIds,omitempty"`
-	Properties       []AXProperty `json:"properties,omitempty"`
-}
-
-// Snapshot holds a distilled AX-tree view of the current page with short actionable
-// element references ([e1], [e2], ...) bound to SnapshotID.
-type Snapshot struct {
-	SnapshotID string           `json:"snapshotId"`
-	URL        string           `json:"url"`
-	Title      string           `json:"title"`
-	Text       string           `json:"text"`
-	Refs       map[string]int64 `json:"-"`
-	RefCount   int              `json:"refCount"`
-}
-
-// DistillAXTree converts a flat CDP Accessibility.getFullAXTree node slice into a
-// compact, indentation-structured Snapshot with monotonic short refs ([e1]..[eN])
-// assigned to interactive elements.
-func DistillAXTree(snapshotID, pageURL, title string, nodes []RawAXNode, maxNodes int) Snapshot {
+func distillAXTree(snapshotID, pageURL, title string, nodes []RawAXNode, maxNodes int) Snapshot {
 	if maxNodes <= 0 {
 		maxNodes = defaultMaxSnapshotNodes
 	}

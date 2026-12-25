@@ -13,7 +13,7 @@ import (
 )
 
 // RunCodeArgs decodes arguments for the `run_code` tool.
-type RunCodeArgs struct {
+type runCodeArgs struct {
 	Script    string  `json:"script" desc:"JavaScript body executed inside the deterministic sandbox (call(name, args) / sleep(ms))."`
 	Seed      *uint64 `json:"seed,omitempty"`
 	TimeoutMS *int64  `json:"timeout_ms,omitempty"`
@@ -30,7 +30,7 @@ type runCodeArgsWire struct {
 }
 
 // UnmarshalJSON accepts both snake_case (`timeout_ms`, `max_steps`) and camelCase (`timeoutMs`, `maxSteps`).
-func (a *RunCodeArgs) UnmarshalJSON(data []byte) error {
+func (a *runCodeArgs) UnmarshalJSON(data []byte) error {
 	var wire runCodeArgsWire
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
@@ -51,56 +51,56 @@ func (a *RunCodeArgs) UnmarshalJSON(data []byte) error {
 }
 
 // RunCodeDetails carries structured metadata for a completed `run_code` call.
-type RunCodeDetails struct {
+type runCodeDetails struct {
 	ChildTaskID string         `json:"childTaskId"`
-	Result      CodeModeResult `json:"result"`
+	Result      codeModeResult `json:"result"`
 }
 
 // RunCode is the typed tool declaration for deterministic sandboxed JS execution.
-type RunCode struct{}
+type runCode struct{}
 
-func (RunCode) Name() string {
+func (runCode) Name() string {
 	return "run_code"
 }
 
-func (RunCode) Description() string {
+func (runCode) Description() string {
 	return "Run deterministic JavaScript in an isolated sandbox that composes tool calls (`call(name, args)`) with durable replay across crashes."
 }
 
-func (RunCode) Replay() tools.ReplayPolicy {
+func (runCode) Replay() tools.ReplayPolicy {
 	return tools.ReplaySafe
 }
 
-func (RunCode) ExecuteTyped(_ context.Context, _ RunCodeArgs, _ *tools.ToolContext) (tools.TypedToolOutput[RunCodeDetails], error) {
-	return tools.TypedToolOutput[RunCodeDetails]{}, tools.NewToolExecutionError("run_code requires the durable engine dispatcher")
+func (runCode) ExecuteTyped(_ context.Context, _ runCodeArgs, _ *tools.ToolContext) (tools.TypedToolOutput[runCodeDetails], error) {
+	return tools.TypedToolOutput[runCodeDetails]{}, tools.NewToolExecutionError("run_code requires the durable engine dispatcher")
 }
 
 // CodeModeExtension exposes the `run_code` tool and dispatches durable `pi.codemode` child tasks.
-type CodeModeExtension struct {
+type codeModeExtension struct {
 	BaseExtension
 	includeSection bool
 }
 
 // NewCodeModeExtension creates a CodeModeExtension.
-func NewCodeModeExtension() *CodeModeExtension {
-	return &CodeModeExtension{}
+func newCodeModeExtension() *codeModeExtension {
+	return &codeModeExtension{}
 }
 
 // WithSection controls whether the Code Mode prompt section is included.
-func (c *CodeModeExtension) WithSection(include bool) *CodeModeExtension {
+func (c *codeModeExtension) WithSection(include bool) *codeModeExtension {
 	c.includeSection = include
 	return c
 }
 
-func (*CodeModeExtension) Name() string {
+func (*codeModeExtension) Name() string {
 	return "codemode"
 }
 
-func (*CodeModeExtension) Tools() []tools.Tool {
-	return []tools.Tool{tools.AdaptTypedTool(RunCode{})}
+func (*codeModeExtension) Tools() []tools.Tool {
+	return []tools.Tool{tools.AdaptTypedTool(runCode{})}
 }
 
-func (c *CodeModeExtension) Sections() []PromptSection {
+func (c *codeModeExtension) Sections() []PromptSection {
 	if !c.includeSection {
 		return nil
 	}
@@ -112,7 +112,7 @@ func (c *CodeModeExtension) Sections() []PromptSection {
 	}
 }
 
-func (c *CodeModeExtension) DispatchTool(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (bool, durable.Transition, error) {
+func (c *codeModeExtension) DispatchTool(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (bool, durable.Transition, error) {
 	if call.Name != "run_code" {
 		return false, durable.Transition{}, nil
 	}
@@ -120,7 +120,7 @@ func (c *CodeModeExtension) DispatchTool(ctx context.Context, call *ai.ToolCall,
 	return true, tr, err
 }
 
-func (c *CodeModeExtension) dispatchRunCode(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (durable.Transition, error) {
+func (c *codeModeExtension) dispatchRunCode(ctx context.Context, call *ai.ToolCall, tc *durable.TaskContext, engine *Engine) (durable.Transition, error) {
 	if handled, tr, err := engine.CheckDispatchedMemo(tc); handled {
 		return tr, err
 	}
@@ -133,7 +133,7 @@ func (c *CodeModeExtension) dispatchRunCode(ctx context.Context, call *ai.ToolCa
 			return err
 		}
 		for i := range children {
-			if children[i].DedupKey == dedup && children[i].Kind == Kind {
+			if children[i].DedupKey == dedup && children[i].Kind == intKind {
 				ch := children[i]
 				existingChild = &ch
 				break
@@ -158,7 +158,7 @@ func (c *CodeModeExtension) dispatchRunCode(ctx context.Context, call *ai.ToolCa
 		return engine.CompleteDispatchedTool(ctx, tc, call, errMsg, true)
 	}
 
-	var args RunCodeArgs
+	var args runCodeArgs
 	if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
 		return engine.CompleteDispatchedTool(ctx, tc, call, fmt.Sprintf("invalid arguments for `run_code`: %v", err), true)
 	}
@@ -179,7 +179,7 @@ func (c *CodeModeExtension) dispatchRunCode(ctx context.Context, call *ai.ToolCa
 		timeoutMS = *args.TimeoutMS
 	}
 
-	spec := CodeModeSpec{
+	spec := codeModeSpec{
 		Script:         args.Script,
 		Seed:           seed,
 		StartTimeMs:    engine.Store().NowMS(),
@@ -195,7 +195,7 @@ func (c *CodeModeExtension) dispatchRunCode(ctx context.Context, call *ai.ToolCa
 		return durable.Transition{}, durable.WrapError(durable.ErrJSON, "marshal codemode spec", err)
 	}
 
-	child := durable.NewTask(Kind, Exec)
+	child := durable.NewTask(intKind, intExec)
 	child.DedupKey = dedup
 	child.Checkpoint = specBytes
 	spawned, _, err := tc.SpawnChild(ctx, child)

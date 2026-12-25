@@ -1,15 +1,8 @@
 package voiceio
 
 import (
-	"sync"
 	"sync/atomic"
 )
-
-// Lease represents an exclusive audio reservation (output, capture, or full-duplex call).
-// Release is idempotent and safe to call multiple times.
-type Lease interface {
-	Release()
-}
 
 // LeaseManager enforces mutually exclusive audio reservations:
 //   - Capture lease: exclusive microphone capture (e.g. dictation ASR)
@@ -18,7 +11,7 @@ type Lease interface {
 //
 // Matches apps/mac/src/platform/audio/device.rs semantics: output and capture
 // may coexist independently, while a call lease conflicts with either.
-type LeaseManager struct {
+type leaseManager struct {
 	captureReserved atomic.Bool
 	outputReserved  atomic.Bool
 	onReleaseCap    func()
@@ -28,18 +21,12 @@ type LeaseManager struct {
 
 // NewLeaseManager constructs a LeaseManager with optional lifecycle hooks
 // invoked on capture/output release and output acquisition flush.
-func NewLeaseManager(onReleaseCapture, onReleaseOutput func(), onFlushOutput func() error) *LeaseManager {
-	return &LeaseManager{
+func newLeaseManager(onReleaseCapture, onReleaseOutput func(), onFlushOutput func() error) *leaseManager {
+	return &leaseManager{
 		onReleaseCap: onReleaseCapture,
 		onReleaseOut: onReleaseOutput,
 		onFlushOut:   onFlushOutput,
 	}
-}
-
-// CaptureLease holds exclusive microphone capture rights until Release is called.
-type CaptureLease struct {
-	mgr  *LeaseManager
-	once sync.Once
 }
 
 // Release stops capture (if a hook is configured) and frees the capture lease.
@@ -55,12 +42,6 @@ func (l *CaptureLease) Release() {
 	})
 }
 
-// OutputLease holds exclusive audio output rights until Release is called.
-type OutputLease struct {
-	mgr  *LeaseManager
-	once sync.Once
-}
-
 // Release stops output (if a hook is configured) and frees the output lease.
 func (l *OutputLease) Release() {
 	if l == nil || l.mgr == nil {
@@ -72,13 +53,6 @@ func (l *OutputLease) Release() {
 		}
 		l.mgr.outputReserved.Store(false)
 	})
-}
-
-// CallLease holds both capture and output leases atomically for a full-duplex call.
-type CallLease struct {
-	capture *CaptureLease
-	output  *OutputLease
-	once    sync.Once
 }
 
 // Release frees capture first, then output, matching Rust CallAudio drop order.
@@ -97,17 +71,17 @@ func (l *CallLease) Release() {
 }
 
 // ReserveCapture acquires the exclusive capture lease.
-func (m *LeaseManager) ReserveCapture() (*CaptureLease, error) {
+func (m *leaseManager) ReserveCapture() (*CaptureLease, error) {
 	if m.captureReserved.Swap(true) {
-		return nil, ErrCaptureAlreadyActive
+		return nil, errCaptureAlreadyActive
 	}
 	return &CaptureLease{mgr: m}, nil
 }
 
 // ReserveOutput acquires the exclusive output lease and flushes any pending output queue.
-func (m *LeaseManager) ReserveOutput() (*OutputLease, error) {
+func (m *leaseManager) ReserveOutput() (*OutputLease, error) {
 	if m.outputReserved.Swap(true) {
-		return nil, ErrOutputReservedByCall
+		return nil, errOutputReservedByCall
 	}
 	lease := &OutputLease{mgr: m}
 	if m.onFlushOut != nil {
@@ -121,7 +95,7 @@ func (m *LeaseManager) ReserveOutput() (*OutputLease, error) {
 
 // ReserveForCall atomically acquires both output and capture leases for a full-duplex call.
 // If capture acquisition fails, the output lease is rolled back immediately.
-func (m *LeaseManager) ReserveForCall() (*CallLease, error) {
+func (m *leaseManager) ReserveForCall() (*CallLease, error) {
 	out, err := m.ReserveOutput()
 	if err != nil {
 		return nil, err
@@ -138,11 +112,11 @@ func (m *LeaseManager) ReserveForCall() (*CallLease, error) {
 }
 
 // CaptureReserved reports whether microphone capture is currently leased.
-func (m *LeaseManager) CaptureReserved() bool {
+func (m *leaseManager) CaptureReserved() bool {
 	return m.captureReserved.Load()
 }
 
 // OutputReserved reports whether audio output is currently leased.
-func (m *LeaseManager) OutputReserved() bool {
+func (m *leaseManager) OutputReserved() bool {
 	return m.outputReserved.Load()
 }

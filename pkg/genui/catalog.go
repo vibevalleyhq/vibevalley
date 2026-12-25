@@ -7,7 +7,7 @@ import (
 
 // ComponentSpec is the single source of truth for one supported interactive UI XML tag.
 // Both ComponentStream validation and InteractivePrompt() derive from this catalog.
-type ComponentSpec struct {
+type componentSpec struct {
 	Tag           string
 	Container     bool
 	RequiredAttrs []string
@@ -15,11 +15,11 @@ type ComponentSpec struct {
 }
 
 // AllowsAttr reports whether attr is declared as required or optional for c.
-func (c ComponentSpec) AllowsAttr(attr string) bool {
+func (c componentSpec) AllowsAttr(attr string) bool {
 	return slices.Contains(c.RequiredAttrs, attr) || slices.Contains(c.OptionalAttrs, attr)
 }
 
-var componentCatalog = []ComponentSpec{
+var componentCatalog = []componentSpec{
 	{Tag: "Slider", RequiredAttrs: []string{"label", "bind"}, OptionalAttrs: []string{"min", "max", "step", "initial", "unit"}},
 	{Tag: "Metric", RequiredAttrs: []string{"label", "value"}, OptionalAttrs: []string{"format"}},
 	{Tag: "Progress", RequiredAttrs: []string{"label", "value", "max"}},
@@ -35,10 +35,10 @@ var componentCatalog = []ComponentSpec{
 }
 
 // ComponentCatalog returns a copy of all supported interactive UI component definitions.
-func ComponentCatalog() []ComponentSpec {
-	out := make([]ComponentSpec, len(componentCatalog))
+func intComponentCatalog() []componentSpec {
+	out := make([]componentSpec, len(componentCatalog))
 	for i, spec := range componentCatalog {
-		out[i] = ComponentSpec{
+		out[i] = componentSpec{
 			Tag:           spec.Tag,
 			Container:     spec.Container,
 			RequiredAttrs: slices.Clone(spec.RequiredAttrs),
@@ -49,18 +49,18 @@ func ComponentCatalog() []ComponentSpec {
 }
 
 // LookupComponent looks up a tag in the single-source ComponentCatalog.
-func LookupComponent(tag string) (ComponentSpec, bool) {
+func lookupComponent(tag string) (componentSpec, bool) {
 	for _, spec := range componentCatalog {
 		if spec.Tag == tag {
 			return spec, true
 		}
 	}
-	return ComponentSpec{}, false
+	return componentSpec{}, false
 }
 
 // InteractivePrompt returns the canonical model system instructions derived directly from
 // ComponentCatalog so the model prompt and ComponentStream parser cannot drift.
-func InteractivePrompt() string {
+func interactivePromptImpl() string {
 	var b strings.Builder
 	b.WriteString("Answer in Markdown. For calculations, comparisons or review choices, give the conclusion and assumptions first. Optionally add one ui fence. Use only relevant components, one XML tag per line. Example:\n")
 	b.WriteString("```ui\n")

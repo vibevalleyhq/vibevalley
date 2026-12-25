@@ -102,11 +102,11 @@ func (p *Project) paintReactive(painter *ui.Painter, viewport ui.Rect, tSecs flo
 	p.paintReactiveFrame(painter, viewport, frame, tSecs)
 }
 
-func (p *Project) paintReactiveFrame(painter *ui.Painter, viewport ui.Rect, frame *ReactiveFrame, tSecs float64) {
+func (p *Project) paintReactiveFrame(painter *ui.Painter, viewport ui.Rect, frame *reactiveFrame, tSecs float64) {
 	p.paintReactiveFrameMode(painter, viewport, frame, tSecs, false)
 }
 
-func (p *Project) paintReactiveFrameMode(painter *ui.Painter, viewport ui.Rect, frame *ReactiveFrame, tSecs float64, live bool) {
+func (p *Project) paintReactiveFrameMode(painter *ui.Painter, viewport ui.Rect, frame *reactiveFrame, tSecs float64, live bool) {
 	if frame == nil {
 		return
 	}
@@ -135,9 +135,9 @@ func (p *Project) paintReactiveFrameMode(painter *ui.Painter, viewport ui.Rect, 
 		W: sw * scale,
 		H: sh * scale,
 	}
-	bgCol, hasBG := ParseColor(p.Stage.Background)
+	bgCol, hasBG := parseColor(p.Stage.Background)
 	if !hasBG {
-		bgCol = RGBAf{0.02, 0.016, 0.016, 1}
+		bgCol = rgbAf{0.02, 0.016, 0.016, 1}
 	}
 	painter.Fill(viewport, bgCol.StyleColor(1), 0)
 
@@ -159,7 +159,7 @@ func (p *Project) paintReactiveFrameMode(painter *ui.Painter, viewport ui.Rect, 
 	p.outlineMu.Unlock()
 }
 
-func (p *Project) paintReactiveNode(painter *ui.Painter, n *ReactiveNode, scale float32, parentAlpha, parentSat float64) {
+func (p *Project) paintReactiveNode(painter *ui.Painter, n *reactiveNode, scale float32, parentAlpha, parentSat float64) {
 	if n == nil {
 		return
 	}
@@ -202,7 +202,7 @@ func (p *Project) paintReactiveNode(painter *ui.Painter, n *ReactiveNode, scale 
 	})
 }
 
-func (p *Project) paintReactiveNodeContent(painter *ui.Painter, n *ReactiveNode, scale float32, alpha, sat float64) {
+func (p *Project) paintReactiveNodeContent(painter *ui.Painter, n *reactiveNode, scale float32, alpha, sat float64) {
 	w := float32(n.W) * scale
 	h := float32(n.H) * scale
 	r := ui.Rect{X: -w * 0.5, Y: -h * 0.5, W: w, H: h}
@@ -214,8 +214,8 @@ func (p *Project) paintReactiveNodeContent(painter *ui.Painter, n *ReactiveNode,
 	}
 	rad := radii[0]
 
-	fillCol, hasFill := ParseColorCached(n.Fill)
-	strokeCol, hasStroke := ParseColorCached(n.Stroke)
+	fillCol, hasFill := parseColorCached(n.Fill)
+	strokeCol, hasStroke := parseColorCached(n.Stroke)
 	sw := float32(n.LineWidth) * scale
 
 	drawSelf := func() {
@@ -410,16 +410,16 @@ func (p *Project) paintReactiveNodeContent(painter *ui.Painter, n *ReactiveNode,
 	}
 }
 
-func (p *Project) paintReactiveText(painter *ui.Painter, r ui.Rect, n *ReactiveNode, scale float32, alpha, sat float64) {
+func (p *Project) paintReactiveText(painter *ui.Painter, r ui.Rect, n *reactiveNode, scale float32, alpha, sat float64) {
 	if n.Text == "" {
 		return
 	}
-	col, ok := ParseColorCached(n.Fill)
+	col, ok := parseColorCached(n.Fill)
 	if !ok {
-		col = RGBAf{1, 1, 1, 0.85}
+		col = rgbAf{1, 1, 1, 0.85}
 	}
 	if n.CompOp == "destination-out" {
-		col = RGBAf{0.02, 0.02, 0.02, 1}
+		col = rgbAf{0.02, 0.02, 0.02, 1}
 	}
 	fs := max(float32(6), float32(nonZero(n.FontSize, 28))*scale)
 	fw := n.FontWeight
@@ -445,11 +445,11 @@ func (p *Project) paintReactiveText(painter *ui.Painter, r ui.Rect, n *ReactiveN
 	lay.draw(painter, tx, ty, styleColorSat(col, alpha, sat))
 }
 
-func (p *Project) paintReactiveAtlas(painter *ui.Painter, r ui.Rect, a *ReactiveAtlas, scale float32, alpha, sat float64, rad float32) {
+func (p *Project) paintReactiveAtlas(painter *ui.Painter, r ui.Rect, a *reactiveAtlas, scale float32, alpha, sat float64, rad float32) {
 	if a == nil || a.Src == "" || a.GridX <= 0 || a.GridY <= 0 {
 		return
 	}
-	if fc, ok := ParseColor(a.Fill); ok && fc.A > 0.002 {
+	if fc, ok := parseColor(a.Fill); ok && fc.A > 0.002 {
 		painter.Fill(r, styleColorSat(fc, alpha, sat), rad)
 	}
 	bm := p.loadCachedBitmap(a.Src, true)
@@ -470,7 +470,7 @@ func (p *Project) paintReactiveAtlas(painter *ui.Painter, r ui.Rect, a *Reactive
 	})
 }
 
-func (p *Project) paintReactiveCodeFrags(painter *ui.Painter, cf *ReactiveCodeFrags, scale float32, alpha float64) {
+func (p *Project) paintReactiveCodeFrags(painter *ui.Painter, cf *reactiveCodeFrags, scale float32, alpha float64) {
 	if cf == nil || len(cf.Fragments) == 0 {
 		return
 	}
@@ -491,9 +491,9 @@ func (p *Project) paintReactiveCodeFrags(painter *ui.Painter, cf *ReactiveCodeFr
 		if fa <= 0.004 || f.Text == "" {
 			continue
 		}
-		col, ok := ParseColorCached(f.Fill)
+		col, ok := parseColorCached(f.Fill)
 		if !ok {
-			col = RGBAf{0.86, 0.85, 0.80, 1}
+			col = rgbAf{0.86, 0.85, 0.80, 1}
 		}
 		lay := p.shapeTextCached(painter, f.Text, fam, fs, fw, maxW)
 		lay.draw(painter, ox+float32(f.X)*scale, oy+float32(f.Y)*scale, col.StyleColor(fa))

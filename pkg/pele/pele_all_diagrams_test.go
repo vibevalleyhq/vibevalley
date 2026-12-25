@@ -62,7 +62,7 @@ func TestAll33DiagramTypesRegisteredAndRendered(t *testing.T) {
 		DiagramIshikawa,
 		DiagramEventModeling,
 	}
-	reg := DefaultRegistry()
+	reg := defaultRegistry()
 	if len(allTypes) != 33 {
 		t.Fatalf("expected 33 diagram types in test list, got %d", len(allTypes))
 	}
@@ -379,7 +379,7 @@ func TestAll33DiagramTypesRegisteredAndRendered(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			opts := DefaultRenderOptions()
+			opts := defaultRenderOptions()
 			opts.NowMs = &fixedNow
 
 			res, err := Render(tc.src, opts)
@@ -398,7 +398,7 @@ func TestAll33DiagramTypesRegisteredAndRendered(t *testing.T) {
 			assertAllValidXML(t, tc.name+"/light", res.SVG)
 
 			// Dark mode
-			darkOpts := DefaultRenderOptions()
+			darkOpts := defaultRenderOptions()
 			darkOpts.ThemeMode = ThemeModeDark()
 			darkOpts.NowMs = &fixedNow
 			darkRes, err := Render(tc.src, darkOpts)
@@ -408,8 +408,8 @@ func TestAll33DiagramTypesRegisteredAndRendered(t *testing.T) {
 			assertAllValidXML(t, tc.name+"/dark", darkRes.SVG)
 
 			// CSSVars mode
-			cssOpts := DefaultRenderOptions()
-			cssOpts.ThemeMode = ThemeModeCSSVars()
+			cssOpts := defaultRenderOptions()
+			cssOpts.ThemeMode = themeModeCSSVars()
 			cssOpts.NowMs = &fixedNow
 			cssRes, err := Render(tc.src, cssOpts)
 			if err != nil {
@@ -435,7 +435,7 @@ func TestAll33DiagramTypesRegisteredAndRendered(t *testing.T) {
 			if len(scene.Ops) == 0 {
 				t.Fatalf("Scene(%s) produced zero ops", tc.name)
 			}
-			svgTarget := NewSVGTarget()
+			svgTarget := newSVGTarget()
 			scene.Replay(svgTarget)
 			if !strings.Contains(svgTarget.SVG(), "<svg ") {
 				t.Fatalf("SVGTarget replay failed for %s", tc.name)
@@ -485,7 +485,7 @@ gantt
   Ship :milestone, m1, 2024-01-12, 0d
   click d1 href "https://vibevalley.dev/design"
 `
-	opts := DefaultRenderOptions()
+	opts := defaultRenderOptions()
 	opts.NowMs = &fixedNow
 	res, err := Render(src, opts)
 	if err != nil {

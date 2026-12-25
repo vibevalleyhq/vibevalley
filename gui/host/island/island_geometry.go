@@ -2,66 +2,31 @@ package island
 
 import (
 	"math"
-	"sort"
-	"time"
 
+	"cmp"
+	"slices"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
-// IslandRect is a screen-space rectangle in logical points (origin bottom-left on macOS AppKit,
-// matching apps/island/Sources/IslandCore/Geometry.swift).
-type IslandRect struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-	W float64 `json:"w"`
-	H float64 `json:"h"`
-}
-
-func (r IslandRect) MinX() float64 { return r.X }
-func (r IslandRect) MaxX() float64 { return r.X + r.W }
-func (r IslandRect) MidX() float64 { return r.X + r.W/2 }
-func (r IslandRect) MinY() float64 { return r.Y }
-func (r IslandRect) MaxY() float64 { return r.Y + r.H }
-func (r IslandRect) MidY() float64 { return r.Y + r.H/2 }
+func (r Rect) MinX() float64 { return r.X }
+func (r Rect) MaxX() float64 { return r.X + r.W }
+func (r Rect) MidX() float64 { return r.X + r.W/2 }
+func (r Rect) MinY() float64 { return r.Y }
+func (r Rect) MaxY() float64 { return r.Y + r.H }
+func (r Rect) MidY() float64 { return r.Y + r.H/2 }
 
 // Contains reports whether point (px, py) lies inside or on the boundary of r.
-func (r IslandRect) Contains(px, py float64) bool {
+func (r Rect) Contains(px, py float64) bool {
 	return px >= r.MinX() && px <= r.MaxX() && py >= r.MinY() && py <= r.MaxY()
 }
 
-// ScreenShape describes display geometry needed to anchor the Dynamic Island.
-type ScreenShape struct {
-	Frame         IslandRect
-	Notch         *IslandRect
-	MenuBarHeight float64
-}
-
-// Exact layout constants matching apps/island/Sources/IslandCore/Geometry.swift.
-const (
-	IslandWing                  float64 = 116
-	IslandMinimalWing           float64 = 64
-	IslandTabWidth              float64 = 250
-	IslandMinimalTabWidth       float64 = 172
-	IslandOpenWidth             float64 = 440
-	IslandRowHeight             float64 = 46
-	IslandOverflowFooterHeight  float64 = 24
-	IslandOpenPadding           float64 = 10
-	IslandMaxRows               int     = 6
-	IslandClosedEarRadius       float64 = 7
-	IslandOpenEarRadius         float64 = 11
-	IslandCanvasHorizontalBleed float64 = 32
-	IslandCanvasBottomBleed     float64 = 34
-	IslandHoverIntentDelay              = 65 * time.Millisecond
-	IslandCloseGraceDelay               = 260 * time.Millisecond
-)
-
 // ComputeNotch derives the hardware camera notch rectangle from top menu bar insets.
-func ComputeNotch(frame IslandRect, topInset, leftWidth, rightWidth float64) *IslandRect {
+func computeNotchImpl(frame Rect, topInset, leftWidth, rightWidth float64) *Rect {
 	width := frame.W - leftWidth - rightWidth
 	if topInset <= 0 || width <= 0 {
 		return nil
 	}
-	return &IslandRect{
+	return &Rect{
 		X: frame.MinX() + leftWidth,
 		Y: frame.MaxY() - topInset,
 		W: width,
@@ -69,8 +34,8 @@ func ComputeNotch(frame IslandRect, topInset, leftWidth, rightWidth float64) *Is
 	}
 }
 
-// IslandStripHeight returns the collapsed top strip height (notch height or clamped 24..32pt menu bar).
-func IslandStripHeight(s ScreenShape) float64 {
+// StripHeight returns the collapsed top strip height (notch height or clamped 24..32pt menu bar).
+func islandStripHeightImpl(s ScreenShape) float64 {
 	if s.Notch != nil {
 		return s.Notch.H
 	}
@@ -85,7 +50,7 @@ func IslandStripHeight(s ScreenShape) float64 {
 }
 
 // IslandOpenLines returns the number of lines rendered when expanded (rows, or 1 idle line when strip.idle is set).
-func IslandOpenLines(g hostproto.HostIslandGlance) int {
+func islandOpenLines(g hostproto.HostIslandGlance) int {
 	if len(g.Rows) > 0 {
 		return len(g.Rows)
 	}
@@ -95,13 +60,13 @@ func IslandOpenLines(g hostproto.HostIslandGlance) int {
 	return 0
 }
 
-// IslandOverflowCount returns how many tracked items exceed IslandMaxRows.
-func IslandOverflowCount(g hostproto.HostIslandGlance) int {
+// OverflowCount returns how many tracked items exceed IslandMaxRows.
+func islandOverflowCountImpl(g hostproto.HostIslandGlance) int {
 	total := len(g.Rows)
 	if sum := g.Working + g.Waiting; sum > total {
 		total = sum
 	}
-	visible := min(len(g.Rows), IslandMaxRows)
+	visible := min(len(g.Rows), islandMaxRows)
 	if total <= visible {
 		return 0
 	}
@@ -110,7 +75,7 @@ func IslandOverflowCount(g hostproto.HostIslandGlance) int {
 
 // CompactAvatars picks up to limit rows for the collapsed left-wing avatar cluster using the
 // exact 6-tier priority order and agentId deduplication from Geometry.swift.
-func CompactAvatars(rows []hostproto.HostIslandGlanceRow, limit int) []hostproto.HostIslandGlanceRow {
+func compactAvatarsImpl(rows []hostproto.HostIslandGlanceRow, limit int) []hostproto.HostIslandGlanceRow {
 	if limit <= 0 || len(rows) == 0 {
 		return nil
 	}
@@ -143,11 +108,8 @@ func CompactAvatars(rows []hostproto.HostIslandGlanceRow, limit int) []hostproto
 	for i, r := range rows {
 		ordered[i] = indexed{idx: i, rank: rankOf(r), row: r}
 	}
-	sort.SliceStable(ordered, func(i, j int) bool {
-		if ordered[i].rank != ordered[j].rank {
-			return ordered[i].rank < ordered[j].rank
-		}
-		return ordered[i].idx < ordered[j].idx
+	slices.SortStableFunc(ordered, func(a, b indexed) int {
+		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.idx, b.idx))
 	})
 
 	picked := make([]hostproto.HostIslandGlanceRow, 0, limit)
@@ -182,9 +144,9 @@ func CompactAvatars(rows []hostproto.HostIslandGlanceRow, limit int) []hostproto
 	return picked
 }
 
-// IslandHitFrame computes the pointer hit region bleeding past the screen's top bezel so
+// HitFrame computes the pointer hit region bleeding past the screen's top bezel so
 // a cursor resting against the camera notch still hovers the island.
-func IslandHitFrame(panelFrame IslandRect, shape ScreenShape, open bool) IslandRect {
+func islandHitFrameImpl(panelFrame Rect, shape ScreenShape, open bool) Rect {
 	const horizPad = 4.0
 	bottomPad := 4.0
 	if open {
@@ -196,7 +158,7 @@ func IslandHitFrame(panelFrame IslandRect, shape ScreenShape, open bool) IslandR
 	if h < 0 {
 		h = 0
 	}
-	return IslandRect{
+	return Rect{
 		X: panelFrame.MinX() - horizPad,
 		Y: minY,
 		W: panelFrame.W + horizPad*2,
@@ -204,13 +166,13 @@ func IslandHitFrame(panelFrame IslandRect, shape ScreenShape, open bool) IslandR
 	}
 }
 
-// IslandFrame computes the exact closed or expanded pill frame centered on the notch (or screen).
-func IslandFrame(s ScreenShape, open bool, rows int, compactStyle hostproto.HostIslandCompactStyle, hasOverflow bool) IslandRect {
-	strip := IslandStripHeight(s)
-	activeWing := IslandWing
+// Frame computes the exact closed or expanded pill frame centered on the notch (or screen).
+func islandFrameImpl(s ScreenShape, open bool, rows int, compactStyle hostproto.HostIslandCompactStyle, hasOverflow bool) Rect {
+	strip := StripHeight(s)
+	activeWing := islandWing
 	activeTab := IslandTabWidth
 	if compactStyle == hostproto.HostIslandCompactStyleMinimalBar {
-		activeWing = IslandMinimalWing
+		activeWing = islandMinimalWing
 		activeTab = IslandMinimalTabWidth
 	}
 	closedWidth := activeTab
@@ -218,7 +180,7 @@ func IslandFrame(s ScreenShape, open bool, rows int, compactStyle hostproto.Host
 		closedWidth = s.Notch.W + 2*activeWing
 	}
 
-	shown := min(max(rows, 0), IslandMaxRows)
+	shown := min(max(rows, 0), islandMaxRows)
 	isExpanded := open && shown > 0
 	width := closedWidth
 	if isExpanded && IslandOpenWidth > width {
@@ -236,7 +198,7 @@ func IslandFrame(s ScreenShape, open bool, rows int, compactStyle hostproto.Host
 	if s.Notch != nil {
 		midX = s.Notch.MidX()
 	}
-	return IslandRect{
+	return Rect{
 		X: math.Round(midX - width/2),
 		Y: s.Frame.MaxY() - height,
 		W: width,
@@ -244,17 +206,17 @@ func IslandFrame(s ScreenShape, open bool, rows int, compactStyle hostproto.Host
 	}
 }
 
-// IslandCanvasFrame returns the stable transparent canvas frame anchored to the top bezel,
+// CanvasFrame returns the stable transparent canvas frame anchored to the top bezel,
 // sized for maximum expansion plus horizontal/bottom bleed so springs & shadows never clip.
-func IslandCanvasFrame(s ScreenShape) IslandRect {
-	maxExpanded := IslandFrame(s, true, IslandMaxRows, hostproto.HostIslandCompactStyleAvatarsAndAction, true)
-	width := maxExpanded.W + 2*IslandCanvasHorizontalBleed
-	height := maxExpanded.H + IslandCanvasBottomBleed
+func islandCanvasFrameImpl(s ScreenShape) Rect {
+	maxExpanded := Frame(s, true, islandMaxRows, hostproto.HostIslandCompactStyleAvatarsAndAction, true)
+	width := maxExpanded.W + 2*islandCanvasHorizontalBleed
+	height := maxExpanded.H + islandCanvasBottomBleed
 	midX := s.Frame.MidX()
 	if s.Notch != nil {
 		midX = s.Notch.MidX()
 	}
-	return IslandRect{
+	return Rect{
 		X: math.Round(midX - width/2),
 		Y: s.Frame.MaxY() - height,
 		W: width,

@@ -58,7 +58,7 @@ func historyEntryToWire(e crdt.HistoryEntry) protocol.NoteHistoryEntry {
 }
 
 // CollabExport exports CRDT updates since optional req.VersionVector (or a full snapshot).
-func (m *NoteManager) CollabExport(ctx context.Context, req protocol.NoteCollabExportRequest) (protocol.NoteCollabExportResult, error) {
+func (m *Service) CollabExport(ctx context.Context, req protocol.NoteCollabExportRequest) (protocol.NoteCollabExportResult, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	unlock, err := m.docLocks.Lock(ctx, req.ID)
 	if err != nil {
@@ -107,7 +107,7 @@ func (m *NoteManager) CollabExport(ctx context.Context, req protocol.NoteCollabE
 }
 
 // HistoryList returns recent CRDT commit history entries (newest-first).
-func (m *NoteManager) HistoryList(ctx context.Context, req protocol.NoteHistoryListRequest) ([]protocol.NoteHistoryEntry, error) {
+func (m *Service) HistoryList(ctx context.Context, req protocol.NoteHistoryListRequest) ([]protocol.NoteHistoryEntry, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	unlock, err := m.docLocks.Lock(ctx, req.ID)
 	if err != nil {
@@ -140,7 +140,7 @@ func (m *NoteManager) HistoryList(ctx context.Context, req protocol.NoteHistoryL
 }
 
 // HistoryPreview materializes a historical checkout at req.Frontiers without mutating live state.
-func (m *NoteManager) HistoryPreview(ctx context.Context, req protocol.NoteHistoryPreviewRequest) (protocol.NoteHistoryPreviewResult, error) {
+func (m *Service) HistoryPreview(ctx context.Context, req protocol.NoteHistoryPreviewRequest) (protocol.NoteHistoryPreviewResult, error) {
 	frontiers, err := crdt.DecodeFrontiersBase64(strings.TrimSpace(req.Frontiers))
 	if err != nil {
 		return protocol.NoteHistoryPreviewResult{}, noteRefusedErr(fmt.Sprintf("invalid frontiers: %v", err))
@@ -171,10 +171,10 @@ func (m *NoteManager) HistoryPreview(ctx context.Context, req protocol.NoteHisto
 	projected := projectSnapshotToFiles(row.NoteType, snap, diskFiles)
 	files := make([]protocol.NoteFileContent, 0, len(projected))
 	for path, data := range projected {
-		mime := InferMIME(path)
+		mime := inferMIME(path)
 		enc := protocol.NoteFileEncodingBase64
 		content := ""
-		if IsTextMIME(mime) && utf8.Valid(data) {
+		if isTextMIME(mime) && utf8.Valid(data) {
 			enc = protocol.NoteFileEncodingUtf8
 			content = string(data)
 		} else {
@@ -200,7 +200,7 @@ func (m *NoteManager) HistoryPreview(ctx context.Context, req protocol.NoteHisto
 }
 
 // HistoryRestore restores the note to req.Frontiers as a forward CRDT commit.
-func (m *NoteManager) HistoryRestore(ctx context.Context, maker Maker, req protocol.NoteHistoryRestoreRequest) (protocol.Note, error) {
+func (m *Service) HistoryRestore(ctx context.Context, maker Maker, req protocol.NoteHistoryRestoreRequest) (protocol.Note, error) {
 	frontiers, err := crdt.DecodeFrontiersBase64(strings.TrimSpace(req.Frontiers))
 	if err != nil {
 		return protocol.Note{}, noteRefusedErr(fmt.Sprintf("invalid frontiers: %v", err))
@@ -256,7 +256,7 @@ func (m *NoteManager) HistoryRestore(ctx context.Context, maker Maker, req proto
 }
 
 // HistoryUndoOrigin generates selective compensating CRDT ops for target req.Origin without clobbering concurrent edits.
-func (m *NoteManager) HistoryUndoOrigin(ctx context.Context, maker Maker, req protocol.NoteHistoryUndoOriginRequest) (protocol.Note, error) {
+func (m *Service) HistoryUndoOrigin(ctx context.Context, maker Maker, req protocol.NoteHistoryUndoOriginRequest) (protocol.Note, error) {
 	origin := strings.TrimSpace(req.Origin)
 	if origin == "" {
 		return protocol.Note{}, noteRefusedErr("origin cannot be empty")
@@ -312,7 +312,7 @@ func (m *NoteManager) HistoryUndoOrigin(ctx context.Context, maker Maker, req pr
 }
 
 // HistoryCompact compacts the note's CRDT history into a shallow snapshot at its current frontiers.
-func (m *NoteManager) HistoryCompact(ctx context.Context, req protocol.NoteHistoryCompactRequest) error {
+func (m *Service) HistoryCompact(ctx context.Context, req protocol.NoteHistoryCompactRequest) error {
 	m.FlushPendingWrites(ctx, req.ID)
 	unlock, err := m.docLocks.Lock(ctx, req.ID)
 	if err != nil {
@@ -347,7 +347,7 @@ func (m *NoteManager) HistoryCompact(ctx context.Context, req protocol.NoteHisto
 // ---- Suggestions -----------------------------------------------------------
 
 // ListSuggestions returns stored suggestions for noteID.
-func (m *NoteManager) ListSuggestions(ctx context.Context, noteID protocol.NoteId) ([]protocol.Suggestion, error) {
+func (m *Service) ListSuggestions(ctx context.Context, noteID protocol.NoteId) ([]protocol.Suggestion, error) {
 	stored, err := m.host.StoredSuggestions(ctx, noteID, 1000)
 	if err != nil {
 		return nil, err
@@ -360,9 +360,9 @@ func (m *NoteManager) ListSuggestions(ctx context.Context, noteID protocol.NoteI
 }
 
 // CreateSuggestion creates a new open suggestion on a note file.
-func (m *NoteManager) CreateSuggestion(ctx context.Context, maker Maker, req protocol.NoteSuggestionCreateInput) (protocol.Suggestion, error) {
+func (m *Service) CreateSuggestion(ctx context.Context, maker Maker, req protocol.NoteSuggestionCreateInput) (protocol.Suggestion, error) {
 	path := strings.TrimSpace(req.Path)
-	if _, err := ValidateNotePath(path); err != nil {
+	if _, err := validateNotePath(path); err != nil {
 		return protocol.Suggestion{}, noteRefusedErr(err.Error())
 	}
 	row, err := m.row(ctx, req.ID)
@@ -393,7 +393,7 @@ func (m *NoteManager) CreateSuggestion(ctx context.Context, maker Maker, req pro
 }
 
 // AcceptSuggestion applies an open suggestion (full content, JSON merge patch, or delete) and marks it accepted.
-func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req protocol.NoteSuggestionAcceptInput) (protocol.Suggestion, error) {
+func (m *Service) AcceptSuggestion(ctx context.Context, maker Maker, req protocol.NoteSuggestionAcceptInput) (protocol.Suggestion, error) {
 	m.FlushPendingWrites(ctx, req.ID)
 	unlock, err := m.docLocks.Lock(ctx, req.ID)
 	if err != nil {
@@ -445,7 +445,7 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 				s := string(raw)
 				curPtr = &s
 			}
-			merged, err := ApplyJSONMergePatch(curPtr, *stored.Wire.Change.Patch)
+			merged, err := applyJSONMergePatch(curPtr, *stored.Wire.Change.Patch)
 			if err != nil {
 				return protocol.Suggestion{}, err
 			}
@@ -462,7 +462,7 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 		if err != nil {
 			return protocol.Suggestion{}, err
 		}
-		if err := upsertSingleFileInDoc(doc, path, InferMIME(path), []byte(nextContent)); err != nil {
+		if err := upsertSingleFileInDoc(doc, path, inferMIME(path), []byte(nextContent)); err != nil {
 			return protocol.Suggestion{}, err
 		}
 	}
@@ -498,7 +498,7 @@ func (m *NoteManager) AcceptSuggestion(ctx context.Context, maker Maker, req pro
 }
 
 // RejectSuggestion marks an open suggestion rejected without touching note files.
-func (m *NoteManager) RejectSuggestion(ctx context.Context, maker Maker, req protocol.NoteSuggestionAcceptInput) (protocol.Suggestion, error) {
+func (m *Service) RejectSuggestion(ctx context.Context, maker Maker, req protocol.NoteSuggestionAcceptInput) (protocol.Suggestion, error) {
 	stored, err := m.host.StoredSuggestion(ctx, string(req.Suggestion))
 	if err != nil {
 		return protocol.Suggestion{}, err
@@ -525,7 +525,7 @@ func (m *NoteManager) RejectSuggestion(ctx context.Context, maker Maker, req pro
 
 // UpdatePresence upserts or removes an ephemeral participant presence (including CanvasGuidance)
 // in memory only (never touches SQLite or bumps note.seq).
-func (m *NoteManager) UpdatePresence(req protocol.NotePresenceUpdateRequest) error {
+func (m *Service) UpdatePresence(req protocol.NotePresenceUpdateRequest) error {
 	hub := m.presenceHubFor(req.ID)
 	if req.Presence != nil {
 		p := *req.Presence
@@ -557,23 +557,23 @@ func (m *NoteManager) UpdatePresence(req protocol.NotePresenceUpdateRequest) err
 }
 
 // PresenceSnapshot returns all active non-expired presence payloads for noteID.
-func (m *NoteManager) PresenceSnapshot(noteID protocol.NoteId) []protocol.NotePresence {
+func (m *Service) PresenceSnapshot(noteID protocol.NoteId) []protocol.NotePresence {
 	return m.presenceHubFor(noteID).Snapshot()
 }
 
 // FlushAllCollabRooms flushes all dirty hot CRDT rooms (for graceful shutdown).
-func (m *NoteManager) FlushAllCollabRooms(ctx context.Context) int {
+func (m *Service) FlushAllCollabRooms(ctx context.Context) int {
 	ids := m.collabCache.AllDirtyRooms()
 	flushed := 0
 	for _, id := range ids {
-		if m.flushOneCollabRoom(ctx, protocol.NoteId(id), FlushModeFullOrCompact) {
+		if m.flushOneCollabRoom(ctx, protocol.NoteId(id), flushModeFullOrCompact) {
 			flushed++
 		}
 	}
 	return flushed
 }
 
-func (m *NoteManager) flushOneCollabRoom(ctx context.Context, noteID protocol.NoteId, mode FlushMode) bool {
+func (m *Service) flushOneCollabRoom(ctx context.Context, noteID protocol.NoteId, mode flushMode) bool {
 	payload, err := m.collabCache.PrepareFlush(string(noteID), mode)
 	if err != nil || payload == nil {
 		return false

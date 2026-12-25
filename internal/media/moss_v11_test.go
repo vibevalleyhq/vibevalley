@@ -15,7 +15,7 @@ import (
 )
 
 func TestMossLive11ControlsStandbyImageAndCloseReceipt(t *testing.T) {
-	if _, _, err := NewSession(CallSetup(DefaultLiveModel).WithReplyLanguage("zh-CN")); err == nil {
+	if _, _, err := newSession(CallSetup(DefaultLiveModel).WithReplyLanguage("zh-CN")); err == nil {
 		t.Fatal("expected zh-CN reply_language to be rejected per MOSS-Live-1.1 spec")
 	}
 
@@ -30,7 +30,7 @@ func TestMossLive11ControlsStandbyImageAndCloseReceipt(t *testing.T) {
 		t.Fatalf("setup.URL() = %q", got)
 	}
 
-	s, _, err := NewSession(setup)
+	s, _, err := newSession(setup)
 	if err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
@@ -48,11 +48,11 @@ func TestMossLive11ControlsStandbyImageAndCloseReceipt(t *testing.T) {
 
 	// Standby pause / resume lifecycle.
 	paused := feedJSON(t, s, `{"action":"session.paused","data":{"reason":"idle_timeout","idle_timeout_s":20,"wake_policy":{"type":"speech"}}}`)
-	if !s.IsPaused() || len(paused) != 1 || paused[0].Kind != EffectPaused {
+	if !s.IsPaused() || len(paused) != 1 || paused[0].Kind != effectPaused {
 		t.Fatalf("expected paused session, got %+v", paused)
 	}
 	resumed := feedJSON(t, s, `{"action":"session.resumed","data":{"reason":"speech","paused_ms":4200}}`)
-	if s.IsPaused() || len(resumed) != 1 || resumed[0].Kind != EffectResumed || resumed[0].PausedMs != 4200 {
+	if s.IsPaused() || len(resumed) != 1 || resumed[0].Kind != effectResumed || resumed[0].PausedMs != 4200 {
 		t.Fatalf("expected resumed session, got %+v", resumed)
 	}
 
@@ -71,13 +71,13 @@ func TestMossLive11ControlsStandbyImageAndCloseReceipt(t *testing.T) {
 
 	// input.completed + session.close -> session.closed billing usage receipt.
 	ic := feedJSON(t, s, `{"action":"input.completed","data":{"outcome":"response","run_id":"r-9"}}`)
-	if len(ic) != 1 || ic[0].Kind != EffectInputCompleted || ic[0].Outcome != "response" || ic[0].RunID != "r-9" {
+	if len(ic) != 1 || ic[0].Kind != effectInputCompleted || ic[0].Outcome != "response" || ic[0].RunID != "r-9" {
 		t.Fatalf("unexpected input.completed effect: %+v", ic)
 	}
 	assertJSONEqual(t, s.CloseSession().ToJSON(), `{"action":"session.close"}`)
 
 	closedEff := feedJSON(t, s, `{"action":"session.closed","data":{"session_id":"s-11","usage":{"audio_duration_ms":1234,"video_duration_ms":0,"web_search_count":1}}}`)
-	if s.IsLive() || len(closedEff) != 1 || closedEff[0].Kind != EffectClosed || closedEff[0].Usage == nil || closedEff[0].Usage.AudioDurationMs != 1234 {
+	if s.IsLive() || len(closedEff) != 1 || closedEff[0].Kind != effectClosed || closedEff[0].Usage == nil || closedEff[0].Usage.AudioDurationMs != 1234 {
 		t.Fatalf("unexpected session.closed effect: %+v", closedEff)
 	}
 }
@@ -92,7 +92,7 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 	defer cancel()
 
 	// 1. Verify ProbeAPIKey (used by voice.moss.verify).
-	probedID, err := ProbeAPIKey(ctx, LiveURL, DefaultLiveModel, apiKey)
+	probedID, err := probeAPIKey(ctx, liveURL, DefaultLiveModel, apiKey)
 	if err != nil {
 		t.Fatalf("ProbeAPIKey failed: %v", err)
 	}
@@ -115,11 +115,11 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 		t.Fatalf("build setup: %v", err)
 	}
 
-	sess, first, err := NewSession(setup)
+	sess, first, err := newSession(setup)
 	if err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
-	writer, reader, err := Connect(ctx, setup.URL(), apiKey)
+	writer, reader, err := connect(ctx, setup.URL(), apiKey)
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -135,10 +135,10 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 		if rErr != nil {
 			t.Fatalf("Recv during setup: %v", rErr)
 		}
-		if inc.Kind == IncomingClosed {
+		if inc.Kind == incomingClosed {
 			t.Fatalf("closed during setup: %+v", inc.Closed)
 		}
-		if inc.Kind != IncomingText {
+		if inc.Kind != incomingText {
 			continue
 		}
 		effs, sErr := sess.OnText(inc.Text)
@@ -147,11 +147,11 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 		}
 		for _, eff := range effs {
 			switch eff.Kind {
-			case EffectSend:
+			case effectSend:
 				if err := writer.Send(ctx, eff.Frame); err != nil {
 					t.Fatalf("Send setup frame: %v", err)
 				}
-			case EffectReady:
+			case effectReady:
 				ready = true
 			}
 		}
@@ -184,7 +184,7 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 		if rErr != nil {
 			t.Fatalf("Recv waiting for item.created: %v", rErr)
 		}
-		if inc.Kind == IncomingText {
+		if inc.Kind == incomingText {
 			t.Logf("wire(pre)<- %s", inc.Text)
 			_, _ = sess.OnText(inc.Text)
 			if strings.Contains(inc.Text, `"action":"conversation.item.created"`) {
@@ -219,7 +219,7 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 			t.Fatalf("Recv during image turn (transcript=%q audio=%d): %v", gotTranscript, gotAudioBytes, rErr)
 		}
 		switch inc.Kind {
-		case IncomingText:
+		case incomingText:
 			t.Logf("wire<- %s", inc.Text)
 			effs, sErr := sess.OnText(inc.Text)
 			if sErr != nil {
@@ -227,28 +227,28 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 			}
 			for _, eff := range effs {
 				switch eff.Kind {
-				case EffectSend:
+				case effectSend:
 					_ = writer.Send(ctx, eff.Frame)
-				case EffectOutputTranscript:
+				case effectOutputTranscript:
 					if eff.IsFinal || strings.TrimSpace(eff.Text) != "" {
 						gotTranscript = eff.Text
 					}
-				case EffectResponseEnded:
+				case effectResponseEnded:
 					if gotAudioBytes == 0 {
 						t.Fatalf("response ended without audio: %s", inc.Text)
 					}
 					turnEnded = true
-				case EffectWarning:
+				case effectWarning:
 					t.Fatalf("server returned error frame: code=%s msg=%s", eff.Code, eff.Message)
 				}
 			}
-		case IncomingAudio:
+		case incomingAudio:
 			effs, sErr := sess.OnBinary(inc.Audio)
 			if sErr != nil {
 				t.Fatalf("OnBinary: %v", sErr)
 			}
 			for _, eff := range effs {
-				if eff.Kind == EffectPlay {
+				if eff.Kind == effectPlay {
 					gotAudioBytes += len(eff.Audio)
 					played += eff.Length
 					for _, rec := range sess.OnPlayed(played) {
@@ -256,7 +256,7 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 					}
 				}
 			}
-		case IncomingClosed:
+		case incomingClosed:
 			t.Fatalf("unexpected close during image turn: %+v", inc.Closed)
 		}
 	}
@@ -265,18 +265,18 @@ func TestLiveCloudMoss11HandshakeDelegationAndImageTurn(t *testing.T) {
 	if err := writer.Send(ctx, sess.CloseSession()); err != nil {
 		t.Fatalf("Send session.close: %v", err)
 	}
-	var gotUsage *SessionUsage
+	var gotUsage *sessionUsage
 	drainCtx, cancelDrain := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelDrain()
 	for gotUsage == nil {
 		inc, rErr := reader.Recv(drainCtx)
-		if rErr != nil || inc.Kind == IncomingClosed {
+		if rErr != nil || inc.Kind == incomingClosed {
 			break
 		}
-		if inc.Kind == IncomingText {
+		if inc.Kind == incomingText {
 			effs, _ := sess.OnText(inc.Text)
 			for _, eff := range effs {
-				if eff.Kind == EffectClosed {
+				if eff.Kind == effectClosed {
 					gotUsage = eff.Usage
 				}
 			}

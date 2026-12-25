@@ -7,13 +7,13 @@ import (
 	"slices"
 )
 
-// Pointer helper constructors for ergonomic Go ChartSpec literals.
+// Pointer helper constructors for ergonomic Go Spec literals.
 //
 //go:fix inline
-func FloatPtr(v float64) *float64 { return new(v) }
+func floatPtrImpl(v float64) *float64 { return new(v) }
 
 //go:fix inline
-func StringPtr(s string) *string { return new(s) }
+func stringPtrImpl(s string) *string { return new(s) }
 
 func unmarshalEnum[T ~string](data []byte, dst *T, name string, valid ...T) error {
 	var s string
@@ -35,104 +35,28 @@ func effectiveOr[T ~string](v, def T) T {
 	return v
 }
 
-// ChartType enumerates the closed set of supported chart families.
-type ChartType string
-
-const (
-	ChartTypeBar       ChartType = "bar"
-	ChartTypeLine      ChartType = "line"
-	ChartTypeArea      ChartType = "area"
-	ChartTypeScatter   ChartType = "scatter"
-	ChartTypeBubble    ChartType = "bubble"
-	ChartTypePie       ChartType = "pie"
-	ChartTypeDonut     ChartType = "donut"
-	ChartTypeCombo     ChartType = "combo"
-	ChartTypeHeatmap   ChartType = "heatmap"
-	ChartTypeBoxplot   ChartType = "boxplot"
-	ChartTypeHistogram ChartType = "histogram"
-	ChartTypeSparkline ChartType = "sparkline"
-)
-
-// LegendPosition controls legend placement.
-type LegendPosition string
-
-const (
-	LegendAuto   LegendPosition = "auto"
-	LegendTop    LegendPosition = "top"
-	LegendBottom LegendPosition = "bottom"
-	LegendRight  LegendPosition = "right"
-	LegendNone   LegendPosition = "none"
-)
-
 func (l LegendPosition) effective() LegendPosition { return effectiveOr(l, LegendAuto) }
 func (l *LegendPosition) UnmarshalJSON(data []byte) error {
 	return unmarshalEnum(data, l, "legend position", LegendAuto, LegendTop, LegendBottom, LegendRight, LegendNone)
 }
-
-// NumberFormat selects numeric formatting for ticks, labels, and hit-map telemetry.
-type NumberFormat string
-
-const (
-	FormatNumber   NumberFormat = "number"
-	FormatCompact  NumberFormat = "compact"
-	FormatPercent  NumberFormat = "percent"
-	FormatCurrency NumberFormat = "currency"
-	FormatDuration NumberFormat = "duration"
-)
 
 func (f NumberFormat) effective() NumberFormat { return effectiveOr(f, FormatNumber) }
 func (f *NumberFormat) UnmarshalJSON(data []byte) error {
 	return unmarshalEnum(data, f, "number format", FormatNumber, FormatCompact, FormatPercent, FormatCurrency, FormatDuration)
 }
 
-// AxisScale selects linear or logarithmic scaling.
-type AxisScale string
-
-const (
-	AxisScaleLinear AxisScale = "linear"
-	AxisScaleLog    AxisScale = "log"
-)
-
 func (a AxisScale) effective() AxisScale { return effectiveOr(a, AxisScaleLinear) }
 func (a *AxisScale) UnmarshalJSON(data []byte) error {
 	return unmarshalEnum(data, a, "axis scale", AxisScaleLinear, AxisScaleLog)
 }
-
-// ValueAxisSide identifies left or right Y axis.
-type ValueAxisSide string
-
-const (
-	ValueAxisLeft  ValueAxisSide = "left"
-	ValueAxisRight ValueAxisSide = "right"
-)
 
 func (v ValueAxisSide) effectiveOr(def ValueAxisSide) ValueAxisSide { return effectiveOr(v, def) }
 func (v *ValueAxisSide) UnmarshalJSON(data []byte) error {
 	return unmarshalEnum(data, v, "value axis side", ValueAxisLeft, ValueAxisRight)
 }
 
-// AxisSpec configures a chart axis.
-type AxisSpec struct {
-	Label          *string      `json:"label,omitempty"`
-	Format         NumberFormat `json:"format,omitempty"`
-	CurrencySymbol *string      `json:"currencySymbol,omitempty"`
-	Decimals       *uint8       `json:"decimals,omitempty"`
-	Min            *float64     `json:"min,omitempty"`
-	Max            *float64     `json:"max,omitempty"`
-	Gridlines      *bool        `json:"gridlines,omitempty"`
-	Scale          AxisScale    `json:"scale,omitempty"`
-	TickCount      *int         `json:"tickCount,omitempty"`
-}
-
-// XRef is an untagged reference coordinate on the X axis (either numeric or category label).
-type XRef struct {
-	IsNumber bool
-	Number   float64
-	Category string
-}
-
-func XRefNumber(v float64) XRef  { return XRef{IsNumber: true, Number: v} }
-func XRefCategory(s string) XRef { return XRef{Category: s} }
+func xRefNumber(v float64) XRef  { return XRef{IsNumber: true, Number: v} }
+func xRefCategory(s string) XRef { return XRef{Category: s} }
 
 func (x XRef) MarshalJSON() ([]byte, error) {
 	if x.IsNumber {
@@ -151,41 +75,15 @@ func (x *XRef) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(trimmed, &s); err != nil {
 			return err
 		}
-		*x = XRefCategory(s)
+		*x = xRefCategory(s)
 		return nil
 	}
 	var num float64
 	if err := json.Unmarshal(trimmed, &num); err != nil {
 		return fmt.Errorf("expected number or string for XRef: %w", err)
 	}
-	*x = XRefNumber(num)
+	*x = xRefNumber(num)
 	return nil
-}
-
-// AnnotationType identifies a tagged Annotation variant.
-type AnnotationType string
-
-const (
-	AnnotationHorizontalLine AnnotationType = "horizontalLine"
-	AnnotationVerticalLine   AnnotationType = "verticalLine"
-	AnnotationHorizontalBand AnnotationType = "horizontalBand"
-	AnnotationVerticalBand   AnnotationType = "verticalBand"
-)
-
-// Annotation represents a horizontal/vertical reference line or shaded band.
-type Annotation struct {
-	Type    AnnotationType
-	Value   float64       // HorizontalLine
-	XValue  XRef          // VerticalLine
-	From    float64       // HorizontalBand
-	To      float64       // HorizontalBand
-	XFrom   XRef          // VerticalBand
-	XTo     XRef          // VerticalBand
-	Axis    ValueAxisSide // HorizontalLine, HorizontalBand
-	Label   *string
-	Color   *string
-	Dashed  *bool    // HorizontalLine, VerticalLine (nil defaults to true)
-	Opacity *float64 // HorizontalBand, VerticalBand
 }
 
 func (a Annotation) isDashed() bool { return a.Dashed == nil || *a.Dashed }
@@ -297,27 +195,10 @@ func (a *Annotation) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// BarOrientation chooses vertical or horizontal bars/boxplots.
-type BarOrientation string
-
-const (
-	BarVertical   BarOrientation = "vertical"
-	BarHorizontal BarOrientation = "horizontal"
-)
-
 func (o BarOrientation) effective() BarOrientation { return effectiveOr(o, BarVertical) }
 func (o *BarOrientation) UnmarshalJSON(data []byte) error {
 	return unmarshalEnum(data, o, "bar orientation", BarVertical, BarHorizontal)
 }
-
-// BarMode chooses grouped, stacked, or percent-stacked bars.
-type BarMode string
-
-const (
-	BarModeGrouped        BarMode = "grouped"
-	BarModeStacked        BarMode = "stacked"
-	BarModePercentStacked BarMode = "percentStacked"
-)
 
 func (m BarMode) effective() BarMode { return effectiveOr(m, BarModeGrouped) }
 func (m *BarMode) UnmarshalJSON(data []byte) error {
@@ -337,34 +218,6 @@ func (m *BarMode) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
-
-// BarSeries represents a single bar series.
-type BarSeries struct {
-	Name  string     `json:"name"`
-	Data  []*float64 `json:"data"`
-	Color *string    `json:"color,omitempty"`
-}
-
-// BarSpec configures a bar chart.
-type BarSpec struct {
-	Categories   []string       `json:"categories"`
-	Series       []BarSeries    `json:"series"`
-	Orientation  BarOrientation `json:"orientation,omitempty"`
-	Mode         BarMode        `json:"mode,omitempty"`
-	ShowValues   bool           `json:"showValues,omitempty"`
-	CornerRadius *float64       `json:"cornerRadius,omitempty"`
-}
-
-// Interpolation selects line/area curve interpolation.
-type Interpolation string
-
-const (
-	InterpLinear     Interpolation = "linear"
-	InterpSmooth     Interpolation = "smooth"
-	InterpStep       Interpolation = "step"
-	InterpStepBefore Interpolation = "stepBefore"
-	InterpStepMiddle Interpolation = "stepMiddle"
-)
 
 func (in Interpolation) effective() Interpolation { return effectiveOr(in, InterpLinear) }
 func (in *Interpolation) UnmarshalJSON(data []byte) error {
@@ -389,35 +242,6 @@ func (in *Interpolation) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// LineSeries represents a line or area series.
-type LineSeries struct {
-	Name        string     `json:"name"`
-	Data        []*float64 `json:"data"`
-	Color       *string    `json:"color,omitempty"`
-	Dashed      bool       `json:"dashed,omitempty"`
-	StrokeWidth *float64   `json:"strokeWidth,omitempty"`
-}
-
-// LineSpec configures a line chart.
-type LineSpec struct {
-	Categories    []string      `json:"categories,omitempty"`
-	XValues       []float64     `json:"xValues,omitempty"`
-	Series        []LineSeries  `json:"series"`
-	Interpolation Interpolation `json:"interpolation,omitempty"`
-	ShowPoints    bool          `json:"showPoints,omitempty"`
-	ShowValues    bool          `json:"showValues,omitempty"`
-	ConnectNulls  bool          `json:"connectNulls,omitempty"`
-}
-
-// AreaMode chooses standard, stacked, or percent-stacked area charts.
-type AreaMode string
-
-const (
-	AreaModeStandard       AreaMode = "standard"
-	AreaModeStacked        AreaMode = "stacked"
-	AreaModePercentStacked AreaMode = "percentStacked"
-)
-
 func (m AreaMode) effective() AreaMode { return effectiveOr(m, AreaModeStandard) }
 func (m *AreaMode) UnmarshalJSON(data []byte) error {
 	var s string
@@ -437,117 +261,14 @@ func (m *AreaMode) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// AreaSpec configures an area chart.
-type AreaSpec struct {
-	Categories    []string      `json:"categories,omitempty"`
-	XValues       []float64     `json:"xValues,omitempty"`
-	Series        []LineSeries  `json:"series"`
-	Mode          AreaMode      `json:"mode,omitempty"`
-	Interpolation Interpolation `json:"interpolation,omitempty"`
-	ShowPoints    bool          `json:"showPoints,omitempty"`
-	FillOpacity   *float64      `json:"fillOpacity,omitempty"`
-	ConnectNulls  bool          `json:"connectNulls,omitempty"`
-}
-
-// ScatterPoint represents one point in a scatter or bubble chart.
-type ScatterPoint struct {
-	X     float64  `json:"x"`
-	Y     float64  `json:"y"`
-	Size  *float64 `json:"size,omitempty"`
-	Label *string  `json:"label,omitempty"`
-}
-
-// ScatterSeries represents a scatter or bubble series.
-type ScatterSeries struct {
-	Name   string         `json:"name"`
-	Points []ScatterPoint `json:"points"`
-	Color  *string        `json:"color,omitempty"`
-}
-
-// ScatterSpec configures a scatter or bubble chart.
-type ScatterSpec struct {
-	Series      []ScatterSeries `json:"series"`
-	PointRadius *float64        `json:"pointRadius,omitempty"`
-	MinRadius   *float64        `json:"minRadius,omitempty"`
-	MaxRadius   *float64        `json:"maxRadius,omitempty"`
-	ShowLabels  bool            `json:"showLabels,omitempty"`
-}
-
-// PieLabelFormat controls pie/donut slice label formatting.
-type PieLabelFormat string
-
-const (
-	PieLabelAuto            PieLabelFormat = "auto"
-	PieLabelPercent         PieLabelFormat = "percent"
-	PieLabelValue           PieLabelFormat = "value"
-	PieLabelLabelAndPercent PieLabelFormat = "labelAndPercent"
-	PieLabelLabelAndValue   PieLabelFormat = "labelAndValue"
-)
-
 func (f PieLabelFormat) effective() PieLabelFormat { return effectiveOr(f, PieLabelAuto) }
 func (f *PieLabelFormat) UnmarshalJSON(data []byte) error {
 	return unmarshalEnum(data, f, "pie label format", PieLabelAuto, PieLabelPercent, PieLabelValue, PieLabelLabelAndPercent, PieLabelLabelAndValue)
 }
 
-// PieSlice represents one slice in a pie or donut chart.
-type PieSlice struct {
-	Label string  `json:"label"`
-	Value float64 `json:"value"`
-	Color *string `json:"color,omitempty"`
-}
-
-// PieSpec configures a pie or donut chart.
-type PieSpec struct {
-	Slices           []PieSlice     `json:"slices"`
-	InnerRadiusRatio *float64       `json:"innerRadiusRatio,omitempty"`
-	CenterLabel      *string        `json:"centerLabel,omitempty"`
-	CenterSublabel   *string        `json:"centerSublabel,omitempty"`
-	ShowLabels       *bool          `json:"showLabels,omitempty"`
-	LabelFormat      PieLabelFormat `json:"labelFormat,omitempty"`
-}
-
-// ComboLineSeries represents a line overlay series in a combo chart.
-type ComboLineSeries struct {
-	Name        string        `json:"name"`
-	Data        []*float64    `json:"data"`
-	Axis        ValueAxisSide `json:"axis,omitempty"` // defaults to ValueAxisRight
-	Color       *string       `json:"color,omitempty"`
-	Dashed      bool          `json:"dashed,omitempty"`
-	StrokeWidth *float64      `json:"strokeWidth,omitempty"`
-}
-
 func (c ComboLineSeries) effectiveAxis() ValueAxisSide { return c.Axis.effectiveOr(ValueAxisRight) }
 
-// ComboSpec configures a combined bar + dual-axis line chart.
-type ComboSpec struct {
-	Categories      []string          `json:"categories"`
-	Bars            []BarSeries       `json:"bars,omitempty"`
-	Lines           []ComboLineSeries `json:"lines,omitempty"`
-	BarMode         BarMode           `json:"barMode,omitempty"`
-	Interpolation   Interpolation     `json:"interpolation,omitempty"`
-	ShowPoints      *bool             `json:"showPoints,omitempty"` // defaults to true
-	ShowValues      bool              `json:"showValues,omitempty"`
-	BarCornerRadius *float64          `json:"barCornerRadius,omitempty"`
-}
-
 func (c ComboSpec) shouldShowPoints() bool { return c.ShowPoints == nil || *c.ShowPoints }
-
-// HeatmapScaleKind identifies the heatmap color scale mode.
-type HeatmapScaleKind string
-
-const (
-	HeatmapScaleSequential HeatmapScaleKind = "sequential"
-	HeatmapScaleDiverging  HeatmapScaleKind = "diverging"
-	HeatmapScaleCustom     HeatmapScaleKind = "custom"
-)
-
-// HeatmapScale configures sequential, diverging, or custom color interpolation.
-type HeatmapScale struct {
-	Kind HeatmapScaleKind
-	Low  string
-	Mid  *string
-	High string
-}
 
 func (h HeatmapScale) effectiveKind() HeatmapScaleKind {
 	return effectiveOr(h.Kind, HeatmapScaleSequential)
@@ -600,138 +321,23 @@ func (h *HeatmapScale) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// HeatmapSpec configures a matrix heatmap chart.
-type HeatmapSpec struct {
-	XLabels      []string     `json:"xLabels"`
-	YLabels      []string     `json:"yLabels"`
-	Values       [][]*float64 `json:"values"`
-	ColorScale   HeatmapScale `json:"colorScale"`
-	Min          *float64     `json:"min,omitempty"`
-	Max          *float64     `json:"max,omitempty"`
-	Midpoint     *float64     `json:"midpoint,omitempty"`
-	ShowValues   *bool        `json:"showValues,omitempty"`
-	ValueFormat  NumberFormat `json:"valueFormat,omitempty"`
-	ShowColorBar *bool        `json:"showColorBar,omitempty"`
-	CellRadius   *float64     `json:"cellRadius,omitempty"`
-	CellGap      *float64     `json:"cellGap,omitempty"`
-}
-
-// BoxStats holds Tukey five-number summary, outliers, and optional mean.
-type BoxStats struct {
-	Min      float64   `json:"min"`
-	Q1       float64   `json:"q1"`
-	Median   float64   `json:"median"`
-	Q3       float64   `json:"q3"`
-	Max      float64   `json:"max"`
-	Outliers []float64 `json:"outliers,omitempty"`
-	Mean     *float64  `json:"mean,omitempty"`
-}
-
-// BoxplotGroup defines one group in a boxplot via raw samples or precomputed stats.
-type BoxplotGroup struct {
-	Label   string    `json:"label"`
-	Samples []float64 `json:"samples,omitempty"`
-	Stats   *BoxStats `json:"stats,omitempty"`
-	Color   *string   `json:"color,omitempty"`
-}
-
-// BoxplotSpec configures a box-and-whisker chart.
-type BoxplotSpec struct {
-	Groups      []BoxplotGroup `json:"groups"`
-	Orientation BarOrientation `json:"orientation,omitempty"`
-	ShowMean    bool           `json:"showMean,omitempty"`
-}
-
-// HistogramMode selects count, percent, or probability density normalization.
-type HistogramMode string
-
-const (
-	HistogramCount   HistogramMode = "count"
-	HistogramPercent HistogramMode = "percent"
-	HistogramDensity HistogramMode = "density"
-)
-
 func (m HistogramMode) effective() HistogramMode { return effectiveOr(m, HistogramCount) }
 func (m *HistogramMode) UnmarshalJSON(data []byte) error {
 	return unmarshalEnum(data, m, "histogram mode", HistogramCount, HistogramPercent, HistogramDensity)
 }
-
-// HistogramSpec configures a histogram chart.
-type HistogramSpec struct {
-	Values     []float64     `json:"values"`
-	Bins       *int          `json:"bins,omitempty"`
-	BinEdges   []float64     `json:"binEdges,omitempty"`
-	Normalize  HistogramMode `json:"normalize,omitempty"`
-	Color      *string       `json:"color,omitempty"`
-	ShowValues bool          `json:"showValues,omitempty"`
-	ShowMean   bool          `json:"showMean,omitempty"`
-}
-
-// SparklineVariant selects line, area, or bar sparkline rendering.
-type SparklineVariant string
-
-const (
-	SparklineLine SparklineVariant = "line"
-	SparklineArea SparklineVariant = "area"
-	SparklineBar  SparklineVariant = "bar"
-)
 
 func (v SparklineVariant) effective() SparklineVariant { return effectiveOr(v, SparklineLine) }
 func (v *SparklineVariant) UnmarshalJSON(data []byte) error {
 	return unmarshalEnum(data, v, "sparkline variant", SparklineLine, SparklineArea, SparklineBar)
 }
 
-// SparklineSpec configures an inline sparkline chart.
-type SparklineSpec struct {
-	Data             []*float64       `json:"data"`
-	Variant          SparklineVariant `json:"variant,omitempty"`
-	Interpolation    Interpolation    `json:"interpolation,omitempty"`
-	Color            *string          `json:"color,omitempty"`
-	NegativeColor    *string          `json:"negativeColor,omitempty"`
-	HighlightLast    *bool            `json:"highlightLast,omitempty"`
-	HighlightExtrema bool             `json:"highlightExtrema,omitempty"`
-	Baseline         *float64         `json:"baseline,omitempty"`
-}
-
-// ChartKind holds the tagged variant payload for a ChartSpec.
-type ChartKind struct {
-	Type      ChartType
-	Bar       *BarSpec
-	Line      *LineSpec
-	Area      *AreaSpec
-	Scatter   *ScatterSpec
-	Bubble    *ScatterSpec
-	Pie       *PieSpec
-	Donut     *PieSpec
-	Combo     *ComboSpec
-	Heatmap   *HeatmapSpec
-	Boxplot   *BoxplotSpec
-	Histogram *HistogramSpec
-	Sparkline *SparklineSpec
-}
-
-// ChartSpec is the top-level declarative chart specification parsed from JSON/JSONC or constructed in Go.
-type ChartSpec struct {
-	Title       *string
-	Subtitle    *string
-	Width       *float64
-	Height      *float64
-	Legend      LegendPosition
-	Palette     []string
-	XAxis       AxisSpec
-	YAxis       AxisSpec
-	Y2Axis      AxisSpec
-	Annotations []Annotation
-	Kind        ChartKind
-}
-
-// NewChartSpec constructs a ChartSpec with sensible defaults for the given ChartKind.
-func NewChartSpec(kind ChartKind) ChartSpec {
-	return ChartSpec{Legend: LegendAuto, Kind: kind}
+// NewChartSpec constructs a Spec with sensible defaults for the given Kind.
+func newChartSpecImpl(kind Kind) Spec {
+	return Spec{Legend: LegendAuto, Kind: kind}
 }
 
 // ResolvedDimensions returns the concrete (width, height) in pixels, applying chart-family defaults.
-func (s *ChartSpec) ResolvedDimensions() (float64, float64) {
+func (s *Spec) ResolvedDimensions() (float64, float64) {
 	w, h := 680.0, 400.0
 	switch s.Kind.Type {
 	case ChartTypePie, ChartTypeDonut:

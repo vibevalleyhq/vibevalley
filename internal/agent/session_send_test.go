@@ -13,7 +13,7 @@ import (
 
 type busyRuntime struct{ RuntimePort }
 
-func (busyRuntime) IsFake() bool            { return false }
+func (busyRuntime) IsFake() bool              { return false }
 func (busyRuntime) HasActiveTurn(string) bool { return true }
 
 func TestSessionSendPersistsKeyBeforeRetry(t *testing.T) {

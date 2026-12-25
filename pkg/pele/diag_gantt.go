@@ -10,7 +10,7 @@ import (
 )
 
 func registerDiag_gantt() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramGantt,
 		Section: "gantt",
 		ParseFn: parseGanttModel,
@@ -137,7 +137,7 @@ func gnParseWeekday(s string) (time.Weekday, bool) {
 	return wd, ok
 }
 
-func parseGanttModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseGanttModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &gnModel{
 		title:        ctx.Title,
 		dateFormat:   "YYYY-MM-DD",
@@ -168,16 +168,16 @@ func parseGanttModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramGantt, src, 0, "Expected gantt header", false, ctx.Origin)
+			return nil, syntaxError(DiagramGantt, src, 0, "Expected gantt header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -279,7 +279,7 @@ func parseGanttModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 	}
 
 	if !started {
-		return nil, SyntaxError(DiagramGantt, src, 0, "Expected gantt header", false, ctx.Origin)
+		return nil, syntaxError(DiagramGantt, src, 0, "Expected gantt header", false, ctx.Origin)
 	}
 	if len(m.sections) == 0 && len(m.tasks) > 0 {
 		m.sections = []string{""}
@@ -287,7 +287,7 @@ func parseGanttModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
 	return m, nil
 }
 
-func (m *gnModel) parseTask(title, meta, section, prevID string) (gnTask, *PeleError) {
+func (m *gnModel) parseTask(title, meta, section, prevID string) (gnTask, *Error) {
 	t := gnTask{
 		title:      title,
 		section:    section,
@@ -321,10 +321,10 @@ func (m *gnModel) parseTask(title, meta, section, prevID string) (gnTask, *PeleE
 	}
 doneTags:
 	if len(parts) == 0 {
-		return t, NewPeleError(fmt.Sprintf("gantt task %q missing start/duration", title), ErrorSemantic).WithDiagramType(DiagramGantt)
+		return t, newError(fmt.Sprintf("gantt task %q missing start/duration", title), ErrorSemantic).WithDiagramType(DiagramGantt)
 	}
 	if len(parts) > 3 {
-		return t, NewPeleError(fmt.Sprintf("gantt task %q has too many metadata fields (%d)", title, len(parts)), ErrorSemantic).WithDiagramType(DiagramGantt)
+		return t, newError(fmt.Sprintf("gantt task %q has too many metadata fields (%d)", title, len(parts)), ErrorSemantic).WithDiagramType(DiagramGantt)
 	}
 
 	switch len(parts) {
@@ -354,7 +354,7 @@ doneTags:
 			t.start = d
 			t.hasStart = true
 		} else {
-			return t, NewPeleError(fmt.Sprintf("gantt task %q has invalid start date %q", title, t.rawStart), ErrorSemantic).WithDiagramType(DiagramGantt)
+			return t, newError(fmt.Sprintf("gantt task %q has invalid start date %q", title, t.rawStart), ErrorSemantic).WithDiagramType(DiagramGantt)
 		}
 	}
 	// Validate end/duration token
@@ -371,7 +371,7 @@ doneTags:
 		t.end = d
 		t.hasEnd = true
 	} else {
-		return t, NewPeleError(fmt.Sprintf("gantt task %q has invalid end/duration %q", title, t.rawEnd), ErrorSemantic).WithDiagramType(DiagramGantt)
+		return t, newError(fmt.Sprintf("gantt task %q has invalid end/duration %q", title, t.rawEnd), ErrorSemantic).WithDiagramType(DiagramGantt)
 	}
 	return t, nil
 }

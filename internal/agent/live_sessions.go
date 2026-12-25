@@ -25,7 +25,7 @@ var ensurePathOnce sync.Once
 // directories (~/.local/bin, /opt/homebrew/bin, /usr/local/bin, ~/.bun/bin, ~/.cargo/bin)
 // when present on disk, so unpackaged GUI launches and oar.DefaultRuntimes() reliably
 // locate `/Users/<user>/.local/bin/agy`, `claude`, `codex`, `opencode`, etc.
-func EnsureUserToolPath() {
+func ensureUserToolPathImpl() {
 	ensurePathOnce.Do(func() {
 		home, _ := os.UserHomeDir()
 		candidates := make([]string, 0, 6)

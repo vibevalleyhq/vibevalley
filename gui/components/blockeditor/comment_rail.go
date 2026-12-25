@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // CommentRailTab identifies the active tab inside the right collaborative review & outline rail.
@@ -162,7 +162,7 @@ func formatCommentMoment(atMs, nowMs int64) string {
 			return strconv.FormatInt(diff/3600, 10) + "h"
 		}
 	}
-	return time.UnixMilli(atMs).Format("01-02 15:04")
+	return date.FormatDateTime(atMs)
 }
 
 // CommentRail renders the non-overlapping right-side collaborative review & outline rail.

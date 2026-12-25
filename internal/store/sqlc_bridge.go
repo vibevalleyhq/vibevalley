@@ -3,7 +3,10 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-
+	"fmt"
+	"strings"
+	"unicode/utf8"
+	"uuid"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -39,4 +42,82 @@ func mustJSONStringSlice(items []string) string {
 	}
 	b, _ := json.Marshal(items)
 	return string(b)
+}
+
+const (
+	// DefaultCASAttempts is the default retry budget for optimistic-locking CAS transactions.
+	defaultCASAttempts = 8
+	// MaxSQLBindParams is the conservative SQLite SQL bind parameter ceiling.
+	maxSQLBindParams = db.MaxSQLBindParams
+	// defaultInChunkSize leaves generous headroom for fixed predicates alongside IN lists.
+	defaultInChunkSize = maxSQLBindParams - 16
+)
+
+func newUUIDv7() string {
+	return uuid.NewV7().String()
+}
+
+func optStringPtr(ns sql.NullString) *string {
+	if !ns.Valid {
+		return nil
+	}
+	v := ns.String
+	return &v
+}
+
+func optInt64Ptr(ni sql.NullInt64) *int64 {
+	if !ni.Valid {
+		return nil
+	}
+	v := ni.Int64
+	return &v
+}
+
+func nonemptyPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	v := s
+	return &v
+}
+
+func strPtr(s string) *string {
+	v := s
+	return &v
+}
+
+// parseEnum fails loudly on any corrupt enum string read from SQLite.
+func parseEnum[T any](kind, raw string, parse func(string) (T, bool)) (T, error) {
+	v, ok := parse(raw)
+	if !ok {
+		var zero T
+		return zero, errCustom(fmt.Sprintf("corrupt %s value %q in database", kind, raw))
+	}
+	return v, nil
+}
+
+// fts5TrigramPhrase converts raw search text into a SQLite FTS5 trigram exact phrase query.
+// Returns ("", false) when the query has fewer than 3 Unicode code points (falling back to LIKE).
+func fts5TrigramPhrase(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) < 3 {
+		return "", false
+	}
+	return `"` + strings.ReplaceAll(trimmed, `"`, `""`) + `"`, true
+}
+
+func queryChunked[T any](ids []string, fn func(chunk []string) ([]T, error)) ([]T, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var out []T
+	for start := 0; start < len(ids); start += defaultInChunkSize {
+		end := min(start+defaultInChunkSize, len(ids))
+		part, err := fn(ids[start:end])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, part...)
+	}
+	return out, nil
 }

@@ -1,13 +1,8 @@
-// Package platform is Layer 1 of VibeValley's native desktop client (platform <- bridge <- shell <- views).
-// It wraps github.com/egoist/mygo for native windows, menus, system tray, global shortcuts,
-// clipboard, native dialogs, Dynamic Island flyout, light-applet WebView host, and pure-Go
-// HTTP Range + SHA-512 + Ed25519 atomic self-updates. Zero CGo, zero business imports.
 package platform
 
 import (
 	"context"
 	"runtime"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,34 +19,18 @@ var appRunning atomic.Bool
 // When false (headless tests, CLI, offscreen VDP), OS-main-thread queries
 // (clipboard, theme probe, notifications, native dialogs) use safe non-blocking
 // fallbacks instead of blocking on mygo.onMain.
-func SetAppRunning(running bool) {
+func setAppRunningImpl(running bool) {
 	appRunning.Store(running)
 }
 
 // IsAppRunning reports whether mygo's native OS main event loop is active.
-func IsAppRunning() bool {
+func isAppRunningImpl() bool {
 	return appRunning.Load()
-}
-
-// WindowConfig configures VibeValley's main native GPU window.
-type WindowConfig struct {
-	Title                string
-	Width                int
-	Height               int
-	MinWidth             int
-	MinHeight            int
-	Hidden               bool
-	Frameless            bool
-	TitleBarStyle        mygo.TitleBarStyle
-	TrafficLightPosition *mygo.Point
-	TitleBarHeight       int
-	View                 func()
-	OnClose              func()
 }
 
 // DefaultWindowConfig returns standard VibeValley main window dimensions (1440x900)
 // and unified hidden titlebar with macOS traffic lights centered in the 76px left rail.
-func DefaultWindowConfig(view func()) WindowConfig {
+func defaultWindowConfigImpl(view func()) WindowConfig {
 	return WindowConfig{
 		Title:                "VibeValley",
 		Width:                1440,
@@ -66,34 +45,22 @@ func DefaultWindowConfig(view func()) WindowConfig {
 }
 
 // StateDBPath returns the OS-native path for VibeValley's desktop shell state.db.
-func StateDBPath() string {
+func stateDBPath() string {
 	return env.DesktopStateDBPath()
 }
 
 // StateDBPathForOS resolves state.db for a specific OS (macOS Application Support,
 // Windows %AppData%, Linux $XDG_STATE_HOME / $XDG_DATA_HOME).
-func StateDBPathForOS(goos, userHome, appData, xdgData string) string {
+func stateDBPathForOSImpl(goos, userHome, appData, xdgData string) string {
 	return env.DesktopAppSupportStateDBPathForOS(goos, userHome, appData, xdgData)
 }
 
-// HostCapabilities describes what native OS features are available at runtime.
-type HostCapabilities struct {
-	GOOS            string
-	GOARCH          string
-	Notifications   bool
-	WebView         bool
-	SystemDark      bool
-	StateDBPath     string
-	HomeDir         string
-	AnimationSilent bool
-}
-
 // DetectCapabilities inspects the current host OS environment without opening windows.
-func DetectCapabilities() HostCapabilities {
+func detectCapabilitiesImpl() HostCapabilities {
 	caps := HostCapabilities{
 		GOOS:            runtime.GOOS,
 		GOARCH:          runtime.GOARCH,
-		StateDBPath:     StateDBPath(),
+		StateDBPath:     stateDBPath(),
 		HomeDir:         env.Home(),
 		AnimationSilent: env.VarFlag("VIBEVALLEY_NO_ANIMATION"),
 	}
@@ -105,19 +72,6 @@ func DetectCapabilities() HostCapabilities {
 	return caps
 }
 
-// MenuActions wires standard application menu callbacks.
-type MenuActions struct {
-	NewLabel         string
-	OnNewItem        func()
-	OnNewTerminal    func()
-	OnCommandPalette func()
-	OnToggleSidebar  func()
-	OnToggleIsland   func()
-	OnSettings       func()
-	OnCheckUpdates   func()
-	OnQuit           func()
-}
-
 func menuClick(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 	return func(_ *mygo.MenuItem, _ *mygo.Window) {
 		if fn != nil {
@@ -127,7 +81,7 @@ func menuClick(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 }
 
 // BuildAppMenu constructs VibeValley's cross-platform native menu bar.
-func BuildAppMenu(actions MenuActions) *mygo.Menu {
+func buildAppMenuImpl(actions MenuActions) *mygo.Menu {
 	fileItems := []*mygo.MenuItem{
 		{
 			ID:          "new-item",
@@ -199,21 +153,8 @@ func BuildAppMenu(actions MenuActions) *mygo.Menu {
 	})
 }
 
-// Host owns the live MyGo windows, system tray, and registered global shortcuts.
-type Host struct {
-	mu            sync.Mutex
-	mainWin       *mygo.Window
-	islandWin     *mygo.Window
-	islandRender  func()
-	islandVisible bool
-	flyoutRev     *myui.Signal[int]
-	tray          *mygo.Tray
-	shortcuts     []string
-	tasks         *kitcore.TaskGroup
-}
-
 // NewHost creates an empty platform Host controller.
-func NewHost() *Host {
+func newHostImpl() *Host {
 	return &Host{
 		flyoutRev: myui.NewSignal(0),
 		tasks:     kitcore.NewTaskGroup(context.Background()),
@@ -402,7 +343,7 @@ func (h *Host) Cleanup() {
 }
 
 // Notify shows a native OS desktop notification if supported and the GUI loop is active.
-func Notify(title, body string) {
+func notify(title, body string) {
 	if !IsAppRunning() || !mygo.NotificationsSupported() {
 		return
 	}
@@ -414,7 +355,7 @@ func Notify(title, body string) {
 }
 
 // PickFiles opens a native file picker dialog when the GUI loop is active.
-func PickFiles(title string, multiple bool) ([]string, error) {
+func pickFilesImpl(title string, multiple bool) ([]string, error) {
 	if !IsAppRunning() {
 		return nil, nil
 	}
@@ -425,7 +366,7 @@ func PickFiles(title string, multiple bool) ([]string, error) {
 }
 
 // PickFolder opens a native directory picker dialog when the GUI loop is active.
-func PickFolder(title string) (string, error) {
+func pickFolderImpl(title string) (string, error) {
 	return pickFolder(nil, title)
 }
 
@@ -450,7 +391,7 @@ func pickFolder(parent *mygo.Window, title string) (string, error) {
 }
 
 // SaveFileDialog opens a native save-file dialog when the GUI loop is active.
-func SaveFileDialog(title, defaultPath string) (string, error) {
+func saveFileDialogImpl(title, defaultPath string) (string, error) {
 	if !IsAppRunning() {
 		return "", nil
 	}

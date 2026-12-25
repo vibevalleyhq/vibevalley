@@ -6,15 +6,15 @@ import (
 )
 
 func TestExprEvalAndBuiltins(t *testing.T) {
-	st := NewStateStore()
+	st := newStateStore()
 	st.Set("price", MustNumberValue(1200))
 	st.Set("rate", MustNumberValue(0.125))
 	st.Set("name", TextValue("  VibeValley  "))
 	st.Set("flag", BoolValue(true))
-	st.Set("items", ListValue([]StateValue{
-		RecordValue([]RecordEntry{{Key: "name", Value: TextValue("B")}, {Key: "score", Value: MustNumberValue(30)}}),
-		RecordValue([]RecordEntry{{Key: "name", Value: TextValue("A")}, {Key: "score", Value: MustNumberValue(80)}}),
-		RecordValue([]RecordEntry{{Key: "name", Value: TextValue("C")}, {Key: "score", Value: MustNumberValue(50)}}),
+	st.Set("items", listValue([]StateValue{
+		recordValue([]RecordEntry{{Key: "name", Value: TextValue("B")}, {Key: "score", Value: MustNumberValue(30)}}),
+		recordValue([]RecordEntry{{Key: "name", Value: TextValue("A")}, {Key: "score", Value: MustNumberValue(80)}}),
+		recordValue([]RecordEntry{{Key: "name", Value: TextValue("C")}, {Key: "score", Value: MustNumberValue(50)}}),
 	}))
 
 	cases := []struct {
@@ -55,11 +55,11 @@ func TestExprEvalAndBuiltins(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		expr, err := ParseExpr(tc.expr)
+		expr, err := parseExpr(tc.expr)
 		if err != nil {
 			t.Fatalf("ParseExpr(%q) failed: %v", tc.expr, err)
 		}
-		val, err := EvalExpr(expr, st, DefaultEvalLimits())
+		val, err := evalExpr(expr, st, defaultEvalLimits())
 		if err != nil {
 			t.Fatalf("EvalExpr(%q) failed: %v", tc.expr, err)
 		}
@@ -69,47 +69,47 @@ func TestExprEvalAndBuiltins(t *testing.T) {
 	}
 
 	// Verify short-circuiting does not evaluate RHS division by zero.
-	expr, err := ParseExpr("false && (1 / 0 == 0)")
+	expr, err := parseExpr("false && (1 / 0 == 0)")
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
-	v, err := EvalExpr(expr, st, DefaultEvalLimits())
+	v, err := evalExpr(expr, st, defaultEvalLimits())
 	if err != nil || v.Kind != ValueBool || v.Bool {
 		t.Fatalf("short-circuit && failed: v=%+v err=%v", v, err)
 	}
 
 	// Verify limits (collection limit and division by zero).
-	divExpr, _ := ParseExpr("1 / 0")
-	if _, err := EvalExpr(divExpr, st, DefaultEvalLimits()); err == nil || err.Code != ErrCodeDivisionByZero {
+	divExpr, _ := parseExpr("1 / 0")
+	if _, err := evalExpr(divExpr, st, defaultEvalLimits()); err == nil || err.Code != ErrCodeDivisionByZero {
 		t.Fatalf("expected division by zero error, got %v", err)
 	}
-	rangeExpr, _ := ParseExpr("range(0, 100)")
-	smallLimits := DefaultEvalLimits()
+	rangeExpr, _ := parseExpr("range(0, 100)")
+	smallLimits := defaultEvalLimits()
 	smallLimits.MaxCollectionLen = 10
-	if _, err := EvalExpr(rangeExpr, st, smallLimits); err == nil || err.Code != ErrCodeCollectionLimitExceeded {
+	if _, err := evalExpr(rangeExpr, st, smallLimits); err == nil || err.Code != ErrCodeCollectionLimitExceeded {
 		t.Fatalf("expected collection limit error, got %v", err)
 	}
 }
 
 func TestTemplatesAndReferencedKeys(t *testing.T) {
-	tpl, err := ParseTemplate(`Hello ${name}, total=\${escaped} ${sum(map(items, x => x.score + bonus))}`)
+	tpl, err := parseTemplate(`Hello ${name}, total=\${escaped} ${sum(map(items, x => x.score + bonus))}`)
 	if err != nil {
 		t.Fatalf("ParseTemplate failed: %v", err)
 	}
-	keys := TemplateReferencedKeys(tpl)
+	keys := templateReferencedKeys(tpl)
 	wantKeys := "bonus,items,name"
 	if strings.Join(keys, ",") != wantKeys {
 		t.Fatalf("TemplateReferencedKeys = %v, want [%s]", keys, wantKeys)
 	}
 
-	st := NewStateStore()
+	st := newStateStore()
 	st.Set("name", TextValue("Alice"))
 	st.Set("bonus", MustNumberValue(5))
-	st.Set("items", ListValue([]StateValue{
-		RecordValue([]RecordEntry{{Key: "score", Value: MustNumberValue(10)}}),
-		RecordValue([]RecordEntry{{Key: "score", Value: MustNumberValue(20)}}),
+	st.Set("items", listValue([]StateValue{
+		recordValue([]RecordEntry{{Key: "score", Value: MustNumberValue(10)}}),
+		recordValue([]RecordEntry{{Key: "score", Value: MustNumberValue(20)}}),
 	}))
-	out, err := EvalTemplate(tpl, st, DefaultEvalLimits())
+	out, err := evalTemplate(tpl, st, defaultEvalLimits())
 	if err != nil {
 		t.Fatalf("EvalTemplate failed: %v", err)
 	}

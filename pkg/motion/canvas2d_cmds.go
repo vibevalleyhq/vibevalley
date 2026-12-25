@@ -6,19 +6,19 @@ import (
 
 // DrawCmd is one strongly-typed immediate-mode 2D drawing operation emitted by
 // vv:motion's Draw recorder and painted directly onto mygo GPU ui.Painter.
-type DrawCmd struct {
+type drawCmd struct {
 	Op string `json:"op"` // "clear" | "fill" | "stroke" | "text" | "image" | "group" | "lines" | "discs" | "ribbon"
 
 	// Geometry
-	Path *PathSpec `json:"path,omitempty"`
+	Path *pathSpec `json:"path,omitempty"`
 
 	// Paint & Look
-	Paint  *PaintSpec      `json:"paint,omitempty"`
-	Alpha  float64          `json:"alpha,omitempty"`
-	Blend  string           `json:"blend,omitempty"`
-	Blur   float64          `json:"blur,omitempty"`
-	Shadow *ReactiveShadow  `json:"shadow,omitempty"`
-	Rule   string           `json:"rule,omitempty"` // "nonzero" | "evenodd"
+	Paint  *paintSpec      `json:"paint,omitempty"`
+	Alpha  float64         `json:"alpha,omitempty"`
+	Blend  string          `json:"blend,omitempty"`
+	Blur   float64         `json:"blur,omitempty"`
+	Shadow *reactiveShadow `json:"shadow,omitempty"`
+	Rule   string          `json:"rule,omitempty"` // "nonzero" | "evenodd"
 
 	// Stroke parameters
 	LineWidth  float64   `json:"lineWidth,omitempty"`
@@ -29,16 +29,16 @@ type DrawCmd struct {
 	DashOffset float64   `json:"dashOffset,omitempty"`
 
 	// Text parameters
-	Text          string       `json:"text,omitempty"`
-	X             float64      `json:"x,omitempty"`
-	Y             float64      `json:"y,omitempty"`
-	Font          string       `json:"font,omitempty"`
-	Align         string       `json:"align,omitempty"`
-	Baseline      string       `json:"baseline,omitempty"`
-	MaxWidth      float64      `json:"maxWidth,omitempty"`
-	LetterSpacing float64      `json:"letterSpacing,omitempty"`
-	StrokePaint   *PaintSpec  `json:"strokePaint,omitempty"`
-	StrokeWidth   float64      `json:"strokeWidth,omitempty"`
+	Text          string     `json:"text,omitempty"`
+	X             float64    `json:"x,omitempty"`
+	Y             float64    `json:"y,omitempty"`
+	Font          string     `json:"font,omitempty"`
+	Align         string     `json:"align,omitempty"`
+	Baseline      string     `json:"baseline,omitempty"`
+	MaxWidth      float64    `json:"maxWidth,omitempty"`
+	LetterSpacing float64    `json:"letterSpacing,omitempty"`
+	StrokePaint   *paintSpec `json:"strokePaint,omitempty"`
+	StrokeWidth   float64    `json:"strokeWidth,omitempty"`
 
 	// Image / Layer parameters
 	ImgSrc string  `json:"imgSrc,omitempty"`
@@ -54,15 +54,15 @@ type DrawCmd struct {
 
 	// Group / Layer replay parameters
 	LayerKey string     `json:"layerKey,omitempty"`
-	Group    *GroupSpec `json:"group,omitempty"`
-	Children []DrawCmd  `json:"children,omitempty"`
+	Group    *groupSpec `json:"group,omitempty"`
+	Children []drawCmd  `json:"children,omitempty"`
 
 	// Batch / Ribbon parameters
-	Lines        []LineSeg  `json:"lines,omitempty"`
-	Discs        []DiscItem `json:"discs,omitempty"`
-	RibbonPts    [][2]float64    `json:"ribbonPts,omitempty"`
-	RibbonWidths []float64       `json:"ribbonWidths,omitempty"`
-	RibbonCap    string          `json:"ribbonCap,omitempty"`
+	Lines        []lineSeg    `json:"lines,omitempty"`
+	Discs        []discItem   `json:"discs,omitempty"`
+	RibbonPts    [][2]float64 `json:"ribbonPts,omitempty"`
+	RibbonWidths []float64    `json:"ribbonWidths,omitempty"`
+	RibbonCap    string       `json:"ribbonCap,omitempty"`
 
 	// Phase 2: Live Metal GPU target, 3D scene rasterizer, and on-demand video
 	GPUTargetID int                `json:"gpuTargetId,omitempty"`
@@ -71,7 +71,7 @@ type DrawCmd struct {
 }
 
 // PathSpec encodes either a fast-path primitive (box/roundRect/circle/ellipse) or an SVG path string.
-type PathSpec struct {
+type pathSpec struct {
 	D         string      `json:"d,omitempty"`
 	Box       *[4]float64 `json:"box,omitempty"`       // [x, y, w, h]
 	RoundRect *[5]float64 `json:"roundRect,omitempty"` // [x, y, w, h, r]
@@ -80,7 +80,7 @@ type PathSpec struct {
 }
 
 // PaintSpec encodes a solid CSS color, linear gradient, or radial gradient.
-type PaintSpec struct {
+type paintSpec struct {
 	Kind  string           `json:"kind"` // "color" | "linear" | "radial"
 	Color string           `json:"color,omitempty"`
 	X0    float64          `json:"x0,omitempty"`
@@ -89,31 +89,31 @@ type PaintSpec struct {
 	Y1    float64          `json:"y1,omitempty"`
 	R0    float64          `json:"r0,omitempty"`
 	R1    float64          `json:"r1,omitempty"`
-	Stops []VectorGradStop `json:"stops,omitempty"`
+	Stops []vectorGradStop `json:"stops,omitempty"`
 }
 
 // GroupSpec encodes a d.group(opts, body) transform, alpha, and clip scope.
-type GroupSpec struct {
-	X         float64        `json:"x,omitempty"`
-	Y         float64        `json:"y,omitempty"`
-	OriginX   float64        `json:"ox,omitempty"`
-	OriginY   float64        `json:"oy,omitempty"`
-	HasOrigin bool           `json:"hasOrigin,omitempty"`
-	Rotate    float64        `json:"rotate,omitempty"` // radians
-	ScaleX    float64        `json:"sx,omitempty"`
-	ScaleY    float64        `json:"sy,omitempty"`
-	HasScale  bool           `json:"hasScale,omitempty"`
-	Matrix    *[6]float64    `json:"matrix,omitempty"` // [a, b, c, d, e, f]
-	Reset     bool           `json:"reset,omitempty"`
-	Alpha     float64        `json:"alpha,omitempty"`
-	HasAlpha  bool           `json:"hasAlpha,omitempty"`
-	Blend     string         `json:"blend,omitempty"`
-	Blur      float64        `json:"blur,omitempty"`
-	Clip      *PathSpec `json:"clip,omitempty"`
+type groupSpec struct {
+	X         float64     `json:"x,omitempty"`
+	Y         float64     `json:"y,omitempty"`
+	OriginX   float64     `json:"ox,omitempty"`
+	OriginY   float64     `json:"oy,omitempty"`
+	HasOrigin bool        `json:"hasOrigin,omitempty"`
+	Rotate    float64     `json:"rotate,omitempty"` // radians
+	ScaleX    float64     `json:"sx,omitempty"`
+	ScaleY    float64     `json:"sy,omitempty"`
+	HasScale  bool        `json:"hasScale,omitempty"`
+	Matrix    *[6]float64 `json:"matrix,omitempty"` // [a, b, c, d, e, f]
+	Reset     bool        `json:"reset,omitempty"`
+	Alpha     float64     `json:"alpha,omitempty"`
+	HasAlpha  bool        `json:"hasAlpha,omitempty"`
+	Blend     string      `json:"blend,omitempty"`
+	Blur      float64     `json:"blur,omitempty"`
+	Clip      *pathSpec   `json:"clip,omitempty"`
 }
 
 // LineSeg is one segment inside a LineBatch draw.
-type LineSeg struct {
+type lineSeg struct {
 	X0    float64 `json:"x0"`
 	Y0    float64 `json:"y0"`
 	X1    float64 `json:"x1"`
@@ -123,7 +123,7 @@ type LineSeg struct {
 }
 
 // DiscItem is one disc inside a DiscBatch draw.
-type DiscItem struct {
+type discItem struct {
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
 	R     float64 `json:"r"`

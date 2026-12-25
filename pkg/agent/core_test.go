@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,7 +15,6 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type scriptedReply struct {
@@ -55,14 +55,14 @@ func (c *scriptedClient) Complete(_ context.Context, req *ai.ChatRequest, on fun
 type fixedProvider struct {
 	mu     sync.Mutex
 	brain  *Brain
-	events []AgentEvent
+	events []Event
 }
 
 func (p *fixedProvider) ResolveBrain(_ context.Context, _, _ string) (*Brain, error) {
 	return p.brain, nil
 }
 
-func (p *fixedProvider) Observe(_, _ string, ev AgentEvent) {
+func (p *fixedProvider) Observe(_, _ string, ev Event) {
 	p.mu.Lock()
 	p.events = append(p.events, ev)
 	p.mu.Unlock()
@@ -85,10 +85,10 @@ func (t *fnTool) Execute(ctx context.Context, args json.RawMessage, tctx *tools.
 
 func TestConvertToLLMPairingAndChronologicalSystemDeltas(t *testing.T) {
 	reasoning := "thinking..."
-	msgs := []AgentMessage{
-		SystemAgentMessage("base sys"),
-		UserAgentMessage("hi"),
-		AssistantAgentMessage(ai.Message{
+	msgs := []Message{
+		systemAgentMessage("base sys"),
+		userAgentMessage("hi"),
+		assistantAgentMessage(ai.Message{
 			Role:      ai.RoleAssistant,
 			Content:   new(""),
 			Reasoning: &reasoning,
@@ -97,12 +97,12 @@ func TestConvertToLLMPairingAndChronologicalSystemDeltas(t *testing.T) {
 				{ID: "c2", Name: "read", Arguments: `{"path":"b.go"}`},
 			},
 		}),
-		SystemDeltaAgentMessage("mid delta"),
-		ToolResultAgentMessage("c1", "ok1"),
+		systemDeltaAgentMessage("mid delta"),
+		toolResultAgentMessage("c1", "ok1"),
 		// c2 missing before next user message!
-		UserAgentMessage("next"),
+		userAgentMessage("next"),
 	}
-	llm := ConvertToLLM(msgs)
+	llm := convertToLLM(msgs)
 	// Expected: system("base sys"), user("hi"), assistant(content=nil, reasoning="thinking..."),
 	// tool(c1,"ok1"), tool(c2,"ERROR: missing tool result"), system("mid delta"), user("next")
 	if len(llm) != 7 {
@@ -165,7 +165,7 @@ func TestEngineSixPhaseSafeBatchingAndFollowUp(t *testing.T) {
 	prov := &fixedProvider{brain: brain}
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov)
+	eng := newEngine(store, prov)
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -241,7 +241,7 @@ func TestEngineContextOverflowTriggersCompactionAndRetry(t *testing.T) {
 	prov := &fixedProvider{brain: brain}
 	sched := durable.NewScheduler(store, 2)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov).WithCompactor(Deterministic(store))
+	eng := newEngine(store, prov).WithCompactor(deterministic(store))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -278,7 +278,9 @@ func TestEngineUnsafeToolCrashNonReplayWithGitStatus(t *testing.T) {
 	ctx := context.Background()
 	ws := t.TempDir()
 	// Init a git repo with an untracked file so GitStatusSummary returns output.
-	if _, err := kitcore.Command("git", "init").Dir(ws).Run(ctx); err != nil {
+	cmd := exec.CommandContext(ctx, "git", "init")
+	cmd.Dir = ws
+	if err := cmd.Run(); err != nil {
 		t.Skipf("git unavailable: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(ws, "dirty.txt"), []byte("hi"), 0o644); err != nil {
@@ -305,7 +307,7 @@ func TestEngineUnsafeToolCrashNonReplayWithGitStatus(t *testing.T) {
 	prov := &fixedProvider{brain: brain}
 	sched := durable.NewScheduler(store, 2)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov)
+	eng := newEngine(store, prov)
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -319,7 +321,7 @@ func TestEngineUnsafeToolCrashNonReplayWithGitStatus(t *testing.T) {
 	}
 
 	// Simulate an unsafe pi.tool task whose memo already has started=true (crashed mid-tool).
-	child := durable.NewTask(ToolKind, ToolRun)
+	child := durable.NewTask(intToolKind, toolRun)
 	child.ConversationID = "conv-crash"
 	child.Memo = json.RawMessage(`{"started":true}`)
 	childCP, _ := json.Marshal(toolTaskCheckpoint{

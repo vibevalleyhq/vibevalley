@@ -85,7 +85,7 @@ func TestWeixinDecodingInboundFailuresAndSplitting(t *testing.T) {
 
 type fakeConnectorHost struct {
 	mu       sync.Mutex
-	inbound  []ConnectorInboundDispatch
+	inbound  []InboundDispatch
 	channels map[string]string
 }
 
@@ -102,7 +102,7 @@ func (h *fakeConnectorHost) ChannelName(_ context.Context, channelID *string) st
 	return id
 }
 
-func (h *fakeConnectorHost) HandleInbound(_ context.Context, req ConnectorInboundDispatch) (string, string, error) {
+func (h *fakeConnectorHost) HandleInbound(_ context.Context, req InboundDispatch) (string, string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.inbound = append(h.inbound, req)
@@ -253,7 +253,7 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 		Repo:  sqlSvc.Connector,
 		Clock: clock,
 		Tasks: tasks,
-		Options: ConnectorOptions{
+		Options: Options{
 			WeixinBaseURL: srv.URL,
 			Moment:        250 * time.Millisecond,
 			Reconnect:     40 * time.Millisecond,
@@ -367,7 +367,7 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 
 func TestWeixinSecurityAllowlistAndNoAutoRedirect(t *testing.T) {
 	// 1. Allowlist validation: only https:// with *.qq.com / *.weixin.qq.com allowed by default.
-	prodClient := newWeixinClient(WeixinDefaultBaseURL, nil)
+	prodClient := newWeixinClient(DefaultWeixinBaseURL, nil)
 	for _, good := range []string{
 		"https://ilinkai.weixin.qq.com",
 		"https://bot.weixin.qq.com",

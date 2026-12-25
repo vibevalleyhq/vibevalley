@@ -12,63 +12,13 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// SkillSource says where a skill comes from; it decides the filter tab and whether it is editable.
-type SkillSource string
-
-const (
-	SkillSourceInstalled SkillSource = "installed" // provided by an agent runtime, read-only
-	SkillSourceBuiltIn   SkillSource = "builtin"   // ships with VibeValley, read-only
-	SkillSourceCustom    SkillSource = "custom"    // user-authored, editable
-)
-
-// SkillItem is the light view-model of one skill row / detail.
-type SkillItem struct {
-	ID          string
-	Name        string
-	Description string
-	Body        string // Markdown
-	Source      SkillSource
-	Enabled     bool
-	Users       []string // names of agents that use the skill
-}
-
 // SkillItemFromProtocol maps a protocol.Skill: BuiltIn skills are read-only, the rest are custom.
-func SkillItemFromProtocol(s protocol.Skill) SkillItem {
+func skillItemFromProtocolImpl(s protocol.Skill) SkillItem {
 	src := SkillSourceCustom
 	if s.BuiltIn != nil && *s.BuiltIn {
 		src = SkillSourceBuiltIn
 	}
 	return SkillItem{ID: s.Id, Name: s.Name, Description: s.Description, Body: s.Body, Source: src, Enabled: true}
-}
-
-// SkillsCatalogPanelProps configures the pure Skills master/detail panel.
-// Selection, filter, search and editor drafts are caller-owned.
-type SkillsCatalogPanelProps struct {
-	Zh     bool
-	Skills []SkillItem
-
-	Filter   string // "installed" | "builtin" | "custom"; defaults to "installed"
-	OnFilter func(filter string)
-	Search   *myui.Signal[string]
-
-	SelectedID string
-	OnSelect   func(id string)
-
-	Creating bool // detail shows an empty custom editor
-	OnNew    func()
-
-	Fields FieldSource // custom editor drafts: "name", "desc", "body"
-
-	Busy   bool
-	Error  string
-	Notice string
-
-	OnToggle func(id string, enabled bool)
-	OnSave   func()
-	OnCancel func() // leaves the "new skill" editor
-	OnDelete func(id string)
-
-	PreviewWidth float32 // markdown wrap width of the detail; defaults to 560
 }
 
 func skillSourceLabel(zh bool, s SkillSource) string {
@@ -238,16 +188,16 @@ func vmsSkillHeader(p design.Palette, props SkillsCatalogPanelProps, s SkillItem
 func vmsSkillReadOnly(p design.Palette, props SkillsCatalogPanelProps, s SkillItem) {
 	zh := props.Zh
 	myui.Column().Label("skill-detail").Style(style.Width(style.Percent(100))).Children(func() {
-		Group(p, tr(zh, "Skill", "技能"), skillSourceLabel(zh, s.Source), func() {
+		group(p, tr(zh, "Skill", "技能"), skillSourceLabel(zh, s.Source), func() {
 			vmsSkillHeader(p, props, s)
 			note := tr(zh, "Ships with VibeValley and changes with it.", "随 VibeValley 发布，并随之更新。")
 			if s.Source == SkillSourceInstalled {
 				note = tr(zh, "Lives with the agent runtime; managed there.", "由智能体运行时提供，在运行时中管理。")
 			}
-			FormBlock(p, "", note, false, func() {
+			formBlock(p, "", note, false, func() {
 				vmsSkillPreview(p, props, s.Body)
 			})
-			FormBlock(p, tr(zh, "Used by", "使用者"), "", true, func() {
+			formBlock(p, tr(zh, "Used by", "使用者"), "", true, func() {
 				myui.Row().Label("skill-users").Style(style.Gap(6), style.Wrap(true)).Children(func() {
 					if len(s.Users) == 0 {
 						caption(p, tr(zh, "Nobody uses this skill yet", "还没有人使用这个技能"), 12, 400, p.Muted)
@@ -268,16 +218,16 @@ func vmsSkillEditor(p design.Palette, props SkillsCatalogPanelProps, s SkillItem
 		title = s.Name
 	}
 	myui.Column().Label("skill-editor").Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
-		Group(p, tr(zh, "Custom skill", "自定义技能"), title, func() {
+		group(p, tr(zh, "Custom skill", "自定义技能"), title, func() {
 			if !props.Creating {
 				vmsSkillHeader(p, props, s)
 			}
-			InputRow(p, tr(zh, "Name", "名称"), "", tr(zh, "e.g. Release checklist", "例如：发布检查清单"), "skill-name", props.Fields.Bind("name"), false)
-			InputRow(p, tr(zh, "Description", "描述"), tr(zh, "One line shown in the list.", "列表里展示的一句话。"), "", "skill-desc", props.Fields.Bind("desc"), false)
-			FormBlock(p, tr(zh, "Body", "正文"), tr(zh, "Markdown instructions the agent follows.", "智能体遵循的 Markdown 指令。"), false, func() {
+			inputRow(p, tr(zh, "Name", "名称"), "", tr(zh, "e.g. Release checklist", "例如：发布检查清单"), "skill-name", props.Fields.Bind("name"), false)
+			inputRow(p, tr(zh, "Description", "描述"), tr(zh, "One line shown in the list.", "列表里展示的一句话。"), "", "skill-desc", props.Fields.Bind("desc"), false)
+			formBlock(p, tr(zh, "Body", "正文"), tr(zh, "Markdown instructions the agent follows.", "智能体遵循的 Markdown 指令。"), false, func() {
 				vmsTextArea(p, props.Fields.Bind("body"), "", "skill-body", 8, 18)
 			})
-			FormBlock(p, tr(zh, "Preview", "预览"), "", true, func() {
+			formBlock(p, tr(zh, "Preview", "预览"), "", true, func() {
 				body := props.Fields.Bind("body")
 				myui.Dynamic(func() {
 					src := ""
@@ -345,7 +295,7 @@ func vmsSkillEmpty(p design.Palette, props SkillsCatalogPanelProps) {
 
 // SkillsCatalogPanel renders the Skills page: a filterable list on the left and, on the right,
 // a read-only Markdown preview for installed / built-in skills or an editor for custom ones.
-func SkillsCatalogPanel(p design.Palette, props SkillsCatalogPanelProps) {
+func skillsCatalogPanelImpl(p design.Palette, props SkillsCatalogPanelProps) {
 	filter := props.Filter
 	if filter == "" {
 		filter = string(SkillSourceInstalled)

@@ -35,7 +35,7 @@ func TestStoreOnDomainDirtyFiresOnCommitAndSkipsRollback(t *testing.T) {
 	}
 
 	// Rolled-back WriteTx must NOT fire OnDomainDirty or DomainStamps.
-	err := st.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *db.Tx) error {
+	err := st.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *Tx) error {
 		iss := protocol.Issue{Id: "iss-rb", Number: 1, Title: "rollback test", Status: protocol.IssueStatusTodo, Priority: protocol.PriorityMedium, Deliver: protocol.DeliverableChange, CreatedAt: 1000}
 		if err := st.Issue.PutInTx(ctx, tx, &iss); err != nil {
 			return err
@@ -51,7 +51,7 @@ func TestStoreOnDomainDirtyFiresOnCommitAndSkipsRollback(t *testing.T) {
 
 	// WriteTxRetry fires OnDomainDirty strictly ONCE on winning attempt.
 	attempts := 0
-	err = st.WriteTxRetry(ctx, protocol.SliceMaskOps, []protocol.DomainStampKind{protocol.StampProjects}, func(tx *db.Tx) error {
+	err = st.WriteTxRetry(ctx, protocol.SliceMaskOps, []protocol.DomainStampKind{protocol.StampProjects}, func(tx *Tx) error {
 		attempts++
 		if attempts == 1 {
 			return &db.RevisionConflictError{Table: "cron", ID: "c1", Expected: 1}
@@ -138,7 +138,7 @@ func TestStoreOnDomainDirtyFiresOnCommitAndSkipsRollback(t *testing.T) {
 	}
 
 	// Multi-mutation WriteTx deduplicates repeated stamps across *InTx helpers to a single increment.
-	if err := st.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := st.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
 		n := "renamed-ch"
 		if err := st.Channel.RenameChannelInTx(ctx, tx, "ch-dirty-1", &n); err != nil {
 			return err

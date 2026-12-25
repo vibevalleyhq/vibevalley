@@ -409,7 +409,7 @@ func TestShellUpdaterCheckAndInstall(t *testing.T) {
 	_ = os.WriteFile(manifestPath, rawManifest, 0o644)
 
 	feedURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(manifestPath)}).String()
-	upd := updater.NewUpdater(updater.UpdaterConfig{
+	upd := updater.NewUpdater(updater.Config{
 		CurrentVersion: "0.0.1-alpha.1",
 		BundlePath:     bundleDir,
 		FeedURL:        feedURL,
@@ -495,7 +495,7 @@ func TestShellRailUpdateReadyOneClickInstall(t *testing.T) {
 	_ = os.WriteFile(manifestPath, rawManifest, 0o644)
 
 	feedURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(manifestPath)}).String()
-	upd := updater.NewUpdater(updater.UpdaterConfig{
+	upd := updater.NewUpdater(updater.Config{
 		CurrentVersion: "0.0.1-alpha.1",
 		BundlePath:     bundleDir,
 		FeedURL:        feedURL,

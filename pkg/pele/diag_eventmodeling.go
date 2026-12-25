@@ -7,10 +7,10 @@ import (
 )
 
 func registerDiag_eventmodeling() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramEventModeling,
 		Section: "eventmodeling",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseEventModelingModel(src, ctx)
 		},
 	})
@@ -75,7 +75,7 @@ func emStripBlockComments(src string) string {
 	return out.String()
 }
 
-func parseEventModelingModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseEventModelingModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	clean := emStripBlockComments(src)
 	m := &eventModelingModel{
 		title:      ctx.Title,
@@ -95,16 +95,16 @@ func parseEventModelingModel(src string, ctx *ParseContext) (DiagramModel, *Pele
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramEventModeling, src, 0, "Expected eventmodeling header", false, ctx.Origin)
+			return nil, syntaxError(DiagramEventModeling, src, 0, "Expected eventmodeling header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -121,152 +121,155 @@ func parseEventModelingModel(src string, ctx *ParseContext) (DiagramModel, *Pele
 			}
 		case "data":
 			// `data Name [`lang`] { ... }`
-			if len(fields) >= 2 {
-				name := fields[1]
-				var body strings.Builder
-				if _, afterRaw, ok := strings.Cut(line, "{"); ok {
-					after := strings.TrimSpace(afterRaw)
-					if before, ok := strings.CutSuffix(after, "}"); ok {
-						body.WriteString(strings.TrimSpace(before))
-					} else {
-						if after != "" {
-							body.WriteString(after + "\n")
-						}
-						for i+1 < len(lines) {
-							i++
-							ln := strings.TrimSpace(lines[i])
-							if ln == "}" {
-								break
-							}
-							body.WriteString(ln + "\n")
-						}
-					}
-				}
-				m.dataBlocks[name] = strings.TrimSpace(body.String())
+			if len(fields) < 2 {
+				continue
 			}
+			var body string
+			body, i = emConsumeBraceBlock(lines, i, line, "\n")
+			m.dataBlocks[fields[1]] = body
 		case "note":
-			if len(fields) >= 2 {
-				target := fields[1]
-				var body strings.Builder
-				if _, afterRaw, ok := strings.Cut(line, "{"); ok {
-					after := strings.TrimSpace(afterRaw)
-					if before, ok := strings.CutSuffix(after, "}"); ok {
-						body.WriteString(strings.TrimSpace(before))
-					} else {
-						if after != "" {
-							body.WriteString(after + "\n")
-						}
-						for i+1 < len(lines) {
-							i++
-							ln := strings.TrimSpace(lines[i])
-							if ln == "}" {
-								break
-							}
-							body.WriteString(ln + " ")
-						}
-					}
-				}
-				m.notes = append(m.notes, emNote{targetID: target, body: strings.TrimSpace(body.String())})
+			if len(fields) < 2 {
+				continue
 			}
+			var body string
+			body, i = emConsumeBraceBlock(lines, i, line, " ")
+			m.notes = append(m.notes, emNote{targetID: fields[1], body: body})
 		case "gwt":
-			target := ""
-			if len(fields) >= 2 {
-				target = fields[1]
-			}
-			spec := &emGWT{targetID: target}
-			for i+1 < len(lines) {
-				next := strings.TrimSpace(lines[i+1])
-				if next == "" {
-					break
-				}
-				nf := strings.Fields(next)
-				nkw := strings.ToLower(nf[0])
-				if nkw == "given" || nkw == "when" || nkw == "then" {
-					rest := strings.TrimSpace(next[len(nf[0]):])
-					switch nkw {
-					case "given":
-						spec.given = append(spec.given, rest)
-					case "when":
-						spec.when = append(spec.when, rest)
-					case "then":
-						spec.then = append(spec.then, rest)
-					}
-					i++
-					continue
-				}
-				break
-			}
+			var spec *emGWT
+			spec, i = emConsumeGWT(lines, i, fields)
 			m.gwts = append(m.gwts, spec)
 		case "tf", "rf":
 			if len(fields) < 3 {
 				continue
 			}
-			id := fields[1]
-			if _, dup := m.byID[id]; dup {
-				return nil, NewPeleError("duplicate event modeling id: "+id, ErrorSemantic).WithDiagramType(DiagramEventModeling)
+			if err := emParseFrame(m, kw, line, fields); err != nil {
+				return nil, err
 			}
-			// Extract inline `{ props }` and `[[DataRef]]` before splitting tokens
-			rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
-			props := ""
-			if lb := strings.Index(rest, "{"); lb >= 0 {
-				if rb := strings.LastIndex(rest, "}"); rb > lb {
-					props = strings.TrimSpace(rest[lb+1 : rb])
-					rest = strings.TrimSpace(rest[:lb] + " " + rest[rb+1:])
-				}
-			}
-			dataRef := ""
-			if lb := strings.Index(rest, "[["); lb >= 0 {
-				if rb := strings.Index(rest[lb+2:], "]]"); rb >= 0 {
-					dataRef = strings.TrimSpace(rest[lb+2 : lb+2+rb])
-					rest = strings.TrimSpace(rest[:lb] + " " + rest[lb+2+rb+2:])
-				}
-			}
-			// Split `->> target` relations
-			parts := strings.Split(rest, "->>")
-			headFields := strings.Fields(strings.TrimSpace(parts[0]))
-			kind := "evt"
-			rawName := ""
-			if len(headFields) >= 2 {
-				k := strings.ToLower(headFields[0])
-				switch k {
-				case "ui", "cmd", "evt", "rmo", "pcr":
-					kind = k
-					rawName = strings.Join(headFields[1:], " ")
-				default:
-					rawName = strings.Join(headFields, " ")
-				}
-			} else if len(headFields) == 1 {
-				rawName = headFields[0]
-			}
-			entity, name := "", rawName
-			if e, n, ok := strings.Cut(rawName, "."); ok {
-				entity, name = e, n
-			}
-			var targets []string
-			for _, p := range parts[1:] {
-				for tf := range strings.FieldsSeq(p) {
-					targets = append(targets, tf)
-				}
-			}
-			box := &emBox{
-				id:       id,
-				frame:    kw,
-				kind:     kind,
-				entity:   entity,
-				name:     name,
-				props:    props,
-				dataRef:  dataRef,
-				targets:  targets,
-				colIndex: len(m.boxes),
-			}
-			m.boxes = append(m.boxes, box)
-			m.byID[id] = box
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramEventModeling, src, 0, "Expected eventmodeling header", false, ctx.Origin)
+		return nil, syntaxError(DiagramEventModeling, src, 0, "Expected eventmodeling header", false, ctx.Origin)
 	}
 	return m, nil
+}
+
+func emConsumeBraceBlock(lines []string, i int, line, joiner string) (string, int) {
+	var body strings.Builder
+	_, afterRaw, ok := strings.Cut(line, "{")
+	if !ok {
+		return "", i
+	}
+	after := strings.TrimSpace(afterRaw)
+	if before, closed := strings.CutSuffix(after, "}"); closed {
+		return strings.TrimSpace(before), i
+	}
+	if after != "" {
+		body.WriteString(after + "\n")
+	}
+	for i+1 < len(lines) {
+		i++
+		ln := strings.TrimSpace(lines[i])
+		if ln == "}" {
+			break
+		}
+		body.WriteString(ln + joiner)
+	}
+	return strings.TrimSpace(body.String()), i
+}
+
+func emConsumeGWT(lines []string, i int, fields []string) (*emGWT, int) {
+	target := ""
+	if len(fields) >= 2 {
+		target = fields[1]
+	}
+	spec := &emGWT{targetID: target}
+	for i+1 < len(lines) {
+		next := strings.TrimSpace(lines[i+1])
+		if next == "" {
+			break
+		}
+		nf := strings.Fields(next)
+		nkw := strings.ToLower(nf[0])
+		if nkw != "given" && nkw != "when" && nkw != "then" {
+			break
+		}
+		rest := strings.TrimSpace(next[len(nf[0]):])
+		switch nkw {
+		case "given":
+			spec.given = append(spec.given, rest)
+		case "when":
+			spec.when = append(spec.when, rest)
+		case "then":
+			spec.then = append(spec.then, rest)
+		}
+		i++
+	}
+	return spec, i
+}
+
+func emParseFrame(m *eventModelingModel, kw, line string, fields []string) *Error {
+	id := fields[1]
+	if _, dup := m.byID[id]; dup {
+		return newError("duplicate event modeling id: "+id, ErrorSemantic).WithDiagramType(DiagramEventModeling)
+	}
+	// Extract inline `{ props }` and `[[DataRef]]` before splitting tokens.
+	rest := strings.TrimSpace(line[strings.Index(line, id)+len(id):])
+	props := ""
+	if lb := strings.Index(rest, "{"); lb >= 0 {
+		if rb := strings.LastIndex(rest, "}"); rb > lb {
+			props = strings.TrimSpace(rest[lb+1 : rb])
+			rest = strings.TrimSpace(rest[:lb] + " " + rest[rb+1:])
+		}
+	}
+	dataRef := ""
+	if lb := strings.Index(rest, "[["); lb >= 0 {
+		if rb := strings.Index(rest[lb+2:], "]]"); rb >= 0 {
+			dataRef = strings.TrimSpace(rest[lb+2 : lb+2+rb])
+			rest = strings.TrimSpace(rest[:lb] + " " + rest[lb+2+rb+2:])
+		}
+	}
+	parts := strings.Split(rest, "->>")
+	headFields := strings.Fields(strings.TrimSpace(parts[0]))
+	kind, rawName := emFrameKindAndName(headFields)
+	entity, name := "", rawName
+	if e, n, ok := strings.Cut(rawName, "."); ok {
+		entity, name = e, n
+	}
+	var targets []string
+	for _, p := range parts[1:] {
+		for tf := range strings.FieldsSeq(p) {
+			targets = append(targets, tf)
+		}
+	}
+	box := &emBox{
+		id:       id,
+		frame:    kw,
+		kind:     kind,
+		entity:   entity,
+		name:     name,
+		props:    props,
+		dataRef:  dataRef,
+		targets:  targets,
+		colIndex: len(m.boxes),
+	}
+	m.boxes = append(m.boxes, box)
+	m.byID[id] = box
+	return nil
+}
+
+func emFrameKindAndName(headFields []string) (kind, rawName string) {
+	if len(headFields) == 0 {
+		return "evt", ""
+	}
+	if len(headFields) == 1 {
+		return "evt", headFields[0]
+	}
+	switch k := strings.ToLower(headFields[0]); k {
+	case "ui", "cmd", "evt", "rmo", "pcr":
+		return k, strings.Join(headFields[1:], " ")
+	default:
+		return "evt", strings.Join(headFields, " ")
+	}
 }
 
 func emLaneForKind(kind string) (row int, label string) {
@@ -282,7 +285,7 @@ func emLaneForKind(kind string) (row int, label string) {
 	}
 }
 
-func emColorForKind(ctx *RenderContext, kind string) string {
+func emColorForKind(ctx *renderContext, kind string) string {
 	switch kind {
 	case "ui":
 		return ctx.Theme.Surface()
@@ -297,7 +300,7 @@ func emColorForKind(ctx *RenderContext, kind string) string {
 	}
 }
 
-func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *eventModelingModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.82
 	pad := spOptFloat(ctx.Options.Padding, 16.0)
@@ -349,9 +352,9 @@ func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			bg = ctx.Theme.Bg()
 		}
 		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="%s" stroke-width="1"/>`,
-			Num(pad), Num(ry), Num(laneLabelW+gridW), Num(rowH), bg, ctx.Theme.Border()))
+			intNum(pad), intNum(ry), intNum(laneLabelW+gridW), intNum(rowH), bg, ctx.Theme.Border()))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="600" fill="%s" dominant-baseline="central">%s</text>`,
-			Num(pad+10), Num(ry+rowH/2.0), Num(small), ctx.Theme.Muted(), EscText(lbl)))
+			intNum(pad+10), intNum(ry+rowH/2.0), intNum(small), ctx.Theme.Muted(), escText(lbl)))
 	}
 
 	// Relations (drawn under boxes)
@@ -373,9 +376,9 @@ func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			}
 			mx := (sx + ex) / 2.0
 			pathD := fmt.Sprintf("M %s %s C %s %s, %s %s, %s %s",
-				Num(sx), Num(sy), Num(mx), Num(sy), Num(mx), Num(ey), Num(ex), Num(ey))
+				intNum(sx), intNum(sy), intNum(mx), intNum(sy), intNum(mx), intNum(ey), intNum(ex), intNum(ey))
 			out.WriteString(fmt.Sprintf(`<path d="%s" fill="none" stroke="%s" stroke-width="1.5"/>%s`,
-				pathD, ctx.Theme.Line(), Marker("arrow", ex, ey, ex-mx, 0, ctx.Theme.Line(), ctx.Theme.Bg())))
+				pathD, ctx.Theme.Line(), marker("arrow", ex, ey, ex-mx, 0, ctx.Theme.Line(), ctx.Theme.Bg())))
 		}
 	}
 
@@ -383,16 +386,16 @@ func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	for _, b := range m.boxes {
 		p := posByID[b.id]
 		fill := emColorForKind(ctx, b.kind)
-		out.WriteString(fmt.Sprintf(`<g class="pele-em-box pele-em-%s" data-id="%s">`, EscText(b.kind), EscText(b.id)))
+		out.WriteString(fmt.Sprintf(`<g class="pele-em-box pele-em-%s" data-id="%s">`, escText(b.kind), escText(b.id)))
 		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" fill-opacity="0.28" stroke="%s" stroke-width="1.5"/>`,
-			Num(p.x), Num(p.y), Num(p.w), Num(p.h), fill, ctx.Theme.Border()))
+			intNum(p.x), intNum(p.y), intNum(p.w), intNum(p.h), fill, ctx.Theme.Border()))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s · %s</text>`,
-			Num(p.x+8), Num(p.y+15), Num(small*0.85), ctx.Theme.Muted(), EscText(b.id), EscText(strings.ToUpper(b.kind))))
+			intNum(p.x+8), intNum(p.y+15), intNum(small*0.85), ctx.Theme.Muted(), escText(b.id), escText(strings.ToUpper(b.kind))))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-			Num(p.x+8), Num(p.y+33), Num(small), ctx.Theme.Fg(), EscText(b.name)))
+			intNum(p.x+8), intNum(p.y+33), intNum(small), ctx.Theme.Fg(), escText(b.name)))
 		if b.dataRef != "" {
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">[%s]</text>`,
-				Num(p.x+8), Num(p.y+46), Num(small*0.78), ctx.Theme.Accent(), EscText(b.dataRef)))
+				intNum(p.x+8), intNum(p.y+46), intNum(small*0.78), ctx.Theme.Accent(), escText(b.dataRef)))
 		}
 		out.WriteString(`</g>`)
 	}
@@ -401,36 +404,36 @@ func (m *eventModelingModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	cy := extraY
 	for _, n := range m.notes {
 		out.WriteString(fmt.Sprintf(`<g class="pele-em-note"><rect x="%s" y="%s" width="%s" height="28" rx="4" fill="%s" stroke="%s" stroke-dasharray="4 2"/>`,
-			Num(pad), Num(cy), Num(laneLabelW+gridW), ctx.Theme.Surface(), ctx.Theme.Border()))
+			intNum(pad), intNum(cy), intNum(laneLabelW+gridW), ctx.Theme.Surface(), ctx.Theme.Border()))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s" dominant-baseline="central">Note (%s): %s</text></g>`,
-			Num(pad+10), Num(cy+14), Num(small), ctx.Theme.Fg(), EscText(n.targetID), EscText(n.body)))
+			intNum(pad+10), intNum(cy+14), intNum(small), ctx.Theme.Fg(), escText(n.targetID), escText(n.body)))
 		cy += 36.0
 	}
 	for _, g := range m.gwts {
 		rows := 1 + len(g.given) + len(g.when) + len(g.then)
 		h := float64(rows)*18.0 + 16.0
 		out.WriteString(fmt.Sprintf(`<g class="pele-em-gwt"><rect x="%s" y="%s" width="%s" height="%s" rx="6" fill="%s" stroke="%s"/>`,
-			Num(pad), Num(cy), Num(laneLabelW+gridW), Num(h), ctx.Theme.Surface(), ctx.Theme.Border()))
+			intNum(pad), intNum(cy), intNum(laneLabelW+gridW), intNum(h), ctx.Theme.Surface(), ctx.Theme.Border()))
 		ty := cy + 18.0
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">Given / When / Then (%s)</text>`,
-			Num(pad+10), Num(ty), Num(small), ctx.Theme.Fg(), EscText(g.targetID)))
+			intNum(pad+10), intNum(ty), intNum(small), ctx.Theme.Fg(), escText(g.targetID)))
 		ty += 18.0
 		for _, s := range g.given {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">Given %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Muted(), EscText(s)))
+			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">Given %s</text>`, intNum(pad+18), intNum(ty), intNum(small*0.92), ctx.Theme.Muted(), escText(s)))
 			ty += 18.0
 		}
 		for _, s := range g.when {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">When %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Fg(), EscText(s)))
+			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">When %s</text>`, intNum(pad+18), intNum(ty), intNum(small*0.92), ctx.Theme.Fg(), escText(s)))
 			ty += 18.0
 		}
 		for _, s := range g.then {
-			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">Then %s</text>`, Num(pad+18), Num(ty), Num(small*0.92), ctx.Theme.Accent(), EscText(s)))
+			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">Then %s</text>`, intNum(pad+18), intNum(ty), intNum(small*0.92), ctx.Theme.Accent(), escText(s)))
 			ty += 18.0
 		}
 		out.WriteString(`</g>`)
 		cy += h + 10.0
 	}
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("eventmodeling", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("eventmodeling", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

@@ -56,17 +56,17 @@ func TestBoardOverlayFSMMutuallyExclusiveAndReopenRestoresPeek(t *testing.T) {
 }
 
 func TestBoardDragFSMTransitionsAndStaleEpochFencing(t *testing.T) {
-	targets := pagesboard.BoardDragTargets{
-		LaneRects: []pagesboard.BoardLaneRect{
-			{Lane: protocol.IssueStatusBacklog, Rect: pagesboard.BoardRect{X: 0, Y: 0, W: 220, H: 320}},
-			{Lane: protocol.IssueStatusTodo, Rect: pagesboard.BoardRect{X: 230, Y: 0, W: 220, H: 600}},
-			{Lane: protocol.IssueStatusInProgress, Rect: pagesboard.BoardRect{X: 460, Y: 0, W: 220, H: 240}},
+	targets := pagesboard.DragTargets{
+		LaneRects: []pagesboard.LaneRect{
+			{Lane: protocol.IssueStatusBacklog, Rect: pagesboard.Rect{X: 0, Y: 0, W: 220, H: 320}},
+			{Lane: protocol.IssueStatusTodo, Rect: pagesboard.Rect{X: 230, Y: 0, W: 220, H: 600}},
+			{Lane: protocol.IssueStatusInProgress, Rect: pagesboard.Rect{X: 460, Y: 0, W: 220, H: 240}},
 		},
-		CardRects: []pagesboard.BoardCardRect{
-			{ID: "c-1", Lane: protocol.IssueStatusTodo, Rect: pagesboard.BoardRect{X: 240, Y: 40, W: 200, H: 80}},
-			{ID: "c-2", Lane: protocol.IssueStatusTodo, Rect: pagesboard.BoardRect{X: 240, Y: 130, W: 200, H: 80}},
+		CardRects: []pagesboard.CardRect{
+			{ID: "c-1", Lane: protocol.IssueStatusTodo, Rect: pagesboard.Rect{X: 240, Y: 40, W: 200, H: 80}},
+			{ID: "c-2", Lane: protocol.IssueStatusTodo, Rect: pagesboard.Rect{X: 240, Y: 130, W: 200, H: 80}},
 		},
-		BoardRect: pagesboard.BoardRect{X: 0, Y: 0, W: 680, H: 600},
+		Rect: pagesboard.Rect{X: 0, Y: 0, W: 680, H: 600},
 	}
 	placeable := func(id protocol.IssueId) bool { return id == "c-1" || id == "c-2" }
 
@@ -74,60 +74,60 @@ func TestBoardDragFSMTransitionsAndStaleEpochFencing(t *testing.T) {
 	if st.Phase != pagesboard.BoardDragPhaseIdle || st.Epoch != 0 {
 		t.Fatalf("expected idle epoch 0, got %+v", st)
 	}
-	if out := pagesboard.BoardDragDropOutcome(st, true); out.Kind != "none" {
+	if out := pagesboard.DragDropOutcome(st, true); out.Kind != "none" {
 		t.Fatalf("expected none outcome when idle, got %+v", out)
 	}
 
 	// Start drag -> measuring epoch 1
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "start", CardID: "c-1", FromLane: protocol.IssueStatusTodo, Title: "Card A", At: pagesboard.BoardPoint{X: 260, Y: 60}})
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "start", CardID: "c-1", FromLane: protocol.IssueStatusTodo, Title: "Card A", At: pagesboard.Point{X: 260, Y: 60}})
 	if st.Phase != pagesboard.BoardDragPhaseMeasuring || st.Epoch != 1 {
 		t.Fatalf("expected measuring epoch 1, got %+v", st)
 	}
 	staleEpoch := st.Epoch
 
 	// Move while measuring updates pointer; End advances epoch to 2.
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "move", At: pagesboard.BoardPoint{X: 260, Y: 150}, IsPlaceable: placeable})
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "end"})
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "move", At: pagesboard.Point{X: 260, Y: 150}, IsPlaceable: placeable})
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "end"})
 	if st.Phase != pagesboard.BoardDragPhaseIdle || st.Epoch != 2 {
 		t.Fatalf("expected idle epoch 2, got %+v", st)
 	}
 
 	// Re-start -> epoch 3; stale epoch 1 measured callback MUST be ignored.
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "start", CardID: "c-1", FromLane: protocol.IssueStatusTodo, Title: "Card A", At: pagesboard.BoardPoint{X: 260, Y: 60}})
-	ignored := pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "measured", Epoch: staleEpoch, Targets: targets, IsPlaceable: placeable})
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "start", CardID: "c-1", FromLane: protocol.IssueStatusTodo, Title: "Card A", At: pagesboard.Point{X: 260, Y: 60}})
+	ignored := pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "measured", Epoch: staleEpoch, Targets: targets, IsPlaceable: placeable})
 	if ignored.Phase != pagesboard.BoardDragPhaseMeasuring || ignored.Epoch != 3 {
 		t.Fatalf("expected stale measured callback to be ignored, got %+v", ignored)
 	}
 
 	// Valid epoch 3 transitions to dragging and hit-tests before c-2.
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "measured", Epoch: 3, Targets: targets, IsPlaceable: placeable})
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "measured", Epoch: 3, Targets: targets, IsPlaceable: placeable})
 	if st.Phase != pagesboard.BoardDragPhaseDragging || st.Over != protocol.IssueStatusTodo || st.Before != "c-2" {
 		t.Fatalf("expected dragging over todo before c-2, got %+v", st)
 	}
 
 	// Upper half of c-2 -> place before c-2; lower half -> place at end ("").
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "move", At: pagesboard.BoardPoint{X: 280, Y: 150}, IsPlaceable: placeable})
-	if out := pagesboard.BoardDragDropOutcome(st, true); out.Kind != "place" || out.Before != "c-2" {
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "move", At: pagesboard.Point{X: 280, Y: 150}, IsPlaceable: placeable})
+	if out := pagesboard.DragDropOutcome(st, true); out.Kind != "place" || out.Before != "c-2" {
 		t.Fatalf("expected place before c-2, got %+v", out)
 	}
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "move", At: pagesboard.BoardPoint{X: 280, Y: 190}, IsPlaceable: placeable})
-	if out := pagesboard.BoardDragDropOutcome(st, true); out.Kind != "place" || out.Before != "" {
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "move", At: pagesboard.Point{X: 280, Y: 190}, IsPlaceable: placeable})
+	if out := pagesboard.DragDropOutcome(st, true); out.Kind != "place" || out.Before != "" {
 		t.Fatalf("expected place at lane end, got %+v", out)
 	}
 
 	// Move over backlog lane -> cross-lane drop outcome; disallowed drop -> none.
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "move", At: pagesboard.BoardPoint{X: 50, Y: 50}, IsPlaceable: placeable})
-	if out := pagesboard.BoardDragDropOutcome(st, true); out.Kind != "drop" || out.Lane != protocol.IssueStatusBacklog {
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "move", At: pagesboard.Point{X: 50, Y: 50}, IsPlaceable: placeable})
+	if out := pagesboard.DragDropOutcome(st, true); out.Kind != "drop" || out.Lane != protocol.IssueStatusBacklog {
 		t.Fatalf("expected drop on backlog, got %+v", out)
 	}
-	if out := pagesboard.BoardDragDropOutcome(st, false); out.Kind != "none" {
+	if out := pagesboard.DragDropOutcome(st, false); out.Kind != "none" {
 		t.Fatalf("expected none when canDrop=false, got %+v", out)
 	}
 }
 
 func TestBoardLaneWidthResponsiveBreakpoints(t *testing.T) {
 	avail1920 := float32(1920 - 76 - 2*int(pagesboard.BoardPadX))
-	w1920 := pagesboard.BoardLaneWidth(avail1920, 6)
+	w1920 := pagesboard.LaneWidth(avail1920, 6)
 	if w1920 < pagesboard.BoardLaneMinWidth {
 		t.Fatalf("expected >= %v at 1920px, got %v", pagesboard.BoardLaneMinWidth, w1920)
 	}
@@ -136,7 +136,7 @@ func TestBoardLaneWidthResponsiveBreakpoints(t *testing.T) {
 	}
 
 	avail1440 := float32(1440 - 76 - 2*int(pagesboard.BoardPadX))
-	if w1440 := pagesboard.BoardLaneWidth(avail1440, 6); w1440 != pagesboard.BoardLaneMinWidth {
+	if w1440 := pagesboard.LaneWidth(avail1440, 6); w1440 != pagesboard.BoardLaneMinWidth {
 		t.Fatalf("expected clamped min width %v at 1440px, got %v", pagesboard.BoardLaneMinWidth, w1440)
 	}
 }
@@ -305,7 +305,7 @@ func TestBoardKeyboardNavigationWrapsForwardAndBackward(t *testing.T) {
 		protocol.NewIssue("i2", 2, "Second", 2),
 		protocol.NewIssue("i3", 3, "Third", 3),
 	}
-	kb := pagesboard.BoardKeyboardState{Overlay: pagesboard.InitialIssueOverlay()}
+	kb := pagesboard.KeyboardState{Overlay: pagesboard.InitialIssueOverlay()}
 	pagesboard.HandleBoardKey(&kb, issues, "j")
 	if kb.FocusedID != "i1" {
 		t.Fatalf("expected i1, got %q", kb.FocusedID)
@@ -322,7 +322,7 @@ func TestBoardKeyboardNavigationWrapsForwardAndBackward(t *testing.T) {
 
 func TestBoardKeyboardEditModeAndEscapeUnwindOrder(t *testing.T) {
 	issues := []protocol.Issue{protocol.NewIssue("i1", 1, "Edit target", 1)}
-	kb := pagesboard.BoardKeyboardState{FocusedID: "i1", Overlay: pagesboard.InitialIssueOverlay()}
+	kb := pagesboard.KeyboardState{FocusedID: "i1", Overlay: pagesboard.InitialIssueOverlay()}
 
 	pagesboard.HandleBoardKey(&kb, issues, "e")
 	if !kb.EditMode {
@@ -348,23 +348,23 @@ func TestBoardKeyboardEditModeAndEscapeUnwindOrder(t *testing.T) {
 }
 
 func TestBoardDragFSMIgnoresUnplaceableCardsAndHandlesStartWhileDragging(t *testing.T) {
-	targets := pagesboard.BoardDragTargets{
-		LaneRects: []pagesboard.BoardLaneRect{{Lane: protocol.IssueStatusTodo, Rect: pagesboard.BoardRect{X: 0, Y: 0, W: 300, H: 400}}},
-		CardRects: []pagesboard.BoardCardRect{
-			{ID: "locked", Lane: protocol.IssueStatusTodo, Rect: pagesboard.BoardRect{X: 10, Y: 20, W: 280, H: 60}},
-			{ID: "open", Lane: protocol.IssueStatusTodo, Rect: pagesboard.BoardRect{X: 10, Y: 100, W: 280, H: 60}},
+	targets := pagesboard.DragTargets{
+		LaneRects: []pagesboard.LaneRect{{Lane: protocol.IssueStatusTodo, Rect: pagesboard.Rect{X: 0, Y: 0, W: 300, H: 400}}},
+		CardRects: []pagesboard.CardRect{
+			{ID: "locked", Lane: protocol.IssueStatusTodo, Rect: pagesboard.Rect{X: 10, Y: 20, W: 280, H: 60}},
+			{ID: "open", Lane: protocol.IssueStatusTodo, Rect: pagesboard.Rect{X: 10, Y: 100, W: 280, H: 60}},
 		},
 	}
 	isPlaceable := func(id protocol.IssueId) bool { return id != "locked" }
 	st := pagesboard.InitialBoardDragFSM()
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "start", CardID: "dragged", FromLane: protocol.IssueStatusTodo, At: pagesboard.BoardPoint{X: 50, Y: 30}})
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "measured", Epoch: st.Epoch, Targets: targets, IsPlaceable: isPlaceable})
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "start", CardID: "dragged", FromLane: protocol.IssueStatusTodo, At: pagesboard.Point{X: 50, Y: 30}})
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "measured", Epoch: st.Epoch, Targets: targets, IsPlaceable: isPlaceable})
 	if st.Before != "open" {
 		t.Fatalf("expected unplaceable 'locked' skipped so Before='open', got %q", st.Before)
 	}
 	// Starting another drag mid-drag resets cleanly to measuring with incremented epoch.
 	prevEpoch := st.Epoch
-	st = pagesboard.BoardDragFSMTransition(st, pagesboard.BoardDragFSMEvent{Kind: "start", CardID: "other", FromLane: protocol.IssueStatusTodo, At: pagesboard.BoardPoint{X: 50, Y: 110}})
+	st = pagesboard.DragFSMTransition(st, pagesboard.DragFSMEvent{Kind: "start", CardID: "other", FromLane: protocol.IssueStatusTodo, At: pagesboard.Point{X: 50, Y: 110}})
 	if st.Phase != pagesboard.BoardDragPhaseMeasuring || st.Epoch != prevEpoch+1 || st.CardID != "other" {
 		t.Fatalf("unexpected restart state: %+v", st)
 	}

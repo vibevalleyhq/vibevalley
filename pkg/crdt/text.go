@@ -35,7 +35,7 @@ func (s *textSpan) endCounter() Counter {
 }
 
 // TextInsertOp is the wire/oplog representation of a FugueMax text insert.
-type TextInsertOp struct {
+type textInsertOp struct {
 	Key         string
 	ID          OpID
 	Runes       []rune
@@ -48,34 +48,34 @@ type TextInsertOp struct {
 
 // TextDeleteOp is the wire/oplog representation of a text range deletion
 // targeting exact OpID spans.
-type TextDeleteOp struct {
+type textDeleteOp struct {
 	Key    string
 	Target OpID
 	Len    uint32
 }
 
 // TextCRDT implements the FugueMax non-interleaving sequence CRDT with RLE spans.
-type TextCRDT struct {
+type textCRDT struct {
 	root   *textSpan
 	byPeer map[PeerID][]*textSpan // sorted ascending by id.Counter
 	visLen int
 }
 
 // NewTextCRDT constructs an empty FugueMax text container.
-func NewTextCRDT() *TextCRDT {
-	return &TextCRDT{
+func newTextCRDT() *textCRDT {
+	return &textCRDT{
 		root:   &textSpan{},
 		byPeer: make(map[PeerID][]*textSpan),
 	}
 }
 
 // LenUnicode returns the number of visible Unicode code points.
-func (t *TextCRDT) LenUnicode() int {
+func (t *textCRDT) LenUnicode() int {
 	return t.visLen
 }
 
 // String materializes the visible text content.
-func (t *TextCRDT) String() string {
+func (t *textCRDT) String() string {
 	if t.visLen == 0 {
 		return ""
 	}
@@ -89,7 +89,7 @@ func (t *TextCRDT) String() string {
 	return string(out)
 }
 
-func (t *TextCRDT) walkSpans(node *textSpan, fn func(*textSpan) bool) bool {
+func (t *textCRDT) walkSpans(node *textSpan, fn func(*textSpan) bool) bool {
 	for _, c := range node.leftChildren {
 		if !t.walkSpans(c, fn) {
 			return false
@@ -109,7 +109,7 @@ func (t *TextCRDT) walkSpans(node *textSpan, fn func(*textSpan) bool) bool {
 }
 
 // lookupSpan finds the span containing opID and its rune offset inside that span.
-func (t *TextCRDT) lookupSpan(id OpID) (*textSpan, int) {
+func (t *textCRDT) lookupSpan(id OpID) (*textSpan, int) {
 	spans := t.byPeer[id.Peer]
 	if len(spans) == 0 {
 		return nil, -1
@@ -135,7 +135,7 @@ func (t *TextCRDT) lookupSpan(id OpID) (*textSpan, int) {
 	return nil, -1
 }
 
-func (t *TextCRDT) indexSpan(s *textSpan) {
+func (t *textCRDT) indexSpan(s *textSpan) {
 	spans := t.byPeer[s.id.Peer]
 	idx, _ := slices.BinarySearchFunc(spans, s.id.Counter, func(elem *textSpan, target Counter) int {
 		if elem.id.Counter < target {
@@ -152,7 +152,7 @@ func (t *TextCRDT) indexSpan(s *textSpan) {
 
 // splitSpan splits s at rune offset k (0 < k < len(s.runes)), returning (left, right).
 // The split is 100% isomorphic to 1-rune-per-node FugueMax.
-func (t *TextCRDT) splitSpan(s *textSpan, k int) (*textSpan, *textSpan) {
+func (t *textCRDT) splitSpan(s *textSpan, k int) (*textSpan, *textSpan) {
 	if k <= 0 || k >= len(s.runes) {
 		return s, nil
 	}
@@ -184,10 +184,10 @@ func (t *TextCRDT) splitSpan(s *textSpan, k int) (*textSpan, *textSpan) {
 
 // PrepareInsert computes the FugueMax (parent, side, rightOrigin) metadata for
 // inserting text at visible rune index pos.
-func (t *TextCRDT) PrepareInsert(key string, id OpID, pos int, text string) (TextInsertOp, bool) {
+func (t *textCRDT) PrepareInsert(key string, id OpID, pos int, text string) (textInsertOp, bool) {
 	runes := []rune(text)
 	if len(runes) == 0 {
-		return TextInsertOp{}, false
+		return textInsertOp{}, false
 	}
 	if pos < 0 {
 		pos = 0
@@ -225,7 +225,7 @@ func (t *TextCRDT) PrepareInsert(key string, id OpID, pos int, text string) (Tex
 		return true
 	})
 
-	op := TextInsertOp{
+	op := textInsertOp{
 		Key:   key,
 		ID:    id,
 		Runes: runes,
@@ -289,7 +289,7 @@ func leftmostDescendant(s *textSpan) *textSpan {
 }
 
 // ApplyInsert integrates a FugueMax TextInsertOp idempotently into the tree.
-func (t *TextCRDT) ApplyInsert(op TextInsertOp) {
+func (t *textCRDT) ApplyInsert(op textInsertOp) {
 	if len(op.Runes) == 0 {
 		return
 	}
@@ -354,14 +354,14 @@ func (t *TextCRDT) ApplyInsert(op TextInsertOp) {
 	t.visLen += len(runesCopy)
 }
 
-func (t *TextCRDT) insertLeftChild(children []*textSpan, span *textSpan) []*textSpan {
+func (t *textCRDT) insertLeftChild(children []*textSpan, span *textSpan) []*textSpan {
 	idx, _ := slices.BinarySearchFunc(children, span, func(a, b *textSpan) int {
 		return a.id.Compare(b.id)
 	})
 	return slices.Insert(children, idx, span)
 }
 
-func (t *TextCRDT) insertRightChild(children []*textSpan, span *textSpan) []*textSpan {
+func (t *textCRDT) insertRightChild(children []*textSpan, span *textSpan) []*textSpan {
 	// FugueMax sibling order for rightChildren:
 	// 1. Descending order of rightOrigin in the tree (END > any real node).
 	// 2. Ascending OpID tie-breaker.
@@ -376,7 +376,7 @@ func (t *TextCRDT) insertRightChild(children []*textSpan, span *textSpan) []*tex
 	return slices.Insert(children, idx, span)
 }
 
-func (t *TextCRDT) compareRightSiblings(a, b *textSpan) int {
+func (t *textCRDT) compareRightSiblings(a, b *textSpan) int {
 	if a == b {
 		return 0
 	}
@@ -391,7 +391,7 @@ func (t *TextCRDT) compareRightSiblings(a, b *textSpan) int {
 
 // compareRightOrigin returns -1 if A is strictly left of B, +1 if strictly right, 0 if equal.
 // END (has == false) is strictly greater than any real node.
-func (t *TextCRDT) compareRightOrigin(hasA bool, idA OpID, hasB bool, idB OpID) int {
+func (t *textCRDT) compareRightOrigin(hasA bool, idA OpID, hasB bool, idB OpID) int {
 	if !hasA && !hasB {
 		return 0
 	}
@@ -408,7 +408,7 @@ func (t *TextCRDT) compareRightOrigin(hasA bool, idA OpID, hasB bool, idB OpID) 
 }
 
 // compareOpPos compares the full-tree in-order position of two existing OpIDs.
-func (t *TextCRDT) compareOpPos(idA, idB OpID) int {
+func (t *textCRDT) compareOpPos(idA, idB OpID) int {
 	spanA, offA := t.lookupSpan(idA)
 	spanB, offB := t.lookupSpan(idB)
 	if spanA == nil && spanB == nil {
@@ -441,7 +441,7 @@ func spanAncestors(s *textSpan) []*textSpan {
 	return path
 }
 
-func (t *TextCRDT) compareSpans(a, b *textSpan) int {
+func (t *textCRDT) compareSpans(a, b *textSpan) int {
 	if a == b {
 		return 0
 	}
@@ -482,7 +482,7 @@ func (t *TextCRDT) compareSpans(a, b *textSpan) int {
 }
 
 // PrepareDelete computes the exact OpID spans covering visible range [pos, pos+delLen).
-func (t *TextCRDT) PrepareDelete(key string, pos, delLen int) []TextDeleteOp {
+func (t *textCRDT) PrepareDelete(key string, pos, delLen int) []textDeleteOp {
 	if pos < 0 {
 		pos = 0
 	}
@@ -493,7 +493,7 @@ func (t *TextCRDT) PrepareDelete(key string, pos, delLen int) []TextDeleteOp {
 		delLen = t.visLen - pos
 	}
 
-	var ops []TextDeleteOp
+	var ops []textDeleteOp
 	seen := 0
 	rem := delLen
 	t.walkSpans(t.root, func(s *textSpan) bool {
@@ -517,10 +517,10 @@ func (t *TextCRDT) PrepareDelete(key string, pos, delLen int) []TextDeleteOp {
 			if last.Target.Peer == target.Peer && last.Target.Counter+Counter(last.Len) == target.Counter {
 				last.Len += uint32(take)
 			} else {
-				ops = append(ops, TextDeleteOp{Key: key, Target: target, Len: uint32(take)})
+				ops = append(ops, textDeleteOp{Key: key, Target: target, Len: uint32(take)})
 			}
 		} else {
-			ops = append(ops, TextDeleteOp{Key: key, Target: target, Len: uint32(take)})
+			ops = append(ops, textDeleteOp{Key: key, Target: target, Len: uint32(take)})
 		}
 		seen += n
 		rem -= take
@@ -531,7 +531,7 @@ func (t *TextCRDT) PrepareDelete(key string, pos, delLen int) []TextDeleteOp {
 
 // ApplyDelete marks the OpID range [op.Target, op.Target+op.Len) as tombstones,
 // splitting spans as needed. Idempotent.
-func (t *TextCRDT) ApplyDelete(op TextDeleteOp) {
+func (t *textCRDT) ApplyDelete(op textDeleteOp) {
 	if op.Len == 0 {
 		return
 	}
@@ -576,8 +576,8 @@ func (t *TextCRDT) ApplyDelete(op TextDeleteOp) {
 }
 
 // LiveOpRanges returns all currently alive sub-ranges within [startID, startID+length).
-func (t *TextCRDT) LiveOpRanges(startID OpID, length uint32) []TextDeleteOp {
-	var out []TextDeleteOp
+func (t *textCRDT) LiveOpRanges(startID OpID, length uint32) []textDeleteOp {
+	var out []textDeleteOp
 	cur := startID
 	rem := length
 	for rem > 0 {
@@ -588,7 +588,7 @@ func (t *TextCRDT) LiveOpRanges(startID OpID, length uint32) []TextDeleteOp {
 		avail := uint32(len(s.runes) - off)
 		take := min(rem, avail)
 		if !s.deleted {
-			out = append(out, TextDeleteOp{Target: cur, Len: take})
+			out = append(out, textDeleteOp{Target: cur, Len: take})
 		}
 		cur.Counter += Counter(take)
 		rem -= take
@@ -599,7 +599,7 @@ func (t *TextCRDT) LiveOpRanges(startID OpID, length uint32) []TextDeleteOp {
 // DeletedRunesAt resolves the original runes and current visible position of a
 // deleted OpID range [startID, startID+length) (only including runes that are
 // still tombstones).
-func (t *TextCRDT) DeletedRunesAt(startID OpID, length uint32) (visPos int, runes []rune, ok bool) {
+func (t *textCRDT) DeletedRunesAt(startID OpID, length uint32) (visPos int, runes []rune, ok bool) {
 	firstSpan, firstOff := t.lookupSpan(startID)
 	if firstSpan == nil {
 		return 0, nil, false
@@ -654,7 +654,7 @@ type shallowTextSpan struct {
 // exportShallowSpans exports spans in topological (parent & rightOrigin before
 // dependent) order so they can be re-integrated directly into a fresh TextCRDT
 // with exact FugueMax sibling order & IDs.
-func (t *TextCRDT) exportShallowSpans() []shallowTextSpan {
+func (t *textCRDT) exportShallowSpans() []shallowTextSpan {
 	var out []shallowTextSpan
 	queue := make([]*textSpan, 0, len(t.root.leftChildren)+len(t.root.rightChildren))
 	queue = append(queue, t.root.leftChildren...)
@@ -765,10 +765,10 @@ func topoSortShallowSpans(spans []shallowTextSpan) []shallowTextSpan {
 	return ordered
 }
 
-func (t *TextCRDT) importShallowSpans(spans []shallowTextSpan) {
+func (t *textCRDT) importShallowSpans(spans []shallowTextSpan) {
 	ordered := topoSortShallowSpans(spans)
 	for _, sp := range ordered {
-		t.ApplyInsert(TextInsertOp{
+		t.ApplyInsert(textInsertOp{
 			ID:          sp.id,
 			Runes:       sp.runes,
 			Parent:      sp.parent,
@@ -778,8 +778,7 @@ func (t *TextCRDT) importShallowSpans(spans []shallowTextSpan) {
 			HasRightOrg: sp.hasRightOrg,
 		})
 		if sp.deleted {
-			t.ApplyDelete(TextDeleteOp{Target: sp.id, Len: uint32(len(sp.runes))})
+			t.ApplyDelete(textDeleteOp{Target: sp.id, Len: uint32(len(sp.runes))})
 		}
 	}
 }
-

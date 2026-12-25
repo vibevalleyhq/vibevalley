@@ -41,41 +41,41 @@ var (
 )
 
 // MiniMaxRegion identifies the Global ("en") or China ("cn") MiniMax API endpoint.
-type MiniMaxRegion string
+type miniMaxRegion string
 
 const (
-	MiniMaxRegionGlobal MiniMaxRegion = "en"
-	MiniMaxRegionCN     MiniMaxRegion = "cn"
+	miniMaxRegionGlobal miniMaxRegion = "en"
+	miniMaxRegionCN     miniMaxRegion = "cn"
 )
 
 // MiniMaxCodeRuntime drives MiniMax Code (`mcode acp`), including installer-path discovery,
 // startup prompt files, ACP model/effort catalog projection, and M-Plan account usage queries.
-type MiniMaxCodeRuntime struct {
-	apiOverride map[MiniMaxRegion]string
+type miniMaxCodeRuntime struct {
+	apiOverride map[miniMaxRegion]string
 }
 
 // NewMiniMaxCodeRuntime creates a MiniMaxCodeRuntime (`mcode acp`).
-func NewMiniMaxCodeRuntime() *MiniMaxCodeRuntime {
-	return &MiniMaxCodeRuntime{}
+func newMiniMaxCodeRuntime() *miniMaxCodeRuntime {
+	return &miniMaxCodeRuntime{}
 }
 
-func (r *MiniMaxCodeRuntime) ID() string          { return miniMaxCodeID }
-func (r *MiniMaxCodeRuntime) DisplayName() string { return "MiniMax Code" }
-func (r *MiniMaxCodeRuntime) ProbesStartAgent() bool {
+func (r *miniMaxCodeRuntime) ID() string          { return miniMaxCodeID }
+func (r *miniMaxCodeRuntime) DisplayName() string { return "MiniMax Code" }
+func (r *miniMaxCodeRuntime) ProbesStartAgent() bool {
 	return false
 }
 
-func (r *MiniMaxCodeRuntime) Capabilities() core.Capabilities {
+func (r *miniMaxCodeRuntime) Capabilities() core.Capabilities {
 	spec, _ := core.LookupRuntimeSpec(miniMaxCodeID)
 	return spec.Capabilities
 }
 
-func (r *MiniMaxCodeRuntime) RefusedOptions() []core.RefusableOption {
+func (r *miniMaxCodeRuntime) RefusedOptions() []core.RefusableOption {
 	return core.RuntimeRefusedOptions(miniMaxCodeID)
 }
 
 // ReadMiniMaxCodeVersion parses `mcode --version` bare semver stdout (`0.8.8`).
-func ReadMiniMaxCodeVersion(stdout string) (string, bool) {
+func readMiniMaxCodeVersion(stdout string) (string, bool) {
 	first := strings.TrimSpace(stdout)
 	if idx := strings.IndexAny(first, "\r\n"); idx >= 0 {
 		first = strings.TrimSpace(first[:idx])
@@ -131,7 +131,7 @@ func resolveMiniMaxBinary(explicit string) (string, bool) {
 	return "", false
 }
 
-func (r *MiniMaxCodeRuntime) Installation(ctx context.Context) core.Installation {
+func (r *miniMaxCodeRuntime) Installation(ctx context.Context) core.Installation {
 	bin, ok := resolveMiniMaxBinary("")
 	if !ok {
 		return core.Installation{Kind: core.InstallNotInstalled}
@@ -149,7 +149,7 @@ func (r *MiniMaxCodeRuntime) Installation(ctx context.Context) core.Installation
 	verOut, err := exec.CommandContext(pCtx, bin, "--version").Output()
 	var verPtr *string
 	if err == nil {
-		if v, okV := ReadMiniMaxCodeVersion(string(verOut)); okV {
+		if v, okV := readMiniMaxCodeVersion(string(verOut)); okV {
 			verPtr = &v
 		} else if trimmed := strings.TrimSpace(string(verOut)); trimmed != "" {
 			verPtr = &trimmed
@@ -162,12 +162,12 @@ func (r *MiniMaxCodeRuntime) Installation(ctx context.Context) core.Installation
 	}
 }
 
-func (r *MiniMaxCodeRuntime) acpRuntime(extraArgs ...string) *acp.AcpRuntime {
+func (r *miniMaxCodeRuntime) acpRuntime(extraArgs ...string) *acp.AcpRuntime {
 	args := append([]string{"acp"}, extraArgs...)
 	return acp.NewAcpRuntime(acp.NewAcpAgentSpec(miniMaxCodeID, "MiniMax Code", "mcode", args...))
 }
 
-func (r *MiniMaxCodeRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
+func (r *miniMaxCodeRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 	bin, ok := resolveMiniMaxBinary("")
 	if !ok {
 		return nil, core.NotAvailableError("mcode was not found on PATH or ~/.minimax-code")
@@ -176,7 +176,7 @@ func (r *MiniMaxCodeRuntime) ListModels(ctx context.Context) ([]core.ModelInfo, 
 	return acp.NewAcpRuntime(spec).ListModels(ctx)
 }
 
-func (r *MiniMaxCodeRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
+func (r *miniMaxCodeRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(miniMaxCodeID); err != nil {
 		return nil, err
 	}
@@ -223,7 +223,7 @@ func (r *MiniMaxCodeRuntime) Open(ctx context.Context, opts core.SessionOptions)
 }
 
 // MiniMaxDataDirectory resolves mcode's data directory (`MINIMAX_PROFILE` / `MINIMAX_DATA_DIR` / `MAVIS_DATA_DIR` / `~/.minimax`).
-func MiniMaxDataDirectory(getenv func(string) string, home string) (string, bool) {
+func miniMaxDataDirectory(getenv func(string) string, home string) (string, bool) {
 	profile := strings.TrimSpace(getenv("MINIMAX_PROFILE"))
 	if profile != "" {
 		if !miniMaxProfileRE.MatchString(profile) || strings.Contains(profile, "..") || strings.HasSuffix(profile, ".") || miniMaxDeviceRE.MatchString(profile) {
@@ -286,17 +286,17 @@ type miniMaxAuthState struct {
 	RotationConflictGeneration *int64          `json:"rotationConflictGeneration"`
 }
 
-func readMiniMaxCredential(getenv func(string) string, home string, nowMs int64) (MiniMaxRegion, string, *core.AccountUsage) {
-	unsupported := func(reason string) (MiniMaxRegion, string, *core.AccountUsage) {
+func readMiniMaxCredential(getenv func(string) string, home string, nowMs int64) (miniMaxRegion, string, *core.AccountUsage) {
+	unsupported := func(reason string) (miniMaxRegion, string, *core.AccountUsage) {
 		u := core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: reason}
 		return "", "", &u
 	}
-	reauth := func(reason string) (MiniMaxRegion, string, *core.AccountUsage) {
+	reauth := func(reason string) (miniMaxRegion, string, *core.AccountUsage) {
 		u := core.AccountUsage{Kind: core.AccountUsageReauthRequired, Reason: reason}
 		return "", "", &u
 	}
 
-	dataDir, ok := MiniMaxDataDirectory(getenv, home)
+	dataDir, ok := miniMaxDataDirectory(getenv, home)
 	if !ok {
 		return unsupported("auth_configuration_unavailable")
 	}
@@ -414,12 +414,12 @@ func readMiniMaxCredential(getenv func(string) string, home string, nowMs int64)
 	return region, rec.AccessToken, nil
 }
 
-func chooseMiniMaxRegion(dataDir string, getenv func(string) string) MiniMaxRegion {
+func chooseMiniMaxRegion(dataDir string, getenv func(string) string) miniMaxRegion {
 	switch strings.TrimSpace(getenv("MAVIS_REGION")) {
 	case "cn":
-		return MiniMaxRegionCN
+		return miniMaxRegionCN
 	case "en":
-		return MiniMaxRegionGlobal
+		return miniMaxRegionGlobal
 	}
 	if prefBytes, err := os.ReadFile(filepath.Join(dataDir, "preferences", "mcode-region.json")); err == nil {
 		var pref struct {
@@ -429,17 +429,17 @@ func chooseMiniMaxRegion(dataDir string, getenv func(string) string) MiniMaxRegi
 		if json.Unmarshal(prefBytes, &pref) == nil && pref.Version == 1 {
 			switch pref.Regions[miniMaxBuildEnv] {
 			case "cn":
-				return MiniMaxRegionCN
+				return miniMaxRegionCN
 			case "en":
-				return MiniMaxRegionGlobal
+				return miniMaxRegionGlobal
 			}
 		}
 	}
 	signedInStates := map[string]bool{
 		"authorizing": true, "authenticated": true, "refreshing": true, "scope_upgrade_required": true, "expired": true,
 	}
-	var matched []MiniMaxRegion
-	for _, reg := range []MiniMaxRegion{MiniMaxRegionCN, MiniMaxRegionGlobal} {
+	var matched []miniMaxRegion
+	for _, reg := range []miniMaxRegion{miniMaxRegionCN, miniMaxRegionGlobal} {
 		raw, err := os.ReadFile(filepath.Join(dataDir, "auth", miniMaxBuildEnv, string(reg), miniMaxClientID, "auth-state.json"))
 		if err != nil {
 			continue
@@ -455,9 +455,9 @@ func chooseMiniMaxRegion(dataDir string, getenv func(string) string) MiniMaxRegi
 	tz := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(getenv("TZ")), ":"))
 	switch tz {
 	case "asia/shanghai", "asia/chongqing", "asia/harbin", "asia/urumqi", "asia/kashgar", "asia/beijing", "prc":
-		return MiniMaxRegionCN
+		return miniMaxRegionCN
 	default:
-		return MiniMaxRegionGlobal
+		return miniMaxRegionGlobal
 	}
 }
 
@@ -484,7 +484,7 @@ func parseMiniMaxPercent(raw json.RawMessage) (float64, bool) {
 }
 
 // ProjectMiniMaxCodeUsage projects MiniMax's `/backend/account/token_plan/remains_percent` JSON payload.
-func ProjectMiniMaxCodeUsage(payload json.RawMessage) (core.AccountUsage, error) {
+func projectMiniMaxCodeUsage(payload json.RawMessage) (core.AccountUsage, error) {
 	var root struct {
 		BaseResp *struct {
 			StatusCode *int `json:"status_code"`
@@ -594,14 +594,14 @@ func ProjectMiniMaxCodeUsage(payload json.RawMessage) (core.AccountUsage, error)
 	}, nil
 }
 
-func (r *MiniMaxCodeRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, error) {
+func (r *miniMaxCodeRuntime) AccountUsage(ctx context.Context) (core.AccountUsage, error) {
 	home, _ := os.UserHomeDir()
 	region, token, snap := readMiniMaxCredential(os.Getenv, home, time.Now().UnixMilli())
 	if snap != nil {
 		return *snap, nil
 	}
 	baseURL := "https://api.minimax.io"
-	if region == MiniMaxRegionCN {
+	if region == miniMaxRegionCN {
 		baseURL = "https://api.minimaxi.com"
 	}
 	if r.apiOverride != nil && r.apiOverride[region] != "" {
@@ -636,5 +636,5 @@ func (r *MiniMaxCodeRuntime) AccountUsage(ctx context.Context) (core.AccountUsag
 	if err != nil {
 		return core.AccountUsage{}, core.IoError("MiniMax usage response body could not be read")
 	}
-	return ProjectMiniMaxCodeUsage(body)
+	return projectMiniMaxCodeUsage(body)
 }

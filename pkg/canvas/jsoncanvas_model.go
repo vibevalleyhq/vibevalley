@@ -9,118 +9,118 @@ import (
 )
 
 // ColorError indicates an invalid JSON Canvas color specification.
-type ColorError struct {
+type colorError struct {
 	Value string
 }
 
-func (e *ColorError) Error() string {
+func (e *colorError) Error() string {
 	return fmt.Sprintf(`invalid canvas color %q: expected preset "1".."6" or hex "#RGB"/"#RGBA"/"#RRGGBB"/"#RRGGBBAA"`, e.Value)
 }
 
-type NodeID string
+type intNodeID string
 
-func (id NodeID) IsEmpty() bool  { return id == "" }
-func (id NodeID) String() string { return string(id) }
+func (id intNodeID) IsEmpty() bool  { return id == "" }
+func (id intNodeID) String() string { return string(id) }
 
-type EdgeID string
+type edgeID string
 
-func (id EdgeID) IsEmpty() bool  { return id == "" }
-func (id EdgeID) String() string { return string(id) }
+func (id edgeID) IsEmpty() bool  { return id == "" }
+func (id edgeID) String() string { return string(id) }
 
 // NodeBounds represents the integer pixel bounds mandated by JSON Canvas 1.0.
-type NodeBounds struct {
+type nodeBounds struct {
 	X      int64 `json:"x"`
 	Y      int64 `json:"y"`
 	Width  int64 `json:"width"`
 	Height int64 `json:"height"`
 }
 
-func NewNodeBounds(x, y, width, height int64) NodeBounds {
-	return NodeBounds{X: x, Y: y, Width: width, Height: height}
+func newNodeBounds(x, y, width, height int64) nodeBounds {
+	return nodeBounds{X: x, Y: y, Width: width, Height: height}
 }
-func (b NodeBounds) IsPositive() bool { return b.Width > 0 && b.Height > 0 }
+func (b nodeBounds) IsPositive() bool { return b.Width > 0 && b.Height > 0 }
 
 // RGBA8 represents an 8-bit per channel sRGB color with straight alpha.
-type RGBA8 struct{ R, G, B, A uint8 }
+type rgba8 struct{ R, G, B, A uint8 }
 
-func RGB(r, g, b uint8) RGBA8     { return RGBA8{R: r, G: g, B: b, A: 255} }
-func RGBA(r, g, b, a uint8) RGBA8 { return RGBA8{R: r, G: g, B: b, A: a} }
+func rgb(r, g, b uint8) rgba8        { return rgba8{R: r, G: g, B: b, A: 255} }
+func intRGBA(r, g, b, a uint8) rgba8 { return rgba8{R: r, G: g, B: b, A: a} }
 
 // PresetColor enumerates the six JSON Canvas 1.0 preset color codes ("1".."6").
-type PresetColor uint8
+type presetColor uint8
 
 const (
-	PresetRed PresetColor = iota + 1
-	PresetOrange
-	PresetYellow
-	PresetGreen
-	PresetCyan
-	PresetPurple
+	presetRed presetColor = iota + 1
+	presetOrange
+	presetYellow
+	presetGreen
+	presetCyan
+	presetPurple
 )
 
-func (p PresetColor) Code() string {
-	if p >= PresetRed && p <= PresetPurple {
+func (p presetColor) Code() string {
+	if p >= presetRed && p <= presetPurple {
 		return string(rune('0' + p))
 	}
 	return ""
 }
-func (p PresetColor) String() string { return p.Code() }
+func (p presetColor) String() string { return p.Code() }
 
-func ParsePresetColor(code string) (PresetColor, bool) {
+func parsePresetColor(code string) (presetColor, bool) {
 	if len(code) == 1 && code[0] >= '1' && code[0] <= '6' {
-		return PresetColor(code[0] - '0'), true
+		return presetColor(code[0] - '0'), true
 	}
 	return 0, false
 }
 
 // CanvasColor represents either a JSON Canvas preset ("1".."6") or a hex color string.
-type CanvasColor struct {
+type canvasColor struct {
 	IsPreset bool
-	Preset   PresetColor
+	Preset   presetColor
 	Hex      string
 }
 
-func PresetCanvasColor(p PresetColor) CanvasColor { return CanvasColor{IsPreset: true, Preset: p} }
+func presetCanvasColor(p presetColor) canvasColor { return canvasColor{IsPreset: true, Preset: p} }
 
-func HexCanvasColor(value string) (CanvasColor, error) {
-	if _, ok := ParseHexRGBA(value); !ok {
-		return CanvasColor{}, &ColorError{Value: value}
+func hexCanvasColor(value string) (canvasColor, error) {
+	if _, ok := parseHexRGBA(value); !ok {
+		return canvasColor{}, &colorError{Value: value}
 	}
-	return CanvasColor{Hex: value}, nil
+	return canvasColor{Hex: value}, nil
 }
 
-func ParseCanvasColor(s string) (CanvasColor, error) {
-	if p, ok := ParsePresetColor(s); ok {
-		return PresetCanvasColor(p), nil
+func parseCanvasColor(s string) (canvasColor, error) {
+	if p, ok := parsePresetColor(s); ok {
+		return presetCanvasColor(p), nil
 	}
-	if _, ok := ParseHexRGBA(s); ok {
-		return CanvasColor{Hex: s}, nil
+	if _, ok := parseHexRGBA(s); ok {
+		return canvasColor{Hex: s}, nil
 	}
-	return CanvasColor{}, &ColorError{Value: s}
+	return canvasColor{}, &colorError{Value: s}
 }
 
-func (c CanvasColor) IsValid() bool {
+func (c canvasColor) IsValid() bool {
 	if c.IsPreset {
-		return c.Preset >= PresetRed && c.Preset <= PresetPurple
+		return c.Preset >= presetRed && c.Preset <= presetPurple
 	}
-	_, ok := ParseHexRGBA(c.Hex)
+	_, ok := parseHexRGBA(c.Hex)
 	return ok
 }
 
-func (c CanvasColor) String() string {
+func (c canvasColor) String() string {
 	if c.IsPreset {
 		return c.Preset.Code()
 	}
 	return c.Hex
 }
 
-func (c CanvasColor) MarshalJSON() ([]byte, error) { return json.Marshal(c.String()) }
-func (c *CanvasColor) UnmarshalJSON(data []byte) error {
+func (c canvasColor) MarshalJSON() ([]byte, error) { return json.Marshal(c.String()) }
+func (c *canvasColor) UnmarshalJSON(data []byte) error {
 	var raw string
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	parsed, err := ParseCanvasColor(raw)
+	parsed, err := parseCanvasColor(raw)
 	if err != nil {
 		return err
 	}
@@ -129,10 +129,10 @@ func (c *CanvasColor) UnmarshalJSON(data []byte) error {
 }
 
 // ParseHexRGBA parses #RGB, #RGBA, #RRGGBB, or #RRGGBBAA into RGBA8.
-func ParseHexRGBA(input string) (RGBA8, bool) {
+func parseHexRGBA(input string) (rgba8, bool) {
 	hexStr, ok := strings.CutPrefix(input, "#")
 	if !ok || (len(hexStr) != 3 && len(hexStr) != 4 && len(hexStr) != 6 && len(hexStr) != 8) {
-		return RGBA8{}, false
+		return rgba8{}, false
 	}
 	var nibbles [8]uint8
 	for i := range len(hexStr) {
@@ -145,18 +145,18 @@ func ParseHexRGBA(input string) (RGBA8, bool) {
 		case b >= 'A' && b <= 'F':
 			nibbles[i] = b - 'A' + 10
 		default:
-			return RGBA8{}, false
+			return rgba8{}, false
 		}
 	}
 	switch len(hexStr) {
 	case 3:
-		return RGB(nibbles[0]*17, nibbles[1]*17, nibbles[2]*17), true
+		return rgb(nibbles[0]*17, nibbles[1]*17, nibbles[2]*17), true
 	case 4:
-		return RGBA(nibbles[0]*17, nibbles[1]*17, nibbles[2]*17, nibbles[3]*17), true
+		return intRGBA(nibbles[0]*17, nibbles[1]*17, nibbles[2]*17, nibbles[3]*17), true
 	case 6:
-		return RGB((nibbles[0]<<4)|nibbles[1], (nibbles[2]<<4)|nibbles[3], (nibbles[4]<<4)|nibbles[5]), true
+		return rgb((nibbles[0]<<4)|nibbles[1], (nibbles[2]<<4)|nibbles[3], (nibbles[4]<<4)|nibbles[5]), true
 	default:
-		return RGBA((nibbles[0]<<4)|nibbles[1], (nibbles[2]<<4)|nibbles[3], (nibbles[4]<<4)|nibbles[5], (nibbles[6]<<4)|nibbles[7]), true
+		return intRGBA((nibbles[0]<<4)|nibbles[1], (nibbles[2]<<4)|nibbles[3], (nibbles[4]<<4)|nibbles[5], (nibbles[6]<<4)|nibbles[7]), true
 	}
 }
 
@@ -173,174 +173,174 @@ func unmarshalCanvasEnum[T ~string](data []byte, dst *T, label string, valid ...
 	return nil
 }
 
-type Side string
+type intSide string
 
 const (
-	SideTop    Side = "top"
-	SideRight  Side = "right"
-	SideBottom Side = "bottom"
-	SideLeft   Side = "left"
+	sideTop    intSide = "top"
+	sideRight  intSide = "right"
+	sideBottom intSide = "bottom"
+	sideLeft   intSide = "left"
 )
 
-func (s *Side) UnmarshalJSON(data []byte) error {
-	return unmarshalCanvasEnum(data, s, "side", SideTop, SideRight, SideBottom, SideLeft)
+func (s *intSide) UnmarshalJSON(data []byte) error {
+	return unmarshalCanvasEnum(data, s, "side", sideTop, sideRight, sideBottom, sideLeft)
 }
 
-type End string
+type intEnd string
 
 const (
-	EndNone  End = "none"
-	EndArrow End = "arrow"
+	endNone  intEnd = "none"
+	endArrow intEnd = "arrow"
 )
 
-func (e *End) UnmarshalJSON(data []byte) error {
-	return unmarshalCanvasEnum(data, e, "end", EndNone, EndArrow)
+func (e *intEnd) UnmarshalJSON(data []byte) error {
+	return unmarshalCanvasEnum(data, e, "end", endNone, endArrow)
 }
 
-type BackgroundStyle string
+type backgroundStyle string
 
 const (
-	BackgroundCover  BackgroundStyle = "cover"
-	BackgroundRatio  BackgroundStyle = "ratio"
-	BackgroundRepeat BackgroundStyle = "repeat"
+	backgroundCover  backgroundStyle = "cover"
+	backgroundRatio  backgroundStyle = "ratio"
+	backgroundRepeat backgroundStyle = "repeat"
 )
 
-func (b *BackgroundStyle) UnmarshalJSON(data []byte) error {
-	return unmarshalCanvasEnum(data, b, "backgroundStyle", BackgroundCover, BackgroundRatio, BackgroundRepeat)
+func (b *backgroundStyle) UnmarshalJSON(data []byte) error {
+	return unmarshalCanvasEnum(data, b, "backgroundStyle", backgroundCover, backgroundRatio, backgroundRepeat)
 }
 
-type NodeType string
+type nodeType string
 
 const (
-	NodeTypeText  NodeType = "text"
-	NodeTypeFile  NodeType = "file"
-	NodeTypeLink  NodeType = "link"
-	NodeTypeGroup NodeType = "group"
+	nodeTypeText  nodeType = "text"
+	nodeTypeFile  nodeType = "file"
+	nodeTypeLink  nodeType = "link"
+	nodeTypeGroup nodeType = "group"
 )
 
-// NodeBase holds fields common to all four JSON Canvas 1.0 node variants.
-type NodeBase struct {
-	ID         NodeID          `json:"id"`
+// nodeBase holds fields common to all four JSON Canvas 1.0 node variants.
+type nodeBase struct {
+	ID         intNodeID       `json:"id"`
 	X          int64           `json:"x"`
 	Y          int64           `json:"y"`
 	Width      int64           `json:"width"`
 	Height     int64           `json:"height"`
-	Color      *CanvasColor    `json:"color,omitempty"`
-	Extensions ExtensionFields `json:"-"`
+	Color      *canvasColor    `json:"color,omitempty"`
+	Extensions extensionFields `json:"-"`
 }
 
-func newNodeBase(id NodeID, b NodeBounds) NodeBase {
-	return NodeBase{ID: id, X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
+func newnodeBase(id intNodeID, b nodeBounds) nodeBase {
+	return nodeBase{ID: id, X: b.X, Y: b.Y, Width: b.Width, Height: b.Height}
 }
 
-type TextNode struct {
-	NodeBase
+type textNode struct {
+	nodeBase
 	Text string `json:"text"`
 }
 
-type FileNode struct {
-	NodeBase
+type fileNode struct {
+	nodeBase
 	File    string  `json:"file"`
 	Subpath *string `json:"subpath,omitempty"`
 }
 
-type LinkNode struct {
-	NodeBase
+type linkNode struct {
+	nodeBase
 	URL string `json:"url"`
 }
 
-type GroupNode struct {
-	NodeBase
+type groupNode struct {
+	nodeBase
 	Label           *string          `json:"label,omitempty"`
 	Background      *string          `json:"background,omitempty"`
-	BackgroundStyle *BackgroundStyle `json:"backgroundStyle,omitempty"`
+	BackgroundStyle *backgroundStyle `json:"backgroundStyle,omitempty"`
 }
 
 // Node is the discriminated union of all JSON Canvas 1.0 node types.
-type Node struct {
-	Type  NodeType
-	Text  *TextNode
-	File  *FileNode
-	Link  *LinkNode
-	Group *GroupNode
+type intNode struct {
+	Type  nodeType
+	Text  *textNode
+	File  *fileNode
+	Link  *linkNode
+	Group *groupNode
 }
 
-func NewTextNode(id NodeID, bounds NodeBounds, text string) Node {
-	return Node{Type: NodeTypeText, Text: &TextNode{NodeBase: newNodeBase(id, bounds), Text: text}}
+func newTextNode(id intNodeID, bounds nodeBounds, text string) intNode {
+	return intNode{Type: nodeTypeText, Text: &textNode{nodeBase: newnodeBase(id, bounds), Text: text}}
 }
-func NewFileNode(id NodeID, bounds NodeBounds, file string) Node {
-	return Node{Type: NodeTypeFile, File: &FileNode{NodeBase: newNodeBase(id, bounds), File: file}}
+func newFileNode(id intNodeID, bounds nodeBounds, file string) intNode {
+	return intNode{Type: nodeTypeFile, File: &fileNode{nodeBase: newnodeBase(id, bounds), File: file}}
 }
-func NewLinkNode(id NodeID, bounds NodeBounds, url string) Node {
-	return Node{Type: NodeTypeLink, Link: &LinkNode{NodeBase: newNodeBase(id, bounds), URL: url}}
+func newLinkNode(id intNodeID, bounds nodeBounds, url string) intNode {
+	return intNode{Type: nodeTypeLink, Link: &linkNode{nodeBase: newnodeBase(id, bounds), URL: url}}
 }
-func NewGroupNode(id NodeID, bounds NodeBounds, label *string) Node {
-	return Node{Type: NodeTypeGroup, Group: &GroupNode{NodeBase: newNodeBase(id, bounds), Label: label}}
+func newGroupNode(id intNodeID, bounds nodeBounds, label *string) intNode {
+	return intNode{Type: nodeTypeGroup, Group: &groupNode{nodeBase: newnodeBase(id, bounds), Label: label}}
 }
 
-func (n *Node) base() *NodeBase {
+func (n *intNode) base() *nodeBase {
 	switch n.Type {
-	case NodeTypeText:
+	case nodeTypeText:
 		if n.Text != nil {
-			return &n.Text.NodeBase
+			return &n.Text.nodeBase
 		}
-	case NodeTypeFile:
+	case nodeTypeFile:
 		if n.File != nil {
-			return &n.File.NodeBase
+			return &n.File.nodeBase
 		}
-	case NodeTypeLink:
+	case nodeTypeLink:
 		if n.Link != nil {
-			return &n.Link.NodeBase
+			return &n.Link.nodeBase
 		}
-	case NodeTypeGroup:
+	case nodeTypeGroup:
 		if n.Group != nil {
-			return &n.Group.NodeBase
+			return &n.Group.nodeBase
 		}
 	}
 	return nil
 }
 
-func (n Node) WithColor(color CanvasColor) Node { n.SetColor(&color); return n }
-func (n *Node) ID() NodeID {
+func (n intNode) WithColor(color canvasColor) intNode { n.SetColor(&color); return n }
+func (n *intNode) ID() intNodeID {
 	if b := n.base(); b != nil {
 		return b.ID
 	}
 	return ""
 }
-func (n *Node) X() int64 {
+func (n *intNode) X() int64 {
 	if b := n.base(); b != nil {
 		return b.X
 	}
 	return 0
 }
-func (n *Node) Y() int64 {
+func (n *intNode) Y() int64 {
 	if b := n.base(); b != nil {
 		return b.Y
 	}
 	return 0
 }
-func (n *Node) Width() int64 {
+func (n *intNode) Width() int64 {
 	if b := n.base(); b != nil {
 		return b.Width
 	}
 	return 0
 }
-func (n *Node) Height() int64 {
+func (n *intNode) Height() int64 {
 	if b := n.base(); b != nil {
 		return b.Height
 	}
 	return 0
 }
-func (n *Node) Bounds() NodeBounds {
-	return NodeBounds{X: n.X(), Y: n.Y(), Width: n.Width(), Height: n.Height()}
+func (n *intNode) Bounds() nodeBounds {
+	return nodeBounds{X: n.X(), Y: n.Y(), Width: n.Width(), Height: n.Height()}
 }
-func (n *Node) Color() *CanvasColor {
+func (n *intNode) Color() *canvasColor {
 	if b := n.base(); b != nil {
 		return b.Color
 	}
 	return nil
 }
-func (n *Node) SetColor(color *CanvasColor) {
+func (n *intNode) SetColor(color *canvasColor) {
 	if b := n.base(); b != nil {
 		if color == nil {
 			b.Color = nil
@@ -350,26 +350,26 @@ func (n *Node) SetColor(color *CanvasColor) {
 		}
 	}
 }
-func (n *Node) Extensions() *ExtensionFields {
+func (n *intNode) Extensions() *extensionFields {
 	if b := n.base(); b != nil {
 		return &b.Extensions
 	}
 	return nil
 }
-func (n *Node) AsFile() *FileNode {
-	if n.Type == NodeTypeFile {
+func (n *intNode) AsFile() *fileNode {
+	if n.Type == nodeTypeFile {
 		return n.File
 	}
 	return nil
 }
-func (n *Node) AsLink() *LinkNode {
-	if n.Type == NodeTypeLink {
+func (n *intNode) AsLink() *linkNode {
+	if n.Type == nodeTypeLink {
 		return n.Link
 	}
 	return nil
 }
-func (n *Node) AsGroup() *GroupNode {
-	if n.Type == NodeTypeGroup {
+func (n *intNode) AsGroup() *groupNode {
+	if n.Type == nodeTypeGroup {
 		return n.Group
 	}
 	return nil
@@ -384,7 +384,7 @@ var (
 	canvasKnownKeys    = map[string]struct{}{"nodes": {}, "edges": {}}
 )
 
-func marshalTaggedNode(typ NodeType, payload any, ext ExtensionFields) ([]byte, error) {
+func marshalTaggedNode(typ nodeType, payload any, ext extensionFields) ([]byte, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -406,34 +406,34 @@ func marshalTaggedNode(typ NodeType, payload any, ext ExtensionFields) ([]byte, 
 	return mergeExtensionsIntoObject(out, ext)
 }
 
-func (n Node) MarshalJSON() ([]byte, error) {
+func (n intNode) MarshalJSON() ([]byte, error) {
 	switch n.Type {
-	case NodeTypeText:
+	case nodeTypeText:
 		if n.Text == nil {
 			return nil, fmt.Errorf("nil TextNode payload")
 		}
-		return marshalTaggedNode(NodeTypeText, n.Text, n.Text.Extensions)
-	case NodeTypeFile:
+		return marshalTaggedNode(nodeTypeText, n.Text, n.Text.Extensions)
+	case nodeTypeFile:
 		if n.File == nil {
 			return nil, fmt.Errorf("nil FileNode payload")
 		}
-		return marshalTaggedNode(NodeTypeFile, n.File, n.File.Extensions)
-	case NodeTypeLink:
+		return marshalTaggedNode(nodeTypeFile, n.File, n.File.Extensions)
+	case nodeTypeLink:
 		if n.Link == nil {
 			return nil, fmt.Errorf("nil LinkNode payload")
 		}
-		return marshalTaggedNode(NodeTypeLink, n.Link, n.Link.Extensions)
-	case NodeTypeGroup:
+		return marshalTaggedNode(nodeTypeLink, n.Link, n.Link.Extensions)
+	case nodeTypeGroup:
 		if n.Group == nil {
 			return nil, fmt.Errorf("nil GroupNode payload")
 		}
-		return marshalTaggedNode(NodeTypeGroup, n.Group, n.Group.Extensions)
+		return marshalTaggedNode(nodeTypeGroup, n.Group, n.Group.Extensions)
 	default:
 		return nil, fmt.Errorf("unknown node type %q", n.Type)
 	}
 }
 
-func decodeNodeVariant[T any](data []byte, known map[string]struct{}, dst **T, extOf func(*T) *ExtensionFields) error {
+func decodeNodeVariant[T any](data []byte, known map[string]struct{}, dst **T, extOf func(*T) *extensionFields) error {
 	var v T
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
@@ -447,51 +447,57 @@ func decodeNodeVariant[T any](data []byte, known map[string]struct{}, dst **T, e
 	return nil
 }
 
-func (n *Node) UnmarshalJSON(data []byte) error {
+func (n *intNode) UnmarshalJSON(data []byte) error {
 	var header struct {
-		Type NodeType `json:"type"`
+		Type nodeType `json:"type"`
 	}
 	if err := json.Unmarshal(data, &header); err != nil {
 		return err
 	}
-	*n = Node{Type: header.Type}
+	*n = intNode{Type: header.Type}
 	switch header.Type {
-	case NodeTypeText:
-		return decodeNodeVariant(data, textNodeKnownKeys, &n.Text, func(v *TextNode) *ExtensionFields { return &v.Extensions })
-	case NodeTypeFile:
-		return decodeNodeVariant(data, fileNodeKnownKeys, &n.File, func(v *FileNode) *ExtensionFields { return &v.Extensions })
-	case NodeTypeLink:
-		return decodeNodeVariant(data, linkNodeKnownKeys, &n.Link, func(v *LinkNode) *ExtensionFields { return &v.Extensions })
-	case NodeTypeGroup:
-		return decodeNodeVariant(data, groupNodeKnownKeys, &n.Group, func(v *GroupNode) *ExtensionFields { return &v.Extensions })
+	case nodeTypeText:
+		return decodeNodeVariant(data, textNodeKnownKeys, &n.Text, func(v *textNode) *extensionFields { return &v.Extensions })
+	case nodeTypeFile:
+		return decodeNodeVariant(data, fileNodeKnownKeys, &n.File, func(v *fileNode) *extensionFields { return &v.Extensions })
+	case nodeTypeLink:
+		return decodeNodeVariant(data, linkNodeKnownKeys, &n.Link, func(v *linkNode) *extensionFields { return &v.Extensions })
+	case nodeTypeGroup:
+		return decodeNodeVariant(data, groupNodeKnownKeys, &n.Group, func(v *groupNode) *extensionFields { return &v.Extensions })
 	default:
 		return fmt.Errorf("unknown canvas node type %q", header.Type)
 	}
 }
 
 // Edge represents a directed or undirected connector between two nodes.
-type Edge struct {
-	ID         EdgeID          `json:"id"`
-	FromNode   NodeID          `json:"fromNode"`
-	FromSide   *Side           `json:"fromSide,omitempty"`
-	FromEnd    *End            `json:"fromEnd,omitempty"`
-	ToNode     NodeID          `json:"toNode"`
-	ToSide     *Side           `json:"toSide,omitempty"`
-	ToEnd      *End            `json:"toEnd,omitempty"`
-	Color      *CanvasColor    `json:"color,omitempty"`
+type intEdge struct {
+	ID         edgeID          `json:"id"`
+	FromNode   intNodeID       `json:"fromNode"`
+	FromSide   *intSide        `json:"fromSide,omitempty"`
+	FromEnd    *intEnd         `json:"fromEnd,omitempty"`
+	ToNode     intNodeID       `json:"toNode"`
+	ToSide     *intSide        `json:"toSide,omitempty"`
+	ToEnd      *intEnd         `json:"toEnd,omitempty"`
+	Color      *canvasColor    `json:"color,omitempty"`
 	Label      *string         `json:"label,omitempty"`
-	Extensions ExtensionFields `json:"-"`
+	Extensions extensionFields `json:"-"`
 }
 
-func NewEdge(id EdgeID, fromNode, toNode NodeID) Edge {
-	return Edge{ID: id, FromNode: fromNode, ToNode: toNode}
+func newEdge(id edgeID, fromNode, toNode intNodeID) intEdge {
+	return intEdge{ID: id, FromNode: fromNode, ToNode: toNode}
 }
-func (e Edge) WithSides(fromSide, toSide *Side) Edge { e.FromSide, e.ToSide = fromSide, toSide; return e }
-func (e Edge) WithEnds(fromEnd, toEnd *End) Edge     { e.FromEnd, e.ToEnd = fromEnd, toEnd; return e }
-func (e Edge) WithLabel(label string) Edge           { e.Label = &label; return e }
+func (e intEdge) WithSides(fromSide, toSide *intSide) intEdge {
+	e.FromSide, e.ToSide = fromSide, toSide
+	return e
+}
+func (e intEdge) WithEnds(fromEnd, toEnd *intEnd) intEdge {
+	e.FromEnd, e.ToEnd = fromEnd, toEnd
+	return e
+}
+func (e intEdge) WithLabel(label string) intEdge { e.Label = &label; return e }
 
-func (e Edge) MarshalJSON() ([]byte, error) {
-	type alias Edge
+func (e intEdge) MarshalJSON() ([]byte, error) {
+	type alias intEdge
 	base, err := json.Marshal(alias(e))
 	if err != nil {
 		return nil, err
@@ -499,8 +505,8 @@ func (e Edge) MarshalJSON() ([]byte, error) {
 	return mergeExtensionsIntoObject(base, e.Extensions)
 }
 
-func (e *Edge) UnmarshalJSON(data []byte) error {
-	type alias Edge
+func (e *intEdge) UnmarshalJSON(data []byte) error {
+	type alias intEdge
 	var tmp alias
 	if err := json.Unmarshal(data, &tmp); err != nil {
 		return err
@@ -509,50 +515,50 @@ func (e *Edge) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	*e = Edge(tmp)
+	*e = intEdge(tmp)
 	e.Extensions = ext
 	return nil
 }
 
 // Canvas represents a JSON Canvas 1.0 document.
-type Canvas struct {
-	Nodes      []Node          `json:"nodes"`
-	Edges      []Edge          `json:"edges"`
-	Extensions ExtensionFields `json:"-"`
+type intCanvas struct {
+	Nodes      []intNode       `json:"nodes"`
+	Edges      []intEdge       `json:"edges"`
+	Extensions extensionFields `json:"-"`
 }
 
-func NewCanvas() *Canvas { return &Canvas{Nodes: []Node{}, Edges: []Edge{}} }
+func newCanvas() *intCanvas { return &intCanvas{Nodes: []intNode{}, Edges: []intEdge{}} }
 
-func ParseCanvas(input []byte) (*Canvas, error) {
-	c, err := ParseCanvasUnchecked(input)
+func parseCanvas(input []byte) (*intCanvas, error) {
+	c, err := parseCanvasUnchecked(input)
 	if err != nil {
 		return nil, err
 	}
-	if err := Validate(c); err != nil {
+	if err := validate(c); err != nil {
 		return nil, err
 	}
 	return c, nil
 }
 
-func ParseCanvasUnchecked(input []byte) (*Canvas, error) {
-	var c Canvas
+func parseCanvasUnchecked(input []byte) (*intCanvas, error) {
+	var c intCanvas
 	if err := json.Unmarshal(input, &c); err != nil {
 		return nil, fmt.Errorf("json codec error: %w", err)
 	}
 	return &c, nil
 }
 
-func (c Canvas) MarshalJSON() ([]byte, error) {
+func (c intCanvas) MarshalJSON() ([]byte, error) {
 	nodes, edges := c.Nodes, c.Edges
 	if nodes == nil {
-		nodes = []Node{}
+		nodes = []intNode{}
 	}
 	if edges == nil {
-		edges = []Edge{}
+		edges = []intEdge{}
 	}
 	base, err := json.Marshal(struct {
-		Nodes []Node `json:"nodes"`
-		Edges []Edge `json:"edges"`
+		Nodes []intNode `json:"nodes"`
+		Edges []intEdge `json:"edges"`
 	}{Nodes: nodes, Edges: edges})
 	if err != nil {
 		return nil, err
@@ -560,10 +566,10 @@ func (c Canvas) MarshalJSON() ([]byte, error) {
 	return mergeExtensionsIntoObject(base, c.Extensions)
 }
 
-func (c *Canvas) UnmarshalJSON(data []byte) error {
+func (c *intCanvas) UnmarshalJSON(data []byte) error {
 	var w struct {
-		Nodes []Node `json:"nodes"`
-		Edges []Edge `json:"edges"`
+		Nodes []intNode `json:"nodes"`
+		Edges []intEdge `json:"edges"`
 	}
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
@@ -573,16 +579,16 @@ func (c *Canvas) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if w.Nodes == nil {
-		w.Nodes = []Node{}
+		w.Nodes = []intNode{}
 	}
 	if w.Edges == nil {
-		w.Edges = []Edge{}
+		w.Edges = []intEdge{}
 	}
 	c.Nodes, c.Edges, c.Extensions = w.Nodes, w.Edges, ext
 	return nil
 }
 
-func (c *Canvas) ToJSONPretty() (string, error) {
+func (c *intCanvas) ToJSONPretty() (string, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -593,9 +599,9 @@ func (c *Canvas) ToJSONPretty() (string, error) {
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
-func (c *Canvas) Validate() error { return Validate(c) }
+func (c *intCanvas) Validate() error { return validate(c) }
 
-func (c *Canvas) StripExtensions() {
+func (c *intCanvas) StripExtensions() {
 	c.Extensions.Clear()
 	for i := range c.Nodes {
 		if ext := c.Nodes[i].Extensions(); ext != nil {

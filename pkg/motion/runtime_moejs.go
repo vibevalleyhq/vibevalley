@@ -15,8 +15,7 @@ import (
 
 const defaultRuntimeMemLim = 256 << 20 // 256 MiB
 
-// FindEntryFile locates project.tsx or project.ts inside dir.
-func FindEntryFile(dir string) string {
+func findEntryFile(dir string) string {
 	for _, name := range []string{"project.tsx", "project.ts"} {
 		p := filepath.Join(dir, name)
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
@@ -26,13 +25,7 @@ func FindEntryFile(dir string) string {
 	return ""
 }
 
-// OpenProject compiles and evaluates a direct TSX/TS motion project directory via moejs.
-func OpenProject(dir string) (*Project, error) {
-	return OpenProjectContext(context.Background(), dir)
-}
-
-// OpenProjectContext compiles and evaluates a motion project directory with cancellation/timeout.
-func OpenProjectContext(ctx context.Context, dir string) (*Project, error) {
+func openProjectContext(ctx context.Context, dir string) (*Project, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, fmt.Errorf("motion: empty project directory")
 	}
@@ -40,15 +33,14 @@ func OpenProjectContext(ctx context.Context, dir string) (*Project, error) {
 	if err != nil {
 		return nil, fmt.Errorf("motion: resolve dir: %w", err)
 	}
-	entryName := FindEntryFile(absDir)
+	entryName := findEntryFile(absDir)
 	if entryName == "" {
 		return nil, fmt.Errorf("motion: no project.tsx or project.ts in %s", absDir)
 	}
-	return CompileProjectFile(ctx, absDir, entryName)
+	return compileProjectFile(ctx, absDir, entryName)
 }
 
-// CompileProjectSource compiles a standalone in-memory TSX/TS source string (e.g. starter/tests).
-func CompileProjectSource(ctx context.Context, baseDir, entryName, source string) (*Project, error) {
+func compileProjectSource(ctx context.Context, baseDir, entryName, source string) (*Project, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -71,7 +63,7 @@ func CompileProjectSource(ctx context.Context, baseDir, entryName, source string
 }
 
 // CompileProjectFile compiles entryName inside absDir using moejs.CompileTS + jailed ESM Link.
-func CompileProjectFile(ctx context.Context, absDir, entryName string) (*Project, error) {
+func compileProjectFile(ctx context.Context, absDir, entryName string) (*Project, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -119,7 +111,7 @@ func compileModuleSource(ctx context.Context, relName, src string) (*moejs.Modul
 		code = "export default " + string(quoted) + ";\n"
 		isTS = false
 	case strings.HasSuffix(lower, ".tsx"), strings.HasSuffix(lower, ".jsx"):
-		code, _ = TranspileTSX(src)
+		code, _ = transpileTSX(src)
 	}
 	mod, err := moejs.CompileWith(relName, code, moejs.CompileOptions{
 		TypeScript: isTS,
@@ -212,18 +204,18 @@ func resolveJailedTSFile(absRoot, refDir, spec string) (absPath, relPath string,
 type rawProjectDTO struct {
 	Reactive   bool          `json:"reactive"`
 	Title      string        `json:"title"`
-	Blurb      string         `json:"blurb"`
-	Canvas     string         `json:"canvas"`
-	Width      int            `json:"width"`
-	Height     int            `json:"height"`
-	FPS        float64        `json:"fps"`
-	PosterTime float64        `json:"posterTime"`
-	Background string         `json:"background"`
-	Duration   float64        `json:"duration"`
-	Fonts      []FontAsset    `json:"fonts"`
-	Audio      []AudioClip    `json:"audio"`
-	SFX        []SFXEvent     `json:"sfx"`
-	Scenes     []rawSceneDTO  `json:"scenes"`
+	Blurb      string        `json:"blurb"`
+	Canvas     string        `json:"canvas"`
+	Width      int           `json:"width"`
+	Height     int           `json:"height"`
+	FPS        float64       `json:"fps"`
+	PosterTime float64       `json:"posterTime"`
+	Background string        `json:"background"`
+	Duration   float64       `json:"duration"`
+	Fonts      []FontAsset   `json:"fonts"`
+	Audio      []AudioClip   `json:"audio"`
+	SFX        []SFXEvent    `json:"sfx"`
+	Scenes     []rawSceneDTO `json:"scenes"`
 }
 
 type rawSceneDTO struct {
@@ -288,7 +280,7 @@ func evaluateLinkedProject(ctx context.Context, absDir, entryName string, linked
 }
 
 func buildCompiledProject(absDir, entryName string, dto *rawProjectDTO, files []string) (*Project, error) {
-	cw, ch := CanonicalCanvas(dto.Canvas, dto.Width, dto.Height)
+	cw, ch := canonicalCanvas(dto.Canvas, dto.Width, dto.Height)
 	fps := dto.FPS
 	if fps <= 0 {
 		fps = 60
@@ -399,4 +391,3 @@ func buildCompiledProject(absDir, entryName string, dto *rawProjectDTO, files []
 		Files:  files,
 	}, nil
 }
-

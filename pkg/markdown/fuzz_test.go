@@ -58,7 +58,7 @@ func FuzzParseMarkdown(f *testing.F) {
 		if doc == nil {
 			t.Fatalf("Parse returned nil")
 		}
-		if docBytes := ParseBytes([]byte(input)); docBytes == nil {
+		if docBytes := parseBytes([]byte(input)); docBytes == nil {
 			t.Fatalf("ParseBytes returned nil")
 		}
 
@@ -66,15 +66,15 @@ func FuzzParseMarkdown(f *testing.F) {
 		fuzzWalkMarkdownBlocks(splitBlocks, 0)
 
 		spans := ParseInlineSpans(input)
-		_ = SpansPlainText(spans)
-		_ = SpansToMarkdown(spans)
+		_ = spansPlainText(spans)
+		_ = spansToMarkdown(spans)
 
-		stable, unstable, _ := SplitStable(input)
+		stable, unstable, _ := splitStable(input)
 		if stable+unstable != input {
 			t.Fatalf("SplitStable corrupted input: len(%d)+len(%d) != len(%d)", len(stable), len(unstable), len(input))
 		}
 
-		scanner := NewStreamScanner()
+		scanner := newStreamScanner()
 		c1 := len(input) / 3
 		c2 := (2 * len(input)) / 3
 		for _, cut := range []int{c1, c2, len(input)} {
@@ -90,7 +90,7 @@ func FuzzParseMarkdown(f *testing.F) {
 		}
 
 		_ = ExtractPreview(input, 96)
-		_, _ = HealPartialJSON(input)
+		_, _ = healPartialJSON(input)
 		_ = SplitPrefixImages(input, "/api/v1/attachment/")
 		_ = ContainsDeferredRefDef(input)
 	})
@@ -106,7 +106,7 @@ func fuzzWalkMarkdownBlocks(blocks []Block, depth int) {
 		if len(b.Inlines) > 0 {
 			_ = InlinesPlainText(b.Inlines)
 			_ = InlinesToMarkdown(b.Inlines)
-			_ = TableCellToMarkdown(b.Inlines)
+			_ = tableCellToMarkdown(b.Inlines)
 		}
 		switch b.Kind {
 		case BlockBlockquote:
@@ -121,11 +121,11 @@ func fuzzWalkMarkdownBlocks(blocks []Block, depth int) {
 			}
 		case BlockTable:
 			for j := range b.Header {
-				_ = TableCellToMarkdown(b.Header[j].Inlines)
+				_ = tableCellToMarkdown(b.Header[j].Inlines)
 			}
 			for r := range b.Rows {
 				for c := range b.Rows[r] {
-					_ = TableCellToMarkdown(b.Rows[r][c].Inlines)
+					_ = tableCellToMarkdown(b.Rows[r][c].Inlines)
 				}
 			}
 		case BlockDetails:

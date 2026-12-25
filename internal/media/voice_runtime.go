@@ -2,34 +2,15 @@ package media
 
 import (
 	"context"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
-// VoiceRuntime owns isolated single-owner slots for full-duplex MOSS Live calls,
-// ASR dictation, and streamed TTS playback, along with per-instance barge-in
-// speech-hold and semantic state observer hooks.
-type VoiceRuntime struct {
-	live   *OwnerSlot[LiveVoiceState]
-	asr    *OwnerSlot[ASRState]
-	speech *OwnerSlot[SpeechAudioState]
-
-	userSayMu sync.Mutex
-	userSayTx chan string
-
-	stateObsMu sync.RWMutex
-	stateObsFn func(LiveVoiceState)
-
-	speechHoldUntilNs atomic.Int64
-}
-
 // NewVoiceRuntime constructs a completely isolated VoiceRuntime instance.
-func NewVoiceRuntime() *VoiceRuntime {
+func newVoiceRuntime() *VoiceRuntime {
 	return &VoiceRuntime{
-		live:   NewOwnerSlot(defaultLiveState, cloneLiveState),
-		asr:    NewOwnerSlot(defaultASRState, cloneASRState),
-		speech: NewOwnerSlot(defaultSpeechState, cloneSpeechState),
+		live:   newOwnerSlot(defaultLiveState, cloneLiveState),
+		asr:    newOwnerSlot(defaultASRState, cloneASRState),
+		speech: newOwnerSlot(defaultSpeechState, cloneSpeechState),
 	}
 }
 
@@ -58,7 +39,7 @@ func (rt *VoiceRuntime) notifyLiveStateObserverSnap(snap LiveVoiceState) {
 // Mutating desktop input actions check WaitForSpeechHoldClear before posting OS mouse/keyboard events.
 func (rt *VoiceRuntime) ArmSpeechHold(d time.Duration) {
 	if d <= 0 {
-		d = DefaultSpeechHoldDuration
+		d = defaultSpeechHoldDuration
 	}
 	rt.speechHoldUntilNs.Store(time.Now().Add(d).UnixNano())
 }

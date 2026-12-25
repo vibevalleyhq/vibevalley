@@ -1,8 +1,9 @@
 package canvas
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 )
 
 func (el *ElementRecord) Translate(dx, dy float64) {
@@ -93,52 +94,33 @@ func (el *ElementRecord) Rect() (Rect2, bool) {
 	case *HTMLEmbedElement:
 		x, y, w, h = k.X, k.Y, math.Max(k.W, 12), math.Max(k.H, 12)
 	default:
-		return ZeroRect, false
+		return zeroRect, false
 	}
 	if isFinite(x) && isFinite(y) && isFinite(w) && isFinite(h) {
 		return Rect2{X: x, Y: y, W: w, H: h}, true
 	}
-	return ZeroRect, false
+	return zeroRect, false
 }
 
 func resolveEndpointPoint(ep ArrowEndpoint, lookup map[ElementID]Rect2) (Point2, bool) {
 	return LiveAnchorPoint(ep, lookup)
 }
 
-// BoardViewport is the saved viewport pan and zoom stored in board.json.
-type BoardViewport struct {
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
-	Zoom float64 `json:"zoom"`
-}
-
 // Viewport is an alias for BoardViewport.
-type Viewport = BoardViewport
+type intViewport = BoardViewport
 
 // DefaultBoardViewport returns the default viewport (0, 0, zoom 1).
-func DefaultBoardViewport() BoardViewport {
+func defaultBoardViewport() BoardViewport {
 	return BoardViewport{X: 0, Y: 0, Zoom: 1}
 }
 
-// BoardDoc is the complete in-memory whiteboard document IR.
-type BoardDoc struct {
-	Version   int64         `json:"version"`
-	Theme     *string       `json:"theme,omitempty"`
-	Viewport  BoardViewport `json:"viewport"`
-	Meta      BoardMeta     `json:"meta"`
-	Elements  []ElementRecord
-	Presences []Presence
-	Seq       int64       `json:"seq"`
-	Extra     ExtraFields `json:"-"`
-}
-
 // DefaultBoardDoc constructs an empty BoardDoc with canonical defaults.
-func DefaultBoardDoc() BoardDoc {
+func defaultBoardDocImpl() BoardDoc {
 	theme := "warm"
 	return BoardDoc{
-		Version:  CanvasSchemaVersion,
+		Version:  canvasSchemaVersion,
 		Theme:    &theme,
-		Viewport: DefaultBoardViewport(),
+		Viewport: defaultBoardViewport(),
 		Meta: BoardMeta{
 			Grid: GridArchitectural,
 		},
@@ -146,7 +128,7 @@ func DefaultBoardDoc() BoardDoc {
 }
 
 // NewBoardDoc creates a new empty board with the given title.
-func NewBoardDoc(title string) BoardDoc {
+func newBoardDocImpl(title string) BoardDoc {
 	doc := DefaultBoardDoc()
 	doc.Meta.Title = title
 	return doc
@@ -214,16 +196,9 @@ func (d *BoardDoc) UpsertElement(el ElementRecord) {
 func (d *BoardDoc) ElementRect(id string) (Rect2, bool) {
 	el := d.Element(ElementID(id))
 	if el == nil {
-		return ZeroRect, false
+		return zeroRect, false
 	}
 	return el.Rect()
-}
-
-// TopLevelRectEntry describes a top-level element rect for layout consumers.
-type TopLevelRectEntry struct {
-	ID          string
-	IsContainer bool
-	Rect        Rect2
 }
 
 // TopLevelRects returns all containers and unparented rectangular elements.
@@ -274,11 +249,8 @@ func (d *BoardDoc) ContainerCount() int {
 
 // SortByZ sorts elements stably by (z, id).
 func (d *BoardDoc) SortByZ() {
-	sort.Slice(d.Elements, func(i, j int) bool {
-		if d.Elements[i].Z != d.Elements[j].Z {
-			return d.Elements[i].Z < d.Elements[j].Z
-		}
-		return d.Elements[i].ID < d.Elements[j].ID
+	slices.SortFunc(d.Elements, func(a, b ElementRecord) int {
+		return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.ID, b.ID))
 	})
 }
 
@@ -296,7 +268,7 @@ func (d *BoardDoc) NextZ() int32 {
 // ContentBounds returns the union of visual bounding boxes of all non-empty elements.
 func (d *BoardDoc) ContentBounds() (Rect2, bool) {
 	if len(d.Elements) == 0 {
-		return ZeroRect, false
+		return zeroRect, false
 	}
 	lookup := d.RectLookup()
 	var acc Rect2
@@ -348,11 +320,11 @@ func clonePtr[T any](p *T) *T {
 	return &v
 }
 
-func cloneStrPtr(p *string) *string       { return clonePtr(p) }
-func cloneIDPtr(p *ElementID) *ElementID  { return clonePtr(p) }
-func cloneF32Ptr(p *float32) *float32     { return clonePtr(p) }
-func cloneF64Ptr(p *float64) *float64     { return clonePtr(p) }
-func cloneFillPtr(p *WbFill) *WbFill      { return clonePtr(p) }
+func cloneStrPtr(p *string) *string      { return clonePtr(p) }
+func cloneIDPtr(p *ElementID) *ElementID { return clonePtr(p) }
+func cloneF32Ptr(p *float32) *float32    { return clonePtr(p) }
+func cloneF64Ptr(p *float64) *float64    { return clonePtr(p) }
+func cloneFillPtr(p *WbFill) *WbFill     { return clonePtr(p) }
 
 func strPtrEqual(a, b *string) bool {
 	if (a == nil) != (b == nil) {

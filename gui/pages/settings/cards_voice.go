@@ -75,55 +75,8 @@ func vmsControls(body func()) {
 
 // --- Voice ---
 
-// MossVerifyState is the outcome of the MOSS connectivity check.
-type MossVerifyState struct {
-	Busy    bool   // check in flight
-	Checked bool   // a result (OK or Error) is available
-	OK      bool   // last check passed
-	Error   string // last failure reason, shown on the problem chip
-}
-
-// VoicePanelProps configures the pure Voice settings panel.
-// Drafts are caller-owned signals; the panel never allocates form state.
-type VoicePanelProps struct {
-	Zh bool
-
-	// Readiness card. Features defaults to call/live/speech/transcription/speakers/voiceDesign.
-	Features  []protocol.Feature
-	Readiness map[protocol.Feature]protocol.Readiness
-	OnFix     func(tab string, missing protocol.Missing)
-
-	// Call verification.
-	CallState    protocol.CallState // zero value is treated as idle
-	CallReason   string             // reason shown when CallState is error
-	CallBusy     bool
-	OnVerifyCall func()
-
-	// MOSS verification.
-	Moss         MossVerifyState
-	OnVerifyMoss func()
-
-	// Bound models (read-only summary; empty means unbound).
-	SpeechModel        string
-	TranscriptionModel string
-	Voices             []string // first few catalog voices
-
-	// VoiceSettings form.
-	PersonaDraft     *myui.Signal[string]
-	GreetingDraft    *myui.Signal[string]
-	ActionModelDraft *myui.Signal[string]
-	Defaults         protocol.VoiceSettings
-	Dirty            bool
-	Busy             bool
-	Error            string
-	Notice           string
-	OnSave           func()
-	OnUndo           func()
-	OnReset          func() // optional: called after the drafts were reset to Defaults
-}
-
 // DefaultVoiceFeatures lists the readiness features shown on the Voice page.
-func DefaultVoiceFeatures() []protocol.Feature {
+func defaultVoiceFeatures() []protocol.Feature {
 	return []protocol.Feature{
 		protocol.FeatureCall,
 		protocol.FeatureLive,
@@ -180,11 +133,11 @@ func vmsBindingTag(p design.Palette, zh bool, model, label string) {
 
 // VoicePanel renders the Voice settings page: readiness, call / MOSS verification,
 // bound models and the persona + greeting form.
-func VoicePanel(p design.Palette, props VoicePanelProps) {
+func voicePanelImpl(p design.Palette, props VoicePanelProps) {
 	zh := props.Zh
 	features := props.Features
 	if len(features) == 0 {
-		features = DefaultVoiceFeatures()
+		features = defaultVoiceFeatures()
 	}
 	myui.Column().
 		Label("settings-voice-panel").
@@ -199,8 +152,8 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 				OnFix:              props.OnFix,
 			})
 
-			Group(p, tr(zh, "Verification", "连通校验"), "", func() {
-				Row(p, tr(zh, "Voice call", "语音通话"), tr(zh, "Start a test call with the voice agent", "发起一次实时语音测试通话"), false, func() {
+			group(p, tr(zh, "Verification", "连通校验"), "", func() {
+				intRow(p, tr(zh, "Voice call", "语音通话"), tr(zh, "Start a test call with the voice agent", "发起一次实时语音测试通话"), false, func() {
 					vmsControls(func() {
 						vmsCallChip(p, props)
 						btnLabel := tr(zh, "Verify call", "通话校验")
@@ -218,7 +171,7 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 							})
 					})
 				})
-				Row(p, "MOSS", tr(zh, "Verify the MOSS account and key", "校验 MOSS 服务连通性"), true, func() {
+				intRow(p, "MOSS", tr(zh, "Verify the MOSS account and key", "校验 MOSS 服务连通性"), true, func() {
 					vmsControls(func() {
 						vmsMossChip(p, props)
 						design.ActionButtonWithIcon("plug", tr(zh, "Verify MOSS", "连通检测"), design.ButtonSecondary, p).
@@ -232,16 +185,16 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 				})
 			})
 
-			Group(p, tr(zh, "Models", "语音模型"), "", func() {
-				Row(p, tr(zh, "Speech", "语音合成"), tr(zh, "Speaks the agent's replies", "朗读回复（TTS）"), false, func() {
+			group(p, tr(zh, "Models", "语音模型"), "", func() {
+				intRow(p, tr(zh, "Speech", "语音合成"), tr(zh, "Speaks the agent's replies", "朗读回复（TTS）"), false, func() {
 					vmsBindingTag(p, zh, props.SpeechModel, "voice-binding-speech")
 				})
 				last := len(props.Voices) == 0
-				Row(p, tr(zh, "Transcription", "语音转写"), tr(zh, "Turns your speech into text", "听写转文字（ASR）"), last, func() {
+				intRow(p, tr(zh, "Transcription", "语音转写"), tr(zh, "Turns your speech into text", "听写转文字（ASR）"), last, func() {
 					vmsBindingTag(p, zh, props.TranscriptionModel, "voice-binding-transcription")
 				})
 				if !last {
-					FormBlock(p, tr(zh, "Voices", "可用音色"), "", true, func() {
+					formBlock(p, tr(zh, "Voices", "可用音色"), "", true, func() {
 						myui.Row().Label("voice-catalog").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 							shown := props.Voices
 							if len(shown) > 8 {
@@ -258,13 +211,13 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 				}
 			})
 
-			Group(p, tr(zh, "Persona", "通话设定"), "", func() {
-				FormBlock(p, tr(zh, "Persona", "语音人设"), tr(zh, "Describe how the voice agent should sound and behave.", "通话时的回应节奏与语气"), false, func() {
+			group(p, tr(zh, "Persona", "通话设定"), "", func() {
+				formBlock(p, tr(zh, "Persona", "语音人设"), tr(zh, "Describe how the voice agent should sound and behave.", "通话时的回应节奏与语气"), false, func() {
 					vmsTextArea(p, props.PersonaDraft, "", "voice-persona", 3, 8)
 				})
-				InputRow(p, tr(zh, "Greeting", "开场问候"), tr(zh, "The first sentence spoken when a call connects.", "接通后的第一句问候"), "", "voice-greeting", props.GreetingDraft, false)
+				inputRow(p, tr(zh, "Greeting", "开场问候"), tr(zh, "The first sentence spoken when a call connects.", "接通后的第一句问候"), "", "voice-greeting", props.GreetingDraft, false)
 				if props.ActionModelDraft != nil {
-					InputRow(
+					inputRow(
 						p,
 						tr(zh, "Action model", "动作执行模型"),
 						tr(zh, "Optional model override for browser and desktop actions (blank reuses primary assistant).", "留空默认复用主对话助手模型，也可单独指定低延迟多模态模型操纵浏览器与桌面。"),
@@ -274,7 +227,7 @@ func VoicePanel(p design.Palette, props VoicePanelProps) {
 						false,
 					)
 				}
-				Row(p, tr(zh, "Reset to default", "恢复默认"), tr(zh, "Replace persona and greeting with the built-in defaults", "用内置默认值替换人设与开场白"), true, func() {
+				intRow(p, tr(zh, "Reset to default", "恢复默认"), tr(zh, "Replace persona and greeting with the built-in defaults", "用内置默认值替换人设与开场白"), true, func() {
 					myui.Dynamic(func() {
 						atDefaults := true
 						if props.PersonaDraft != nil && props.PersonaDraft.Get() != props.Defaults.Persona {

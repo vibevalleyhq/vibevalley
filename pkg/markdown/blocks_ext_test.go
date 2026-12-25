@@ -16,14 +16,14 @@ func TestTableCodeSpanPipeEscaping(t *testing.T) {
 	if len(cell0) != 1 || cell0[0].Kind != InlineCode || cell0[0].Text != "a | b" {
 		t.Fatalf("expected InlineCode 'a | b', got %+v", cell0)
 	}
-	if got := TableCellToMarkdown(cell0); got != "`a \\| b`" {
+	if got := tableCellToMarkdown(cell0); got != "`a \\| b`" {
 		t.Fatalf("TableCellToMarkdown = %q, want %q", got, "`a \\| b`")
 	}
 	cell1 := tbl.Rows[1][0].Inlines
 	if got := InlinesPlainText(cell1); got != "line1\nline2" {
 		t.Fatalf("cell with <br> PlainText = %q, want %q", got, "line1\nline2")
 	}
-	if got := TableCellToMarkdown(cell1); got != "line1<br>line2" {
+	if got := tableCellToMarkdown(cell1); got != "line1<br>line2" {
 		t.Fatalf("TableCellToMarkdown(<br>) = %q, want %q", got, "line1<br>line2")
 	}
 }

@@ -107,7 +107,7 @@ func TestProjectsUXProgressiveShortcutHint(t *testing.T) {
 	// #024: Shortcut hint collapses to compact info icon after >= 5 sent messages
 	s, pg := newUXTestShellAndPage(t)
 	p := s.Env.Palette
-	var opts ChatComposerOptions
+	var opts chatComposerOptions
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -151,7 +151,7 @@ func TestProjectsUXHistoryRecallAndDoubleEscStop(t *testing.T) {
 
 	// #039: Double-Esc arming & stop while working
 	repo.Layout.OpenChatSession("s-1", "antigravity", repo.Path, new("Work"))
-	_ = pg.stepTurnLocked(SessionKey("s-1"), TurnEvent{Kind: TurnEvSyncServerFacts, EventWork: true, LiveActive: true, HasEvents: true})
+	_ = pg.stepTurnLocked(intSessionKey("s-1"), turnEvent{Kind: turnEvSyncServerFacts, EventWork: true, LiveActive: true, HasEvents: true})
 	if !pg.handleComposerEscapeStop(s) {
 		t.Fatalf("first Esc while working should arm stop confirmation")
 	}

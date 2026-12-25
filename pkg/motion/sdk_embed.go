@@ -185,7 +185,7 @@ declare module "vv:motion/kit" {
 `
 
 // WriteEnvDTS writes env.d.ts and tsconfig.json into dir for IDE / AI Agent TSX autocomplete.
-func WriteEnvDTS(dir string) error {
+func writeEnvDTS(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

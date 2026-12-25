@@ -79,7 +79,7 @@ func codexTurnStatus(status string) (core.SubagentStatus, bool) {
 }
 
 // CodexReadSubagentSnapshot parses a Codex `thread/read` RPC response into SubagentSnapshot.
-func CodexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string) (core.SubagentSnapshot, error) {
+func codexReadSubagentSnapshot(reply json.RawMessage, id string, turnID *string) (core.SubagentSnapshot, error) {
 	var parsed struct {
 		Thread struct {
 			ID             string  `json:"id"`

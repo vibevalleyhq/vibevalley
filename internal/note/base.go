@@ -13,26 +13,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-const (
-	// BaseSchemaVersion is the current structure/base.json schema version.
-	BaseSchemaVersion uint32 = 1
-	// BaseFilePath is the canonical entry path for NoteTypeBase.
-	BaseFilePath = "structure/base.json"
-
-	// BaseTimelineDayMs is the number of milliseconds in one UTC day.
-	BaseTimelineDayMs int64 = 86_400_000
-
-	baseTimelineFallbackStartMs int64 = 1_767_225_600_000 // 2026-01-01T00:00:00Z
-)
-
-// BaseDocument is the on-disk JSON shape of structure/base.json.
-type BaseDocument struct {
-	Version uint32               `json:"version"`
-	Sheets  []protocol.BaseSheet `json:"sheets"`
-}
-
 // DefaultBaseDocument constructs an empty BaseDocument with BaseSchemaVersion.
-func DefaultBaseDocument() BaseDocument {
+func defaultBaseDocument() BaseDocument {
 	return BaseDocument{
 		Version: BaseSchemaVersion,
 		Sheets:  []protocol.BaseSheet{},
@@ -47,15 +29,15 @@ func (d BaseDocument) MarshalJSON() ([]byte, error) {
 }
 
 // BaseTimelineScale is the scale granularity for canonical Base timeline span projection.
-type BaseTimelineScale string
+type baseTimelineScale string
 
 const (
-	BaseTimelineScaleWeek  BaseTimelineScale = "week"
-	BaseTimelineScaleMonth BaseTimelineScale = "month"
+	baseTimelineScaleWeek  baseTimelineScale = "week"
+	baseTimelineScaleMonth baseTimelineScale = "month"
 )
 
 // ParseBaseDocument parses structure/base.json into a BaseDocument.
-func ParseBaseDocument(raw string) (BaseDocument, error) {
+func parseBaseDocumentImpl(raw string) (BaseDocument, error) {
 	var doc BaseDocument
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
 		return BaseDocument{}, invalidInputErr("invalid base.json", err)
@@ -70,7 +52,7 @@ func ParseBaseDocument(raw string) (BaseDocument, error) {
 }
 
 // SerializeBaseDocument serializes a BaseDocument to pretty-printed JSON with a trailing newline.
-func SerializeBaseDocument(doc *BaseDocument) (string, error) {
+func serializeBaseDocumentImpl(doc *BaseDocument) (string, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -83,7 +65,7 @@ func SerializeBaseDocument(doc *BaseDocument) (string, error) {
 
 // NormalizeBaseDocument normalizes version, non-nil slices/maps, and ensures every sheet
 // has a single primary column.
-func NormalizeBaseDocument(doc *BaseDocument) {
+func normalizeBaseDocument(doc *BaseDocument) {
 	if doc == nil {
 		return
 	}
@@ -104,7 +86,7 @@ func NormalizeBaseDocument(doc *BaseDocument) {
 		if sheet.Views == nil {
 			sheet.Views = []protocol.BaseViewConfig{}
 		}
-		EnsurePrimaryColumn(sheet)
+		ensurePrimaryColumn(sheet)
 		for j := range sheet.Rows {
 			if sheet.Rows[j].Cells == nil {
 				sheet.Rows[j].Cells = map[string]protocol.BaseCellValue{}
@@ -114,7 +96,7 @@ func NormalizeBaseDocument(doc *BaseDocument) {
 }
 
 // PrimaryColumn returns the primary display column of sheet, falling back to the first text column or first column.
-func PrimaryColumn(sheet *protocol.BaseSheet) *protocol.BaseColumn {
+func primaryColumn(sheet *protocol.BaseSheet) *protocol.BaseColumn {
 	if sheet == nil || len(sheet.Columns) == 0 {
 		return nil
 	}
@@ -133,7 +115,7 @@ func PrimaryColumn(sheet *protocol.BaseSheet) *protocol.BaseColumn {
 
 // EnsurePrimaryColumn ensures sheet has exactly one primary column (IsPrimary = true),
 // defaulting to the first text column or first column.
-func EnsurePrimaryColumn(sheet *protocol.BaseSheet) {
+func ensurePrimaryColumn(sheet *protocol.BaseSheet) {
 	if sheet == nil || len(sheet.Columns) == 0 {
 		return
 	}
@@ -180,7 +162,7 @@ func cellTitle(row *protocol.BaseRow, columnID string) (string, bool) {
 }
 
 // RowTitle returns a row's name in a view: its cell in the title column (BaseViewSnapshot.PrimaryColumnId), else its id.
-func RowTitle(row *protocol.BaseRow, titleColumnID *string) string {
+func rowTitle(row *protocol.BaseRow, titleColumnID *string) string {
 	if row == nil {
 		return ""
 	}
@@ -262,7 +244,7 @@ func compareFloat(a, b float64) int {
 }
 
 // CellAsText formats any BaseCellValue into a compact display string for previews, sorting, and prompt substitution.
-func CellAsText(cell protocol.BaseCellValue) string {
+func cellAsTextImpl(cell protocol.BaseCellValue) string {
 	switch cell.Tag {
 	case protocol.BaseCellValueTagText:
 		return cell.Text
@@ -318,7 +300,7 @@ func CellAsText(cell protocol.BaseCellValue) string {
 }
 
 // CellAsNumber extracts a numeric value from a cell: progress as percent, text parsed, bool as 1/0.
-func CellAsNumber(cell protocol.BaseCellValue) (float64, bool) {
+func cellAsNumber(cell protocol.BaseCellValue) (float64, bool) {
 	switch cell.Tag {
 	case protocol.BaseCellValueTagNumber:
 		return float64(cell.Number), true
@@ -349,7 +331,7 @@ func CellAsNumber(cell protocol.BaseCellValue) (float64, bool) {
 
 // CellItems returns the non-empty items a multi-value cell holds: a strings cell's items,
 // or a text cell split at commas except that a data: URI stays one value.
-func CellItems(cell protocol.BaseCellValue) []string {
+func cellItems(cell protocol.BaseCellValue) []string {
 	switch cell.Tag {
 	case protocol.BaseCellValueTagStrings:
 		out := make([]string, 0, len(cell.Strings))
@@ -394,10 +376,10 @@ func CellItems(cell protocol.BaseCellValue) []string {
 }
 
 // DateBounds parses the days a date cell's text names.
-func DateBounds(text string) BaseDateBounds {
+func dateBounds(text string) baseDateBounds {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
-		return BaseDateBounds{}
+		return baseDateBounds{}
 	}
 	day := func(raw string) *string {
 		if d, ok := datePrefix(raw); ok {
@@ -406,13 +388,13 @@ func DateBounds(text string) BaseDateBounds {
 		return nil
 	}
 	if start, end, ok := splitDateRange(trimmed); ok {
-		return BaseDateBounds{
+		return baseDateBounds{
 			IsRange: true,
 			Start:   day(start),
 			End:     day(end),
 		}
 	}
-	return BaseDateBounds{
+	return baseDateBounds{
 		IsRange: false,
 		Start:   day(trimmed),
 		End:     nil,
@@ -421,8 +403,8 @@ func DateBounds(text string) BaseDateBounds {
 
 // CardShowsCell returns whether a board or gallery card has anything to draw for the cell:
 // not empty, and not an unticked checkbox or an unrated rating.
-func CardShowsCell(kind protocol.BaseColumnKind, cell *protocol.BaseCellValue) bool {
-	if CellIsEmpty(cell) {
+func cardShowsCell(kind protocol.BaseColumnKind, cell *protocol.BaseCellValue) bool {
+	if cellIsEmpty(cell) {
 		return false
 	}
 	switch kind {
@@ -439,7 +421,7 @@ func CardShowsCell(kind protocol.BaseColumnKind, cell *protocol.BaseCellValue) b
 }
 
 // CellIsEmpty reports whether cell is nil or holds an empty value.
-func CellIsEmpty(cell *protocol.BaseCellValue) bool {
+func cellIsEmpty(cell *protocol.BaseCellValue) bool {
 	if cell == nil {
 		return true
 	}
@@ -471,10 +453,10 @@ func CellIsEmpty(cell *protocol.BaseCellValue) bool {
 }
 
 // ProjectBaseTimeline projects rows into canonical timeline span ticks and percentage bar positions.
-func ProjectBaseTimeline(
+func projectBaseTimeline(
 	rows []protocol.BaseRow,
 	columns []protocol.BaseColumn,
-	scale BaseTimelineScale,
+	scale baseTimelineScale,
 ) protocol.BaseTimelineSpan {
 	var dateCol *protocol.BaseColumn
 	for i := range columns {
@@ -492,7 +474,7 @@ func ProjectBaseTimeline(
 		return protocol.BaseTimelineSpan{
 			DateColumnId: dateColID,
 			MinMs:        0,
-			MaxMs:        BaseTimelineDayMs * 7,
+			MaxMs:        baseTimelineDayMs * 7,
 			Ticks:        []protocol.BaseTimelineTick{},
 			Bars:         []protocol.BaseTimelineBar{},
 		}
@@ -519,11 +501,11 @@ func ProjectBaseTimeline(
 			if a, b, ok := splitDateRange(rawDate); ok {
 				first, second = strings.TrimSpace(a), strings.TrimSpace(b)
 			}
-			startMs, hasStart = ParseIsoDayMs(first)
+			startMs, hasStart = parseIsoDayMs(first)
 			if second == "" {
 				endMs, hasEnd = startMs, hasStart
 			} else {
-				endMs, hasEnd = ParseIsoDayMs(second)
+				endMs, hasEnd = parseIsoDayMs(second)
 			}
 		}
 		fallbackStart := baseTimelineFallbackStartMs
@@ -538,7 +520,7 @@ func ProjectBaseTimeline(
 		if hasEnd {
 			eBase = endMs
 		}
-		e := max(eBase+BaseTimelineDayMs, s+BaseTimelineDayMs)
+		e := max(eBase+baseTimelineDayMs, s+baseTimelineDayMs)
 		rawSpans = append(rawSpans, rawSpan{rowID: row.ID, startMs: s, endMs: e})
 	}
 
@@ -552,10 +534,10 @@ func ProjectBaseTimeline(
 			rawMax = sp.endMs
 		}
 	}
-	minWindow := BaseTimelineDayMs * 7
+	minWindow := baseTimelineDayMs * 7
 	tickCount := 7
-	if scale == BaseTimelineScaleMonth {
-		minWindow = BaseTimelineDayMs * 28
+	if scale == baseTimelineScaleMonth {
+		minWindow = baseTimelineDayMs * 28
 		tickCount = 4
 	}
 	spanMs := max(minWindow, rawMax-minMs)
@@ -596,7 +578,7 @@ func ProjectBaseTimeline(
 // ExtractBaseLinks extracts outgoing note and issue links from structure/base.json:
 // row noteId pages, NoteRef / IssueRef / AgentRun.spawnedIssueId cells,
 // annotationRef noteIds, and markdown wikilinks inside text/strings cells.
-func ExtractBaseLinks(files map[string][]byte) []protocol.NoteLinkRef {
+func extractBaseLinks(files map[string][]byte) []protocol.NoteLinkRef {
 	rawBytes, ok := files[BaseFilePath]
 	if !ok || !utf8.Valid(rawBytes) {
 		return []protocol.NoteLinkRef{}
@@ -639,21 +621,21 @@ func ExtractBaseLinks(files map[string][]byte) []protocol.NoteLinkRef {
 						pushLink(protocol.EntityKindIssue, string(*cell.AgentRun.SpawnedIssueId))
 					}
 				case protocol.BaseCellValueTagText:
-					out = append(out, ExtractMarkdownLinks(cell.Text)...)
+					out = append(out, extractMarkdownLinks(cell.Text)...)
 				case protocol.BaseCellValueTagStrings:
 					for _, item := range cell.Strings {
-						out = append(out, ExtractMarkdownLinks(item)...)
+						out = append(out, extractMarkdownLinks(item)...)
 					}
 				}
 			}
 		}
 	}
-	return DedupLinks(out)
+	return dedupLinks(out)
 }
 
 // FormatAgentPrompt renders an Agent Action column's prompt_template against a BaseRow,
 // substituting {{column_id}}, {{Column Name}}, and {{row_id}}.
-func FormatAgentPrompt(template string, sheet *protocol.BaseSheet, row *protocol.BaseRow) string {
+func formatAgentPrompt(template string, sheet *protocol.BaseSheet, row *protocol.BaseRow) string {
 	if row == nil {
 		return template
 	}
@@ -675,7 +657,7 @@ func FormatAgentPrompt(template string, sheet *protocol.BaseSheet, row *protocol
 }
 
 // TextCell constructs a BaseCellValue with tag "text".
-func TextCell(v string) protocol.BaseCellValue {
+func textCellImpl(v string) protocol.BaseCellValue {
 	return protocol.BaseCellValue{
 		Tag:  protocol.BaseCellValueTagText,
 		Text: v,
@@ -683,7 +665,7 @@ func TextCell(v string) protocol.BaseCellValue {
 }
 
 // NumberCell constructs a BaseCellValue with tag "number".
-func NumberCell(v float64) protocol.BaseCellValue {
+func numberCellImpl(v float64) protocol.BaseCellValue {
 	return protocol.BaseCellValue{
 		Tag:    protocol.BaseCellValueTagNumber,
 		Number: protocol.JsNumber(v),

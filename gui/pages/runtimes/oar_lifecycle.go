@@ -358,7 +358,7 @@ func pollOarLoginUntilSettled(s *state.App, st *Page, rtID string, zh bool) {
 			case <-ticker.C:
 			}
 			ctx, reqCancel := context.WithTimeout(pollCtx, 5*time.Second)
-			res, err := s.Bridge.Call(ctx, protocol.OpRuntimeAuthLogin, protocol.RuntimeAuthLoginInput{ //ward:allow sync-ui-rpc executed on background TaskGroup polling goroutine
+			res, err := s.Bridge.Call(ctx, protocol.OpRuntimeAuthLogin, protocol.RuntimeAuthLoginInput{ //cse:allow sync-ui-rpc executed on background TaskGroup polling goroutine
 				Id:     rtID,
 				Action: "status",
 			})

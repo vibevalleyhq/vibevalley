@@ -3,35 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
-
-// ErrInviteInvalid is returned when a team invite code is missing, revoked, expired, or exhausted.
-var ErrInviteInvalid = errors.New("invite code is invalid, expired, or exhausted")
-
-// ErrAlreadyBootstrapped is returned when team bootstrap is attempted after an owner already exists.
-var ErrAlreadyBootstrapped = errors.New("team owner already initialized")
-
-// ErrLastOwner is returned when attempting to demote or disable the last active team owner.
-var ErrLastOwner = errors.New("cannot demote or disable the last active owner")
-
-// UserRow is the persisted app_user record (including optional password hash for auth checks).
-type UserRow struct {
-	ID           string
-	Handle       string
-	DisplayName  string
-	Email        *string
-	AvatarURL    *string
-	PasswordHash *string
-	Role         protocol.UserRole
-	Status       protocol.UserStatus
-	CreatedAt    int64
-	UpdatedAt    int64
-}
 
 // Summary projects UserRow into the public protocol.UserSummary (never exposing password_hash).
 func (u UserRow) Summary() protocol.UserSummary {
@@ -47,22 +23,6 @@ func (u UserRow) Summary() protocol.UserSummary {
 		CreatedAt:     u.CreatedAt,
 		UpdatedAt:     u.UpdatedAt,
 	}
-}
-
-// UserTokenRow is a persisted user_token record (never exposes raw secret).
-type UserTokenRow struct {
-	ID          string
-	UserID      string
-	Kind        protocol.UserTokenKind
-	Name        string
-	Platform    string
-	TokenHash   string
-	TokenPrefix string
-	Scope       string
-	CreatedAt   int64
-	LastUsedAt  *int64
-	ExpiresAt   *int64
-	RevokedAt   *int64
 }
 
 // Summary projects UserTokenRow into protocol.UserTokenSummary.
@@ -81,36 +41,6 @@ func (t UserTokenRow) Summary() protocol.UserTokenSummary {
 	}
 }
 
-// AuthenticatedUserToken combines a verified active token with its owning active user.
-type AuthenticatedUserToken struct {
-	TokenID     string
-	UserID      string
-	Kind        protocol.UserTokenKind
-	Name        string
-	Platform    string
-	Scope       string
-	LastUsedAt  *int64
-	ExpiresAt   *int64
-	Handle      string
-	DisplayName string
-	Email       *string
-	AvatarURL   *string
-	Role        protocol.UserRole
-	Status      protocol.UserStatus
-}
-
-// UserInviteRow is a persisted user_invite record.
-type UserInviteRow struct {
-	Code      string
-	Role      protocol.UserRole
-	CreatedBy string
-	MaxUses   int64
-	UsedCount int64
-	ExpiresAt *int64
-	RevokedAt *int64
-	CreatedAt int64
-}
-
 // Summary projects UserInviteRow into protocol.UserInviteSummary.
 func (inv UserInviteRow) Summary() protocol.UserInviteSummary {
 	return protocol.UserInviteSummary{
@@ -123,21 +53,6 @@ func (inv UserInviteRow) Summary() protocol.UserInviteSummary {
 		RevokedAt: inv.RevokedAt,
 		CreatedAt: inv.CreatedAt,
 	}
-}
-
-// ChannelPolicyRow stores visibility metadata for a channel.
-type ChannelPolicyRow struct {
-	ChannelID  string
-	Visibility protocol.ChannelVisibility
-	CreatedBy  string
-	CreatedAt  int64
-	UpdatedAt  int64
-}
-
-// UserRepo provides dual-backend persistence for app_user, user_identity, user_token,
-// user_invite, and channel_policy.
-type UserRepo struct {
-	db *Database
 }
 
 func newUserRepo(d *Database) *UserRepo {
@@ -201,8 +116,8 @@ func policyFromSQLite(r sqlitegen.ChannelPolicy) ChannelPolicyRow {
 
 // EnsureSelfOwner idempotently seeds the solo local owner row (`id = "self"`).
 func (s *UserRepo) EnsureSelfOwner(ctx context.Context, nowMS int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return wrapErr("user.ensure_self", sqliteQ(tx).UserEnsureSelf(ctx, sqlitegen.UserEnsureSelfParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		return wrapErr("user.ensure_self", sqliteQ(tx.raw).UserEnsureSelf(ctx, sqlitegen.UserEnsureSelfParams{
 			CreatedAt: nowMS,
 			UpdatedAt: nowMS,
 		}))
@@ -218,18 +133,18 @@ func (s *UserRepo) CountActiveTeamOwners(ctx context.Context) (int64, error) {
 
 // BootstrapOwner atomically creates the first team owner + initial session token when no team owner exists.
 func (s *UserRepo) BootstrapOwner(ctx context.Context, u UserRow, tok UserTokenRow) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *db.Tx) error {
-		cnt, err := sqliteQ(tx).UserCountActiveTeamOwners(ctx)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *Tx) error {
+		cnt, err := sqliteQ(tx.raw).UserCountActiveTeamOwners(ctx)
 		if err != nil {
 			return wrapErr("user.bootstrap.count", err)
 		}
 		if cnt > 0 {
 			return ErrAlreadyBootstrapped
 		}
-		if err := insertUserExec(ctx, tx, u); err != nil {
+		if err := insertUserExec(ctx, tx.raw, u); err != nil {
 			return err
 		}
-		return insertTokenExec(ctx, tx, tok)
+		return insertTokenExec(ctx, tx.raw, tok)
 	})
 }
 
@@ -269,8 +184,8 @@ func insertTokenExec(ctx context.Context, exec db.Executor, t UserTokenRow) erro
 
 // CreateUser inserts a new app_user row.
 func (s *UserRepo) CreateUser(ctx context.Context, u UserRow) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *db.Tx) error {
-		return insertUserExec(ctx, tx, u)
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *Tx) error {
+		return insertUserExec(ctx, tx.raw, u)
 	})
 }
 
@@ -356,8 +271,8 @@ func (s *UserRepo) UpdateProfile(ctx context.Context, id, displayName string, em
 		ID:          id,
 	}
 	var updated bool
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		n, err := sqliteQ(tx).UserUpdateProfile(ctx, arg)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).UserUpdateProfile(ctx, arg)
 		if err != nil {
 			return wrapErr("user.update_profile", err)
 		}
@@ -374,8 +289,8 @@ func (s *UserRepo) UpdateProfile(ctx context.Context, id, displayName string, em
 // the last active team owner, and revoking all tokens when disabling a user.
 func (s *UserRepo) UpdateRoleStatus(ctx context.Context, id string, role protocol.UserRole, status protocol.UserStatus, displayName string, email *string, nowMS int64) (bool, error) {
 	var updated bool
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		cur, err := sqliteQ(tx).UserGetByID(ctx, id)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		cur, err := sqliteQ(tx.raw).UserGetByID(ctx, id)
 		if db.IsNotFound(err) {
 			return nil
 		}
@@ -385,7 +300,7 @@ func (s *UserRepo) UpdateRoleStatus(ctx context.Context, id string, role protoco
 		wasActiveTeamOwner := cur.ID != "self" && cur.Role == string(protocol.UserRoleOwner) && cur.Status == string(protocol.UserStatusActive)
 		willStayActiveOwner := role == protocol.UserRoleOwner && status == protocol.UserStatusActive
 		if wasActiveTeamOwner && !willStayActiveOwner {
-			ownerCnt, err := sqliteQ(tx).UserCountActiveTeamOwners(ctx)
+			ownerCnt, err := sqliteQ(tx.raw).UserCountActiveTeamOwners(ctx)
 			if err != nil {
 				return wrapErr("user.update_role.count", err)
 			}
@@ -402,12 +317,12 @@ func (s *UserRepo) UpdateRoleStatus(ctx context.Context, id string, role protoco
 			UpdatedAt:   nowMS,
 			ID:          id,
 		}
-		n, err := sqliteQ(tx).UserUpdateRoleStatus(ctx, arg)
+		n, err := sqliteQ(tx.raw).UserUpdateRoleStatus(ctx, arg)
 		if err != nil {
 			return wrapErr("user.update_role.exec", err)
 		}
 		if status == protocol.UserStatusDisabled {
-			if _, err := sqliteQ(tx).UserRevokeAllUserTokens(ctx, sqlitegen.UserRevokeAllUserTokensParams{
+			if _, err := sqliteQ(tx.raw).UserRevokeAllUserTokens(ctx, sqlitegen.UserRevokeAllUserTokensParams{
 				RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
 				UserID:    id,
 			}); err != nil {
@@ -425,8 +340,8 @@ func (s *UserRepo) UpdateRoleStatus(ctx context.Context, id string, role protoco
 
 // UpdatePasswordHash updates password_hash and optionally revokes all other session tokens.
 func (s *UserRepo) UpdatePasswordHash(ctx context.Context, userID, passwordHash, keepTokenID string, revokeOtherSessions bool, nowMS int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		if _, err := sqliteQ(tx).UserUpdatePasswordHash(ctx, sqlitegen.UserUpdatePasswordHashParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		if _, err := sqliteQ(tx.raw).UserUpdatePasswordHash(ctx, sqlitegen.UserUpdatePasswordHashParams{
 			PasswordHash: sql.NullString{String: passwordHash, Valid: true},
 			UpdatedAt:    nowMS,
 			ID:           userID,
@@ -434,7 +349,7 @@ func (s *UserRepo) UpdatePasswordHash(ctx context.Context, userID, passwordHash,
 			return wrapErr("user.update_password", err)
 		}
 		if revokeOtherSessions {
-			if _, err := sqliteQ(tx).UserRevokeOtherSessions(ctx, sqlitegen.UserRevokeOtherSessionsParams{
+			if _, err := sqliteQ(tx.raw).UserRevokeOtherSessions(ctx, sqlitegen.UserRevokeOtherSessionsParams{
 				RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
 				UserID:    userID,
 				ID:        keepTokenID,
@@ -448,8 +363,8 @@ func (s *UserRepo) UpdatePasswordHash(ctx context.Context, userID, passwordHash,
 
 // CreateToken inserts a new session or PAT record.
 func (s *UserRepo) CreateToken(ctx context.Context, t UserTokenRow) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return insertTokenExec(ctx, tx, t)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		return insertTokenExec(ctx, tx.raw, t)
 	})
 }
 
@@ -493,8 +408,8 @@ func (s *UserRepo) AuthenticateTokenHash(ctx context.Context, tokenHash string, 
 
 // TouchTokenLastUsed updates last_used_at for tokenID.
 func (s *UserRepo) TouchTokenLastUsed(ctx context.Context, tokenID string, nowMS int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return wrapErr("user.touch_token", sqliteQ(tx).UserTouchTokenLastUsed(ctx, sqlitegen.UserTouchTokenLastUsedParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		return wrapErr("user.touch_token", sqliteQ(tx.raw).UserTouchTokenLastUsed(ctx, sqlitegen.UserTouchTokenLastUsedParams{
 			LastUsedAt: sql.NullInt64{Int64: nowMS, Valid: true},
 			ID:         tokenID,
 		}))
@@ -518,8 +433,8 @@ func (s *UserRepo) ListTokens(ctx context.Context, userID string) ([]UserTokenRo
 // RevokeToken revokes one token owned by userID.
 func (s *UserRepo) RevokeToken(ctx context.Context, userID, tokenID string, nowMS int64) (bool, error) {
 	var revoked bool
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		n, err := sqliteQ(tx).UserRevokeTokenByID(ctx, sqlitegen.UserRevokeTokenByIDParams{
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).UserRevokeTokenByID(ctx, sqlitegen.UserRevokeTokenByIDParams{
 			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
 			ID:        tokenID,
 			UserID:    userID,
@@ -543,8 +458,8 @@ func (s *UserRepo) CreateInvite(ctx context.Context, inv UserInviteRow) error {
 		ExpiresAt: nullInt64(inv.ExpiresAt),
 		CreatedAt: inv.CreatedAt,
 	}
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return wrapErr("user.create_invite", sqliteQ(tx).UserInsertInvite(ctx, arg))
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		return wrapErr("user.create_invite", sqliteQ(tx.raw).UserInsertInvite(ctx, arg))
 	})
 }
 
@@ -565,8 +480,8 @@ func (s *UserRepo) ListInvites(ctx context.Context) ([]UserInviteRow, error) {
 // RevokeInvite revokes an invite code.
 func (s *UserRepo) RevokeInvite(ctx context.Context, code string, nowMS int64) (bool, error) {
 	var revoked bool
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		n, err := sqliteQ(tx).UserRevokeInvite(ctx, sqlitegen.UserRevokeInviteParams{
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).UserRevokeInvite(ctx, sqlitegen.UserRevokeInviteParams{
 			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
 			Code:      code,
 		})
@@ -583,8 +498,8 @@ func (s *UserRepo) RevokeInvite(ctx context.Context, code string, nowMS int64) (
 // with the invite's bound role, and mints their initial session token.
 func (s *UserRepo) RedeemInviteAndCreateUser(ctx context.Context, code string, u UserRow, tok UserTokenRow, nowMS int64) (UserRow, error) {
 	var created UserRow
-	err := s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *db.Tx) error {
-		inv, err := sqliteQ(tx).UserGetInvite(ctx, code)
+	err := s.db.WriteTx(ctx, protocol.SliceMaskCollab, nil, func(tx *Tx) error {
+		inv, err := sqliteQ(tx.raw).UserGetInvite(ctx, code)
 		if db.IsNotFound(err) {
 			return ErrInviteInvalid
 		}
@@ -592,7 +507,7 @@ func (s *UserRepo) RedeemInviteAndCreateUser(ctx context.Context, code string, u
 			return wrapErr("user.redeem_invite.get", err)
 		}
 
-		n, err := sqliteQ(tx).UserConsumeInvite(ctx, sqlitegen.UserConsumeInviteParams{
+		n, err := sqliteQ(tx.raw).UserConsumeInvite(ctx, sqlitegen.UserConsumeInviteParams{
 			Code:  code,
 			NowMs: sql.NullInt64{Int64: nowMS, Valid: true},
 		})
@@ -604,10 +519,10 @@ func (s *UserRepo) RedeemInviteAndCreateUser(ctx context.Context, code string, u
 		}
 
 		u.Role = protocol.UserRole(inv.Role)
-		if err := insertUserExec(ctx, tx, u); err != nil {
+		if err := insertUserExec(ctx, tx.raw, u); err != nil {
 			return err
 		}
-		if err := insertTokenExec(ctx, tx, tok); err != nil {
+		if err := insertTokenExec(ctx, tx.raw, tok); err != nil {
 			return err
 		}
 		created = u

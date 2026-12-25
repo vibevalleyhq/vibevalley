@@ -9,42 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-// KnobKind identifies the value type of a live inspector knob.
-type KnobKind uint8
-
-const (
-	KnobBool KnobKind = iota
-	KnobEnum
-	KnobString
-	KnobFloat
-)
-
-// KnobEntry stores one live myui.Signal knob and its inspector metadata.
-type KnobEntry struct {
-	Key       string
-	Label     string
-	Kind      KnobKind
-	BoolSig   *myui.Signal[bool]
-	EnumSig   *myui.Signal[string]
-	EnumOpts  []string
-	StringSig *myui.Signal[string]
-	FloatSig  *myui.Signal[float32]
-	FloatMin  float32
-	FloatMax  float32
-	FloatStep float32
-}
-
-// Knobs holds per-story reactive signals created once and shared between the live stage
-// and the right-hand inspector without rebuilding subtrees.
-type Knobs struct {
-	Entries    []KnobEntry
-	byKey      map[string]int
-	LayerStack *design.LayerStack
-	OnLayerOps func()
-}
-
 // NewKnobs initializes an empty per-story Knobs container.
-func NewKnobs(layers *design.LayerStack, onLayerOps func()) *Knobs {
+func newKnobsImpl(layers *design.LayerStack, onLayerOps func()) *Knobs {
 	if layers == nil {
 		layers = design.NewLayerStack()
 	}
@@ -136,7 +102,7 @@ func (k *Knobs) NotifyLayers() {
 // RenderInspectorKnobs renders Run-Once interactive controls for every knob in k.
 // Must be mounted outside myui.Dynamic (e.g. inside myui.DynamicOn keyed on story ID)
 // so string TextField knobs retain focus and caret across signal updates.
-func RenderInspectorKnobs(p design.Palette, k *Knobs) {
+func renderInspectorKnobs(p design.Palette, k *Knobs) {
 	if k == nil || len(k.Entries) == 0 {
 		myui.Text("No configurable knobs for this story.").Style(
 			design.FontSans(),

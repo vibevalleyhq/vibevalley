@@ -11,10 +11,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/crdt"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
-
-// NoteUserOrigin is the canonical origin/author string for local human edits.
-const NoteUserOrigin = "user"
 
 const (
 	defaultStreamBatchWindow = 25 * time.Millisecond
@@ -23,7 +21,7 @@ const (
 )
 
 // IsUserActor reports whether actor represents a human user (rather than an AI agent).
-func IsUserActor(actor string) bool {
+func isUserActorImpl(actor string) bool {
 	if actor == NoteUserOrigin {
 		return true
 	}
@@ -33,15 +31,8 @@ func IsUserActor(actor string) bool {
 	return false
 }
 
-// Maker identifies the creator or editor of a note mutation.
-type Maker struct {
-	From string
-	By   string
-	Run  *string
-}
-
 // CommitMetaForActor constructs crdt.CommitMeta from an actor identifier.
-func CommitMetaForActor(actor string, summary *string, at int64) crdt.CommitMeta {
+func commitMetaForActor(actor string, summary *string, at int64) crdt.CommitMeta {
 	if IsUserActor(actor) {
 		return crdt.CommitMeta{
 			Author:  NoteUserOrigin,
@@ -61,7 +52,7 @@ func CommitMetaForActor(actor string, summary *string, at int64) crdt.CommitMeta
 }
 
 // CommitMetaForMaker constructs crdt.CommitMeta from a Maker identity.
-func CommitMetaForMaker(maker Maker, summary *string, at int64) crdt.CommitMeta {
+func commitMetaForMakerImpl(maker Maker, summary *string, at int64) crdt.CommitMeta {
 	if IsUserActor(maker.By) {
 		return crdt.CommitMeta{
 			Author:  NoteUserOrigin,
@@ -84,7 +75,7 @@ func CommitMetaForMaker(maker Maker, summary *string, at int64) crdt.CommitMeta 
 			At:        at,
 		}
 	}
-	return CommitMetaForActor(maker.By, summary, at)
+	return commitMetaForActor(maker.By, summary, at)
 }
 
 type batchKey struct {
@@ -107,35 +98,35 @@ type pendingWriteBatch struct {
 
 // OriginWriteBatcher coalesces rapid consecutive writes from the same (noteID, origin)
 // within a configurable time window (default 25ms, max 64 ops) into one atomic CRDT commit.
-type OriginWriteBatcher struct {
+type originWriteBatcher struct {
 	mu      sync.Mutex
 	window  time.Duration
 	buckets map[batchKey]*pendingWriteBatch
 }
 
 // NewOriginWriteBatcher creates an OriginWriteBatcher with the default 25ms coalescing window.
-func NewOriginWriteBatcher() *OriginWriteBatcher {
-	return &OriginWriteBatcher{
+func newOriginWriteBatcher() *originWriteBatcher {
+	return &originWriteBatcher{
 		window:  defaultStreamBatchWindow,
 		buckets: make(map[batchKey]*pendingWriteBatch),
 	}
 }
 
 // Window returns the active coalescing window duration.
-func (b *OriginWriteBatcher) Window() time.Duration {
+func (b *originWriteBatcher) Window() time.Duration {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.window
 }
 
 // SetWindow configures the coalescing window duration (0 disables batching).
-func (b *OriginWriteBatcher) SetWindow(d time.Duration) {
+func (b *originWriteBatcher) SetWindow(d time.Duration) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.window = d
 }
 
-func (b *OriginWriteBatcher) enqueue(
+func (b *originWriteBatcher) enqueue(
 	key batchKey,
 	maker Maker,
 	meta crdt.CommitMeta,
@@ -177,7 +168,7 @@ func (b *OriginWriteBatcher) enqueue(
 	return waiter, isNew, hitCap
 }
 
-func (b *OriginWriteBatcher) takeBucket(key batchKey) (*pendingWriteBatch, bool) {
+func (b *originWriteBatcher) takeBucket(key batchKey) (*pendingWriteBatch, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	batch, ok := b.buckets[key]
@@ -187,7 +178,7 @@ func (b *OriginWriteBatcher) takeBucket(key batchKey) (*pendingWriteBatch, bool)
 	return batch, ok
 }
 
-func (b *OriginWriteBatcher) takeNoteBuckets(noteID protocol.NoteId) []struct {
+func (b *originWriteBatcher) takeNoteBuckets(noteID protocol.NoteId) []struct {
 	key   batchKey
 	batch *pendingWriteBatch
 } {
@@ -209,7 +200,7 @@ func (b *OriginWriteBatcher) takeNoteBuckets(noteID protocol.NoteId) []struct {
 	return out
 }
 
-func (b *OriginWriteBatcher) takeAllBuckets() []struct {
+func (b *originWriteBatcher) takeAllBuckets() []struct {
 	key   batchKey
 	batch *pendingWriteBatch
 } {
@@ -227,12 +218,6 @@ func (b *OriginWriteBatcher) takeAllBuckets() []struct {
 		delete(b.buckets, k)
 	}
 	return out
-}
-
-// NotePresenceNotification pairs a note ID with its emitted NotePresenceEvent.
-type NotePresenceNotification struct {
-	NoteID protocol.NoteId
-	Event  protocol.NotePresenceEvent
 }
 
 // eventBroadcaster is a lightweight, non-blocking, race-safe typed fan-out channel hub.
@@ -283,57 +268,40 @@ func (b *eventBroadcaster[T]) Publish(ev T) {
 	}
 }
 
-// NoteManager owns directory-backed notes, collaborative CRDT editing state, live presence,
-// human-touch suggestions, Doc/Base/Canvas mutations, acceptance locking, and URL unfurling.
-type NoteManager struct {
-	host    NoteHost
-	Storage *NoteStorage
-	Embed   *Unfurler
-
-	presenceEvents *eventBroadcaster[NotePresenceNotification]
-
-	presenceMu    sync.Mutex
-	presenceRooms map[protocol.NoteId]*PresenceHub
-
-	writeBatcher *OriginWriteBatcher
-	collabCache  *CollabRoomCache
-	docLocks     *core.KeyLock[protocol.NoteId]
+// OpenNoteManager creates a Service using default CollabCacheConfig.
+func openNoteManagerImpl(host Host, storage *Storage) *Service {
+	return openNoteManagerWithConfig(host, storage, defaultCollabCacheConfig())
 }
 
-// OpenNoteManager creates a NoteManager using default CollabCacheConfig.
-func OpenNoteManager(host NoteHost, storage *NoteStorage) *NoteManager {
-	return OpenNoteManagerWithConfig(host, storage, DefaultCollabCacheConfig())
-}
-
-// OpenNoteManagerWithConfig creates a NoteManager with explicit CollabCacheConfig.
-func OpenNoteManagerWithConfig(host NoteHost, storage *NoteStorage, cacheCfg CollabCacheConfig) *NoteManager {
-	return &NoteManager{
+// OpenNoteManagerWithConfig creates a Service with explicit CollabCacheConfig.
+func openNoteManagerWithConfig(host Host, storage *Storage, cacheCfg collabCacheConfig) *Service {
+	return &Service{
 		host:           host,
 		Storage:        storage,
-		Embed:          NewUnfurler(host.Clock(), host.Fetcher(), true),
-		presenceEvents: newEventBroadcaster[NotePresenceNotification](512),
-		presenceRooms:  make(map[protocol.NoteId]*PresenceHub),
-		writeBatcher:   NewOriginWriteBatcher(),
-		collabCache:    NewCollabRoomCache(cacheCfg),
+		Embed:          newUnfurler(host.Clock(), host.Fetcher(), true),
+		presenceEvents: newEventBroadcaster[PresenceNotification](512),
+		presenceRooms:  make(map[protocol.NoteId]*presenceHub),
+		writeBatcher:   newOriginWriteBatcher(),
+		collabCache:    newCollabRoomCache(cacheCfg),
 		docLocks:       core.NewKeyLock[protocol.NoteId](),
 	}
 }
 
 // SetStreamBatchWindow adjusts the OriginWriteBatcher coalescing window.
-func (m *NoteManager) SetStreamBatchWindow(d time.Duration) {
+func (m *Service) SetStreamBatchWindow(d time.Duration) {
 	m.writeBatcher.SetWindow(d)
 }
 
 // SubscribePresence subscribes to live NotePresenceEvent broadcasts.
-func (m *NoteManager) SubscribePresence() (<-chan NotePresenceNotification, func()) {
+func (m *Service) SubscribePresence() (<-chan PresenceNotification, func()) {
 	return m.presenceEvents.Subscribe()
 }
 
-func (m *NoteManager) emitPresence(noteID protocol.NoteId, ev protocol.NotePresenceEvent) {
-	m.presenceEvents.Publish(NotePresenceNotification{NoteID: noteID, Event: ev})
+func (m *Service) emitPresence(noteID protocol.NoteId, ev protocol.NotePresenceEvent) {
+	m.presenceEvents.Publish(PresenceNotification{NoteID: noteID, Event: ev})
 }
 
-func (m *NoteManager) row(ctx context.Context, id protocol.NoteId) (*NoteRow, error) {
+func (m *Service) row(ctx context.Context, id protocol.NoteId) (*Row, error) {
 	r, err := m.host.GetNote(ctx, id)
 	if err != nil {
 		return nil, err
@@ -344,14 +312,14 @@ func (m *NoteManager) row(ctx context.Context, id protocol.NoteId) (*NoteRow, er
 	return r, nil
 }
 
-func (m *NoteManager) actorName(byID string) string {
+func (m *Service) actorName(byID string) string {
 	if IsUserActor(byID) {
 		return "User"
 	}
 	return byID
 }
 
-func (m *NoteManager) checkTitle(raw string) (string, error) {
+func (m *Service) checkTitle(raw string) (string, error) {
 	t := strings.TrimSpace(raw)
 	if t == "" {
 		return "", noteRefusedErr("note title cannot be empty")
@@ -362,15 +330,15 @@ func (m *NoteManager) checkTitle(raw string) (string, error) {
 	return t, nil
 }
 
-func (m *NoteManager) issueIDForRef(ctx context.Context, issueRef string) (string, error) {
+func (m *Service) issueIDForRef(ctx context.Context, issueRef string) (string, error) {
 	trimmed := strings.TrimSpace(issueRef)
 	found, ok, err := m.host.ResolveIssueRef(ctx, trimmed)
 	if err != nil {
 		return "", err
 	}
 	if !ok {
-		return "", &DomainError{
-			Class:   ErrorClassNotFound,
+		return "", &domainError{
+			Class:   errorClassNotFound,
 			BizCode: protocol.BizCodeIssueNotFound,
 			Message: fmt.Sprintf("issue %q not found", trimmed),
 		}
@@ -379,15 +347,15 @@ func (m *NoteManager) issueIDForRef(ctx context.Context, issueRef string) (strin
 }
 
 func newPrefixedID(prefix string) string {
-	return prefix + "_" + core.NewID()
+	return prefix + "_" + xid.New()
 }
 
-func (m *NoteManager) presenceHubFor(noteID protocol.NoteId) *PresenceHub {
+func (m *Service) presenceHubFor(noteID protocol.NoteId) *presenceHub {
 	m.presenceMu.Lock()
 	defer m.presenceMu.Unlock()
 	hub, ok := m.presenceRooms[noteID]
 	if !ok {
-		hub = NewDefaultPresenceHub(m.host.Clock())
+		hub = newDefaultPresenceHub(m.host.Clock())
 		m.presenceRooms[noteID] = hub
 	}
 	return hub

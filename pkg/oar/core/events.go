@@ -52,9 +52,11 @@ type PermissionDecision struct {
 	Message *string
 }
 
-func AllowOnce() PermissionDecision             { return PermissionDecision{Kind: DecisionAllowOnce} }
-func AllowAlways() PermissionDecision           { return PermissionDecision{Kind: DecisionAllowAlways} }
-func Deny(message *string) PermissionDecision   { return PermissionDecision{Kind: DecisionDeny, Message: message} }
+func AllowOnce() PermissionDecision   { return PermissionDecision{Kind: DecisionAllowOnce} }
+func AllowAlways() PermissionDecision { return PermissionDecision{Kind: DecisionAllowAlways} }
+func Deny(message *string) PermissionDecision {
+	return PermissionDecision{Kind: DecisionDeny, Message: message}
+}
 
 func (d PermissionDecision) MarshalJSON() ([]byte, error) {
 	switch d.Kind {

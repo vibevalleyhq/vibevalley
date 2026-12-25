@@ -6,101 +6,30 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// FocusCaretKind classifies where the caret lands after a split/merge edit.
-type FocusCaretKind string
-
-const (
-	FocusCaretStart  FocusCaretKind = "start"
-	FocusCaretEnd    FocusCaretKind = "end"
-	FocusCaretOffset FocusCaretKind = "offset"
-)
-
-// FocusCaret is the caret position target returned by block split/merge mutations.
-type FocusCaret struct {
-	Kind   FocusCaretKind
-	Offset uint32
-}
-
-// BlockFocus identifies which block and caret position to focus after a tree edit.
-type BlockFocus struct {
-	BlockID string
-	Caret   *FocusCaret
-}
-
-// BlocksWithFocus is the result of a tree mutation that produces both updated blocks and a focus target.
-type BlocksWithFocus struct {
-	Blocks []protocol.DocBlock
-	Focus  BlockFocus
-}
-
 // FindRemoved is the result of FindAndRemoveBlock.
-type FindRemoved struct {
+type findRemoved struct {
 	Blocks  []protocol.DocBlock
 	Removed *protocol.DocBlock
 }
 
-// TocEntry is one Table-of-Contents entry extracted from doc headings.
-type TocEntry struct {
-	BlockID string
-	Level   uint8
-	Text    string
-}
-
 // DocStats holds aggregate block/word/slide counts for a doc.
-type DocStats struct {
+type docStats struct {
 	BlockCount uint32
 	WordCount  uint32
 	SlideCount uint32
 }
 
-// SlashTrigger is the result of DetectSlashTrigger (UTF-16 TriggerIndex).
-type SlashTrigger struct {
-	Query        string
-	TriggerIndex uint32
-}
-
 // ReplaceManyResult is the result of ReplaceBlockWithMany.
-type ReplaceManyResult struct {
+type replaceManyResult struct {
 	Blocks       []protocol.DocBlock
 	FocusBlockID *string
 }
 
-// SlideIndexEntry maps a PageBreak block ID to its 1-based slide index.
-type SlideIndexEntry struct {
-	BlockID    string
-	SlideIndex uint32
-}
-
-// BlockDropTargetKind classifies drag-drop placement for a dragged doc block.
-type BlockDropTargetKind string
-
-const (
-	BlockDropTargetBefore      BlockDropTargetKind = "before"
-	BlockDropTargetAfter       BlockDropTargetKind = "after"
-	BlockDropTargetColumnLeft  BlockDropTargetKind = "columnLeft"
-	BlockDropTargetColumnRight BlockDropTargetKind = "columnRight"
-	BlockDropTargetIntoColumn  BlockDropTargetKind = "intoColumn"
-)
-
-// BlockDropTarget is a drag-drop destination for a dragged doc block.
-type BlockDropTarget struct {
-	Kind     BlockDropTargetKind
-	TargetID string
-}
-
 // TableCellNavTarget is the next focused cell computed for table keyboard navigation.
-type TableCellNavTarget struct {
+type tableCellNavTarget struct {
 	Row    int32
 	Col    int32
 	AddRow bool
-}
-
-// InputRuleResult holds the result of MatchMarkdownInputRule.
-// Either Block is non-nil (standard block replacement) or SpecialDefaultType is non-empty
-// ("svgArtifact", "motionScene", "embed") when the caller should construct a default rich block.
-type InputRuleResult struct {
-	Block              *protocol.DocBlock
-	SpecialDefaultType string
 }
 
 // ---------------------------------------------------------------------------

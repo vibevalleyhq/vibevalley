@@ -11,7 +11,7 @@ import (
 type motionGPUHost struct{}
 
 func newMotionGPUHost() (*motionGPUHost, error) { return &motionGPUHost{}, nil }
-func (g *motionGPUHost) Close()               {}
+func (g *motionGPUHost) Close()                 {}
 func (g *motionGPUHost) CreateTarget(w, h int, format string) (int, error) {
 	return 1, nil
 }

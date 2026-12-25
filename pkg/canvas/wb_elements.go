@@ -5,50 +5,13 @@ import (
 	"strings"
 )
 
-type StrokePoint struct {
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
-	Pressure float32 `json:"pressure"`
-}
-
 // NewStrokePoint constructs a StrokePoint.
-func NewStrokePoint(x, y float64, pressure float32) StrokePoint {
+func newStrokePoint(x, y float64, pressure float32) StrokePoint {
 	return StrokePoint{X: x, Y: y, Pressure: pressure}
 }
 
 // Point2 converts p to a 2D point.
 func (p StrokePoint) Point2() Point2 { return Point2{X: p.X, Y: p.Y} }
-
-// InkMode selects pen vs translucent highlighter stroke rendering.
-type InkMode string
-
-const (
-	InkPen         InkMode = "pen"
-	InkHighlighter InkMode = "highlighter"
-)
-
-// ElementKind is the sealed union interface implemented by all 12 element variants.
-type ElementKind interface {
-	elementKindMarker()
-	KindName() string
-	Clone() ElementKind
-}
-
-// TextElement represents title, subtitle, callout, or body text.
-type TextElement struct {
-	X         float64     `json:"x"`
-	Y         float64     `json:"y"`
-	W         float64     `json:"w"`
-	H         float64     `json:"h"`
-	Variant   TextVariant `json:"variant"`
-	Label     string      `json:"label"`
-	Highlight *string     `json:"highlight,omitempty"`
-	Icon      *string     `json:"icon,omitempty"`
-	Align     TextAlign   `json:"align"`
-	FontSize  *float32    `json:"fontSize,omitempty"`
-	Fill      *WbFill     `json:"fill,omitempty"`
-	Color     *string     `json:"color,omitempty"`
-}
 
 func (*TextElement) elementKindMarker() {}
 func (*TextElement) KindName() string   { return "text" }
@@ -60,26 +23,6 @@ func (t *TextElement) Clone() ElementKind {
 	cp.Fill = cloneFillPtr(t.Fill)
 	cp.Color = cloneStrPtr(t.Color)
 	return &cp
-}
-
-// ShapeElement represents cards, stickies, rectangles, pills, diamonds, ellipses, triangles, and cylinders.
-type ShapeElement struct {
-	X            float64     `json:"x"`
-	Y            float64     `json:"y"`
-	W            float64     `json:"w"`
-	H            float64     `json:"h"`
-	Shape        ShapeKind   `json:"shape"`
-	Title        string      `json:"title"`
-	Body         string      `json:"body"`
-	Fill         WbFill      `json:"fill"`
-	Stroke       *string     `json:"stroke,omitempty"`
-	StrokeStyle  StrokeStyle `json:"strokeStyle"`
-	Category     *string     `json:"category,omitempty"`
-	CornerRadius *float32    `json:"cornerRadius,omitempty"`
-	Sticker      *string     `json:"sticker,omitempty"`
-	StickerSVG   *string     `json:"stickerSvg,omitempty"`
-	Badge        *string     `json:"badge,omitempty"`
-	Align        TextAlign   `json:"align"`
 }
 
 func (*ShapeElement) elementKindMarker() {}
@@ -94,35 +37,12 @@ func (s *ShapeElement) Clone() ElementKind {
 	return &cp
 }
 
-// ContainerElement represents a collapsible grouping frame/section.
-type ContainerElement struct {
-	X         float64 `json:"x"`
-	Y         float64 `json:"y"`
-	W         float64 `json:"w"`
-	H         float64 `json:"h"`
-	Title     string  `json:"title"`
-	Fill      WbFill  `json:"fill"`
-	Stroke    *string `json:"stroke,omitempty"`
-	Collapsed bool    `json:"collapsed"`
-}
-
 func (*ContainerElement) elementKindMarker() {}
 func (*ContainerElement) KindName() string   { return "container" }
 func (c *ContainerElement) Clone() ElementKind {
 	cp := *c
 	cp.Stroke = cloneStrPtr(c.Stroke)
 	return &cp
-}
-
-// TimelineElement represents a curved gradient ribbon with milestones.
-type TimelineElement struct {
-	X          float64             `json:"x"`
-	Y          float64             `json:"y"`
-	W          float64             `json:"w"`
-	H          float64             `json:"h"`
-	Fill       WbFill              `json:"fill"`
-	Points     []Point2            `json:"points"`
-	Milestones []TimelineMilestone `json:"milestones"`
 }
 
 func (*TimelineElement) elementKindMarker() {}
@@ -141,20 +61,6 @@ func (t *TimelineElement) Clone() ElementKind {
 	return &cp
 }
 
-// ArrowElement represents a connector between two bound or free endpoints.
-type ArrowElement struct {
-	From        ArrowEndpoint `json:"from"`
-	To          ArrowEndpoint `json:"to"`
-	Bends       []Point2      `json:"bends,omitempty"`
-	Curve       ArrowCurve    `json:"curve"`
-	Style       StrokeStyle   `json:"style"`
-	StartHead   ArrowHead     `json:"startHead"`
-	EndHead     ArrowHead     `json:"endHead"`
-	Stroke      *string       `json:"stroke,omitempty"`
-	StrokeWidth float32       `json:"strokeWidth"`
-	Label       *string       `json:"label,omitempty"`
-}
-
 func (*ArrowElement) elementKindMarker() {}
 func (*ArrowElement) KindName() string   { return "arrow" }
 func (a *ArrowElement) Clone() ElementKind {
@@ -169,14 +75,6 @@ func (a *ArrowElement) Clone() ElementKind {
 	return &cp
 }
 
-// PathElement represents a freehand pressure-sensitive ink stroke.
-type PathElement struct {
-	Points      []StrokePoint `json:"points"`
-	Stroke      string        `json:"stroke"`
-	StrokeWidth float32       `json:"strokeWidth"`
-	Mode        InkMode       `json:"mode"`
-}
-
 func (*PathElement) elementKindMarker() {}
 func (*PathElement) KindName() string   { return "path" }
 func (p *PathElement) Clone() ElementKind {
@@ -185,17 +83,6 @@ func (p *PathElement) Clone() ElementKind {
 		cp.Points = append([]StrokePoint(nil), p.Points...)
 	}
 	return &cp
-}
-
-// StickerElement represents a standalone vector sticker.
-type StickerElement struct {
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	W       float64 `json:"w"`
-	H       float64 `json:"h"`
-	Sticker string  `json:"sticker"`
-	SVG     *string `json:"svg,omitempty"`
-	Label   *string `json:"label,omitempty"`
 }
 
 func (*StickerElement) elementKindMarker() {}
@@ -207,34 +94,12 @@ func (s *StickerElement) Clone() ElementKind {
 	return &cp
 }
 
-// SVGElement represents an inline custom SVG graphic.
-type SVGElement struct {
-	X     float64 `json:"x"`
-	Y     float64 `json:"y"`
-	W     float64 `json:"w"`
-	H     float64 `json:"h"`
-	SVG   string  `json:"svg"`
-	Label *string `json:"label,omitempty"`
-}
-
 func (*SVGElement) elementKindMarker() {}
 func (*SVGElement) KindName() string   { return "svg" }
 func (s *SVGElement) Clone() ElementKind {
 	cp := *s
 	cp.Label = cloneStrPtr(s.Label)
 	return &cp
-}
-
-// ImageElement represents an attached or external image card.
-type ImageElement struct {
-	X            float64 `json:"x"`
-	Y            float64 `json:"y"`
-	W            float64 `json:"w"`
-	H            float64 `json:"h"`
-	AttachmentID *string `json:"attachmentId,omitempty"`
-	URI          string  `json:"uri"`
-	Alt          *string `json:"alt,omitempty"`
-	Crop         *Rect2  `json:"crop,omitempty"`
 }
 
 func (*ImageElement) elementKindMarker() {}
@@ -248,17 +113,6 @@ func (im *ImageElement) Clone() ElementKind {
 		cp.Crop = &r
 	}
 	return &cp
-}
-
-// TableElement represents a structured tabular grid on the board.
-type TableElement struct {
-	X       float64    `json:"x"`
-	Y       float64    `json:"y"`
-	W       float64    `json:"w"`
-	H       float64    `json:"h"`
-	Headers []string   `json:"headers"`
-	Rows    [][]string `json:"rows"`
-	Fill    WbFill     `json:"fill"`
 }
 
 func (*TableElement) elementKindMarker() {}
@@ -277,17 +131,6 @@ func (t *TableElement) Clone() ElementKind {
 	return &cp
 }
 
-// ClaimElement marks a collaborator/agent active editing claim region.
-type ClaimElement struct {
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	W       float64 `json:"w"`
-	H       float64 `json:"h"`
-	Label   string  `json:"label"`
-	AgentID *string `json:"agentId,omitempty"`
-	Status  *string `json:"status,omitempty"`
-}
-
 func (*ClaimElement) elementKindMarker() {}
 func (*ClaimElement) KindName() string   { return "claim" }
 func (c *ClaimElement) Clone() ElementKind {
@@ -295,16 +138,6 @@ func (c *ClaimElement) Clone() ElementKind {
 	cp.AgentID = cloneStrPtr(c.AgentID)
 	cp.Status = cloneStrPtr(c.Status)
 	return &cp
-}
-
-// HTMLEmbedElement represents an embedded HTML snippet card.
-type HTMLEmbedElement struct {
-	X     float64 `json:"x"`
-	Y     float64 `json:"y"`
-	W     float64 `json:"w"`
-	H     float64 `json:"h"`
-	HTML  string  `json:"html"`
-	Title *string `json:"title,omitempty"`
 }
 
 func (*HTMLEmbedElement) elementKindMarker() {}
@@ -315,22 +148,8 @@ func (h *HTMLEmbedElement) Clone() ElementKind {
 	return &cp
 }
 
-// ElementRecord is a versioned, positioned element on a BoardDoc.
-type ElementRecord struct {
-	ID          ElementID   `json:"id"`
-	Rev         int64       `json:"rev"`
-	Z           int32       `json:"z"`
-	Locked      bool        `json:"locked"`
-	GroupID     *string     `json:"groupId,omitempty"`
-	ParentID    *ElementID  `json:"parentId,omitempty"`
-	RotationDeg float64     `json:"rotation"`
-	Opacity     float32     `json:"opacity"`
-	Kind        ElementKind `json:"-"`
-	Extra       ExtraFields `json:"-"`
-}
-
 // NewElementRecord constructs an ElementRecord with default metadata.
-func NewElementRecord(id ElementID, kind ElementKind) ElementRecord {
+func newElementRecordImpl(id ElementID, kind ElementKind) ElementRecord {
 	return ElementRecord{
 		ID:      id,
 		Opacity: 1.0,
@@ -504,7 +323,7 @@ func (el *ElementRecord) BBox(lookup map[ElementID]Rect2) Rect2 {
 		return Rect2{X: k.X, Y: k.Y, W: math.Max(k.W, 80), H: math.Max(k.H, 32)}
 	case *PathElement:
 		if len(k.Points) == 0 {
-			return ZeroRect
+			return zeroRect
 		}
 		pad := math.Max(float64(k.StrokeWidth), 2.0)
 		minX, minY := math.Inf(1), math.Inf(1)
@@ -526,7 +345,7 @@ func (el *ElementRecord) BBox(lookup map[ElementID]Rect2) Rect2 {
 			pts = append(pts, p)
 		}
 		if len(pts) == 0 {
-			return ZeroRect
+			return zeroRect
 		}
 		minX, minY := math.Inf(1), math.Inf(1)
 		maxX, maxY := math.Inf(-1), math.Inf(-1)
@@ -538,7 +357,7 @@ func (el *ElementRecord) BBox(lookup map[ElementID]Rect2) Rect2 {
 		}
 		return Rect2{X: minX - 16, Y: minY - 16, W: math.Max(maxX-minX, 1) + 32, H: math.Max(maxY-minY, 1) + 32}
 	default:
-		return ZeroRect
+		return zeroRect
 	}
 }
 
@@ -549,7 +368,7 @@ func (el *ElementRecord) VisualBBox(lookup map[ElementID]Rect2) Rect2 {
 		rect = Rect2{X: rect.X, Y: rect.Y - 32, W: rect.W, H: rect.H + 32}
 	}
 	if math.Abs(el.RotationDeg) > 1e-4 && !el.IsArrow() {
-		rect = RotatedBBox(rect, el.RotationDeg)
+		rect = rotatedBBox(rect, el.RotationDeg)
 	}
 	return rect
 }

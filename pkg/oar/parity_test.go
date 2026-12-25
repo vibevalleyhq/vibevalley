@@ -211,7 +211,7 @@ func TestForkEphemeralServiceTierAndSideQuestion(t *testing.T) {
 		Ephemeral:         true,
 		UserConfiguration: core.UserConfigExclude,
 	}
-	cArgs := ClaudeLaunchArgs("ignored-new-id", &forkOpts)
+	cArgs := claudeLaunchArgs("ignored-new-id", &forkOpts)
 	joined := strings.Join(cArgs, " ")
 	for _, want := range []string{"--resume orig-123", "--fork-session", "--no-session-persistence", "--setting-sources project,local"} {
 		if !strings.Contains(joined, want) {
@@ -226,7 +226,7 @@ func TestForkEphemeralServiceTierAndSideQuestion(t *testing.T) {
 		Ephemeral:   true,
 		ServiceTier: &prio,
 	}
-	method, params := CodexOpenRequest(&cxOpts)
+	method, params := codexOpenRequest(&cxOpts)
 	if method != "thread/fork" {
 		t.Fatalf("CodexOpenRequest method = %q, want thread/fork", method)
 	}
@@ -238,10 +238,10 @@ func TestForkEphemeralServiceTierAndSideQuestion(t *testing.T) {
 
 	// Bogus service tiers fail upfront before binary resolution.
 	bogus := "ultra-bogus"
-	if _, err := NewCodexRuntime().Open(context.Background(), core.SessionOptions{Cwd: dir, ServiceTier: &bogus}); err == nil {
+	if _, err := newCodexRuntime().Open(context.Background(), core.SessionOptions{Cwd: dir, ServiceTier: &bogus}); err == nil {
 		t.Fatalf("expected unsupported service_tier error on codex")
 	}
-	if _, err := NewClaudeRuntime().Open(context.Background(), core.SessionOptions{Cwd: dir, ServiceTier: &bogus}); err == nil {
+	if _, err := newClaudeRuntime().Open(context.Background(), core.SessionOptions{Cwd: dir, ServiceTier: &bogus}); err == nil {
 		t.Fatalf("expected unsupported service_tier error on claude")
 	}
 }
@@ -261,8 +261,8 @@ func TestCrewReportRoundTripReservationAndParentWakeup(t *testing.T) {
 		Outcome:   TurnOutcome{Kind: OutcomeFailed, Reason: "429 rate limit; resets soon", Failure: &fd},
 		Text:      "Line 1\nLine 2 with [brackets]",
 	}
-	formatted := FormatReport(origRep)
-	parsed, ok := ParseReport(formatted)
+	formatted := formatReport(origRep)
+	parsed, ok := parseReport(formatted)
 	if !ok {
 		t.Fatalf("ParseReport failed on %q", formatted)
 	}
@@ -282,7 +282,7 @@ func TestCrewReportRoundTripReservationAndParentWakeup(t *testing.T) {
 	})))
 
 	zero := 0
-	crew := NewCrew(CrewOptions{
+	crew := newCrew(CrewOptions{
 		Runtimes:     reg,
 		MaxRunning:   2,
 		MaxDepth:     1,
@@ -341,7 +341,7 @@ func TestCrewReportRoundTripReservationAndParentWakeup(t *testing.T) {
 	parentRx := parentSess.Events()
 
 	unsub := crew.OnReport(func(r SubagentReport) {
-		_, _ = DeliverReportToParent(ctx, parentSess, r)
+		_, _ = deliverReportToParent(ctx, parentSess, r)
 	})
 	defer unsub()
 
@@ -370,7 +370,7 @@ func TestOarMcpServerToolsAndCancellation(t *testing.T) {
 	})))
 
 	zero := 0
-	handler := NewOarMcpHandler(OarMcpOptions{
+	handler := NewMCPHandler(MCPOptions{
 		Crew: CrewOptions{
 			Runtimes:     reg,
 			MaxRunning:   4,
@@ -385,7 +385,7 @@ func TestOarMcpServerToolsAndCancellation(t *testing.T) {
 
 	var serverWG sync.WaitGroup
 	serverWG.Go(func() {
-		_ = ServeOarMcpStdio(ctx, clientInR, serverOutW, handler)
+		_ = ServeMCPStdio(ctx, clientInR, serverOutW, handler)
 		_ = serverOutW.Close()
 	})
 
@@ -500,11 +500,11 @@ func TestInventoriesAndBoundedOrient(t *testing.T) {
 		t.Fatalf("expected codex independent commands to be InventoryUnsupported, got %+v", unsup)
 	}
 
-	claudeMcp := DiscoverMcpServers(ctx, "claude", invOpts)
+	claudeMcp := DiscoverMCPServers(ctx, "claude", invOpts)
 	if claudeMcp.Kind != InventoryOK || len(claudeMcp.Items) != 1 || claudeMcp.Items[0].Name != "vv" || claudeMcp.Items[0].Transport != "http" {
 		t.Fatalf("unexpected claude mcp inventory: %+v", claudeMcp)
 	}
-	codexMcp := DiscoverMcpServers(ctx, "codex", invOpts)
+	codexMcp := DiscoverMCPServers(ctx, "codex", invOpts)
 	if codexMcp.Kind != InventoryOK || len(codexMcp.Items) != 1 || codexMcp.Items[0].Name != "oar" || codexMcp.Items[0].Transport != "stdio" {
 		t.Fatalf("unexpected codex mcp inventory: %+v", codexMcp)
 	}

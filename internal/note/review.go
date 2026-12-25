@@ -8,16 +8,16 @@ import (
 
 // The columns of the UI review acceptance table that MediaAnnotations sync with.
 const (
-	ReviewColTitle      = AccColStandard
-	ReviewColSeverity   = AccColSeverity
-	ReviewColResult     = AccColResult
-	ReviewColScreenshot = AccColMedia
-	ReviewColToIssue    = AccColToIssue
+	reviewColTitle      = accColStandard
+	reviewColSeverity   = accColSeverity
+	reviewColResult     = AccColResult
+	reviewColScreenshot = accColMedia
+	reviewColToIssue    = accColToIssue
 )
 
 // ReviewReconcileOutcome is the outcome of a pure bidirectional reconciliation between
 // a Doc's annotations and a Base review checklist.
-type ReviewReconcileOutcome struct {
+type reviewReconcileOutcome struct {
 	SheetID            string `json:"sheetId"`
 	LinkedCount        uint32 `json:"linkedCount"`
 	UpdatedAnnotations uint32 `json:"updatedAnnotations"`
@@ -28,7 +28,7 @@ type ReviewReconcileOutcome struct {
 
 // BaseRowAnnotationPatch is an extracted field patch derived from a BaseRow to propagate back
 // onto a linked MediaAnnotation.
-type BaseRowAnnotationPatch struct {
+type baseRowAnnotationPatch struct {
 	Title    *string
 	Severity *protocol.MediaAnnotationSeverity
 	Status   *protocol.MediaAnnotationStatus
@@ -37,7 +37,7 @@ type BaseRowAnnotationPatch struct {
 }
 
 // DefaultReviewBaseDocument constructs a default UI review acceptance BaseDocument ready for annotation sync.
-func DefaultReviewBaseDocument(spawnIssueRepo *string, now int64) BaseDocument {
+func defaultReviewBaseDocument(spawnIssueRepo *string, now int64) BaseDocument {
 	return AcceptanceBaseDocument(protocol.AcceptancePresetUiReview, nil, spawnIssueRepo, now)
 }
 
@@ -137,7 +137,7 @@ func cellIsTextEqual(cells map[string]protocol.BaseCellValue, colID, value strin
 
 // ApplyAnnotationToBaseRow applies a MediaAnnotation's fields onto a matching (or newly created)
 // BaseRow in sheet, returning (rowID, changed).
-func ApplyAnnotationToBaseRow(
+func applyAnnotationToBaseRow(
 	sheet *protocol.BaseSheet,
 	docNoteID protocol.NoteId,
 	blockID string,
@@ -146,14 +146,14 @@ func ApplyAnnotationToBaseRow(
 	now int64,
 	generatedRowID string,
 ) (string, bool) {
-	titleCol, hasTitleCol := findColID(sheet, ReviewColTitle, protocol.BaseColumnKindText, []string{"title", "标题", "标准", "name"})
-	severityCol, hasSeverityCol := findNamedColID(sheet, ReviewColSeverity, []string{"severity", "严重度", "priority"})
-	resultCol, hasResultCol := findNamedColID(sheet, ReviewColResult, []string{"result", "结果", "status", "状态"})
-	screenshotCol, hasScreenshotCol := findColID(sheet, ReviewColScreenshot, protocol.BaseColumnKindMedia, []string{"screenshot", "截图", "附件", "media"})
+	titleCol, hasTitleCol := findColID(sheet, reviewColTitle, protocol.BaseColumnKindText, []string{"title", "标题", "标准", "name"})
+	severityCol, hasSeverityCol := findNamedColID(sheet, reviewColSeverity, []string{"severity", "严重度", "priority"})
+	resultCol, hasResultCol := findNamedColID(sheet, reviewColResult, []string{"result", "结果", "status", "状态"})
+	screenshotCol, hasScreenshotCol := findColID(sheet, reviewColScreenshot, protocol.BaseColumnKindMedia, []string{"screenshot", "截图", "附件", "media"})
 
 	hasKindCol := false
 	for _, c := range sheet.Columns {
-		if c.ID == AccColKind {
+		if c.ID == accColKind {
 			hasKindCol = true
 			break
 		}
@@ -200,7 +200,7 @@ func ApplyAnnotationToBaseRow(
 		}
 		cells := map[string]protocol.BaseCellValue{}
 		if hasKindCol {
-			cells[AccColKind] = TextCell(string(protocol.AcceptanceRowKindFinding))
+			cells[accColKind] = TextCell(string(protocol.AcceptanceRowKindFinding))
 		}
 		refCopy := targetRef
 		sheet.Rows = append(sheet.Rows, protocol.BaseRow{
@@ -261,7 +261,7 @@ func ApplyAnnotationToBaseRow(
 
 // ClearAnnotationRefOnBaseSheet clears AnnotationRef on any row in sheet referencing
 // (docNoteID, blockID, annotationID), returning (rowID, true) if cleared.
-func ClearAnnotationRefOnBaseSheet(
+func clearAnnotationRefOnBaseSheet(
 	sheet *protocol.BaseSheet,
 	docNoteID protocol.NoteId,
 	blockID string,
@@ -284,26 +284,26 @@ func ClearAnnotationRefOnBaseSheet(
 
 // ExtractAnnotationPatchFromBaseRow extracts review fields from a BaseRow so edits on the Base checklist
 // can sync back to a linked MediaAnnotation.
-func ExtractAnnotationPatchFromBaseRow(sheet *protocol.BaseSheet, row *protocol.BaseRow) BaseRowAnnotationPatch {
-	var patch BaseRowAnnotationPatch
+func extractAnnotationPatchFromBaseRow(sheet *protocol.BaseSheet, row *protocol.BaseRow) baseRowAnnotationPatch {
+	var patch baseRowAnnotationPatch
 	if sheet == nil || row == nil || row.Cells == nil {
 		return patch
 	}
-	if colID, ok := findColID(sheet, ReviewColTitle, protocol.BaseColumnKindText, []string{"title", "标题", "标准", "name"}); ok {
+	if colID, ok := findColID(sheet, reviewColTitle, protocol.BaseColumnKindText, []string{"title", "标题", "标准", "name"}); ok {
 		if cell, exists := row.Cells[colID]; exists {
 			if title := strings.TrimSpace(CellAsText(cell)); title != "" {
 				patch.Title = &title
 			}
 		}
 	}
-	if colID, ok := findNamedColID(sheet, ReviewColSeverity, []string{"severity", "严重度", "priority"}); ok {
+	if colID, ok := findNamedColID(sheet, reviewColSeverity, []string{"severity", "严重度", "priority"}); ok {
 		if cell, exists := row.Cells[colID]; exists {
 			if sev, ok := protocol.ParseMediaAnnotationSeverityLoose(CellAsText(cell)); ok {
 				patch.Severity = &sev
 			}
 		}
 	}
-	if colID, ok := findNamedColID(sheet, ReviewColResult, []string{"result", "结果", "status", "状态"}); ok {
+	if colID, ok := findNamedColID(sheet, reviewColResult, []string{"result", "结果", "status", "状态"}); ok {
 		if cell, exists := row.Cells[colID]; exists {
 			raw := CellAsText(cell)
 			if res, ok := protocol.ParseAcceptanceResult(raw); ok {
@@ -314,7 +314,7 @@ func ExtractAnnotationPatchFromBaseRow(sheet *protocol.BaseSheet, row *protocol.
 			}
 		}
 	}
-	if colID, ok := findColID(sheet, ReviewColToIssue, protocol.BaseColumnKindAgentAction, []string{"issue", "转工单"}); ok {
+	if colID, ok := findColID(sheet, reviewColToIssue, protocol.BaseColumnKindAgentAction, []string{"issue", "转工单"}); ok {
 		if cell, exists := row.Cells[colID]; exists &&
 			cell.Tag == protocol.BaseCellValueTagAgentRun &&
 			cell.AgentRun != nil &&
@@ -341,7 +341,7 @@ func issueIDPtrEqual(a, b *protocol.IssueId) bool {
 
 // ApplyBaseRowPatchToAnnotation applies a BaseRowAnnotationPatch onto a MediaAnnotation;
 // returns true if any field changed.
-func ApplyBaseRowPatchToAnnotation(ann *protocol.MediaAnnotation, patch BaseRowAnnotationPatch, now int64) bool {
+func applyBaseRowPatchToAnnotation(ann *protocol.MediaAnnotation, patch baseRowAnnotationPatch, now int64) bool {
 	if ann == nil {
 		return false
 	}
@@ -375,7 +375,7 @@ func ApplyBaseRowPatchToAnnotation(ann *protocol.MediaAnnotation, patch BaseRowA
 
 // ReconcileReviewChecklist bidirectionally reconciles all Media / Compare annotations in blocks
 // with the target sheet of baseDoc.
-func ReconcileReviewChecklist(
+func reconcileReviewChecklist(
 	docNoteID protocol.NoteId,
 	blocks []protocol.DocBlock,
 	baseDoc *BaseDocument,
@@ -383,14 +383,14 @@ func ReconcileReviewChecklist(
 	direction protocol.ReviewSyncDirection,
 	now int64,
 	makeRowID func() string,
-) (ReviewReconcileOutcome, error) {
+) (reviewReconcileOutcome, error) {
 	sheetIdx, err := findSheetIdx(baseDoc, sheetID)
 	if err != nil {
-		return ReviewReconcileOutcome{}, err
+		return reviewReconcileOutcome{}, err
 	}
 	sheet := &baseDoc.Sheets[sheetIdx]
 	effectiveSheetID := sheet.ID
-	entries := CollectDocAnnotations(blocks)
+	entries := collectDocAnnotations(blocks)
 
 	var linkedCount uint32
 	var updatedAnnotations uint32
@@ -426,10 +426,10 @@ func ReconcileReviewChecklist(
 		}
 
 		if matchedRow != nil {
-			patch := ExtractAnnotationPatchFromBaseRow(sheet, matchedRow)
+			patch := extractAnnotationPatchFromBaseRow(sheet, matchedRow)
 			rowID := matchedRow.ID
-			changed := MutateDocAnnotationByID(blocks, entry.BlockID, entry.Annotation.ID, func(ann *protocol.MediaAnnotation) bool {
-				c := ApplyBaseRowPatchToAnnotation(ann, patch, now)
+			changed := mutateDocAnnotationByID(blocks, entry.BlockID, entry.Annotation.ID, func(ann *protocol.MediaAnnotation) bool {
+				c := applyBaseRowPatchToAnnotation(ann, patch, now)
 				if ann.BaseRowId == nil || *ann.BaseRowId != rowID {
 					ann.BaseRowId = new(rowID)
 					c = true
@@ -463,16 +463,16 @@ func ReconcileReviewChecklist(
 			if makeRowID != nil {
 				genID = makeRowID()
 			} else {
-				genID = NextAcceptanceRowID(sheet)
+				genID = nextAcceptanceRowID(sheet)
 			}
 			assetSrc := entry.AssetSrc
-			rowID, rowChanged := ApplyAnnotationToBaseRow(sheet, docNoteID, entry.BlockID, &assetSrc, entry.Annotation, now, genID)
+			rowID, rowChanged := applyAnnotationToBaseRow(sheet, docNoteID, entry.BlockID, &assetSrc, entry.Annotation, now, genID)
 			if rowChanged {
 				updatedRows++
 				baseChanged = true
 			}
 			if entry.Annotation.BaseRowId == nil || *entry.Annotation.BaseRowId != rowID {
-				updated := MutateDocAnnotationByID(blocks, entry.BlockID, entry.Annotation.ID, func(ann *protocol.MediaAnnotation) bool {
+				updated := mutateDocAnnotationByID(blocks, entry.BlockID, entry.Annotation.ID, func(ann *protocol.MediaAnnotation) bool {
 					ann.BaseRowId = new(rowID)
 					ann.UpdatedAt = new(now)
 					return true
@@ -486,7 +486,7 @@ func ReconcileReviewChecklist(
 		linkedCount++
 	}
 
-	return ReviewReconcileOutcome{
+	return reviewReconcileOutcome{
 		SheetID:            effectiveSheetID,
 		LinkedCount:        linkedCount,
 		UpdatedAnnotations: updatedAnnotations,
@@ -497,25 +497,25 @@ func ReconcileReviewChecklist(
 }
 
 // SyncDocToBase reconciles annotations from Doc blocks into a Base review checklist sheet.
-func SyncDocToBase(
+func syncDocToBase(
 	docNoteID protocol.NoteId,
 	blocks []protocol.DocBlock,
 	baseDoc *BaseDocument,
 	sheetID *string,
 	now int64,
 	makeRowID func() string,
-) (ReviewReconcileOutcome, error) {
-	return ReconcileReviewChecklist(docNoteID, blocks, baseDoc, sheetID, protocol.ReviewSyncDirectionDocToBase, now, makeRowID)
+) (reviewReconcileOutcome, error) {
+	return reconcileReviewChecklist(docNoteID, blocks, baseDoc, sheetID, protocol.ReviewSyncDirectionDocToBase, now, makeRowID)
 }
 
 // SyncBaseToDoc reconciles edits from a Base review checklist sheet back onto linked Doc annotations.
-func SyncBaseToDoc(
+func syncBaseToDoc(
 	docNoteID protocol.NoteId,
 	blocks []protocol.DocBlock,
 	baseDoc *BaseDocument,
 	sheetID *string,
 	now int64,
 	makeRowID func() string,
-) (ReviewReconcileOutcome, error) {
-	return ReconcileReviewChecklist(docNoteID, blocks, baseDoc, sheetID, protocol.ReviewSyncDirectionBaseToDoc, now, makeRowID)
+) (reviewReconcileOutcome, error) {
+	return reconcileReviewChecklist(docNoteID, blocks, baseDoc, sheetID, protocol.ReviewSyncDirectionBaseToDoc, now, makeRowID)
 }

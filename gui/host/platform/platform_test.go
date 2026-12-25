@@ -55,7 +55,7 @@ func TestStateDBPathsAndMenu(t *testing.T) {
 
 func TestDynamicIslandCompactAndExpandedRender(t *testing.T) {
 	expanded := myui.NewSignal(false)
-	snap := island.IslandSnapshot{
+	snap := island.Snapshot{
 		Mode:          island.IslandCompact,
 		ActiveAgents:  2,
 		RunningTitle:  "2 agents active",
@@ -74,7 +74,7 @@ func TestDynamicIslandCompactAndExpandedRender(t *testing.T) {
 				} else {
 					cur.Mode = island.IslandCompact
 				}
-				island.RenderIslandView(cur, island.IslandActions{
+				island.RenderIslandView(cur, island.Actions{
 					OnToggleExpand: func() { expanded.Set(!expanded.Get()) },
 				})
 			})
@@ -201,7 +201,7 @@ func TestUpdaterResumableRangeSHA512AndStage(t *testing.T) {
 		t.Fatalf("seed part: %v", err)
 	}
 
-	upd := updater.NewUpdater(updater.UpdaterConfig{
+	upd := updater.NewUpdater(updater.Config{
 		Client:         srv.Client(),
 		CurrentVersion: "1.9.0",
 		BundlePath:     bundleDir,

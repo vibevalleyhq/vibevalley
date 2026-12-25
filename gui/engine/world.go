@@ -11,50 +11,27 @@ import (
 
 const (
 	// WorldSize is the 16x16 isometric grid dimension of the Jiangnan cyber-farm courtyard.
-	WorldSize = 16
+	worldSize = 16
 	// CanalMinX and CanalMaxX define the central water-cooling canal columns [7, 9).
-	CanalMinX = 7
-	CanalMaxX = 9
+	canalMinX = 7
+	canalMaxX = 9
 	// BridgeMinZ and BridgeMaxZ define the Stone Arch Bridge rows [7, 9).
-	BridgeMinZ = 7
-	BridgeMaxZ = 9
+	bridgeMinZ = 7
+	bridgeMaxZ = 9
 	// MaxPlots caps the dynamic courtyard beds.
-	MaxPlots     = 24
+	maxPlots     = 24
 	plotHalfSize = .92
 )
 
-// World holds the complete 3D Low-Poly Jiangnan Cyber Server-Room courtyard simulation:
-// 16x16 terrain, dynamic water-cooling canal, buildings, server-rack plots, A*-patrolling
-// agents, decorations, and floating status tags.
-type World struct {
-	Size          int
-	TimeOfDay     TimeOfDay
-	RainEnabled   bool
-	SimTime       float32
-	TotalHarvests uint32
-
-	CamPreset CameraPreset
-
-	SelectedPlot int // -1 if none selected
-	demo         bool
-
-	Water       *render.WaterMesh
-	Buildings   []Building
-	Plots       []Plot
-	Helpers     []Helper
-	Decorations []Decoration
-	Tags        []FloatingTag
-}
-
 // NewWorld initializes a fresh 16x16 courtyard with buildings, water canal, stone bridge,
 // and 6 starter plots ready for live state sync.
-func NewWorld() *World {
+func newWorldImpl() *World {
 	w := &World{
-		Size:         WorldSize,
+		Size:         worldSize,
 		TimeOfDay:    TimeNoon,
 		CamPreset:    CameraOverview,
 		SelectedPlot: -1,
-		Water:        render.NewWaterMesh(CanalMinX, CanalMaxX, 0, WorldSize),
+		Water:        render.NewWaterMesh(canalMinX, canalMaxX, 0, worldSize),
 		Buildings: []Building{
 			{
 				ID: "b_study", Kind: "study", Label: "马头墙书屋 · 机房", Opens: "study",
@@ -87,7 +64,7 @@ func NewWorld() *World {
 
 // NewDemoWorld creates a lively populated courtyard showcasing multi-language crops,
 // patrolling agents crossing the arch bridge, and Jiangnan cyber-farm props.
-func NewDemoWorld() *World {
+func newDemoWorldImpl() *World {
 	w := NewWorld()
 	w.demo = true
 	demoPlots := []struct {
@@ -114,17 +91,17 @@ func NewDemoWorld() *World {
 		{
 			ID: "h-1", Name: "青禾", X: 7.8, Z: 8.39, Yaw: 1.3,
 			HomePlot: 0, State: HelperStateWorking, Speed: 1.75, HasHat: true,
-			Colors: DefaultHelperSwatches[0],
+			Colors: defaultHelperSwatches[0],
 		},
 		{
 			ID: "h-2", Name: "墨羽", X: 14.1, Z: 4.6, Yaw: .3,
 			HomePlot: 1, State: HelperStateTesting, Speed: 1.65, HasHat: false,
-			Colors: DefaultHelperSwatches[1],
+			Colors: defaultHelperSwatches[1],
 		},
 		{
 			ID: "h-3", Name: "竹影", X: 3.5, Z: 6.5, Yaw: .55,
 			HomePlot: 3, State: HelperStateResting, Speed: 1.55, HasHat: true,
-			Colors: DefaultHelperSwatches[2],
+			Colors: defaultHelperSwatches[2],
 		},
 	}
 	for i := range w.Helpers {
@@ -147,11 +124,11 @@ func defaultPlotSlots(count int) []Plot {
 	if count < 6 {
 		count = 6
 	}
-	if count > MaxPlots {
-		count = MaxPlots
+	if count > maxPlots {
+		count = maxPlots
 	}
 	// Leave the two banks' service aisles and the bridge approaches clear.
-	coords := [MaxPlots][2]float32{
+	coords := [maxPlots][2]float32{
 		{eastRackX, 6}, {middleRackX, 6}, {eastRackX, eastRow2}, {middleRackX, eastRow2}, {eastRackX, eastRow3}, {middleRackX, eastRow3},
 		{eastRackX, 12.35}, {middleRackX, 12.35}, {eastRackX, 14.63}, {middleRackX, 14.63},
 		{2.1, 9.55}, {4.82, 9.55}, {2.1, 11.65}, {4.82, 11.65},
@@ -179,7 +156,7 @@ func (w *World) IsWater(tx, tz int) bool {
 	if !w.Water.ContainsTile(tx, tz) {
 		return false
 	}
-	if tz >= BridgeMinZ && tz < BridgeMaxZ {
+	if tz >= bridgeMinZ && tz < bridgeMaxZ {
 		return false // Bridge spans rows 7..8
 	}
 	return true

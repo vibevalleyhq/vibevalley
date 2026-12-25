@@ -6,17 +6,17 @@ import (
 )
 
 // ExtensionRegistry maintains an ordered, deduplicated list of registered extensions.
-type ExtensionRegistry struct {
+type extensionRegistry struct {
 	extensions []Extension
 }
 
 // NewExtensionRegistry creates an empty ExtensionRegistry.
-func NewExtensionRegistry() *ExtensionRegistry {
-	return &ExtensionRegistry{}
+func newExtensionRegistry() *extensionRegistry {
+	return &extensionRegistry{}
 }
 
 // Register adds ext, replacing any existing extension with the same Name().
-func (r *ExtensionRegistry) Register(ext Extension) {
+func (r *extensionRegistry) Register(ext Extension) {
 	if ext == nil {
 		return
 	}
@@ -31,7 +31,7 @@ func (r *ExtensionRegistry) Register(ext Extension) {
 }
 
 // Unregister removes any registered extension with the given name and reports whether one existed.
-func (r *ExtensionRegistry) Unregister(name string) bool {
+func (r *extensionRegistry) Unregister(name string) bool {
 	filtered := r.extensions[:0]
 	removed := false
 	for _, existing := range r.extensions {
@@ -46,19 +46,19 @@ func (r *ExtensionRegistry) Unregister(name string) bool {
 }
 
 // Extensions returns a snapshot copy of the registered extensions.
-func (r *ExtensionRegistry) Extensions() []Extension {
+func (r *extensionRegistry) Extensions() []Extension {
 	out := make([]Extension, len(r.extensions))
 	copy(out, r.extensions)
 	return out
 }
 
 // Runner creates a snapshot ExtensionRunner over the currently registered extensions.
-func (r *ExtensionRegistry) Runner() *ExtensionRunner {
-	return NewExtensionRunner(r.extensions)
+func (r *extensionRegistry) Runner() *ExtensionRunner {
+	return newExtensionRunner(r.extensions)
 }
 
 // Tools collects all tools exposed by registered extensions.
-func (r *ExtensionRegistry) Tools() []tools.Tool {
+func (r *extensionRegistry) Tools() []tools.Tool {
 	var out []tools.Tool
 	for _, ext := range r.extensions {
 		out = append(out, ext.Tools()...)
@@ -67,7 +67,7 @@ func (r *ExtensionRegistry) Tools() []tools.Tool {
 }
 
 // ToolSpecs collects the ToolSpec of every registered extension tool.
-func (r *ExtensionRegistry) ToolSpecs() []ai.ToolSpec {
+func (r *extensionRegistry) ToolSpecs() []ai.ToolSpec {
 	tools := r.Tools()
 	out := make([]ai.ToolSpec, 0, len(tools))
 	for _, t := range tools {
@@ -77,7 +77,7 @@ func (r *ExtensionRegistry) ToolSpecs() []ai.ToolSpec {
 }
 
 // Sections collects all prompt sections exposed by registered extensions.
-func (r *ExtensionRegistry) Sections() []PromptSection {
+func (r *extensionRegistry) Sections() []PromptSection {
 	var out []PromptSection
 	for _, ext := range r.extensions {
 		out = append(out, ext.Sections()...)
@@ -86,7 +86,7 @@ func (r *ExtensionRegistry) Sections() []PromptSection {
 }
 
 // Commands collects all slash commands exposed by registered extensions.
-func (r *ExtensionRegistry) Commands() []SlashCommand {
+func (r *extensionRegistry) Commands() []SlashCommand {
 	var out []SlashCommand
 	for _, ext := range r.extensions {
 		out = append(out, ext.Commands()...)

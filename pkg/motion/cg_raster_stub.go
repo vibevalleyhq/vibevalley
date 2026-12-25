@@ -4,6 +4,6 @@ package motion
 
 import "image"
 
-func cgRasterizeLayer(string, int, int, []DrawCmd) (*image.RGBA, bool) {
+func cgRasterizeLayer(string, int, int, []drawCmd) (*image.RGBA, bool) {
 	return nil, false
 }

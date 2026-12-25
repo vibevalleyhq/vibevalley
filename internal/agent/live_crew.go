@@ -24,7 +24,7 @@ var (
 // CrewMcpToolDefs returns the canonical 8 upstream `oar mcp` tool definitions.
 func (b *Bridge) CrewMcpToolDefs() []oarmcp.ToolDef {
 	crewMcpDefsOnce.Do(func() {
-		tmp := oar.NewOarMcpHandler(oar.OarMcpOptions{})
+		tmp := oar.NewMCPHandler(oar.MCPOptions{})
 		defs, _ := tmp.ListTools(context.Background(), nil)
 		tmp.Close(context.Background())
 		cachedCrewDefs = defs
@@ -42,7 +42,7 @@ func (b *Bridge) SetCrewHooks(onCrewChange func(sessionID string), onIdleReport 
 	b.crewMu.Unlock()
 }
 
-func (b *Bridge) peekCrewHandler(sessionID string) *oar.OarMcpHandler {
+func (b *Bridge) peekCrewHandler(sessionID string) *oar.MCPHandler {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {
 		return nil
@@ -66,7 +66,7 @@ func (b *Bridge) resolveSessionCwd(sessionID, fallbackCwd string) string {
 	return ""
 }
 
-func (b *Bridge) getOrCreateCrewHandler(sessionID, fallbackCwd string) *oar.OarMcpHandler {
+func (b *Bridge) getOrCreateCrewHandler(sessionID, fallbackCwd string) *oar.MCPHandler {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {
 		sid = "default"
@@ -75,7 +75,7 @@ func (b *Bridge) getOrCreateCrewHandler(sessionID, fallbackCwd string) *oar.OarM
 
 	b.crewMu.Lock()
 	if b.sessionCrews == nil {
-		b.sessionCrews = make(map[string]*oar.OarMcpHandler)
+		b.sessionCrews = make(map[string]*oar.MCPHandler)
 	}
 	if existing := b.sessionCrews[sid]; existing != nil {
 		b.crewMu.Unlock()
@@ -92,7 +92,7 @@ func (b *Bridge) getOrCreateCrewHandler(sessionID, fallbackCwd string) *oar.OarM
 		envVars = append(envVars, oarcore.EnvVar{Key: "DEEPSEEK_API_KEY", Value: k})
 	}
 
-	h := oar.NewOarMcpHandler(oar.OarMcpOptions{
+	h := oar.NewMCPHandler(oar.MCPOptions{
 		Crew: oar.CrewOptions{
 			Runtimes:       b.Registry,
 			MaxRunning:     4,
@@ -189,7 +189,7 @@ func (b *Bridge) CallCrewMcpTool(
 		}
 	case "runtimes":
 		if h := b.peekCrewHandler(sessionID); h == nil {
-			tmp := oar.NewOarMcpHandler(oar.OarMcpOptions{
+			tmp := oar.NewMCPHandler(oar.MCPOptions{
 				Crew: oar.CrewOptions{Runtimes: b.Registry},
 			})
 			defer tmp.Close(ctx)
@@ -320,7 +320,7 @@ func (b *Bridge) closeCrewForSession(ctx context.Context, sessionID string) {
 
 func (b *Bridge) closeAllSessionCrews(ctx context.Context) {
 	b.crewMu.Lock()
-	all := make([]*oar.OarMcpHandler, 0, len(b.sessionCrews))
+	all := make([]*oar.MCPHandler, 0, len(b.sessionCrews))
 	for sid, h := range b.sessionCrews {
 		if h != nil {
 			all = append(all, h)

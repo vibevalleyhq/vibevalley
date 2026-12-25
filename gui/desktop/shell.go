@@ -75,7 +75,7 @@ type Shell struct {
 	Host    *platform.Host
 	Applets *platform.AppletRegistry
 	Updater *updater.Updater
-	Island  *island.IslandController
+	Island  *island.Controller
 
 	// Desktop-only reactive signals.
 	ReconnectCountdownSig *myui.Signal[int]
@@ -103,7 +103,7 @@ type Shell struct {
 	RenderSplitPane     func(s *Shell)
 	OnOpenQuickSwitcher func()
 	OnReconnect         func()
-	OnOpenIslandTarget  func(target island.IslandClickTarget)
+	OnOpenIslandTarget  func(target island.ClickTarget)
 	OnRouteFocusRestore func(route state.RouteID, target string)
 	OnNewNote           func()
 	OnNewLabel          func(string)
@@ -357,7 +357,7 @@ func (s *Shell) Close() {
 	}
 	s.flushLayoutPrefs()
 	var u *updater.Updater
-	var isl *island.IslandController
+	var isl *island.Controller
 	s.WithRLock(func() {
 		u = s.Updater
 		isl = s.Island

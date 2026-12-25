@@ -183,16 +183,16 @@ func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.
 	info := protocol.RuntimeInfo{
 		Id:           norm,
 		MachineId:    &localID,
-		Preset:       PresetOf(norm, b.locale),
-		Support:      SupportOf(norm, b.locale),
+		Preset:       presetOf(norm, b.locale),
+		Support:      supportOf(norm, b.locale),
 		Installation: inst,
 		Models:       modelsPtr,
 		Usage:        usagePtr,
 		Settings:     settings,
 		CheckedAt:    b.clock.Now().UnixMilli(),
 	}
-	info.Quota = QuotaOf(info.Usage)
-	info.Stop = MoneyStop(&info, b.locale)
+	info.Quota = quotaOf(info.Usage)
+	info.Stop = moneyStop(&info, b.locale)
 
 	b.SetCachedProbe(norm, info)
 	b.savePersistedRuntimeProbe(ctx, norm, info)

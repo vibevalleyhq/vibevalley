@@ -89,49 +89,13 @@ func Walk(root string, opts WalkOptions, fn func(WalkEntry) bool) error {
 		workers = min(max(runtime.NumCPU(), 1), 8)
 	}
 
-	var (
-		mu      sync.Mutex
-		cond    = sync.NewCond(&mu)
-		queue   = []walkTask{{dir: root, relRoot: "", relBase: initRelBase, depth: 0, stack: initStack}}
-		active  = 0
-		stopped atomic.Bool
-	)
-
-	push := func(task walkTask) {
-		mu.Lock()
-		queue = append(queue, task)
-		cond.Signal()
-		mu.Unlock()
+	w := &walker{
+		opts:       opts,
+		excludeSet: excludeSet,
+		fn:         fn,
+		queue:      []walkTask{{dir: root, relRoot: "", relBase: initRelBase, depth: 0, stack: initStack}},
 	}
-
-	pop := func() (walkTask, bool) {
-		mu.Lock()
-		defer mu.Unlock()
-		for {
-			if stopped.Load() {
-				return walkTask{}, false
-			}
-			if len(queue) > 0 {
-				t := queue[len(queue)-1]
-				queue = queue[:len(queue)-1]
-				active++
-				return t, true
-			}
-			if active == 0 {
-				return walkTask{}, false
-			}
-			cond.Wait()
-		}
-	}
-
-	doneTask := func() {
-		mu.Lock()
-		active--
-		if active == 0 && len(queue) == 0 {
-			cond.Broadcast()
-		}
-		mu.Unlock()
-	}
+	w.cond = sync.NewCond(&w.mu)
 
 	tasks := core.NewTaskGroup(context.Background())
 	var wg sync.WaitGroup
@@ -139,120 +103,178 @@ func Walk(root string, opts WalkOptions, fn func(WalkEntry) bool) error {
 	for range workers {
 		tasks.Go("vfs-walk", func(context.Context) {
 			defer wg.Done()
-			for {
-				task, ok := pop()
-				if !ok {
-					return
-				}
-				processDir := func() {
-					defer doneTask()
-					if stopped.Load() {
-						return
-					}
-					entries, err := os.ReadDir(task.dir)
-					if err != nil {
-						return
-					}
-					nextDepth := task.depth + 1
-					for _, de := range entries {
-						if stopped.Load() {
-							return
-						}
-						name := de.Name()
-						if name == ".git" {
-							continue
-						}
-						kind := entryKindOf(de.Type())
-						isDir := kind == EntryDir
-						if isDir {
-							if _, excluded := excludeSet[name]; excluded {
-								continue
-							}
-						}
-
-						relRoot := name
-						if task.relRoot != "" {
-							relRoot = task.relRoot + "/" + name
-						}
-						relBase := name
-						if task.relBase != "" {
-							relBase = task.relBase + "/" + name
-						}
-
-						if !opts.IncludeIgnored && task.stack != nil && task.stack.isIgnored(relBase, isDir) {
-							continue
-						}
-
-						fullPath := filepath.Join(task.dir, name)
-						if isDir {
-							if opts.IncludeDirs {
-								if !fn(WalkEntry{
-									Path:    fullPath,
-									RelPath: relRoot,
-									Name:    name,
-									Kind:    EntryDir,
-									Depth:   nextDepth,
-								}) {
-									stopped.Store(true)
-									mu.Lock()
-									cond.Broadcast()
-									mu.Unlock()
-									return
-								}
-							}
-							if opts.MaxDepth == 0 || nextDepth < opts.MaxDepth {
-								childStack := task.stack
-								if !opts.IncludeIgnored {
-									if rules := parseGitignoreFile(filepath.Join(fullPath, ".gitignore"), relBase); len(rules) > 0 {
-										childStack = &ignoreStack{parent: task.stack, rules: rules}
-									}
-								}
-								push(walkTask{
-									dir:     fullPath,
-									relRoot: relRoot,
-									relBase: relBase,
-									depth:   nextDepth,
-									stack:   childStack,
-								})
-							}
-							continue
-						}
-
-						var fileSize int64
-						if opts.MaxFileSize > 0 {
-							if info, err := de.Info(); err == nil {
-								fileSize = info.Size()
-								if fileSize > opts.MaxFileSize {
-									continue
-								}
-							}
-						}
-						if opts.SkipBinary && kind == EntryFile && isBinaryFile(fullPath) {
-							continue
-						}
-
-						if !fn(WalkEntry{
-							Path:    fullPath,
-							RelPath: relRoot,
-							Name:    name,
-							Kind:    kind,
-							Depth:   nextDepth,
-							Size:    fileSize,
-						}) {
-							stopped.Store(true)
-							mu.Lock()
-							cond.Broadcast()
-							mu.Unlock()
-							return
-						}
-					}
-				}
-				processDir()
-			}
+			w.runWorker()
 		})
 	}
 	wg.Wait()
 	return nil
+}
+
+type walker struct {
+	opts       WalkOptions
+	excludeSet map[string]struct{}
+	fn         func(WalkEntry) bool
+	mu         sync.Mutex
+	cond       *sync.Cond
+	queue      []walkTask
+	active     int
+	stopped    atomic.Bool
+}
+
+func (w *walker) push(task walkTask) {
+	w.mu.Lock()
+	w.queue = append(w.queue, task)
+	w.cond.Signal()
+	w.mu.Unlock()
+}
+
+func (w *walker) pop() (walkTask, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for {
+		if w.stopped.Load() {
+			return walkTask{}, false
+		}
+		if len(w.queue) > 0 {
+			t := w.queue[len(w.queue)-1]
+			w.queue = w.queue[:len(w.queue)-1]
+			w.active++
+			return t, true
+		}
+		if w.active == 0 {
+			return walkTask{}, false
+		}
+		w.cond.Wait()
+	}
+}
+
+func (w *walker) doneTask() {
+	w.mu.Lock()
+	w.active--
+	if w.active == 0 && len(w.queue) == 0 {
+		w.cond.Broadcast()
+	}
+	w.mu.Unlock()
+}
+
+func (w *walker) stop() {
+	w.stopped.Store(true)
+	w.mu.Lock()
+	w.cond.Broadcast()
+	w.mu.Unlock()
+}
+
+func (w *walker) runWorker() {
+	for {
+		task, ok := w.pop()
+		if !ok {
+			return
+		}
+		w.processDir(task)
+	}
+}
+
+func (w *walker) processDir(task walkTask) {
+	defer w.doneTask()
+	if w.stopped.Load() {
+		return
+	}
+	entries, err := os.ReadDir(task.dir)
+	if err != nil {
+		return
+	}
+	nextDepth := task.depth + 1
+	for _, de := range entries {
+		if w.stopped.Load() {
+			return
+		}
+		if !w.processEntry(task, de, nextDepth) {
+			return
+		}
+	}
+}
+
+func (w *walker) processEntry(task walkTask, de os.DirEntry, nextDepth int) bool {
+	name := de.Name()
+	if name == ".git" {
+		return true
+	}
+	kind := entryKindOf(de.Type())
+	isDir := kind == EntryDir
+	if isDir {
+		if _, excluded := w.excludeSet[name]; excluded {
+			return true
+		}
+	}
+	relRoot := name
+	if task.relRoot != "" {
+		relRoot = task.relRoot + "/" + name
+	}
+	relBase := name
+	if task.relBase != "" {
+		relBase = task.relBase + "/" + name
+	}
+	if !w.opts.IncludeIgnored && task.stack != nil && task.stack.isIgnored(relBase, isDir) {
+		return true
+	}
+	fullPath := filepath.Join(task.dir, name)
+	if isDir {
+		return w.processSubdir(task, fullPath, relRoot, relBase, name, nextDepth)
+	}
+	var fileSize int64
+	if w.opts.MaxFileSize > 0 {
+		if info, err := de.Info(); err == nil {
+			fileSize = info.Size()
+			if fileSize > w.opts.MaxFileSize {
+				return true
+			}
+		}
+	}
+	if w.opts.SkipBinary && kind == EntryFile && isBinaryFile(fullPath) {
+		return true
+	}
+	if !w.fn(WalkEntry{
+		Path:    fullPath,
+		RelPath: relRoot,
+		Name:    name,
+		Kind:    kind,
+		Depth:   nextDepth,
+		Size:    fileSize,
+	}) {
+		w.stop()
+		return false
+	}
+	return true
+}
+
+func (w *walker) processSubdir(task walkTask, fullPath, relRoot, relBase, name string, nextDepth int) bool {
+	if w.opts.IncludeDirs && !w.fn(WalkEntry{
+		Path:    fullPath,
+		RelPath: relRoot,
+		Name:    name,
+		Kind:    EntryDir,
+		Depth:   nextDepth,
+	}) {
+		w.stop()
+		return false
+	}
+	if w.opts.MaxDepth != 0 && nextDepth >= w.opts.MaxDepth {
+		return true
+	}
+	childStack := task.stack
+	if !w.opts.IncludeIgnored {
+		if rules := parseGitignoreFile(filepath.Join(fullPath, ".gitignore"), relBase); len(rules) > 0 {
+			childStack = &ignoreStack{parent: task.stack, rules: rules}
+		}
+	}
+	w.push(walkTask{
+		dir:     fullPath,
+		relRoot: relRoot,
+		relBase: relBase,
+		depth:   nextDepth,
+		stack:   childStack,
+	})
+	return true
 }
 
 const sniffBytes = 8192

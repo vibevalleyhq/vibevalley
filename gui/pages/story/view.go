@@ -9,29 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 )
 
-// Page owns reactive state for VibeValley's 3-pane /story component catalog workbench.
-type Page struct {
-	SelectedID      *myui.Signal[string]
-	SearchQuery     *myui.Signal[string]
-	RingFilter      *myui.Signal[int]
-	ThemeMode       *myui.Signal[ThemeMode]
-	ViewportW       *myui.Signal[int]
-	Dataset         *myui.Signal[Dataset]
-	Surface         *myui.Signal[SurfaceKind]
-	InspectorOpen   *myui.Signal[bool]
-	CollapsedGroups map[Group]*myui.Signal[bool]
-	CopiedNotice    *myui.Signal[bool]
-	ProbeRev        *myui.Signal[uint64]
-
-	knobsByID       map[string]*Knobs
-	layers          *design.LayerStack
-	sidebarScroll   *myui.ScrollState
-	stageScroll     *myui.ScrollState
-	inspectorScroll *myui.ScrollState
-}
-
 // New constructs a Story workbench Page with sensible defaults.
-func New() *Page {
+func newImpl() *Page {
 	all := All()
 	initialID := "color"
 	if len(all) > 0 {
@@ -61,7 +40,7 @@ func New() *Page {
 	}
 }
 
-func (pg *Page) knobsFor(spec StorySpec, layers *design.LayerStack) *Knobs {
+func (pg *Page) knobsFor(spec Spec, layers *design.LayerStack) *Knobs {
 	if k, ok := pg.knobsByID[spec.ID]; ok {
 		if layers != nil {
 			k.LayerStack = layers
@@ -81,7 +60,7 @@ func (pg *Page) knobsFor(spec StorySpec, layers *design.LayerStack) *Knobs {
 	return k
 }
 
-func (pg *Page) activeSpec(id string) StorySpec {
+func (pg *Page) activeSpec(id string) Spec {
 	if spec, ok := ByID(id); ok {
 		return spec
 	}
@@ -89,7 +68,7 @@ func (pg *Page) activeSpec(id string) StorySpec {
 	if len(all) > 0 {
 		return all[0]
 	}
-	return StorySpec{ID: "empty", Title: "Empty"}
+	return Spec{ID: "empty", Title: "Empty"}
 }
 
 // Render builds the 3-pane Story workbench inside Shell's main content pane.
@@ -228,7 +207,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 						q := pg.SearchQuery.Get()
 						rf := pg.RingFilter.Get()
 						matched := Filter(q, rf)
-						byGroup := make(map[Group][]StorySpec, 8)
+						byGroup := make(map[Group][]Spec, 8)
 						for _, spec := range matched {
 							byGroup[spec.Group] = append(byGroup[spec.Group], spec)
 						}
@@ -255,7 +234,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 		})
 }
 
-func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []StorySpec, forceOpen bool) {
+func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Spec, forceOpen bool) {
 	collapsedSig := pg.CollapsedGroups[gm.ID]
 	isCollapsed := !forceOpen && collapsedSig != nil && collapsedSig.Get()
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
@@ -303,7 +282,7 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 	})
 }
 
-func (pg *Page) renderSidebarItem(p design.Palette, spec StorySpec) {
+func (pg *Page) renderSidebarItem(p design.Palette, spec Spec) {
 	id := spec.ID
 	dotColor := statusDotColor(spec.Status, p)
 	myui.ButtonBase().
@@ -485,7 +464,7 @@ func (pg *Page) renderStageToolbar(p design.Palette) {
 
 func (pg *Page) renderStageContent(
 	hostP design.Palette,
-	spec StorySpec,
+	spec Spec,
 	knobs *Knobs,
 	theme ThemeMode,
 	vw int,

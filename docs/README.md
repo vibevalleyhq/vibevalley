@@ -15,19 +15,20 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 
 | 文档 | 内容 |
 |---|---|
-| [foundation.md](subsystems/foundation.md) | 地基与通用原语：Go 1.27 分层边界、零 CGO、`pkg/*` 基础库、强类型协议、`internal/store` 单一持久化、`cmd/ward` 门禁与双层 SSOT |
-| [core.md](subsystems/core.md) | 核心状态、设置与供应商：6 路不可变切片、`StateFeed`、收件箱、回环/远程网关、Caller 权限、`settings.json` 与 AI 供应商目录 |
-| [app.md](subsystems/app.md) | 原生客户端：MyGo 桌面端与移动端（`cmd/vibevalley*` + `gui/`）、CLI、内嵌服务端、VDP 调试门与 `apps/island` 灵动岛 |
-| [vivian.md](subsystems/vivian.md) | Vivian 自研 Agent（`pkg/agent`）：模型流式适配器、显式阶段循环、上下文压缩、内置工具、记忆、技能与持久子任务 |
-| [plugin.md](subsystems/plugin.md) | 插件与两工具渐进网关：`vv_list_tools` + `vv_call_tool`、`moejs` TS/JS 沙箱、`vivian.kv`、热重载与全环境统一 `/mcp` |
-| [browser.md](subsystems/browser.md) | 浏览器操控（`pkg/browser`）：纯 Go CDP 驱动、多标签、AX 短引用快照、`snapshotId` 代数防误点与防自打穿 SSRF 围栏 |
-| [computer.md](subsystems/computer.md) | 桌面操控（`pkg/computer`）：纯 Go `purego` 键鼠/截图/AX 树、`[0..1000]` 归一化坐标、四重安全闸门与灵动岛急停 |
-| [session.md](subsystems/session.md) | 执行会话、队友与运行机：Session/Run、经 `pkg/oar` 驱动本机与远程 `Machine`、主助手编排、队友档案、技能与记忆 |
+| [foundation.md](subsystems/foundation.md) | 地基与原语：Go 1.27 分层边界、零 CGO、`pkg/*` 基础库、强类型协议与 `internal/store` 单一存储 |
+| [cse.md](subsystems/cse.md) | 代码自省引擎（`pkg/cse` + `cmd/cse`）：七维反熵增度量、单遍快照、`cse.lock` 多维棘轮、上下文预算与发版核验 |
+| [core.md](subsystems/core.md) | 核心状态与网关：6 路不可变切片、`StateFeed`、收件箱、回环/远程门、权限、`settings.json` 与供应商目录 |
+| [app.md](subsystems/app.md) | 原生客户端：MyGo 双端（`cmd/vibevalley*` + `gui/`）、CLI、内嵌服务端、VDP 调试门与 `apps/island` 灵动岛 |
+| [vivian.md](subsystems/vivian.md) | Vivian 自研 Agent（`pkg/agent`）：流式适配器、阶段循环、上下文压缩、内置工具、记忆、技能与持久子任务 |
+| [plugin.md](subsystems/plugin.md) | 插件与两工具网关：`vv_list_tools` + `vv_call_tool`、`moejs` TS/JS 沙箱、`vivian.kv`、热重载与统一 `/mcp` |
+| [browser.md](subsystems/browser.md) | 浏览器操控（`pkg/browser`）：纯 Go CDP、多标签、AX 短引用快照、`snapshotId` 代数防误点与 SSRF 围栏 |
+| [computer.md](subsystems/computer.md) | 桌面操控（`pkg/computer`）：纯 Go `purego` 键鼠/截图/AX 树、`[0..1000]` 归一化坐标、安全闸门与灵动岛急停 |
+| [session.md](subsystems/session.md) | 执行会话、队友与运行机：Session/Run、经 `pkg/oar` 驱动本机与远程 `Machine`、主助手编排、档案、技能与记忆 |
 | [issue.md](subsystems/issue.md) | 工单与定时任务：模型、父子拆单、状态流转与派活、验收标准、完成交付与 `Cron` 定时触发 |
 | [repo.md](subsystems/repo.md) | 项目与仓库：逻辑 `Project`、Git 工作目录与隔离 `worktree`、本地合并、分支推送与 GitHub PR / GitLab MR 状态同步 |
-| [note.md](subsystems/note.md) | Note 笔记工作台：3+1 原语（`doc`、`base`、`canvas`、`media`）、目录化存储、`PageTree`、双向图谱与 `pkg/crdt` 协同 |
-| [channel.md](subsystems/channel.md) | 频道与连接器：默认频道、私聊、工单话题、纯受众投递、互 `@` 环路刹车与外部消息连接器 |
-| [media.md](subsystems/media.md) | 媒体、语音与附件：SHA-256 内容寻址附件、生图/理解/视频导出、独占音频队列与 MOSS Live 实时双工语音 |
+| [note.md](subsystems/note.md) | Note 笔记工作台：3+1 原语（`doc`/`base`/`canvas`/`media`）、目录化存储、`PageTree`、双向图谱与 `pkg/crdt` 协同 |
+| [channel.md](subsystems/channel.md) | 频道与连接器：默认频道、私聊、工单话题、受众投递、互 `@` 环路刹车与外部连接器 |
+| [media.md](subsystems/media.md) | 媒体、语音与附件：SHA-256 内容寻址附件、生图/理解/视频导出、独占音频队列与 MOSS Live 双工语音 |
 | [farm.md](subsystems/farm.md) | 农场皮肤与游戏账本：纯 Go `gui/engine` 3D Low-Poly 赛博江南机房院落、地块映射、过桥寻路、`ledger.jsonl` 金币与成就 |
 
 查的东西（`reference/`）：

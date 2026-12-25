@@ -17,37 +17,37 @@ import (
 )
 
 // McpErrorKind classifies MCP configuration, connection, and invocation errors.
-type McpErrorKind uint8
+type mcpErrorKind uint8
 
 const (
-	McpErrCancelled McpErrorKind = iota + 1
-	McpErrTimedOut
-	McpErrReadConfig
-	McpErrInvalidConfig
-	McpErrInvalidHeader
-	McpErrSpawn
-	McpErrInitialize
-	McpErrService
+	mcpErrCancelled mcpErrorKind = iota + 1
+	mcpErrTimedOut
+	mcpErrReadConfig
+	mcpErrInvalidConfig
+	mcpErrInvalidHeader
+	mcpErrSpawn
+	mcpErrInitialize
+	mcpErrService
 )
 
 // McpError is a structured error returned by MCP configuration and client operations.
-type McpError struct {
-	Kind    McpErrorKind
+type mcpError struct {
+	Kind    mcpErrorKind
 	Message string
 	Cause   error
 }
 
-func (e *McpError) Error() string {
+func (e *mcpError) Error() string {
 	if e == nil {
 		return ""
 	}
 	switch e.Kind {
-	case McpErrCancelled:
+	case mcpErrCancelled:
 		if e.Message != "" {
 			return e.Message
 		}
 		return "aborted by the user"
-	case McpErrTimedOut:
+	case mcpErrTimedOut:
 		if e.Message != "" {
 			return e.Message
 		}
@@ -66,7 +66,7 @@ func (e *McpError) Error() string {
 	}
 }
 
-func (e *McpError) Unwrap() error {
+func (e *mcpError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -74,23 +74,23 @@ func (e *McpError) Unwrap() error {
 }
 
 // IsCancelled reports whether this error represents cancellation.
-func (e *McpError) IsCancelled() bool {
-	return e != nil && (e.Kind == McpErrCancelled || errors.Is(e.Cause, context.Canceled))
+func (e *mcpError) IsCancelled() bool {
+	return e != nil && (e.Kind == mcpErrCancelled || errors.Is(e.Cause, context.Canceled))
 }
 
 // IsTimedOut reports whether this error represents a timeout.
-func (e *McpError) IsTimedOut() bool {
-	return e != nil && (e.Kind == McpErrTimedOut || errors.Is(e.Cause, context.DeadlineExceeded))
+func (e *mcpError) IsTimedOut() bool {
+	return e != nil && (e.Kind == mcpErrTimedOut || errors.Is(e.Cause, context.DeadlineExceeded))
 }
 
 // McpConfig mirrors `mcp.json` as written by VibeValley and Claude Code.
-type McpConfig struct {
-	Servers map[string]McpServerConfig `json:"mcpServers"`
+type mcpConfig struct {
+	Servers map[string]mcpServerConfig `json:"mcpServers"`
 }
 
 // McpServerConfig describes either a Stdio subprocess MCP server (Command != "")
 // or a Streamable HTTP MCP server (URL != "").
-type McpServerConfig struct {
+type mcpServerConfig struct {
 	// Stdio transport fields.
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
@@ -103,12 +103,12 @@ type McpServerConfig struct {
 }
 
 // IsStdio reports whether the server uses stdio transport.
-func (c McpServerConfig) IsStdio() bool {
+func (c mcpServerConfig) IsStdio() bool {
 	return strings.TrimSpace(c.Command) != ""
 }
 
 // IsHTTP reports whether the server uses streamable HTTP transport.
-func (c McpServerConfig) IsHTTP() bool {
+func (c mcpServerConfig) IsHTTP() bool {
 	return strings.TrimSpace(c.URL) != ""
 }
 
@@ -122,7 +122,7 @@ type rawMcpServerConfig struct {
 }
 
 // UnmarshalJSON decodes either stdio (`command`) or streamable HTTP (`url`) MCP server configuration.
-func (c *McpServerConfig) UnmarshalJSON(data []byte) error {
+func (c *mcpServerConfig) UnmarshalJSON(data []byte) error {
 	var raw rawMcpServerConfig
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -135,7 +135,7 @@ func (c *McpServerConfig) UnmarshalJSON(data []byte) error {
 	if hasCmd && hasURL {
 		return fmt.Errorf("MCP server config cannot specify both 'command' and 'url'")
 	}
-	*c = McpServerConfig{
+	*c = mcpServerConfig{
 		Command: raw.Command,
 		Args:    raw.Args,
 		Env:     raw.Env,
@@ -147,23 +147,23 @@ func (c *McpServerConfig) UnmarshalJSON(data []byte) error {
 }
 
 // ReadMcpConfig reads and parses an `mcp.json` file from disk.
-func ReadMcpConfig(path string) (McpConfig, error) {
+func readMcpConfig(path string) (mcpConfig, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return McpConfig{}, &McpError{
-			Kind:    McpErrReadConfig,
+		return mcpConfig{}, &mcpError{
+			Kind:    mcpErrReadConfig,
 			Message: path,
 			Cause:   err,
 		}
 	}
-	var cfg McpConfig
+	var cfg mcpConfig
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		msg := RenderPrompt(Prompts().Mcp.InvalidConfig,
-			PromptVar{Key: "path", Value: path},
-			PromptVar{Key: "err", Value: err.Error()},
+		msg := renderPrompt(prompts().Mcp.InvalidConfig,
+			promptVar{Key: "path", Value: path},
+			promptVar{Key: "err", Value: err.Error()},
 		)
-		return McpConfig{}, &McpError{
-			Kind:    McpErrInvalidConfig,
+		return mcpConfig{}, &mcpError{
+			Kind:    mcpErrInvalidConfig,
 			Message: msg,
 			Cause:   err,
 		}
@@ -173,7 +173,7 @@ func ReadMcpConfig(path string) (McpConfig, error) {
 
 // ToolName builds a model-safe tool name `server__tool`, replacing disallowed characters
 // with `_` and capping the length at 64 characters.
-func ToolName(server, tool string) string {
+func intToolName(server, tool string) string {
 	combined := server + "__" + tool
 	var b strings.Builder
 	count := 0
@@ -203,9 +203,9 @@ type mcpContentBlock struct {
 }
 
 // ContentText flattens MCP tool result content blocks into plain text.
-func ContentText(blocks []json.RawMessage) string {
+func contentText(blocks []json.RawMessage) string {
 	parts := make([]string, 0, len(blocks))
-	placeholder := Prompts().Mcp.ResourcePlaceholder
+	placeholder := prompts().Mcp.ResourcePlaceholder
 	for _, raw := range blocks {
 		var blk mcpContentBlock
 		if err := json.Unmarshal(raw, &blk); err != nil {
@@ -237,16 +237,16 @@ func ContentText(blocks []json.RawMessage) string {
 }
 
 // McpFailure records a server that failed to connect or list tools.
-type McpFailure struct {
+type mcpFailure struct {
 	Server  string
 	Message string
 }
 
 // McpHub owns connected MCP clients and exposes their discovered tools.
-type McpHub struct {
+type mcpHub struct {
 	tools    []*mcpTool
 	clients  []*mcpClient
-	Failures []McpFailure
+	Failures []mcpFailure
 	closeMu  sync.Mutex
 	closed   bool
 }
@@ -260,12 +260,12 @@ type mcpConnectOutcome struct {
 
 // ConnectMcpHub connects to all configured MCP servers concurrently.
 // Unreachable servers are recorded in Failures rather than aborting the hub.
-func ConnectMcpHub(ctx context.Context, cfg McpConfig) *McpHub {
+func connectMcpHub(ctx context.Context, cfg mcpConfig) *mcpHub {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if len(cfg.Servers) == 0 {
-		return &McpHub{}
+		return &mcpHub{}
 	}
 
 	names := make([]string, 0, len(cfg.Servers))
@@ -308,7 +308,7 @@ func ConnectMcpHub(ctx context.Context, cfg McpConfig) *McpHub {
 				readOnly := rt.Annotations != nil && rt.Annotations.ReadOnlyHint != nil && *rt.Annotations.ReadOnlyHint
 				tools = append(tools, &mcpTool{
 					spec: ai.ToolSpec{
-						Name:        ToolName(serverName, rt.Name),
+						Name:        intToolName(serverName, rt.Name),
 						Description: fmt.Sprintf("（%s）%s", serverName, rt.Description),
 						Parameters:  params,
 					},
@@ -328,7 +328,7 @@ func ConnectMcpHub(ctx context.Context, cfg McpConfig) *McpHub {
 			wg.Done()
 			outcomes[idx] = mcpConnectOutcome{
 				name: serverName,
-				err:  &McpError{Kind: McpErrCancelled, Message: "aborted by the user"},
+				err:  &mcpError{Kind: mcpErrCancelled, Message: "aborted by the user"},
 			}
 		}
 	}
@@ -336,14 +336,14 @@ func ConnectMcpHub(ctx context.Context, cfg McpConfig) *McpHub {
 	wg.Wait()
 	tg.Shutdown(time.Second)
 
-	hub := &McpHub{}
+	hub := &mcpHub{}
 	for _, out := range outcomes {
 		if out.err != nil {
-			msg := RenderPrompt(Prompts().Mcp.ConnectFailed,
-				PromptVar{Key: "name", Value: out.name},
-				PromptVar{Key: "why", Value: out.err.Error()},
+			msg := renderPrompt(prompts().Mcp.ConnectFailed,
+				promptVar{Key: "name", Value: out.name},
+				promptVar{Key: "why", Value: out.err.Error()},
 			)
-			hub.Failures = append(hub.Failures, McpFailure{
+			hub.Failures = append(hub.Failures, mcpFailure{
 				Server:  out.name,
 				Message: msg,
 			})
@@ -356,7 +356,7 @@ func ConnectMcpHub(ctx context.Context, cfg McpConfig) *McpHub {
 }
 
 // Tools returns the discovered MCP tools as tools.Tool implementations.
-func (h *McpHub) Tools() []tools.Tool {
+func (h *mcpHub) Tools() []tools.Tool {
 	if h == nil || len(h.tools) == 0 {
 		return nil
 	}
@@ -368,7 +368,7 @@ func (h *McpHub) Tools() []tools.Tool {
 }
 
 // Close shuts down every connected MCP client and reaps stdio child processes.
-func (h *McpHub) Close() error {
+func (h *mcpHub) Close() error {
 	if h == nil {
 		return nil
 	}
@@ -426,21 +426,21 @@ func (m *mcpTool) Execute(ctx context.Context, args json.RawMessage, tctx *tools
 	rawArgs := normalizeMcpArguments(args)
 	res, err := m.client.callTool(runCtx, m.remote, rawArgs)
 	if err != nil {
-		msg := RenderPrompt(Prompts().Mcp.CallFailed,
-			PromptVar{Key: "server", Value: m.server},
-			PromptVar{Key: "remote", Value: m.remote},
-			PromptVar{Key: "err", Value: err.Error()},
+		msg := renderPrompt(prompts().Mcp.CallFailed,
+			promptVar{Key: "server", Value: m.server},
+			promptVar{Key: "remote", Value: m.remote},
+			promptVar{Key: "err", Value: err.Error()},
 		)
 		return tools.ToolOutputError(msg)
 	}
 
-	text := ContentText(res.Content)
+	text := contentText(res.Content)
 	if text == "" {
 		sc := strings.TrimSpace(string(res.StructuredContent))
 		if sc != "" && sc != "null" {
 			text = sc
 		} else {
-			text = Prompts().Mcp.EmptyContent
+			text = prompts().Mcp.EmptyContent
 		}
 	}
 	if res.IsError != nil && *res.IsError {

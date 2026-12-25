@@ -6,36 +6,22 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
-
-// ID is the canonical OAR runtime identifier for VibeValley's built-in agent runtime.
-const ID = "vivian"
 
 const defaultSystemPrompt = "You are a careful software engineer working in the user's repository through tools. Read before you change; keep changes small and focused; run the project's tests when they exist; say plainly what you did and what you could not do."
 
 // DefaultRegistry returns an OAR Registry containing every external runtime plus `vivian`.
-func DefaultRegistry() *oar.Registry {
+func defaultRegistryImpl() *oar.Registry {
 	reg := oar.DefaultRuntimes()
 	reg.Register(NewVibeValleyRuntime(nil, nil))
 	return reg
-}
-
-// ChatRouting supplies live multi-provider routing, available models, and default model
-// resolution from VibeValley's ProviderService into Vivian.
-type ChatRouting struct {
-	Resolve      func(model string) ai.RoutedPlan
-	ListModels   func() []oarcore.ModelInfo
-	DefaultModel func() string
-	HasReadyKey  func() bool
-	DeepSeekBase func() string
 }
 
 // DeepSeekEndpoint resolves the active DeepSeek base URL and API key from routing, if configured.
@@ -58,20 +44,9 @@ func (c *ChatRouting) DeepSeekEndpoint() (baseURL, key string, ok bool) {
 	return "", "", false
 }
 
-// VibeValleyRuntime implements oar.Runtime for the built-in durable `vivian` agent.
-type VibeValleyRuntime struct {
-	client  ai.ModelClient
-	routing *ChatRouting
-	search  tools.SearchResolver
-
-	execMu    sync.Mutex
-	execution *SharedExecution
-	gateway   Extension
-}
-
 // NewVibeValleyRuntime constructs a `vivian` OAR runtime backed by an explicit
 // SharedExecution harness and live ChatRouting. Open fails fast if exec is nil.
-func NewVibeValleyRuntime(exec *SharedExecution, routing *ChatRouting) *VibeValleyRuntime {
+func newVibeValleyRuntimeImpl(exec *SharedExecution, routing *ChatRouting) *VibeValleyRuntime {
 	return &VibeValleyRuntime{
 		execution: exec,
 		routing:   routing,
@@ -126,14 +101,14 @@ func (r *VibeValleyRuntime) resolveClient() ai.ModelClient {
 // NewSharedExecution builds Vivian's durable worker harness over store, registers
 // its standard built-in extensions (plus any extra extensions), and calls Recover
 // so the durable scheduler is active before the first turn is submitted.
-func NewSharedExecution(ctx context.Context, store *durable.Store, extra ...Extension) (*SharedExecution, error) {
+func newSharedExecutionImpl(ctx context.Context, store *durable.Store, extra ...Extension) (*SharedExecution, error) {
 	h := FromStore(store, WorkersOnly{})
-	h.RegisterExtension(DefaultGovernanceExtension())
-	h.RegisterExtension(NewBudgetExtension())
-	h.RegisterExtension(DefaultGraderExtension())
-	h.RegisterExtension(DefaultTodoExtension().WithoutGlobalTools())
-	h.RegisterExtension(NewSubagentExtension("VibeValley").WithoutGlobalTools())
-	h.RegisterExtension(NewCodeModeExtension())
+	h.RegisterExtension(defaultGovernanceExtension())
+	h.RegisterExtension(newBudgetExtension())
+	h.RegisterExtension(defaultGraderExtension())
+	h.RegisterExtension(defaultTodoExtension().WithoutGlobalTools())
+	h.RegisterExtension(newSubagentExtension("VibeValley").WithoutGlobalTools())
+	h.RegisterExtension(newCodeModeExtension())
 	for _, ext := range extra {
 		if ext != nil {
 			h.RegisterExtension(ext)
@@ -143,7 +118,7 @@ func NewSharedExecution(ctx context.Context, store *durable.Store, extra ...Exte
 		h.Close(ctx)
 		return nil, err
 	}
-	return WrapSharedExecution(h), nil
+	return wrapSharedExecution(h), nil
 }
 
 func (r *VibeValleyRuntime) requireExecution() (*SharedExecution, error) {
@@ -348,7 +323,7 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oarcore.SessionOption
 		}
 	}
 
-	sessionID := "vv-" + kitcore.NewToken()
+	sessionID := "vv-" + xid.Token()
 	if opts.Resume != nil {
 		sessionID = *opts.Resume
 	}
@@ -361,11 +336,11 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oarcore.SessionOption
 		system += "\n\n" + *opts.AppendSystemPrompt
 	}
 
-	dirs := DefaultSkillDirs(opts.Cwd)
-	skills := ScanSkills(dirs)
+	dirs := defaultSkillDirs(opts.Cwd)
+	skills := scanSkills(dirs)
 	if len(skills) > 0 {
-		system += Prompts().Skills.SectionHeading
-		system += SkillIndex(skills, 160)
+		system += prompts().Skills.SectionHeading
+		system += skillIndex(skills, 160)
 	}
 
 	ws := tools.NewWorkspace(opts.Cwd)
@@ -385,21 +360,21 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oarcore.SessionOption
 	} else {
 		brain.Tools = tools.CodingTools(ws)
 	}
-	brain.Tools = append(brain.Tools, NewLoadSkill(func() []SkillInfo {
-		return ScanSkills(dirs)
+	brain.Tools = append(brain.Tools, newLoadSkill(func() []skillInfo {
+		return scanSkills(dirs)
 	}))
-	brain.Tools = append(brain.Tools, TodoTools(NewTodoGraph())...)
+	brain.Tools = append(brain.Tools, intTodoTools(newTodoGraph())...)
 	brain.Tools = append(brain.Tools, tools.WebTools(r.search)...)
 	if permMode != oarcore.PermissionPlan {
-		brain.Tools = append(brain.Tools, tools.AdaptTypedTool(&SpawnAgent{Parent: "VibeValley"}))
+		brain.Tools = append(brain.Tools, tools.AdaptTypedTool(&spawnAgent{Parent: "VibeValley"}))
 	}
 
 	if len(opts.McpServers) > 0 {
-		var cfg McpConfig
+		var cfg mcpConfig
 		if err := json.Unmarshal(oarcore.McpConfig(opts.McpServers), &cfg); err != nil {
 			return nil, oarcore.UnsupportedError("mcp_servers", err.Error())
 		}
-		hub := ConnectMcpHub(ctx, cfg)
+		hub := connectMcpHub(ctx, cfg)
 		brain.Tools = append(brain.Tools, hub.Tools()...)
 	}
 

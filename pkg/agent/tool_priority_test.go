@@ -52,7 +52,7 @@ func TestToolPriorityDeduplicationStandInFallbackAndLazyReadError(t *testing.T) 
 		descTool{name: "dup_brain", desc: "brain-second"},
 	}
 
-	runner := NewExtensionRunner([]Extension{
+	runner := newExtensionRunner([]Extension{
 		staticToolsExt{
 			name: "ext-1",
 			tools: []tools.Tool{
@@ -66,7 +66,7 @@ func TestToolPriorityDeduplicationStandInFallbackAndLazyReadError(t *testing.T) 
 
 	const conv = "conv-tool-priority"
 	if err := store.Write(ctx, func(tx *durable.Tx) error {
-		_, wErr := WriteDoc(tx, StandInDoc, ConversationScope, conv, &StandInState{
+		_, wErr := writeDoc(tx, standInDoc, conversationScope, conv, &standInState{
 			ToolSpecs: []ai.ToolSpec{
 				{Name: "shared_all", Description: "standin-shadowed", Parameters: json.RawMessage(`{"type":"object"}`)},
 				{Name: "ext_vs_standin", Description: "standin-shadowed", Parameters: json.RawMessage(`{"type":"object"}`)},
@@ -79,7 +79,7 @@ func TestToolPriorityDeduplicationStandInFallbackAndLazyReadError(t *testing.T) 
 		t.Fatalf("WriteDoc StandInDoc: %v", err)
 	}
 
-	eng := NewEngine(store, &fixedProvider{brain: brain})
+	eng := newEngine(store, &fixedProvider{brain: brain})
 	extTools := runner.Tools()
 
 	// 1. Full listing deduplicates in exact priority order (brain -> extension -> stand-in), first duplicate wins.
@@ -131,7 +131,7 @@ func TestToolPriorityDeduplicationStandInFallbackAndLazyReadError(t *testing.T) 
 	//    while full listing and non-local lookup propagate the StandInDoc read error.
 	const corruptConv = "conv-corrupt-standin"
 	if err := store.Write(ctx, func(tx *durable.Tx) error {
-		_, pErr := tx.PutDocument(ConversationScope, corruptConv, StandInDoc.Kind, json.RawMessage(`{"toolSpecs":"not-an-array"}`))
+		_, pErr := tx.PutDocument(conversationScope, corruptConv, standInDoc.Kind, json.RawMessage(`{"toolSpecs":"not-an-array"}`))
 		return pErr
 	}); err != nil {
 		t.Fatalf("PutDocument corrupt StandInDoc: %v", err)

@@ -1,6 +1,3 @@
-// Package dashboard implements the desktop Workbench Overview and Retro dashboard page.
-// All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, and Memos
-// with zero mutexes.
 package dashboard
 
 import (
@@ -18,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 type dashboardUXState struct {
@@ -25,26 +23,7 @@ type dashboardUXState struct {
 	digestOpen    *myui.Signal[bool]
 }
 
-// Page owns UI state, digest/retro caches, and navigation callbacks for `/dashboard`
-// on the MyGo main thread with zero mutexes.
-type Page struct {
-	rev               *myui.Signal[uint64]
-	tabSig            *myui.Signal[string] // "overview" | "retro"
-	retroWindowSig    *myui.Signal[protocol.RetroWindow]
-	digest            *protocol.MorningDigest
-	digestBoardSeq    int64
-	digestReloadRev   *myui.Signal[uint64]
-	retro             *protocol.IssueRetroReport
-	retroWindowLoaded protocol.RetroWindow
-	retroBoardSeq     int64
-	retroReloadRev    *myui.Signal[uint64]
-	triageConfirmed   map[string]bool
-	triageDismissed   map[string]bool
-	ux                *dashboardUXState
-}
-
-// New constructs a Dashboard page defaulted to Overview and a 7-day Retro window.
-func New() *Page {
+func newPage() *Page {
 	return &Page{
 		rev:             myui.NewSignal[uint64](0),
 		tabSig:          myui.NewSignal("overview"),
@@ -168,14 +147,7 @@ type dashboardAttentionItem struct {
 	TargetKind string // "issue" | "session" | "channel" | "inbox"
 }
 
-type DecisionItem struct {
-	Item     dashboardAttentionItem
-	Category string // "approval" | "failed" | "mention" | "review" | "high_priority"
-	Priority int    // higher = pinned earlier
-}
-
-// #094: Time-of-day aware greeting + vector icon.
-func TimeGreeting(s *state.App, now time.Time) (string, string) {
+func timeGreeting(s *state.App, now time.Time) (string, string) {
 	h := now.Hour()
 	switch {
 	case h >= 5 && h < 12:
@@ -310,8 +282,7 @@ func (st *Page) buildDecisionQueue(
 	return out
 }
 
-// #094: Dynamically rank top-level overview sections based on live work state.
-func ComputeSectionOrder(decisions []DecisionItem, working []protocol.SessionView) []string {
+func computeSectionOrder(decisions []DecisionItem, working []protocol.SessionView) []string {
 	for _, d := range decisions {
 		if d.Priority >= 60 {
 			return []string{"decisions", "secondary", "digest"}
@@ -512,7 +483,7 @@ func repoHealthDetailText(s *state.App, rh protocol.RepoHealth, nowMs int64) str
 		return strings.Join(parts, "、")
 	}
 	if rh.LastCommitAt != nil && *rh.LastCommitAt > 0 {
-		return locales.DashboardLastCommit() + design.RelativeAgo(*rh.LastCommitAt, nowMs)
+		return locales.DashboardLastCommit() + date.RelativeAgo(*rh.LastCommitAt, nowMs, s.LocaleCode())
 	}
 	return fmt.Sprintf(locales.DashboardDActiveDIn(), rh.InProgressIssues, rh.InReviewIssues)
 }

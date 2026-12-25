@@ -12,13 +12,13 @@ import (
 var nextBlockSeq atomic.Uint64
 
 // NextBlockID generates a unique process-local block ID with the given prefix.
-func NextBlockID(prefix string) string {
+func nextBlockIDImpl(prefix string) string {
 	n := nextBlockSeq.Add(1)
 	return fmt.Sprintf("%s_%d", prefix, n)
 }
 
 // UTF16ToByte converts a UTF-16 code-unit offset (clamped to s) into a valid UTF-8 byte boundary.
-func UTF16ToByte(s string, utf16Offset int) int {
+func uTF16ToByteImpl(s string, utf16Offset int) int {
 	if utf16Offset <= 0 {
 		return 0
 	}
@@ -33,7 +33,7 @@ func UTF16ToByte(s string, utf16Offset int) int {
 }
 
 // ByteToUTF16 converts a UTF-8 byte index in s into its UTF-16 code-unit offset.
-func ByteToUTF16(s string, byteIdx int) int {
+func byteToUTF16Impl(s string, byteIdx int) int {
 	if byteIdx <= 0 {
 		return 0
 	}
@@ -53,7 +53,7 @@ func ByteToUTF16(s string, byteIdx int) int {
 
 // MakeColumn constructs a Column DocBlock with widthRatio 1.0 and either the provided children
 // or a single empty Prose block.
-func MakeColumn(id *string, children []protocol.DocBlock) protocol.DocBlock {
+func makeColumnImpl(id *string, children []protocol.DocBlock) protocol.DocBlock {
 	var childBlocks []protocol.DocBlock
 	if len(children) > 0 {
 		childBlocks = deepCloneDocBlocks(children)
@@ -82,7 +82,7 @@ func MakeColumn(id *string, children []protocol.DocBlock) protocol.DocBlock {
 }
 
 // IsListItem reports whether block is a bulleted, numbered, or todo list item.
-func IsListItem(block *protocol.DocBlock) bool {
+func isListItem(block *protocol.DocBlock) bool {
 	if block == nil {
 		return false
 	}
@@ -96,25 +96,25 @@ func canHoldIndentedChild(block *protocol.DocBlock) bool {
 	return block.Kind.Type != protocol.BlockKindTypeColumns && block.Kind.Type != protocol.BlockKindTypeColumn
 }
 
-func textBlockKind(block *protocol.DocBlock) TextBlock {
+func textBlockKind(block *protocol.DocBlock) textBlock {
 	if block == nil {
-		return TextBlockOther
+		return textBlockOther
 	}
 	switch block.Kind.Type {
 	case protocol.BlockKindTypeProse:
-		return TextBlockProse
+		return textBlockProse
 	case protocol.BlockKindTypeHeading:
-		return TextBlockHeading
+		return textBlockHeading
 	case protocol.BlockKindTypeTodo:
-		return TextBlockTodo
+		return textBlockTodo
 	case protocol.BlockKindTypeQuote:
-		return TextBlockQuote
+		return textBlockQuote
 	case protocol.BlockKindTypeBulleted:
-		return TextBlockBulleted
+		return textBlockBulleted
 	case protocol.BlockKindTypeNumbered:
-		return TextBlockNumbered
+		return textBlockNumbered
 	default:
-		return TextBlockOther
+		return textBlockOther
 	}
 }
 
@@ -184,7 +184,7 @@ func setTextHolderText(block *protocol.DocBlock, newText string) {
 }
 
 // CloneBlockWithFreshIDs deep-clones a block tree assigning fresh unique IDs to every node.
-func CloneBlockWithFreshIDs(block protocol.DocBlock) protocol.DocBlock {
+func cloneBlockWithFreshIDsImpl(block protocol.DocBlock) protocol.DocBlock {
 	cloned := deepCloneDocBlock(block)
 	cloned.ID = NextBlockID("b")
 	if block.Children != nil {
@@ -198,7 +198,7 @@ func CloneBlockWithFreshIDs(block protocol.DocBlock) protocol.DocBlock {
 }
 
 // InsertBlockAfter inserts newBlock immediately after afterID (or appends at root if nil/not found).
-func InsertBlockAfter(blocks []protocol.DocBlock, afterID *string, newBlock protocol.DocBlock) []protocol.DocBlock {
+func insertBlockAfterImpl(blocks []protocol.DocBlock, afterID *string, newBlock protocol.DocBlock) []protocol.DocBlock {
 	if afterID == nil {
 		out := deepCloneDocBlocks(blocks)
 		return append(out, deepCloneDocBlock(newBlock))
@@ -232,7 +232,7 @@ func insertBlockAfterRec(blocks []protocol.DocBlock, afterID string, newBlock pr
 }
 
 // InsertBlockBefore inserts newBlock immediately before beforeID (or prepends at root if nil/not found).
-func InsertBlockBefore(blocks []protocol.DocBlock, beforeID *string, newBlock protocol.DocBlock) []protocol.DocBlock {
+func insertBlockBeforeImpl(blocks []protocol.DocBlock, beforeID *string, newBlock protocol.DocBlock) []protocol.DocBlock {
 	if beforeID == nil {
 		out := make([]protocol.DocBlock, 0, len(blocks)+1)
 		out = append(out, deepCloneDocBlock(newBlock))
@@ -271,7 +271,7 @@ func insertBlockBeforeRec(blocks []protocol.DocBlock, beforeID string, newBlock 
 }
 
 // FindBlock searches a block tree by ID and returns a pointer to the matching DocBlock.
-func FindBlock(blocks []protocol.DocBlock, id string) *protocol.DocBlock {
+func findBlockImpl(blocks []protocol.DocBlock, id string) *protocol.DocBlock {
 	for i := range blocks {
 		if blocks[i].ID == id {
 			return &blocks[i]
@@ -286,13 +286,13 @@ func FindBlock(blocks []protocol.DocBlock, id string) *protocol.DocBlock {
 }
 
 // FindParent searches a block tree for id and returns its immediate parent block (or nil at root / not found).
-func FindParent(blocks []protocol.DocBlock, id string, parent *protocol.DocBlock) *protocol.DocBlock {
+func findParent(blocks []protocol.DocBlock, id string, parent *protocol.DocBlock) *protocol.DocBlock {
 	for i := range blocks {
 		if blocks[i].ID == id {
 			return parent
 		}
 		if blocks[i].Children != nil {
-			if found := FindParent(*blocks[i].Children, id, &blocks[i]); found != nil {
+			if found := findParent(*blocks[i].Children, id, &blocks[i]); found != nil {
 				return found
 			}
 		}
@@ -301,7 +301,7 @@ func FindParent(blocks []protocol.DocBlock, id string, parent *protocol.DocBlock
 }
 
 // ReplaceBlockByID replaces the block matching id via updater across the tree.
-func ReplaceBlockByID(blocks []protocol.DocBlock, id string, updater func(*protocol.DocBlock) protocol.DocBlock) []protocol.DocBlock {
+func replaceBlockByIDImpl(blocks []protocol.DocBlock, id string, updater func(*protocol.DocBlock) protocol.DocBlock) []protocol.DocBlock {
 	out := make([]protocol.DocBlock, len(blocks))
 	for i := range blocks {
 		if blocks[i].ID == id {
@@ -319,7 +319,7 @@ func ReplaceBlockByID(blocks []protocol.DocBlock, id string, updater func(*proto
 }
 
 // DeleteBlockByID removes the block matching id from the tree.
-func DeleteBlockByID(blocks []protocol.DocBlock, id string) []protocol.DocBlock {
+func deleteBlockByIDImpl(blocks []protocol.DocBlock, id string) []protocol.DocBlock {
 	out := make([]protocol.DocBlock, 0, len(blocks))
 	for i := range blocks {
 		if blocks[i].ID == id {
@@ -336,7 +336,7 @@ func DeleteBlockByID(blocks []protocol.DocBlock, id string) []protocol.DocBlock 
 }
 
 // MoveBlockByID swaps the block matching id one position up or down within its sibling list.
-func MoveBlockByID(blocks []protocol.DocBlock, id string, up bool) []protocol.DocBlock {
+func moveBlockByIDImpl(blocks []protocol.DocBlock, id string, up bool) []protocol.DocBlock {
 	for idx := range blocks {
 		if blocks[idx].ID == id {
 			var target int
@@ -369,7 +369,7 @@ func MoveBlockByID(blocks []protocol.DocBlock, id string, up bool) []protocol.Do
 }
 
 // DuplicateBlockByID inserts a deep clone (with fresh IDs) immediately after the block matching id.
-func DuplicateBlockByID(blocks []protocol.DocBlock, id string) []protocol.DocBlock {
+func duplicateBlockByID(blocks []protocol.DocBlock, id string) []protocol.DocBlock {
 	out := make([]protocol.DocBlock, 0, len(blocks)+1)
 	for i := range blocks {
 		if blocks[i].ID == id {
@@ -379,7 +379,7 @@ func DuplicateBlockByID(blocks []protocol.DocBlock, id string) []protocol.DocBlo
 		}
 		next := deepCloneDocBlock(blocks[i])
 		if next.Children != nil {
-			kids := DuplicateBlockByID(*next.Children, id)
+			kids := duplicateBlockByID(*next.Children, id)
 			next.Children = &kids
 		}
 		out = append(out, next)
@@ -388,7 +388,7 @@ func DuplicateBlockByID(blocks []protocol.DocBlock, id string) []protocol.DocBlo
 }
 
 // FindAndRemoveBlock removes targetID from the tree and returns both the remaining tree and the removed block.
-func FindAndRemoveBlock(blocks []protocol.DocBlock, targetID string) FindRemoved {
+func findAndRemoveBlock(blocks []protocol.DocBlock, targetID string) findRemoved {
 	var removed *protocol.DocBlock
 	out := make([]protocol.DocBlock, 0, len(blocks))
 	for i := range blocks {
@@ -399,7 +399,7 @@ func FindAndRemoveBlock(blocks []protocol.DocBlock, targetID string) FindRemoved
 		}
 		next := deepCloneDocBlock(blocks[i])
 		if removed == nil && next.Children != nil {
-			childRes := FindAndRemoveBlock(*next.Children, targetID)
+			childRes := findAndRemoveBlock(*next.Children, targetID)
 			if childRes.Removed != nil {
 				removed = childRes.Removed
 				kids := childRes.Blocks
@@ -408,29 +408,16 @@ func FindAndRemoveBlock(blocks []protocol.DocBlock, targetID string) FindRemoved
 		}
 		out = append(out, next)
 	}
-	return FindRemoved{Blocks: out, Removed: removed}
+	return findRemoved{Blocks: out, Removed: removed}
 }
 
 // PruneEmptyColumnsContainers removes any Columns container whose Column children are all empty.
-func PruneEmptyColumnsContainers(blocks []protocol.DocBlock) []protocol.DocBlock {
+func pruneEmptyColumnsContainersImpl(blocks []protocol.DocBlock) []protocol.DocBlock {
 	out := make([]protocol.DocBlock, 0, len(blocks))
 	for i := range blocks {
 		b := &blocks[i]
-		if b.Kind.Type == protocol.BlockKindTypeColumns {
-			allEmpty := true
-			if b.Children != nil {
-				for _, c := range *b.Children {
-					if c.Kind.Type == protocol.BlockKindTypeColumn {
-						if c.Children != nil && len(*c.Children) > 0 {
-							allEmpty = false
-							break
-						}
-					}
-				}
-			}
-			if allEmpty {
-				continue
-			}
+		if b.Kind.Type == protocol.BlockKindTypeColumns && columnsContainerEmpty(b) {
+			continue
 		}
 		next := deepCloneDocBlock(*b)
 		if next.Children != nil {
@@ -442,9 +429,21 @@ func PruneEmptyColumnsContainers(blocks []protocol.DocBlock) []protocol.DocBlock
 	return out
 }
 
+func columnsContainerEmpty(b *protocol.DocBlock) bool {
+	if b.Children == nil {
+		return true
+	}
+	for _, c := range *b.Children {
+		if c.Kind.Type == protocol.BlockKindTypeColumn && c.Children != nil && len(*c.Children) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // IndentBlock (Tab): id becomes the last child of the sibling right before it (expanding it if folded).
-func IndentBlock(blocks []protocol.DocBlock, id string) ([]protocol.DocBlock, bool) {
-	parent := FindParent(blocks, id, nil)
+func indentBlockImpl(blocks []protocol.DocBlock, id string) ([]protocol.DocBlock, bool) {
+	parent := findParent(blocks, id, nil)
 	siblings := blocks
 	if parent != nil && parent.Children != nil {
 		siblings = *parent.Children
@@ -481,8 +480,8 @@ func IndentBlock(blocks []protocol.DocBlock, id string) ([]protocol.DocBlock, bo
 }
 
 // OutdentBlock (Shift-Tab): id leaves its parent and lands immediately after it.
-func OutdentBlock(blocks []protocol.DocBlock, id string) ([]protocol.DocBlock, bool) {
-	parent := FindParent(blocks, id, nil)
+func outdentBlockImpl(blocks []protocol.DocBlock, id string) ([]protocol.DocBlock, bool) {
+	parent := findParent(blocks, id, nil)
 	if parent == nil {
 		return nil, false
 	}
@@ -500,15 +499,15 @@ func OutdentBlock(blocks []protocol.DocBlock, id string) ([]protocol.DocBlock, b
 }
 
 // SplitListItem handles Enter in a list item (bulleted, numbered, todo).
-func SplitListItem(blocks []protocol.DocBlock, id, beforeText, afterText string, newID *string) (*BlocksWithFocus, bool) {
+func splitListItemImpl(blocks []protocol.DocBlock, id, beforeText, afterText string, newID *string) (*BlocksWithFocus, bool) {
 	found := FindBlock(blocks, id)
-	if found == nil || !IsListItem(found) {
+	if found == nil || !isListItem(found) {
 		return nil, false
 	}
 	item := deepCloneDocBlock(*found)
-	parent := FindParent(blocks, id, nil)
-	action := ListItemEnter(beforeText == "" && afterText == "", parent != nil && IsListItem(parent))
-	if action == ListEnterOutdent {
+	parent := findParent(blocks, id, nil)
+	action := listItemEnter(beforeText == "" && afterText == "", parent != nil && isListItem(parent))
+	if action == listEnterOutdent {
 		if outdented, ok := OutdentBlock(blocks, id); ok {
 			return &BlocksWithFocus{
 				Blocks: outdented,
@@ -519,7 +518,7 @@ func SplitListItem(blocks []protocol.DocBlock, id, beforeText, afterText string,
 			}, true
 		}
 	}
-	if action != ListEnterSplit {
+	if action != listEnterSplit {
 		prose := protocol.DocBlock{
 			ID:       id,
 			Kind:     protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: ""}},
@@ -537,7 +536,7 @@ func SplitListItem(blocks []protocol.DocBlock, id, beforeText, afterText string,
 	}
 	kept := ReplaceBlockByID(blocks, id, func(b *protocol.DocBlock) protocol.DocBlock {
 		updated := deepCloneDocBlock(*b)
-		if IsListItem(&updated) {
+		if isListItem(&updated) {
 			setTextHolderText(&updated, beforeText)
 		}
 		return updated

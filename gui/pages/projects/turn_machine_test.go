@@ -7,13 +7,13 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 )
 
-func hasTurnEffect(effs []TurnEffect, kind TurnEffectKind) (TurnEffect, bool) {
+func hasTurnEffect(effs []turnEffect, kind turnEffectKind) (turnEffect, bool) {
 	for _, e := range effs {
 		if e.Kind == kind {
 			return e, true
 		}
 	}
-	return TurnEffect{}, false
+	return turnEffect{}, false
 }
 
 func TestTurnMachineEnqueuesWithAttachmentsWhenBusy(t *testing.T) {
@@ -22,27 +22,27 @@ func TestTurnMachineEnqueuesWithAttachmentsWhenBusy(t *testing.T) {
 		LiveActive: true,
 		HasEvents:  true,
 	}
-	st := DeriveTurnState(f)
-	if st.Phase != TurnPhaseStreaming {
+	st := deriveTurnState(f)
+	if st.Phase != turnPhaseStreaming {
 		t.Fatalf("expected TurnPhaseStreaming, got %v", st.Phase)
 	}
-	if act := DeriveComposerAction(st.Phase, true); act != ComposerActionEnqueue {
+	if act := deriveComposerAction(st.Phase, true); act != composerActionEnqueue {
 		t.Fatalf("expected ComposerActionEnqueue while streaming with draft/attachments, got %v", act)
 	}
 
 	// Submit a prompt WITH image attachments while busy -> must enqueue, never fire SendRPC.
-	next, effs := StepTurnMachine(f, TurnEvent{
-		Kind: TurnEvSubmitPrompt,
+	next, effs := stepTurnMachine(f, turnEvent{
+		Kind: turnEvSubmitPrompt,
 		Prompt: chat.QueuedPrompt{
 			Text:        "这个是不是多此一举？",
 			Attachments: []string{"att-img-1"},
 			AttachNames: []string{"screenshot.png"},
 		},
 	})
-	if _, sent := hasTurnEffect(effs, TurnEffSendRPC); sent {
+	if _, sent := hasTurnEffect(effs, turnEffSendRPC); sent {
 		t.Fatalf("must NOT emit TurnEffSendRPC when session is busy")
 	}
-	if _, cleared := hasTurnEffect(effs, TurnEffClearComposer); !cleared {
+	if _, cleared := hasTurnEffect(effs, turnEffClearComposer); !cleared {
 		t.Fatalf("expected TurnEffClearComposer on enqueue")
 	}
 	if len(next.Queue) != 1 || len(next.Queue[0].Attachments) != 1 || next.Queue[0].Attachments[0] != "att-img-1" {
@@ -53,8 +53,8 @@ func TestTurnMachineEnqueuesWithAttachmentsWhenBusy(t *testing.T) {
 	}
 
 	// Also verify pure-image (empty text + attachment) enqueues cleanly.
-	next2, _ := StepTurnMachine(next, TurnEvent{
-		Kind: TurnEvSubmitPrompt,
+	next2, _ := stepTurnMachine(next, turnEvent{
+		Kind: turnEvSubmitPrompt,
 		Prompt: chat.QueuedPrompt{
 			Attachments: []string{"att-only-img"},
 			AttachNames: []string{"only.png"},
@@ -68,8 +68,8 @@ func TestTurnMachineEnqueuesWithAttachmentsWhenBusy(t *testing.T) {
 func TestTurnMachineActiveTurnConflictReconcilesToQueueWithoutError(t *testing.T) {
 	// Client believed session was Idle, submitted prompt with attachment, and server replied "already has active turn".
 	f := SessionTurnFacts{}
-	f, effs := StepTurnMachine(f, TurnEvent{
-		Kind: TurnEvSubmitPrompt,
+	f, effs := stepTurnMachine(f, turnEvent{
+		Kind: turnEvSubmitPrompt,
 		Prompt: chat.QueuedPrompt{
 			ID:          "qp-conflict",
 			Text:        "follow up with image",
@@ -77,28 +77,28 @@ func TestTurnMachineActiveTurnConflictReconcilesToQueueWithoutError(t *testing.T
 			AttachNames: []string{"shot.png"},
 		},
 	})
-	if _, ok := hasTurnEffect(effs, TurnEffSendRPC); !ok {
+	if _, ok := hasTurnEffect(effs, turnEffSendRPC); !ok {
 		t.Fatalf("expected initial TurnEffSendRPC from Idle")
 	}
-	f, _ = StepTurnMachine(f, TurnEvent{Kind: TurnEvBindOptimisticID, OptID: "opt-1"})
+	f, _ = stepTurnMachine(f, turnEvent{Kind: turnEvBindOptimisticID, OptID: "opt-1"})
 
 	// Server rejects with runtimebridge active-turn conflict -> must NOT emit FailOptimistic;
 	// must drop optimistic bubble, prepend to queue, reconcile to Streaming, and ensure poller!
-	f, effs = StepTurnMachine(f, TurnEvent{
-		Kind:    TurnEvSendFailed,
+	f, effs = stepTurnMachine(f, turnEvent{
+		Kind:    turnEvSendFailed,
 		ErrText: `runtimebridge: session "sess_8c68eb8a5ea7590d" already has active turn "run_93c67b7706da574f"`,
 	})
-	if _, failed := hasTurnEffect(effs, TurnEffFailOptimistic); failed {
+	if _, failed := hasTurnEffect(effs, turnEffFailOptimistic); failed {
 		t.Fatalf("active-turn conflict must NOT emit TurnEffFailOptimistic error banner")
 	}
-	if drop, ok := hasTurnEffect(effs, TurnEffDropOptimistic); !ok || drop.OptID != "opt-1" {
+	if drop, ok := hasTurnEffect(effs, turnEffDropOptimistic); !ok || drop.OptID != "opt-1" {
 		t.Fatalf("expected TurnEffDropOptimistic(opt-1), got %+v", effs)
 	}
-	if _, ok := hasTurnEffect(effs, TurnEffEnsurePoller); !ok {
+	if _, ok := hasTurnEffect(effs, turnEffEnsurePoller); !ok {
 		t.Fatalf("expected TurnEffEnsurePoller after active-turn conflict")
 	}
-	st := DeriveTurnState(f)
-	if st.Phase != TurnPhaseStreaming {
+	st := deriveTurnState(f)
+	if st.Phase != turnPhaseStreaming {
 		t.Fatalf("expected reconciled phase TurnPhaseStreaming, got %v", st.Phase)
 	}
 	if len(f.Queue) != 1 || f.Queue[0].Text != "follow up with image" || len(f.Queue[0].Attachments) != 1 {
@@ -116,14 +116,14 @@ func TestTurnMachineIdempotentDrainAndPausedOnRestart(t *testing.T) {
 			{ID: "q2", Text: "second"},
 		},
 	}
-	f, effs1 := StepTurnMachine(f, TurnEvent{Kind: TurnEvTurnSettled})
-	send1, ok := hasTurnEffect(effs1, TurnEffSendRPC)
+	f, effs1 := stepTurnMachine(f, turnEvent{Kind: turnEvTurnSettled})
+	send1, ok := hasTurnEffect(effs1, turnEffSendRPC)
 	if !ok || send1.Prompt.ID != "q1" || len(send1.Prompt.Attachments) != 1 {
 		t.Fatalf("expected first settle to pop and send q1 with attachments, got %+v", effs1)
 	}
 	// Duplicate settle from split_sync while q1's SendRPC is still in flight:
-	f, effs2 := StepTurnMachine(f, TurnEvent{Kind: TurnEvTurnSettled})
-	if _, dup := hasTurnEffect(effs2, TurnEffSendRPC); dup {
+	f, effs2 := stepTurnMachine(f, turnEvent{Kind: turnEvTurnSettled})
+	if _, dup := hasTurnEffect(effs2, turnEffSendRPC); dup {
 		t.Fatalf("duplicate TurnEvTurnSettled while Sending must NOT pop q2 prematurely")
 	}
 	if len(f.Queue) != 1 || f.Queue[0].ID != "q2" {
@@ -132,19 +132,19 @@ func TestTurnMachineIdempotentDrainAndPausedOnRestart(t *testing.T) {
 
 	// 2. Restored queue across app restart MUST stay Paused (never auto-drains on TurnEvTurnSettled),
 	// and sends only when user explicitly dispatches TurnEvTriggerQueued!
-	restoredFacts, _ := StepTurnMachine(SessionTurnFacts{}, TurnEvent{
-		Kind: TurnEvRestorePersistedQueue,
+	restoredFacts, _ := stepTurnMachine(SessionTurnFacts{}, turnEvent{
+		Kind: turnEvRestorePersistedQueue,
 		Restored: []chat.QueuedPrompt{
 			{ID: "r1", Text: "restored prompt", Attachments: []string{"img-r1"}, Paused: false},
 		},
 	})
-	st := DeriveTurnState(restoredFacts)
-	if st.Phase != TurnPhaseIdle || st.QueuePhase != QueuePhasePaused {
+	st := deriveTurnState(restoredFacts)
+	if st.Phase != turnPhaseIdle || st.QueuePhase != queuePhasePaused {
 		t.Fatalf("expected (Idle, QueuePhasePaused) after restore, got (%v, %v)", st.Phase, st.QueuePhase)
 	}
 	// Even if a TurnSettled arrives, paused item MUST NOT auto-send.
-	afterSettle, settleEffs := StepTurnMachine(restoredFacts, TurnEvent{Kind: TurnEvTurnSettled})
-	if _, autoSent := hasTurnEffect(settleEffs, TurnEffSendRPC); autoSent {
+	afterSettle, settleEffs := stepTurnMachine(restoredFacts, turnEvent{Kind: turnEvTurnSettled})
+	if _, autoSent := hasTurnEffect(settleEffs, turnEffSendRPC); autoSent {
 		t.Fatalf("restored paused queue item must NEVER auto-send without manual trigger")
 	}
 	if len(afterSettle.Queue) != 1 {
@@ -152,12 +152,12 @@ func TestTurnMachineIdempotentDrainAndPausedOnRestart(t *testing.T) {
 	}
 
 	// Manual trigger sends it immediately!
-	triggered, trigEffs := StepTurnMachine(afterSettle, TurnEvent{Kind: TurnEvTriggerQueued, QueueIndex: 0})
-	sent, ok := hasTurnEffect(trigEffs, TurnEffSendRPC)
+	triggered, trigEffs := stepTurnMachine(afterSettle, turnEvent{Kind: turnEvTriggerQueued, QueueIndex: 0})
+	sent, ok := hasTurnEffect(trigEffs, turnEffSendRPC)
 	if !ok || sent.Prompt.Text != "restored prompt" || len(sent.Prompt.Attachments) != 1 {
 		t.Fatalf("expected manual trigger to send restored prompt + attachments, got %+v", trigEffs)
 	}
-	if len(triggered.Queue) != 0 || DeriveTurnState(triggered).Phase != TurnPhaseSending {
+	if len(triggered.Queue) != 0 || deriveTurnState(triggered).Phase != turnPhaseSending {
 		t.Fatalf("expected queue empty and phase Sending after manual trigger")
 	}
 }
@@ -172,16 +172,16 @@ func TestTurnMachineSteerWhileStreamingStopsThenDrainsTarget(t *testing.T) {
 		},
 	}
 	// User triggers q2 ("interrupt current turn and send q2 now")
-	f, effs := StepTurnMachine(f, TurnEvent{Kind: TurnEvTriggerQueued, QueueID: "q2"})
-	if _, stopSent := hasTurnEffect(effs, TurnEffStopRPC); !stopSent {
+	f, effs := stepTurnMachine(f, turnEvent{Kind: turnEvTriggerQueued, QueueID: "q2"})
+	if _, stopSent := hasTurnEffect(effs, turnEffStopRPC); !stopSent {
 		t.Fatalf("expected TurnEffStopRPC when steering while streaming")
 	}
-	if DeriveTurnState(f).Phase != TurnPhaseStopping || DeriveTurnState(f).QueuePhase != QueuePhaseSteering {
-		t.Fatalf("expected (Stopping, Steering), got %+v", DeriveTurnState(f))
+	if deriveTurnState(f).Phase != turnPhaseStopping || deriveTurnState(f).QueuePhase != queuePhaseSteering {
+		t.Fatalf("expected (Stopping, Steering), got %+v", deriveTurnState(f))
 	}
 	// Once stop settles, q2 must fire before q1!
-	f, settleEffs := StepTurnMachine(f, TurnEvent{Kind: TurnEvTurnSettled})
-	sent, ok := hasTurnEffect(settleEffs, TurnEffSendRPC)
+	f, settleEffs := stepTurnMachine(f, turnEvent{Kind: turnEvTurnSettled})
+	sent, ok := hasTurnEffect(settleEffs, turnEffSendRPC)
 	if !ok || sent.Prompt.ID != "q2" {
 		t.Fatalf("expected steered item q2 to fire on settle, got %+v", settleEffs)
 	}
@@ -204,15 +204,15 @@ func TestPersistedQueueRestoresPausedAcrossRestart(t *testing.T) {
 	repo1.Layout.OpenChatSession("sess-persist-1", "antigravity", dir, new("PersistQueue"))
 	pg1.Repos = []*RepoEntry{repo1}
 	pg1.ActiveRepoID = repo1.ID
-	persistKey := SessionKey("sess-persist-1")
+	persistKey := intSessionKey("sess-persist-1")
 	pg1.ActiveSessionUIKey = persistKey
-	_ = pg1.stepTurnLocked(persistKey, TurnEvent{
-		Kind:      TurnEvSyncServerFacts,
+	_ = pg1.stepTurnLocked(persistKey, turnEvent{
+		Kind:      turnEvSyncServerFacts,
 		EventWork: true,
 		HasEvents: true,
 	})
-	_ = pg1.stepTurnLocked(persistKey, TurnEvent{
-		Kind: TurnEvSubmitPrompt,
+	_ = pg1.stepTurnLocked(persistKey, turnEvent{
+		Kind: turnEvSubmitPrompt,
 		Prompt: chat.QueuedPrompt{
 			ID:          "qp-disk-1",
 			Text:        "带图片的待发消息",
@@ -242,7 +242,7 @@ func TestPersistedQueueRestoresPausedAcrossRestart(t *testing.T) {
 	if !restored[0].Paused || restored[0].Text != "带图片的待发消息" || len(restored[0].Attachments) != 1 {
 		t.Fatalf("expected restored item Paused=true with attachments preserved, got %+v", restored[0])
 	}
-	if st.QueuePhase != QueuePhasePaused {
+	if st.QueuePhase != queuePhasePaused {
 		t.Fatalf("expected QueuePhasePaused after restart, got %v", st.QueuePhase)
 	}
 }

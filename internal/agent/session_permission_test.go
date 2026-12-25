@@ -31,7 +31,7 @@ type ssotCaptureRuntime struct {
 	sendCh            chan LiveTurnRequest
 }
 
-func (r *ssotCaptureRuntime) IsFake() bool            { return false }
+func (r *ssotCaptureRuntime) IsFake() bool              { return false }
 func (r *ssotCaptureRuntime) HasActiveTurn(string) bool { return r.activeTurn }
 
 func (r *ssotCaptureRuntime) RespondPermission(_ context.Context, _, requestID string, decision protocol.SessionPermissionDecision, _ *string) error {

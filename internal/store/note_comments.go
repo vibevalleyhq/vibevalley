@@ -9,29 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// NoteCommentRow is one persisted inline comment root or reply row in `note_comment`.
-type NoteCommentRow struct {
-	ID          string
-	NoteID      string
-	ParentID    *string
-	BlockID     string
-	Quote       string
-	CursorStart *string
-	CursorEnd   *string
-	StartOffset uint32
-	EndOffset   uint32
-	AuthorID    string
-	AuthorName  string
-	AuthorKind  protocol.ActorRefKind
-	Body        string
-	Mentions    []protocol.ActorRef
-	Status      protocol.NoteCommentStatus
-	CreatedAt   int64
-	UpdatedAt   int64
-	ResolvedAt  *int64
-	ResolvedBy  *string
-}
-
 func noteCommentRowFromSQLite(r sqlitegen.NoteComment) (NoteCommentRow, error) {
 	var mentions []protocol.ActorRef
 	if r.MentionsJson != "" && r.MentionsJson != "[]" {
@@ -123,12 +100,12 @@ func (s *NoteRepo) AddComment(ctx context.Context, row NoteCommentRow) error {
 		ResolvedAt:   resAt,
 		ResolvedBy:   nullString(row.ResolvedBy),
 	}
-	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
-		if err := sqliteQ(tx).NoteInsertComment(ctx, arg); err != nil {
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *Tx) error {
+		if err := sqliteQ(tx.raw).NoteInsertComment(ctx, arg); err != nil {
 			return wrapErr("note.comment.insert", err)
 		}
 		if row.ParentID != nil && *row.ParentID != "" {
-			if err := sqliteQ(tx).NoteTouchCommentUpdated(ctx, sqlitegen.NoteTouchCommentUpdatedParams{
+			if err := sqliteQ(tx.raw).NoteTouchCommentUpdated(ctx, sqlitegen.NoteTouchCommentUpdatedParams{
 				UpdatedAt: row.UpdatedAt,
 				ID:        *row.ParentID,
 				NoteID:    row.NoteID,
@@ -189,8 +166,8 @@ func (s *NoteRepo) SetCommentStatus(ctx context.Context, noteID, commentID strin
 			resBy = sql.NullString{String: *resolvedBy, Valid: true}
 		}
 	}
-	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
-		return wrapErr("note.comment.set_status", sqliteQ(tx).NoteSetCommentStatus(ctx, sqlitegen.NoteSetCommentStatusParams{
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *Tx) error {
+		return wrapErr("note.comment.set_status", sqliteQ(tx.raw).NoteSetCommentStatus(ctx, sqlitegen.NoteSetCommentStatusParams{
 			Status:     string(status),
 			UpdatedAt:  at,
 			ResolvedAt: resAt,
@@ -203,8 +180,8 @@ func (s *NoteRepo) SetCommentStatus(ctx context.Context, noteID, commentID strin
 
 // DeleteCommentThread deletes a root inline comment and all of its replies.
 func (s *NoteRepo) DeleteCommentThread(ctx context.Context, noteID, commentID string) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
-		return wrapErr("note.comment.delete", sqliteQ(tx).NoteDeleteCommentThread(ctx, sqlitegen.NoteDeleteCommentThreadParams{
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *Tx) error {
+		return wrapErr("note.comment.delete", sqliteQ(tx.raw).NoteDeleteCommentThread(ctx, sqlitegen.NoteDeleteCommentThreadParams{
 			NoteID:    noteID,
 			CommentID: commentID,
 		}))

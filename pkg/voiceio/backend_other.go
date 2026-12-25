@@ -2,8 +2,7 @@
 
 package voiceio
 
-// NewPlatformBackend returns a graceful PTT-fallback backend on unsupported platforms.
-func NewPlatformBackend() Backend {
+func newPlatformBackend() Backend {
 	b := NewLoopbackBackend()
 	b.SetAECMode(AECModePTTFallback)
 	return b

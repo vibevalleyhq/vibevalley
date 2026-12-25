@@ -15,16 +15,6 @@ import (
 
 var reIssueMentionRef = regexp.MustCompile(`(?:^|[\s(\x{FF08}[\x{3010}\x{300C}\x{300E}"'` + "`" + `,:;\x{FF0C}\x{3002}\x{3001}/#])#(\d{1,6})(?:$|[\s)\x{FF09}\]\x{3011}\x{300D}\x{300F}"'` + "`" + `,:;\x{FF0C}\x{3002}\x{3001}.!?\x{FF01}\x{FF1F}/])`)
 
-const (
-	SlashActionCompact = chat.SlashActionCompact
-	SlashActionClear   = chat.SlashActionClear
-	SlashActionModel   = chat.SlashActionModel
-	SlashActionPlan    = chat.SlashActionPlan
-	SlashActionStop    = chat.SlashActionStop
-	SlashActionEffort  = chat.SlashActionEffort
-	SlashActionReview  = chat.SlashActionReview
-)
-
 func slashCommandInputs(commands []SessionSlashCommand) []chat.SlashCommandInput {
 	if len(commands) == 0 {
 		return nil
@@ -48,12 +38,12 @@ func slashCommandInputs(commands []SessionSlashCommand) []chat.SlashCommandInput
 }
 
 // SlashItems lists built-in chat commands first, deduplicating matching session commands.
-func SlashItems(commands []SessionSlashCommand, query string) []chat.SlashItem {
+func slashItemsImpl(commands []SessionSlashCommand, query string) []chat.SlashItem {
 	return chat.SlashItems(slashCommandInputs(commands), query)
 }
 
 // BuildHashRefItems builds canonical `#N` issue and `[[note:id|title]]` note reference items.
-func BuildHashRefItems(issues []protocol.Issue, notes []protocol.Note) []chat.HashRefItem {
+func buildHashRefItemsImpl(issues []protocol.Issue, notes []protocol.Note) []chat.HashRefItem {
 	out := make([]chat.HashRefItem, 0, len(issues)+len(notes))
 	for _, iss := range issues {
 		out = append(out, chat.HashRefItem{
@@ -81,7 +71,7 @@ func BuildHashRefItems(issues []protocol.Issue, notes []protocol.Note) []chat.Ha
 }
 
 // PartitionBatchPermissions separates safe non-destructive permissions from risky or plan approvals.
-func PartitionBatchPermissions(reqs []protocol.SessionPermissionRequest) (safe, risky []protocol.SessionPermissionRequest) {
+func partitionBatchPermissionsImpl(reqs []protocol.SessionPermissionRequest) (safe, risky []protocol.SessionPermissionRequest) {
 	for _, r := range reqs {
 		input := ""
 		if r.Input != nil {
@@ -99,7 +89,7 @@ func PartitionBatchPermissions(reqs []protocol.SessionPermissionRequest) (safe, 
 
 // CollectResolvedRequestIDs reconciles locally-resolved request IDs with persisted
 // permission/resolved and interaction/resolved events in the session history.
-func CollectResolvedRequestIDs(events []protocol.SessionEvent, local map[string]bool) map[string]bool {
+func collectResolvedRequestIDsImpl(events []protocol.SessionEvent, local map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(local)+4)
 	for id, ok := range local {
 		if ok && id != "" {
@@ -128,7 +118,7 @@ func CollectResolvedRequestIDs(events []protocol.SessionEvent, local map[string]
 }
 
 // PendingChatPrompt is one unresolved plan, permission, or ask-user interaction card queued in FIFO order.
-type PendingChatPrompt struct {
+type pendingChatPrompt struct {
 	RequestID    string
 	Permission   *protocol.SessionPermissionRequest
 	Interaction  *protocol.SessionInteractionRequest
@@ -136,12 +126,12 @@ type PendingChatPrompt struct {
 }
 
 // IsPlan reports whether this pending prompt is an ExitPlanMode / plan-review proposal.
-func (p PendingChatPrompt) IsPlan() bool {
+func (p pendingChatPrompt) IsPlan() bool {
 	return p.Permission != nil && p.Permission.Plan != nil && strings.TrimSpace(*p.Permission.Plan) != ""
 }
 
 // CollectPendingPrompts partitions unresolved plan, permission, and interaction events in FIFO order.
-func CollectPendingPrompts(events []protocol.SessionEvent, resolved map[string]bool) (prompts []PendingChatPrompt, nonPlanPerms []protocol.SessionPermissionRequest) {
+func collectPendingPrompts(events []protocol.SessionEvent, resolved map[string]bool) (prompts []pendingChatPrompt, nonPlanPerms []protocol.SessionPermissionRequest) {
 	seen := make(map[string]bool)
 	for _, ev := range events {
 		if ev.Type == protocol.SessionEventTypePermissionRequest && ev.Permission != nil {
@@ -150,7 +140,7 @@ func CollectPendingPrompts(events []protocol.SessionEvent, resolved map[string]b
 				continue
 			}
 			seen[req.RequestId] = true
-			prompts = append(prompts, PendingChatPrompt{
+			prompts = append(prompts, pendingChatPrompt{
 				RequestID:    req.RequestId,
 				Permission:   &req,
 				FallbackText: ev.Text,
@@ -164,7 +154,7 @@ func CollectPendingPrompts(events []protocol.SessionEvent, resolved map[string]b
 				continue
 			}
 			seen[req.RequestId] = true
-			prompts = append(prompts, PendingChatPrompt{
+			prompts = append(prompts, pendingChatPrompt{
 				RequestID:   req.RequestId,
 				Interaction: &req,
 			})
@@ -174,7 +164,7 @@ func CollectPendingPrompts(events []protocol.SessionEvent, resolved map[string]b
 }
 
 // ComputeDeniedToolSeqs identifies tool calls that failed due to user permission denial.
-func ComputeDeniedToolSeqs(steps []protocol.SessionEvent) map[int64]bool {
+func computeDeniedToolSeqsImpl(steps []protocol.SessionEvent) map[int64]bool {
 	denied := make(map[int64]bool)
 	deniedTools := make(map[string]bool)
 	for _, step := range steps {
@@ -204,7 +194,7 @@ func ComputeDeniedToolSeqs(steps []protocol.SessionEvent) map[int64]bool {
 }
 
 // ComputeTurnDurations computes elapsed milliseconds from each user/message or run/start to llm/usage or run/end.
-func ComputeTurnDurations(steps []protocol.SessionEvent) map[int64]int64 {
+func computeTurnDurationsImpl(steps []protocol.SessionEvent) map[int64]int64 {
 	durations := make(map[int64]int64)
 	hasStart := false
 	var turnStart int64
@@ -223,7 +213,7 @@ func ComputeTurnDurations(steps []protocol.SessionEvent) map[int64]int64 {
 }
 
 // ComputeStepDurations computes elapsed milliseconds for each thinking/tool step using the next event timestamp in the same turn.
-func ComputeStepDurations(steps []protocol.SessionEvent) map[int64]int64 {
+func computeStepDurationsImpl(steps []protocol.SessionEvent) map[int64]int64 {
 	durations := make(map[int64]int64)
 	for i, step := range steps {
 		if (step.Type != protocol.SessionEventTypeAssistantThinking && step.Type != protocol.SessionEventTypeToolCall) || step.Time <= 0 {
@@ -244,7 +234,7 @@ func ComputeStepDurations(steps []protocol.SessionEvent) map[int64]int64 {
 }
 
 // ExtractMentionedIssueNumbers extracts unique `#N` issue numbers newest-first from draft and conversation steps.
-func ExtractMentionedIssueNumbers(steps []protocol.SessionEvent, draft string, limit int) []int64 {
+func extractMentionedIssueNumbersImpl(steps []protocol.SessionEvent, draft string, limit int) []int64 {
 	if limit <= 0 {
 		limit = 4
 	}
@@ -290,7 +280,7 @@ func ExtractMentionedIssueNumbers(steps []protocol.SessionEvent, draft string, l
 }
 
 // ExtractChatTodos extracts the latest task checklist from `update_steps` or `TodoWrite` tool calls.
-func ExtractChatTodos(steps []protocol.SessionEvent) *chat.TodoChecklist {
+func extractChatTodosImpl(steps []protocol.SessionEvent) *chat.TodoChecklist {
 	var latest *chat.TodoChecklist
 	var lastUserSeq int64 = -1
 	for _, ev := range steps {
@@ -346,7 +336,7 @@ func ExtractChatTodos(steps []protocol.SessionEvent) *chat.TodoChecklist {
 }
 
 // ExtractHudSubagents projects subagent tool calls from session events (newest first).
-func ExtractHudSubagents(steps []protocol.SessionEvent, working bool) []chat.HudSubagentItem {
+func extractHudSubagentsImpl(steps []protocol.SessionEvent, working bool) []chat.HudSubagentItem {
 	childCount := make(map[int64]int)
 	for _, ev := range steps {
 		if ev.Under != nil {

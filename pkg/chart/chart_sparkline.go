@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func renderSparkline(spec *ChartSpec, spark *SparklineSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderSparkline(spec *Spec, spark *SparklineSpec, ctx drawCtx, sink drawSink) HitMap {
 	const sparkPadX = 4.0
 	const sparkPadY = 4.0
 	titleH := 0.0
@@ -183,7 +183,7 @@ func renderSparkline(spec *ChartSpec, spark *SparklineSpec, ctx drawCtx, sink dr
 	}
 	sink.closeGroup()
 
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap := newChartHitMap(ctx.width, ctx.height)
 	hitMap.SetPlot(plot)
 	seriesName := "Value"
 	if spec.Title != nil {
@@ -210,14 +210,14 @@ func renderSparkline(spec *ChartSpec, spark *SparklineSpec, ctx drawCtx, sink dr
 
 	for i, valOpt := range spark.Data {
 		b := bands[i]
-		var entries []ChartDatumHit
+		var entries []DatumHit
 		if valOpt != nil {
 			v := *valOpt
 			py := clampFloat(mapY(v), plot.Y, plot.Bottom())
 			formattedValue, delta, formattedDelta := formatValueAndDelta(v, prevVal, FormatNumber, &defaultAxis)
 			vc := v
 			prevVal = &vc
-			entries = append(entries, ChartDatumHit{
+			entries = append(entries, DatumHit{
 				SeriesIndex:    0,
 				SeriesName:     seriesName,
 				Color:          color,
@@ -229,7 +229,7 @@ func renderSparkline(spec *ChartSpec, spark *SparklineSpec, ctx drawCtx, sink dr
 				YNorm:          hitMap.NormY(py),
 			})
 		}
-		hitMap.Columns = append(hitMap.Columns, ChartColumnHit{
+		hitMap.Columns = append(hitMap.Columns, ColumnHit{
 			Index:   i,
 			Label:   fmt.Sprintf("#%d", i+1),
 			XNorm:   b.xNorm,

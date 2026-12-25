@@ -10,15 +10,6 @@ import (
 
 const sfxMixSampleRate = 48000
 
-// SFXEvent describes one procedural sound-design cue scheduled on a timeline via tl.sfx(...).
-type SFXEvent struct {
-	Kind   string  `json:"kind"`             // "click" | "doubleClick" | "key" | "whoosh" | "pop" | "tick" | "chime" | "shutter" | "thud"
-	AtSecs float64 `json:"atSecs"`           // global project timestamp in seconds
-	Gain   float64 `json:"gain,omitempty"`   // linear amplitude multiplier (default 1.0)
-	Pitch  float64 `json:"pitch,omitempty"`  // frequency ratio (default 1.0)
-	Pan    float64 `json:"pan,omitempty"`    // stereo pan [-1..+1] (default 0.0)
-}
-
 type sfxPRNG struct {
 	state uint32
 }

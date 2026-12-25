@@ -5,28 +5,10 @@ import (
 	"strings"
 )
 
-// ThemePalette holds concrete colors matching VibeValley's warm workbench aesthetic.
-type ThemePalette struct {
-	Background        string
-	Surface           string
-	Text              string
-	TextMuted         string
-	TextFaint         string
-	Axis              string
-	Grid              string
-	Border            string
-	Annotation        string
-	Negative          string
-	Series            []string
-	HeatmapSequential [5]string
-	HeatmapDiverging  [5]string
-	FontFamily        string
-}
-
 const defaultFontFamily = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', sans-serif"
 
 // LightPalette returns VibeValley's warm light workbench palette.
-func LightPalette() ThemePalette {
+func lightPalette() ThemePalette {
 	return ThemePalette{
 		Background: "#fcfcfb",
 		Surface:    "#f6f5f3",
@@ -67,7 +49,7 @@ func LightPalette() ThemePalette {
 }
 
 // DarkPalette returns VibeValley's warm dark workbench palette.
-func DarkPalette() ThemePalette {
+func darkPalette() ThemePalette {
 	return ThemePalette{
 		Background: "#151413",
 		Surface:    "#1b1a18",
@@ -111,7 +93,7 @@ func DarkPalette() ThemePalette {
 func (p *ThemePalette) SeriesColor(index int, customPalette []string) string {
 	if len(customPalette) > 0 {
 		raw := customPalette[index%len(customPalette)]
-		if hex, ok := CanonicalHex(raw); ok {
+		if hex, ok := canonicalHex(raw); ok {
 			return hex
 		}
 		return raw
@@ -120,7 +102,7 @@ func (p *ThemePalette) SeriesColor(index int, customPalette []string) string {
 		return "#4d7a2a"
 	}
 	raw := p.Series[index%len(p.Series)]
-	if hex, ok := CanonicalHex(raw); ok {
+	if hex, ok := canonicalHex(raw); ok {
 		return hex
 	}
 	return raw
@@ -130,9 +112,9 @@ func (p *ThemePalette) SeriesColor(index int, customPalette []string) string {
 func (p *ThemePalette) SequentialStops() [5]RGB {
 	var stops [5]RGB
 	for i, c := range p.HeatmapSequential {
-		rgb, ok := ParseRGB(c)
+		rgb, ok := parseRGB(c)
 		if !ok {
-			rgb = NewRGB(0x74, 0xa0, 0x46)
+			rgb = newRGB(0x74, 0xa0, 0x46)
 		}
 		stops[i] = rgb
 	}
@@ -143,36 +125,29 @@ func (p *ThemePalette) SequentialStops() [5]RGB {
 func (p *ThemePalette) DivergingStops() [5]RGB {
 	var stops [5]RGB
 	for i, c := range p.HeatmapDiverging {
-		rgb, ok := ParseRGB(c)
+		rgb, ok := parseRGB(c)
 		if !ok {
-			rgb = NewRGB(0x74, 0xa0, 0x46)
+			rgb = newRGB(0x74, 0xa0, 0x46)
 		}
 		stops[i] = rgb
 	}
 	return stops
 }
 
-// ThemeMode controls whether emitted SVG uses concrete resolved hex colors
-// or CSS custom properties with concrete fallbacks.
-type ThemeMode struct {
-	Palette      *ThemePalette
-	CSSVariables bool
-}
-
 // ThemeLight returns a resolved light theme mode.
-func ThemeLight() ThemeMode {
-	p := LightPalette()
+func themeLight() ThemeMode {
+	p := lightPalette()
 	return ThemeMode{Palette: &p}
 }
 
 // ThemeDark returns a resolved dark theme mode.
-func ThemeDark() ThemeMode {
-	p := DarkPalette()
+func themeDark() ThemeMode {
+	p := darkPalette()
 	return ThemeMode{Palette: &p}
 }
 
 // ThemeCSSVariables returns a theme mode that emits CSS variables with light fallbacks.
-func ThemeCSSVariables() ThemeMode {
+func themeCSSVariables() ThemeMode {
 	return ThemeMode{CSSVariables: true}
 }
 
@@ -195,7 +170,7 @@ type paintTokens struct {
 
 func paintTokensFromMode(mode ThemeMode) paintTokens {
 	if mode.CSSVariables {
-		fallback := LightPalette()
+		fallback := lightPalette()
 		return paintTokens{
 			background: fmt.Sprintf("var(--vv-chart-bg, %s)", fallback.Background),
 			surface:    fmt.Sprintf("var(--vv-chart-surface, %s)", fallback.Surface),
@@ -217,7 +192,7 @@ func paintTokensFromMode(mode ThemeMode) paintTokens {
 	if mode.Palette != nil {
 		p = *mode.Palette
 	} else {
-		p = LightPalette()
+		p = lightPalette()
 	}
 	return paintTokens{
 		background: canonicalOr(p.Background),
@@ -254,14 +229,14 @@ func (t *paintTokens) concreteSeriesRGB(index int, explicit *string, specPalette
 	} else {
 		raw = t.palette.SeriesColor(index, specPalette)
 	}
-	if rgb, ok := ParseRGB(raw); ok {
+	if rgb, ok := parseRGB(raw); ok {
 		return rgb
 	}
-	return NewRGB(0x4d, 0x7a, 0x2a)
+	return newRGB(0x4d, 0x7a, 0x2a)
 }
 
 func canonicalOr(color string) string {
-	if hex, ok := CanonicalHex(color); ok {
+	if hex, ok := canonicalHex(color); ok {
 		return hex
 	}
 	return strings.TrimSpace(color)

@@ -5,7 +5,7 @@ import "slices"
 import "math"
 
 // SimplifyStrokePoints applies Ramer-Douglas-Peucker simplification to ink stroke points.
-func SimplifyStrokePoints(points []StrokePoint, tolerance float64) []StrokePoint {
+func simplifyStrokePoints(points []StrokePoint, tolerance float64) []StrokePoint {
 	if len(points) <= 2 {
 		return append([]StrokePoint(nil), points...)
 	}
@@ -16,7 +16,7 @@ func SimplifyStrokePoints(points []StrokePoint, tolerance float64) []StrokePoint
 	splitIdx := 0
 
 	for i := 1; i < len(points)-1; i++ {
-		dSq := DistSqPointSegment(points[i].Point2(), first.Point2(), last.Point2())
+		dSq := distSqPointSegment(points[i].Point2(), first.Point2(), last.Point2())
 		if dSq > maxDistSq {
 			maxDistSq = dSq
 			splitIdx = i
@@ -24,8 +24,8 @@ func SimplifyStrokePoints(points []StrokePoint, tolerance float64) []StrokePoint
 	}
 
 	if maxDistSq > tolSq && splitIdx > 0 {
-		left := SimplifyStrokePoints(points[:splitIdx+1], tolerance)
-		right := SimplifyStrokePoints(points[splitIdx:], tolerance)
+		left := simplifyStrokePoints(points[:splitIdx+1], tolerance)
+		right := simplifyStrokePoints(points[splitIdx:], tolerance)
 		if len(left) > 0 {
 			left = left[:len(left)-1]
 		}
@@ -36,7 +36,7 @@ func SimplifyStrokePoints(points []StrokePoint, tolerance float64) []StrokePoint
 
 // BuildInkOutline generates a closed smooth contour polygon whose local half-width
 // varies with pen pressure, stroke velocity, and endpoint taper.
-func BuildInkOutline(points []StrokePoint, baseWidth float32, mode InkMode) []Point2 {
+func buildInkOutlineImpl(points []StrokePoint, baseWidth float32, mode InkMode) []Point2 {
 	if len(points) == 0 {
 		return nil
 	}
@@ -108,7 +108,7 @@ func BuildInkOutline(points []StrokePoint, baseWidth float32, mode InkMode) []Po
 }
 
 // StrokesHitByEraser returns IDs of unlocked PathElement strokes touched by eraserPath within radius.
-func StrokesHitByEraser(doc *BoardDoc, eraserPath []Point2, radius float64) []ElementID {
+func strokesHitByEraser(doc *BoardDoc, eraserPath []Point2, radius float64) []ElementID {
 	if len(eraserPath) == 0 {
 		return nil
 	}
@@ -128,7 +128,7 @@ func StrokesHitByEraser(doc *BoardDoc, eraserPath []Point2, radius float64) []El
 		}
 		tol := radius + float64(pathEl.StrokeWidth)*0.5
 		for _, ep := range eraserPath {
-			if DistanceToPolyline(pts, ep) <= tol {
+			if distanceToPolyline(pts, ep) <= tol {
 				hit = append(hit, el.ID)
 				break
 			}

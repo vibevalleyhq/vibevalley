@@ -89,7 +89,7 @@ func TestHelperPoseCacheAndSteadyState(t *testing.T) {
 	for _, change := range []func(*Helper){
 		func(h *Helper) { h.Stride = .33 },
 		func(h *Helper) { h.HasHat = !h.HasHat },
-		func(h *Helper) { h.Colors = DefaultHelperSwatches[3] },
+		func(h *Helper) { h.Colors = defaultHelperSwatches[3] },
 		func(h *Helper) { h.State = HelperStateResting },
 	} {
 		change(&w.Helpers[0])

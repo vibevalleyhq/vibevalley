@@ -7,7 +7,7 @@ import (
 
 // StripJSONC strips `//` line comments, `/* ... */` block comments, and trailing commas
 // before `}` or `]` in a single linear pass while preserving string contents.
-func StripJSONC(input string) (string, error) {
+func stripJSONC(input string) (string, error) {
 	n := len(input)
 	out := make([]byte, 0, n)
 	i := 0
@@ -44,76 +44,20 @@ func StripJSONC(input string) (string, error) {
 		}
 
 		if b == '/' && i+1 < n {
-			next := input[i+1]
-			if next == '/' {
-				i += 2
-				for i < n && input[i] != '\n' {
-					i++
-				}
-				continue
+			next, err := skipJSONCComment(input, i, &out)
+			if err != nil {
+				return "", err
 			}
-			if next == '*' {
-				start := i
-				i += 2
-				closed := false
-				for i+1 < n {
-					if input[i] == '*' && input[i+1] == '/' {
-						i += 2
-						closed = true
-						break
-					}
-					if input[i] == '\n' {
-						out = append(out, '\n')
-					}
-					i++
-				}
-				if !closed {
-					return "", errJsoncSyntax(start, "unterminated block comment")
-				}
+			if next > i {
+				i = next
 				continue
 			}
 		}
 
 		if b == ',' {
-			// Look ahead past whitespace and comments to see if the next token closes an array/object.
-			look := i + 1
-			trailing := false
-			for {
-				if look >= n {
-					trailing = false
-					break
-				}
-				lb := input[look]
-				if isASCIIWhitespace(lb) {
-					look++
-					continue
-				}
-				if lb == '/' && look+1 < n && input[look+1] == '/' {
-					look += 2
-					for look < n && input[look] != '\n' {
-						look++
-					}
-					continue
-				}
-				if lb == '/' && look+1 < n && input[look+1] == '*' {
-					start := look
-					look += 2
-					closed := false
-					for look+1 < n {
-						if input[look] == '*' && input[look+1] == '/' {
-							look += 2
-							closed = true
-							break
-						}
-						look++
-					}
-					if !closed {
-						return "", errJsoncSyntax(start, "unterminated block comment")
-					}
-					continue
-				}
-				trailing = lb == '}' || lb == ']'
-				break
+			trailing, err := isTrailingJSONCComma(input, i)
+			if err != nil {
+				return "", err
 			}
 			if trailing {
 				i++
@@ -140,24 +84,74 @@ func StripJSONC(input string) (string, error) {
 	return string(out), nil
 }
 
+func skipJSONCComment(input string, i int, out *[]byte) (int, error) {
+	n := len(input)
+	if i+1 >= n || input[i] != '/' {
+		return i, nil
+	}
+	switch input[i+1] {
+	case '/':
+		i += 2
+		for i < n && input[i] != '\n' {
+			i++
+		}
+		return i, nil
+	case '*':
+		start := i
+		i += 2
+		for i+1 < n {
+			if input[i] == '*' && input[i+1] == '/' {
+				return i + 2, nil
+			}
+			if out != nil && input[i] == '\n' {
+				*out = append(*out, '\n')
+			}
+			i++
+		}
+		return 0, errJsoncSyntax(start, "unterminated block comment")
+	}
+	return i, nil
+}
+
+func isTrailingJSONCComma(input string, commaIdx int) (bool, error) {
+	look := commaIdx + 1
+	for look < len(input) {
+		lb := input[look]
+		if isASCIIWhitespace(lb) {
+			look++
+			continue
+		}
+		next, err := skipJSONCComment(input, look, nil)
+		if err != nil {
+			return false, err
+		}
+		if next > look {
+			look = next
+			continue
+		}
+		return lb == '}' || lb == ']', nil
+	}
+	return false, nil
+}
+
 func isASCIIWhitespace(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' || b == '\v'
 }
 
 // ParseSpec parses a JSON or JSONC chart specification string and validates all domain invariants.
-func ParseSpec(input string) (*ChartSpec, error) {
-	if len(input) > MaxInputBytes {
-		return nil, errInputTooLarge(len(input), MaxInputBytes)
+func parseSpecImpl(input string) (*Spec, error) {
+	if len(input) > maxInputBytes {
+		return nil, errInputTooLarge(len(input), maxInputBytes)
 	}
-	cleanJSON, err := StripJSONC(input)
+	cleanJSON, err := stripJSONC(input)
 	if err != nil {
 		return nil, err
 	}
-	var spec ChartSpec
+	var spec Spec
 	if err := json.Unmarshal([]byte(cleanJSON), &spec); err != nil {
 		return nil, errJsonParse(err)
 	}
-	if err := ValidateSpec(&spec); err != nil {
+	if err := validateSpec(&spec); err != nil {
 		return nil, err
 	}
 	return &spec, nil

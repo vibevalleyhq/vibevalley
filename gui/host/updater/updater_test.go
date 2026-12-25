@@ -73,89 +73,89 @@ func TestUpdaterSemverAndFeedResolution(t *testing.T) {
 		{"0.9.0-beta.1", "0.9.0", false},
 		{"not-a-version", "0.0.1", false},
 	} {
-		if got := IsNewerVersion(tc.cand, tc.cur); got != tc.newer {
+		if got := isNewerVersion(tc.cand, tc.cur); got != tc.newer {
 			t.Fatalf("IsNewerVersion(%q, %q) = %v, want %v", tc.cand, tc.cur, got, tc.newer)
 		}
 	}
 
-	if got := ResolveFeedURL("off", "file:///tmp/release.json", true, "0.0.1-alpha.1"); got != "" {
+	if got := resolveFeedURL("off", "file:///tmp/release.json", true, "0.0.1-alpha.1"); got != "" {
 		t.Fatalf("expected off to disable feed, got %q", got)
 	}
-	if got := ResolveFeedURL("", "file:///tmp/release.json", true, "0.0.1-alpha.1"); got != "file:///tmp/release.json" {
+	if got := resolveFeedURL("", "file:///tmp/release.json", true, "0.0.1-alpha.1"); got != "file:///tmp/release.json" {
 		t.Fatalf("expected alpha file:// plist feed, got %q", got)
 	}
-	if got := ResolveFeedURL("", "file:///tmp/release.json", true, "0.9.0"); got != "" {
+	if got := resolveFeedURL("", "file:///tmp/release.json", true, "0.9.0"); got != "" {
 		t.Fatalf("expected stable channel to reject file:// plist feed, got %q", got)
 	}
-	if got := ResolveFeedURL("", "https://updates.example.test/release.json", true, "0.9.0"); got != "https://updates.example.test/release.json" {
+	if got := resolveFeedURL("", "https://updates.example.test/release.json", true, "0.9.0"); got != "https://updates.example.test/release.json" {
 		t.Fatalf("expected https plist feed, got %q", got)
 	}
-	if got := ResolveFeedURL("", "https://updates.example.test/release.json", false, "0.0.0"); got != "" {
+	if got := resolveFeedURL("", "https://updates.example.test/release.json", false, "0.0.0"); got != "" {
 		t.Fatalf("expected unpackaged dev build without env override to disable feed, got %q", got)
 	}
-	if got := ResolveFeedURL("file:///custom/release.json", "", false, "0.0.0"); got != "file:///custom/release.json" {
+	if got := resolveFeedURL("file:///custom/release.json", "", false, "0.0.0"); got != "file:///custom/release.json" {
 		t.Fatalf("expected explicit env feed override, got %q", got)
 	}
 }
 
 func TestUpdaterURLAndSecurityChecks(t *testing.T) {
-	if _, err := LocalFilePathFromURL("file:///Users/dev/../secret.json"); err == nil {
+	if _, err := localFilePathFromURL("file:///Users/dev/../secret.json"); err == nil {
 		t.Fatalf("expected traversal rejection")
 	}
-	if _, err := LocalFilePathFromURL("file:///Users/dev/%2e%2e/secret.json"); err == nil {
+	if _, err := localFilePathFromURL("file:///Users/dev/%2e%2e/secret.json"); err == nil {
 		t.Fatalf("expected encoded traversal rejection")
 	}
-	if _, err := LocalFilePathFromURL("file://evil.example/dist/release.json"); err == nil {
+	if _, err := localFilePathFromURL("file://evil.example/dist/release.json"); err == nil {
 		t.Fatalf("expected remote file host rejection")
 	}
-	if _, err := LocalFilePathFromURL("file:///Users/dev/release.json?x=1"); err == nil {
+	if _, err := localFilePathFromURL("file:///Users/dev/release.json?x=1"); err == nil {
 		t.Fatalf("expected query rejection")
 	}
-	p, err := LocalFilePathFromURL("file:///Users/dev/My%20Apps/release.json")
+	p, err := localFilePathFromURL("file:///Users/dev/My%20Apps/release.json")
 	if err != nil || p != "/Users/dev/My Apps/release.json" {
 		t.Fatalf("unexpected decoded local path: %q err=%v", p, err)
 	}
 
-	sib, err := ResolveSiblingURL("file:///Users/dev/My%20Apps/release.json", "VibeValley-0.0.1-alpha.2-arm64.zip")
+	sib, err := resolveSiblingURL("file:///Users/dev/My%20Apps/release.json", "VibeValley-0.0.1-alpha.2-arm64.zip")
 	if err != nil || !strings.HasSuffix(sib, "/My%20Apps/VibeValley-0.0.1-alpha.2-arm64.zip") {
 		t.Fatalf("unexpected sibling file URL: %q err=%v", sib, err)
 	}
-	if _, err := ResolveSiblingURL("file:///Users/dev/release.json", "../evil.zip"); err == nil {
+	if _, err := resolveSiblingURL("file:///Users/dev/release.json", "../evil.zip"); err == nil {
 		t.Fatalf("expected sibling traversal rejection")
 	}
-	if _, err := ResolveSiblingURL("https://example.test/release.json", "https://evil.test/a.zip"); err == nil {
+	if _, err := resolveSiblingURL("https://example.test/release.json", "https://evil.test/a.zip"); err == nil {
 		t.Fatalf("expected cross-origin sibling rejection")
 	}
 
-	if why, bad := CheckBundlePlacement("/Volumes/VibeValley/VibeValley.app", true); !bad || why != hostproto.UpdateManualDiskImage {
+	if why, bad := checkBundlePlacement("/Volumes/VibeValley/VibeValley.app", true); !bad || why != hostproto.UpdateManualDiskImage {
 		t.Fatalf("expected diskImage manual reason, got %q %v", why, bad)
 	}
-	if why, bad := CheckBundlePlacement("/private/var/folders/AppTranslocation/123/VibeValley.app", true); !bad || why != hostproto.UpdateManualTranslocated {
+	if why, bad := checkBundlePlacement("/private/var/folders/AppTranslocation/123/VibeValley.app", true); !bad || why != hostproto.UpdateManualTranslocated {
 		t.Fatalf("expected translocated manual reason, got %q %v", why, bad)
 	}
-	if why, bad := CheckBundlePlacement("/Applications/VibeValley.app", false); !bad || why != hostproto.UpdateManualReadOnly {
+	if why, bad := checkBundlePlacement("/Applications/VibeValley.app", false); !bad || why != hostproto.UpdateManualReadOnly {
 		t.Fatalf("expected readOnly manual reason, got %q %v", why, bad)
 	}
 
-	if !ValidUpdateBundleID("dev.vibevalley.app.alpha", "dev.vibevalley.app.alpha") {
+	if !validUpdateBundleID("dev.vibevalley.app.alpha", "dev.vibevalley.app.alpha") {
 		t.Fatalf("expected matching alpha bundle ID valid")
 	}
-	if ValidUpdateBundleID("dev.vibevalley.app.alpha", "dev.vibevalley.app") {
+	if validUpdateBundleID("dev.vibevalley.app.alpha", "dev.vibevalley.app") {
 		t.Fatalf("expected cross-channel bundle ID rejected")
 	}
-	if ValidUpdateBundleID("dev.vibevalley.app.alpha", "com.evil.app") {
+	if validUpdateBundleID("dev.vibevalley.app.alpha", "com.evil.app") {
 		t.Fatalf("expected foreign bundle ID rejected")
 	}
-	if !SameSigner("TEAM123", "TEAM123", false) || SameSigner("TEAM123", "OTHER", true) {
+	if !sameSigner("TEAM123", "TEAM123", false) || sameSigner("TEAM123", "OTHER", true) {
 		t.Fatalf("unexpected SameSigner team comparison")
 	}
-	if SameSigner("", "", false) || !SameSigner("", "", true) {
+	if sameSigner("", "", false) || !sameSigner("", "", true) {
 		t.Fatalf("unexpected SameSigner ad-hoc policy")
 	}
-	if got := TeamIDFromCodesign("Authority=Developer ID\nTeamIdentifier=ABC123XYZ\n"); got != "ABC123XYZ" {
+	if got := teamIDFromCodesign("Authority=Developer ID\nTeamIdentifier=ABC123XYZ\n"); got != "ABC123XYZ" {
 		t.Fatalf("unexpected TeamIDFromCodesign: %q", got)
 	}
-	if got := TeamIDFromCodesign("TeamIdentifier=not set\n"); got != "" {
+	if got := teamIDFromCodesign("TeamIdentifier=not set\n"); got != "" {
 		t.Fatalf("expected empty team for ad-hoc, got %q", got)
 	}
 }
@@ -206,7 +206,7 @@ func TestUpdaterLocalFileFeedAndEndToEndSwap(t *testing.T) {
 	oldCacheDir := filepath.Join(stageDir, "0.0.1-alpha.1")
 	_ = os.MkdirAll(oldCacheDir, 0o700)
 
-	u := NewUpdater(UpdaterConfig{
+	u := NewUpdater(Config{
 		CurrentVersion: "0.0.1-alpha.1",
 		BundlePath:     bundleDir,
 		FeedURL:        feedURL,
@@ -283,7 +283,7 @@ func TestUpdaterRejectsTamperedHashSymlinkAndCrossChannel(t *testing.T) {
 		return (&url.URL{Scheme: "file", Path: filepath.ToSlash(manifestPath)}).String()
 	}
 
-	u := NewUpdater(UpdaterConfig{
+	u := NewUpdater(Config{
 		CurrentVersion: "0.0.1-alpha.1",
 		BundlePath:     bundleDir,
 		FeedURL:        writeManifest(zipName, zipSize, zipSHA),
@@ -296,7 +296,7 @@ func TestUpdaterRejectsTamperedHashSymlinkAndCrossChannel(t *testing.T) {
 	}
 
 	// 2. Tampered SHA-512 must be rejected.
-	u2 := NewUpdater(UpdaterConfig{
+	u2 := NewUpdater(Config{
 		CurrentVersion: "0.0.1-alpha.1",
 		BundlePath:     bundleDir,
 		FeedURL:        writeManifest(zipName, zipSize, strings.Repeat("0", 128)),
@@ -320,7 +320,7 @@ func TestUpdaterRejectsTamperedHashSymlinkAndCrossChannel(t *testing.T) {
 	_ = sf.Close()
 	symRaw, _ := os.ReadFile(symZip)
 	symSum := sha512.Sum512(symRaw)
-	u3 := NewUpdater(UpdaterConfig{
+	u3 := NewUpdater(Config{
 		CurrentVersion: "0.0.1-alpha.1",
 		BundlePath:     bundleDir,
 		FeedURL:        writeManifest("symlink.zip", int64(len(symRaw)), hex.EncodeToString(symSum[:])),
@@ -339,7 +339,7 @@ func TestUpdaterRecoversSwapFailureOnNextBoot(t *testing.T) {
 	if err := os.WriteFile(marker, []byte("0.0.1-alpha.2\ncould not move current app aside\nhttps://example.test/r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	u := NewUpdater(UpdaterConfig{
+	u := NewUpdater(Config{
 		CurrentVersion: "0.0.1-alpha.1",
 		FeedURL:        "file:///tmp/release.json",
 		StageDir:       stageDir,

@@ -55,7 +55,7 @@ func renderNotesMarkdownPane(p design.Palette, s *state.App, st *Page, source st
 		})
 }
 
-func renderNotesChartPane(p design.Palette, _ *state.App, spec chart.ChartSpec) {
+func renderNotesChartPane(p design.Palette, _ *state.App, spec chart.Spec) {
 	specCopy := spec
 	myui.Column().
 		Label("notes-chart-pane").

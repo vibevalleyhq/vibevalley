@@ -238,8 +238,5 @@ func presenceHex(color PresenceColor, dark bool) string {
 	}
 }
 
-// DiagramFontSans is the default sans-serif font stack for canvas text.
-const DiagramFontSans = diagramFontSans
-
 // SVGPageHex returns the default page background hex color for light/dark mode.
-func SVGPageHex(dark bool) string { return svgColorsForMode(dark).page }
+func sVGPageHexImpl(dark bool) string { return svgColorsForMode(dark).page }

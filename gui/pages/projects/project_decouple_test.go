@@ -41,7 +41,7 @@ func TestLogicalProjectZeroRepositoryAndLazyDiskRefreshGate(t *testing.T) {
 		ProjectId: &projID,
 		Phase:     protocol.PhaseView{Tag: protocol.PhaseKindResting},
 	}
-	entry := BuildLogicalProjectEntry(proj, []protocol.SessionView{sess})
+	entry := buildLogicalProjectEntry(proj, []protocol.SessionView{sess})
 	if !entry.IsLogical || entry.Path != "" {
 		t.Fatalf("expected pure logical project entry with empty path, got %+v", entry)
 	}

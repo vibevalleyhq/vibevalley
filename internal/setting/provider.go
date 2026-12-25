@@ -43,14 +43,7 @@ type persistedProviders struct {
 	WebSearch     *persistedWebSearch            `json:"webSearch,omitempty"`
 }
 
-// ProviderService manages LLM / multimodal providers and scene bindings.
-type ProviderService struct {
-	setting  *Service
-	discover ModelDiscoverer
-}
-
-// NewProvider creates a ProviderService backed by Service's persisted settings.json.
-func NewProvider(setting *Service) *ProviderService {
+func newProvider(setting *Service) *ProviderService {
 	return &ProviderService{setting: setting}
 }
 

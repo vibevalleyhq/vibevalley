@@ -151,21 +151,21 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 	unavailable := !hasConfiguredProvider && activeCh != nil && len(channelAgentMemberIDs(activeCh)) > 0
 
 	res := TimelineSnapshot{
-		Collab:                snap.Collab,
-		ActiveID:              activeID,
-		ActiveCh:              activeCh,
-		ChTab:                 snap.ChTab,
-		DisplayName:           displayName,
-		Desc:                  desc,
-		RepoName:              repoName,
-		AboutLine:             aboutLine,
-		Unavailable:           unavailable,
-		MessagesFetched:       fetchedNow,
-		PendingNote:           pendingNote,
-		PendingAttach:         pendingAttach,
-		PendingAttachImg:      pendingAttachImg,
-		ChanMsgs:              chanMsgs,
-		LocalMsgs:             localMsgs,
+		Collab:           snap.Collab,
+		ActiveID:         activeID,
+		ActiveCh:         activeCh,
+		ChTab:            snap.ChTab,
+		DisplayName:      displayName,
+		Desc:             desc,
+		RepoName:         repoName,
+		AboutLine:        aboutLine,
+		Unavailable:      unavailable,
+		MessagesFetched:  fetchedNow,
+		PendingNote:      pendingNote,
+		PendingAttach:    pendingAttach,
+		PendingAttachImg: pendingAttachImg,
+		ChanMsgs:         chanMsgs,
+		LocalMsgs:        localMsgs,
 	}
 	resolvedKey := fmt.Sprintf("%d|%s|%s|%d|%d|%d|%t|%t|%d|%s|%s|%t", collabSeq, activeID, chTab, len(localMsgs), len(serverMsgs), optRevNow, hasConfiguredProvider, fetchedNow, phaseNow, pendingNote, pendingAttach, pendingAttachImg != nil)
 	ex.timelineSortCount++
@@ -305,7 +305,7 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 									firstUnread := activeCh != nil && activeCh.Read != nil && *activeCh.Read > 0 &&
 										msg.Number > *activeCh.Read && (i == 0 || chanMsgs[i-1].Number <= *activeCh.Read)
 									rows = append(rows, chanTimelineRow{
-										day:         dayHeading(now, msg.At, previousAt),
+										day:         dayHeading(now, msg.At, previousAt, isChannelZh(s)),
 										firstUnread: firstUnread,
 										key:         key,
 										kind:        chanRowMessage,

@@ -200,18 +200,7 @@ func extractProtoError(blob []byte) (preferred string, allStrings []string, ok b
 			if pref := extractErrorStepMessage(f.slice); preferred == "" && pref != "" {
 				preferred = pref
 			}
-			var collected []protoStringField
-			nodes := 0
-			if collectProtoStrings(f.slice, 0, &collected, &nodes) {
-				for _, sf := range collected {
-					allStrings = append(allStrings, sf.text)
-					if preferred == "" {
-						if line := firstMeaningfulErrorLine(sf.text); line != "" {
-							preferred = line
-						}
-					}
-				}
-			}
+			collectProtoErrorStrings(f.slice, &preferred, &allStrings)
 		}
 		return preferred, allStrings, true
 	}
@@ -219,20 +208,27 @@ func extractProtoError(blob []byte) (preferred string, allStrings []string, ok b
 	if pref := extractUserErrorMessage(fields); pref != "" {
 		preferred = pref
 	}
+	if !collectProtoErrorStrings(blob, &preferred, &allStrings) {
+		return preferred, nil, preferred != ""
+	}
+	return preferred, allStrings, len(allStrings) > 0
+}
+
+func collectProtoErrorStrings(blob []byte, preferred *string, allStrings *[]string) bool {
 	var collected []protoStringField
 	nodes := 0
 	if !collectProtoStrings(blob, 0, &collected, &nodes) {
-		return preferred, nil, preferred != ""
+		return false
 	}
 	for _, sf := range collected {
-		allStrings = append(allStrings, sf.text)
-		if preferred == "" {
+		*allStrings = append(*allStrings, sf.text)
+		if *preferred == "" {
 			if line := firstMeaningfulErrorLine(sf.text); line != "" {
-				preferred = line
+				*preferred = line
 			}
 		}
 	}
-	return preferred, allStrings, len(allStrings) > 0
+	return true
 }
 
 // extractErrorStepMessage parses `CortexStep.error_message` (field 24) -> `error` (field 3).

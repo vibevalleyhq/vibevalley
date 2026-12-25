@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func (c *Service) waitWeixinMoment(ctx context.Context, attempt uint64, progCh chan struct{}) {
@@ -176,7 +177,7 @@ func (c *Service) runWeixinReceive(ctx context.Context) {
 			for _, m := range msgs {
 				extID := m.ID
 				if extID == "" {
-					extID = core.PrefixedID("wx")
+					extID = xid.Prefixed("wx")
 				}
 				rows = append(rows, store.ConnectorInboundRow{
 					ID:     extID,
@@ -328,7 +329,7 @@ func (c *Service) drainWeixinInbox(ctx context.Context) error {
 				}
 			}
 			sendKey := "conn:weixin:" + core.SHA256Hex([]byte("weixin:"+m.ID))
-			deliveredID, replyText, hErr := host.HandleInbound(ctx, ConnectorInboundDispatch{
+			deliveredID, replyText, hErr := host.HandleInbound(ctx, InboundDispatch{
 				Connector:       protocol.ConnectorIDWeixin,
 				InboundID:       m.ID,
 				Text:            m.Text,

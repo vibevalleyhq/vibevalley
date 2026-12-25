@@ -97,7 +97,7 @@ func splitWrapPieces(text string) []string {
 	return out
 }
 
-func measureSpanLine(line []Span, measurer TextMeasurer, size float64) float64 {
+func measureSpanLine(line []intSpan, measurer TextMeasurer, size float64) float64 {
 	total := 0.0
 	for i := range line {
 		if line[i].Icon != "" {
@@ -112,8 +112,8 @@ func measureSpanLine(line []Span, measurer TextMeasurer, size float64) float64 {
 	return total
 }
 
-func wrapSpanLine(line []Span, measurer TextMeasurer, size, maxW float64, out *[][]Span, widths *[]float64) {
-	var current []Span
+func wrapSpanLine(line []intSpan, measurer TextMeasurer, size, maxW float64, out *[][]intSpan, widths *[]float64) {
+	var current []intSpan
 	width := 0.0
 
 	commit := func(hyphen bool) {
@@ -206,7 +206,7 @@ func wrapSpanLine(line []Span, measurer TextMeasurer, size, maxW float64, out *[
 				}
 			} else {
 				w := measurer.Width(part, size, span.Style)
-				current = append(current, PlainSpan(part, span.Style, w))
+				current = append(current, plainSpan(part, span.Style, w))
 				width += w
 			}
 		}
@@ -216,19 +216,19 @@ func wrapSpanLine(line []Span, measurer TextMeasurer, size, maxW float64, out *[
 	}
 }
 
-func LayoutLabel(raw string, markdown bool, measurer TextMeasurer, size, maxWidth float64, base TextStyle, icons IconResolver, mathRes MathResolver) Label {
+func layoutLabel(raw string, markdown bool, measurer TextMeasurer, size, maxWidth float64, base TextStyle, icons IconResolver, mathRes MathResolver) intLabel {
 	if raw == "" {
-		return EmptyLabel()
+		return emptyLabel()
 	}
 	if measurer == nil {
-		measurer = DefaultMeasurer
+		measurer = defaultMeasurer
 	}
-	lineHeight := math.Round(size * LineHeightRatio)
+	lineHeight := math.Round(size * lineHeightRatio)
 
 	if mathRes != nil {
 		if marked, found, ok := replaceMathMarkers(raw, size, mathRes); ok {
 			lbl := layoutLabelLines(marked, markdown, measurer, size, maxWidth, base, lineHeight, found, icons)
-			return WithHeights(lbl)
+			return withHeights(lbl)
 		}
 	}
 
@@ -245,8 +245,8 @@ func LayoutLabel(raw string, markdown bool, measurer TextMeasurer, size, maxWidt
 			}
 		}
 		if width <= maxWidth || !canWrap {
-			return Label{
-				Lines:      [][]Span{{PlainSpan(text, base, width)}},
+			return intLabel{
+				Lines:      [][]intSpan{{plainSpan(text, base, width)}},
 				Widths:     []float64{width},
 				Width:      width,
 				Height:     lineHeight,
@@ -254,9 +254,9 @@ func LayoutLabel(raw string, markdown bool, measurer TextMeasurer, size, maxWidt
 				LineHeight: lineHeight,
 			}
 		}
-		var lines [][]Span
+		var lines [][]intSpan
 		var widths []float64
-		wrapSpanLine([]Span{PlainSpan(text, base, width)}, measurer, size, maxWidth, &lines, &widths)
+		wrapSpanLine([]intSpan{plainSpan(text, base, width)}, measurer, size, maxWidth, &lines, &widths)
 		widest := 0.0
 		for _, w := range widths {
 			if w > widest {
@@ -267,7 +267,7 @@ func LayoutLabel(raw string, markdown bool, measurer TextMeasurer, size, maxWidt
 		if len(lines) > 1 {
 			snug = math.Round(size * wrappedLineHeightRatio)
 		}
-		return Label{
+		return intLabel{
 			Lines:      lines,
 			Widths:     widths,
 			Width:      widest,
@@ -280,16 +280,16 @@ func LayoutLabel(raw string, markdown bool, measurer TextMeasurer, size, maxWidt
 	return layoutLabelLines(raw, markdown, measurer, size, maxWidth, base, lineHeight, nil, icons)
 }
 
-func layoutLabelLines(raw string, markdown bool, measurer TextMeasurer, size, maxWidth float64, base TextStyle, lineHeight float64, marks *mathMarks, icons IconResolver) Label {
+func layoutLabelLines(raw string, markdown bool, measurer TextMeasurer, size, maxWidth float64, base TextStyle, lineHeight float64, marks *mathMarks, icons IconResolver) intLabel {
 	source := strings.TrimSpace(raw)
 	if markdown {
-		source = strings.TrimSpace(dedentText(NormalizeLineBreaks(raw)))
+		source = strings.TrimSpace(dedentText(normalizeLineBreaks(raw)))
 	}
-	var lines [][]Span
+	var lines [][]intSpan
 	var widths []float64
 	open := &openInlineState{style: base}
 	for _, part := range splitLabelBreaks(source) {
-		var line []Span
+		var line []intSpan
 		parseInlineSpans(&line, strings.TrimSpace(part), markdown, base, open, marks, icons)
 		w := measureSpanLine(line, measurer, size)
 		if w > maxWidth {
@@ -309,7 +309,7 @@ func layoutLabelLines(raw string, markdown bool, measurer TextMeasurer, size, ma
 	if len(lines) > 1 {
 		snug = math.Round(size * wrappedLineHeightRatio)
 	}
-	return Label{
+	return intLabel{
 		Lines:      lines,
 		Widths:     widths,
 		Width:      widest,
@@ -319,7 +319,7 @@ func layoutLabelLines(raw string, markdown bool, measurer TextMeasurer, size, ma
 	}
 }
 
-func WithHeights(label Label) Label {
+func withHeights(label intLabel) intLabel {
 	var heights []float64
 	for i, line := range label.Lines {
 		h := label.LineHeight
@@ -355,9 +355,9 @@ func WithHeights(label Label) Label {
 	return label
 }
 
-func LeftLabelSVG(label *Label, x, top float64, attrs string, theme *SvgTheme) string {
-	shared := SharedStyle(label)
-	open := fmt.Sprintf("<text%s", TextStyleAttrs(attrs, shared, theme))
+func leftLabelSVG(label *intLabel, x, top float64, attrs string, theme *SvgTheme) string {
+	shared := sharedStyle(label)
+	open := fmt.Sprintf("<text%s", textStyleAttrs(attrs, shared, theme))
 	var body strings.Builder
 	for i, spans := range label.Lines {
 		cy := top + (float64(i)+0.5)*label.LineHeight
@@ -370,20 +370,20 @@ func LeftLabelSVG(label *Label, x, top float64, attrs string, theme *SvgTheme) s
 		}
 		if hasIcon {
 			single := label.SingleLine(i)
-			body.WriteString(LabelSVG(&single, x+single.Width/2.0, cy, attrs, theme, nil))
+			body.WriteString(labelSVG(&single, x+single.Width/2.0, cy, attrs, theme, nil))
 			continue
 		}
 		var text strings.Builder
 		for _, span := range spans {
-			own := SpanStyle(span.Style & ^shared, theme)
+			own := spanStyle(span.Style & ^shared, theme)
 			if own == "" {
-				text.WriteString(Esc(span.Text))
+				text.WriteString(intEsc(span.Text))
 			} else {
-				text.WriteString(fmt.Sprintf("<tspan%s>%s</tspan>", own, Esc(span.Text)))
+				text.WriteString(fmt.Sprintf("<tspan%s>%s</tspan>", own, intEsc(span.Text)))
 			}
 		}
 		if text.Len() > 0 {
-			body.WriteString(fmt.Sprintf(`%s %s text-anchor="start" xml:space="preserve">%s</text>`, open, XYAttrs(x, cy+label.Size*0.35), text.String()))
+			body.WriteString(fmt.Sprintf(`%s %s text-anchor="start" xml:space="preserve">%s</text>`, open, xyAttrs(x, cy+label.Size*0.35), text.String()))
 		}
 	}
 	return body.String()

@@ -23,7 +23,7 @@ var chatFeedRowStyle = style.Of(
 	style.Width(style.Percent(100)),
 )
 
-type ChatFeedOptions struct {
+type chatFeedOptions struct {
 	SessionID         string
 	Repo              *RepoEntry
 	ActiveRuntime     string
@@ -48,8 +48,8 @@ type ChatFeedOptions struct {
 }
 
 // ChatFeed renders the virtualized Agent conversation feed by assembling `gui/components/chat` rows.
-func ChatFeed(p design.Palette, s *state.App, pg *Page) {
-	readOpts := func() ChatFeedOptions {
+func chatFeedImpl(p design.Palette, s *state.App, pg *Page) {
+	readOpts := func() chatFeedOptions {
 		if s != nil && s.Store != nil && s.Store.Sessions != nil {
 			_ = s.Store.Sessions.Get()
 		}
@@ -201,7 +201,7 @@ func ChatFeed(p design.Palette, s *state.App, pg *Page) {
 		})
 }
 
-func (pg *Page) cachedChatFeedEntries(opts ChatFeedOptions) []ChatFeedEntry {
+func (pg *Page) cachedChatFeedEntries(opts chatFeedOptions) []ChatFeedEntry {
 	if opts.FeedEntries != nil {
 		return opts.FeedEntries
 	}
@@ -245,11 +245,11 @@ func renderChatFeedEmptyState(p design.Palette, s *state.App, pg *Page, repo *Re
 	}
 	hasProvider := s != nil && s.Store != nil && s.Store.Ops != nil && s.Store.Ops.Get().ChatProviderReady
 	ready := usableProjectRuntime(runtimes, activeRuntime, hasProvider)
-	starters := BuildContextStarterPrompts(repo, issues, zh)
+	starters := buildContextStarterPrompts(repo, issues, zh)
 	chat.WelcomePrompts(p, chat.WelcomePromptsProps{
 		RepoName:     repoName,
 		Branch:       branch,
-		RuntimeLabel: RuntimeDisplayName(runtimes, activeRuntime),
+		RuntimeLabel: runtimeDisplayName(runtimes, activeRuntime),
 		RuntimeReady: ready,
 		NoRepository: hasNoRepository(repo),
 		StarterCards: starters[:min(2, len(starters))],
@@ -282,7 +282,7 @@ func renderChatFeedStep(
 	p design.Palette,
 	s *state.App,
 	pg *Page,
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	ev protocol.SessionEvent,
 	lastUserEv *protocol.SessionEvent,
 	rowKey string,
@@ -315,7 +315,7 @@ func renderChatFeedStep(
 		renderThinkingBlock(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], trailing, spine)
 
 	case protocol.SessionEventTypeToolCall:
-		ActivityWidgets(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], false, spine)
+		activityWidgets(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], false, spine)
 
 	case protocol.SessionEventTypeContextCompacted:
 		chat.CheckpointBar(chat.CheckpointBarProps{
@@ -386,7 +386,7 @@ func renderChatFeedStep(
 	}
 }
 
-func renderChatUserBubble(p design.Palette, s *state.App, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
+func renderChatUserBubble(p design.Palette, s *state.App, pg *Page, opts chatFeedOptions, ev protocol.SessionEvent) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	foldKey := fmt.Sprintf("user-fold:%d", ev.Seq)
 	repo := opts.Repo
@@ -443,7 +443,7 @@ func renderChatUserBubble(p design.Palette, s *state.App, pg *Page, opts ChatFee
 			}
 		},
 		OnBindAttachImage: func(el myui.Element, att chat.AttachmentView) {
-			pg.attachImageWatermarkShareMenu(el, s, att.RawBytes, att.Name, repoNameOf(repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
+			pg.attachImageWatermarkShareMenu(el, s, att.RawBytes, att.Name, repoNameOf(repo), runtimeDisplayName(nil, opts.ActiveRuntime))
 		},
 		OnOpenFile: func(fp string) {
 			openRepoFileTarget(s, pg, repo, fp)
@@ -472,7 +472,7 @@ func renderChatAssistantMessage(
 	p design.Palette,
 	s *state.App,
 	pg *Page,
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	ev protocol.SessionEvent,
 	lastUserEv *protocol.SessionEvent,
 	rowKey string,
@@ -532,6 +532,16 @@ func renderChatAssistantMessage(
 		}
 		return turnDurationMs
 	}
+	liveTime := func() int64 {
+		if feedSnap != nil {
+			if snap := feedSnap.Get(); snap != nil {
+				if t := snap.assistantTimeByKey[rowKey]; t > 0 {
+					return t
+				}
+			}
+		}
+		return ev.Time
+	}
 	latestEvent := func() protocol.SessionEvent {
 		if feedSnap != nil {
 			if snap := feedSnap.Peek(); snap != nil {
@@ -552,6 +562,7 @@ func renderChatAssistantMessage(
 		TextFunc:         liveText,
 		StreamingFunc:    liveStreaming,
 		TurnDurationFunc: liveDuration,
+		TimeFunc:         liveTime,
 		Copied:           opts.CopiedKeys[copyKey],
 		HasWorkspace:     repo != nil,
 		CanRetry:         lastUserEv != nil,
@@ -572,7 +583,7 @@ func renderChatAssistantMessage(
 				OnCodeCopy:         func(code string) { platform.ClipboardWrite(code) },
 				OnImageCopy:        func(raw []byte) { _ = platform.ClipboardWriteImage(raw) },
 				OnImageShare: func(raw []byte, alt string) {
-					pg.openMarkdownImageShare(s, raw, alt, repoNameOf(repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
+					pg.openMarkdownImageShare(s, raw, alt, repoNameOf(repo), runtimeDisplayName(nil, opts.ActiveRuntime))
 				},
 				OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
 					pg.handleMarkdownLink(s, repo, linkEv.URL)
@@ -624,7 +635,7 @@ func renderThinkingBlock(
 	p design.Palette,
 	s *state.App,
 	pg *Page,
-	opts ChatFeedOptions,
+	opts chatFeedOptions,
 	ev protocol.SessionEvent,
 	durationMs int64,
 	trailing bool,

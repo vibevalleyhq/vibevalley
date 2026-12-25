@@ -88,8 +88,8 @@ func TestDiagArchArchitecture(t *testing.T) {
     disk1:T -- B:server
     disk2:T -- B:db
 `
-	for _, mode := range []ThemeMode{ThemeModeLight(), ThemeModeCSSVars()} {
-		opts := DefaultRenderOptions()
+	for _, mode := range []ThemeMode{ThemeModeLight(), themeModeCSSVars()} {
+		opts := defaultRenderOptions()
 		opts.ThemeMode = mode
 		res, err := Render(src, opts)
 		if err != nil {
@@ -112,7 +112,7 @@ func TestDiagArchArchitectureErrors(t *testing.T) {
     service a(server)[A]
     a:R -- L:missing
 `
-	if _, err := Render(badMissing, DefaultRenderOptions()); err == nil {
+	if _, err := Render(badMissing, defaultRenderOptions()); err == nil {
 		t.Fatal("expected error for missing architecture node in edge")
 	}
 
@@ -120,7 +120,7 @@ func TestDiagArchArchitectureErrors(t *testing.T) {
     service a(server)[A]
     service a(disk)[B]
 `
-	if _, err := Render(badDup, DefaultRenderOptions()); err == nil {
+	if _, err := Render(badDup, defaultRenderOptions()); err == nil {
 		t.Fatal("expected error for duplicate architecture service ID")
 	}
 }
@@ -141,8 +141,8 @@ columns 3
   b --> k1
   style a fill:#f9f,stroke:#333
 `
-	for _, mode := range []ThemeMode{ThemeModeLight(), ThemeModeCSSVars()} {
-		opts := DefaultRenderOptions()
+	for _, mode := range []ThemeMode{ThemeModeLight(), themeModeCSSVars()} {
+		opts := defaultRenderOptions()
 		opts.ThemeMode = mode
 		res, err := Render(src, opts)
 		if err != nil {
@@ -165,7 +165,7 @@ func TestDiagArchBlockErrors(t *testing.T) {
 columns 0
   a["A"]
 `
-	if _, err := Render(badCols, DefaultRenderOptions()); err == nil {
+	if _, err := Render(badCols, defaultRenderOptions()); err == nil {
 		t.Fatal("expected error for invalid block columns 0")
 	}
 }
@@ -224,7 +224,7 @@ func TestDiagArchC4(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			res, err := Render(tc.src, DefaultRenderOptions())
+			res, err := Render(tc.src, defaultRenderOptions())
 			if err != nil {
 				t.Fatalf("%s render failed: %v", tc.name, err)
 			}
@@ -240,7 +240,7 @@ func TestDiagArchC4(t *testing.T) {
   Person(a, "A")
   Rel(a, unknownTarget, "Calls")
 `
-	if _, err := Render(badRel, DefaultRenderOptions()); err == nil {
+	if _, err := Render(badRel, defaultRenderOptions()); err == nil {
 		t.Fatal("expected error for C4 Rel to unknown target")
 	}
 }
@@ -273,8 +273,8 @@ func TestDiagArchRequirement(t *testing.T) {
     classDef critical fill:#fee,stroke:#c00
     class test_req critical
 `
-	for _, mode := range []ThemeMode{ThemeModeLight(), ThemeModeCSSVars()} {
-		opts := DefaultRenderOptions()
+	for _, mode := range []ThemeMode{ThemeModeLight(), themeModeCSSVars()} {
+		opts := defaultRenderOptions()
 		opts.ThemeMode = mode
 		res, err := Render(src, opts)
 		if err != nil {
@@ -327,8 +327,8 @@ func TestDiagArchUsecase(t *testing.T) {
 	src = strings.ReplaceAll(src, "..> include : verify", "..> : include verify")
 	src = strings.ReplaceAll(src, "..> extend : checkout", "..> : extend checkout")
 
-	for _, mode := range []ThemeMode{ThemeModeLight(), ThemeModeCSSVars()} {
-		opts := DefaultRenderOptions()
+	for _, mode := range []ThemeMode{ThemeModeLight(), themeModeCSSVars()} {
+		opts := defaultRenderOptions()
 		opts.ThemeMode = mode
 		res, err := Render(src, opts)
 		if err != nil {
@@ -352,14 +352,14 @@ func TestDiagArchUsecaseErrors(t *testing.T) {
     u(Use Case)
     a ..> : include u
 `
-	if _, err := Render(badInclude, DefaultRenderOptions()); err == nil {
+	if _, err := Render(badInclude, defaultRenderOptions()); err == nil {
 		t.Fatal("expected error when include connects actor to usecase")
 	}
 
 	badJSON := `usecase-beta
     json cfg@{ invalid }
 `
-	if _, err := Render(badJSON, DefaultRenderOptions()); err == nil {
+	if _, err := Render(badJSON, defaultRenderOptions()); err == nil {
 		t.Fatal("expected error for invalid JSON in usecase")
 	}
 
@@ -368,7 +368,7 @@ func TestDiagArchUsecaseErrors(t *testing.T) {
     u(Use Case)
     a --|> u
 `
-	if _, err := Render(badGen, DefaultRenderOptions()); err == nil {
+	if _, err := Render(badGen, defaultRenderOptions()); err == nil {
 		t.Fatal("expected error for actor-to-usecase generalization")
 	}
 }
@@ -381,8 +381,8 @@ Bio-conversion,Losses,26.862
 Bio-conversion,Solid,280.322
 Bio-conversion,Gas,81.144
 `
-	for _, mode := range []ThemeMode{ThemeModeLight(), ThemeModeCSSVars()} {
-		opts := DefaultRenderOptions()
+	for _, mode := range []ThemeMode{ThemeModeLight(), themeModeCSSVars()} {
+		opts := defaultRenderOptions()
 		opts.ThemeMode = mode
 		res, err := Render(src, opts)
 		if err != nil {
@@ -404,7 +404,7 @@ A,B,10
 B,C,5
 C,A,2
 `
-	if _, err := Render(cyclic, DefaultRenderOptions()); err == nil {
+	if _, err := Render(cyclic, defaultRenderOptions()); err == nil {
 		t.Fatal("expected cycle error in sankey")
 	}
 }
@@ -454,7 +454,7 @@ func TestDiagArchGitGraph(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			res, err := Render(tc.src, DefaultRenderOptions())
+			res, err := Render(tc.src, defaultRenderOptions())
 			if err != nil {
 				t.Fatalf("gitGraph %s render failed: %v", tc.name, err)
 			}
@@ -469,7 +469,7 @@ func TestDiagArchGitGraph(t *testing.T) {
     commit
     merge main
 `
-	if _, err := Render(badMerge, DefaultRenderOptions()); err == nil {
+	if _, err := Render(badMerge, defaultRenderOptions()); err == nil {
 		t.Fatal("expected error merging branch into itself")
 	}
 }
@@ -489,7 +489,7 @@ kanban
   done[Done]
     t4[Initial Setup]
 `
-	opts := DefaultRenderOptions()
+	opts := defaultRenderOptions()
 	res, err := Render(src, opts)
 	if err != nil {
 		t.Fatalf("kanban render failed: %v", err)

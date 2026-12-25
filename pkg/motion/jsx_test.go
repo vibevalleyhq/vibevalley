@@ -24,7 +24,7 @@ export function Card(props: { title: string }) {
   )
 }
 `
-	out, used := TranspileTSX(src)
+	out, used := transpileTSX(src)
 	if !used {
 		t.Fatalf("expected usedJSX=true")
 	}
@@ -47,7 +47,7 @@ export function Card(props: { title: string }) {
 
 func TestTranspileTSXSpreadsAndIntrinsicLowercase(t *testing.T) {
 	src := `const base = { radius: 12 }; const el = <rect {...base} fill="#fff" />;`
-	out, used := TranspileTSX(src)
+	out, used := transpileTSX(src)
 	if !used {
 		t.Fatalf("expected usedJSX=true")
 	}

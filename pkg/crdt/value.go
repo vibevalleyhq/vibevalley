@@ -9,43 +9,16 @@ import (
 	"strconv"
 )
 
-// ValueKind discriminates the concrete payload stored in a crdt.Value.
-type ValueKind uint8
-
-const (
-	KindNull ValueKind = iota
-	KindBool
-	KindInt64
-	KindFloat64
-	KindString
-	KindBytes
-	KindList
-	KindMap
-)
-
-// Value is a strongly typed, deterministic JSON-compatible value stored inside
-// LWWMap containers and DocSnapshot projections (avoiding weak map[string]any).
-type Value struct {
-	Kind    ValueKind
-	Bool    bool
-	Int64   int64
-	Float64 float64
-	Str     string
-	Bytes   []byte
-	List    []Value
-	Map     map[string]Value
-}
-
-func NullValue() Value           { return Value{Kind: KindNull} }
-func BoolValue(b bool) Value     { return Value{Kind: KindBool, Bool: b} }
-func IntValue(v int64) Value     { return Value{Kind: KindInt64, Int64: v} }
-func FloatValue(v float64) Value { return Value{Kind: KindFloat64, Float64: v} }
-func StringValue(s string) Value { return Value{Kind: KindString, Str: s} }
-func BytesValue(b []byte) Value {
+func nullValue() Value               { return Value{Kind: KindNull} }
+func boolValueImpl(b bool) Value     { return Value{Kind: KindBool, Bool: b} }
+func intValue(v int64) Value         { return Value{Kind: KindInt64, Int64: v} }
+func floatValue(v float64) Value     { return Value{Kind: KindFloat64, Float64: v} }
+func stringValueImpl(s string) Value { return Value{Kind: KindString, Str: s} }
+func bytesValue(b []byte) Value {
 	cp := append([]byte(nil), b...)
 	return Value{Kind: KindBytes, Bytes: cp}
 }
-func MapValue(m map[string]Value) Value {
+func mapValueImpl(m map[string]Value) Value {
 	cp := make(map[string]Value, len(m))
 	for k, v := range m {
 		cp[k] = v.Clone()
@@ -57,7 +30,7 @@ func MapValue(m map[string]Value) Value {
 func (v Value) Clone() Value {
 	switch v.Kind {
 	case KindBytes:
-		return BytesValue(v.Bytes)
+		return bytesValue(v.Bytes)
 	case KindList:
 		cp := make([]Value, len(v.List))
 		for i := range v.List {
@@ -234,10 +207,10 @@ func (v *Value) UnmarshalJSON(data []byte) error {
 }
 
 // DecodeJSON parses raw JSON bytes into a crdt.Value.
-func DecodeJSON(data []byte) (Value, error) {
+func decodeJSON(data []byte) (Value, error) {
 	var v Value
 	if err := v.UnmarshalJSON(data); err != nil {
-		return NullValue(), newErr(ErrEncoding, "decode json value: %v", err)
+		return nullValue(), newErr(errEncoding, "decode json value: %v", err)
 	}
 	return v, nil
 }
@@ -245,7 +218,7 @@ func DecodeJSON(data []byte) (Value, error) {
 func decodeJSONValue(dec *json.Decoder) (Value, error) {
 	tok, err := dec.Token()
 	if err != nil {
-		return NullValue(), err
+		return nullValue(), err
 	}
 	return decodeJSONToken(dec, tok)
 }
@@ -253,7 +226,7 @@ func decodeJSONValue(dec *json.Decoder) (Value, error) {
 func decodeJSONToken(dec *json.Decoder, tok json.Token) (Value, error) {
 	switch t := tok.(type) {
 	case nil:
-		return NullValue(), nil
+		return nullValue(), nil
 	case bool:
 		return BoolValue(t), nil
 	case string:
@@ -262,14 +235,14 @@ func decodeJSONToken(dec *json.Decoder, tok json.Token) (Value, error) {
 		s := t.String()
 		if !bytes.ContainsAny([]byte(s), ".eE") {
 			if iv, err := strconv.ParseInt(s, 10, 64); err == nil {
-				return IntValue(iv), nil
+				return intValue(iv), nil
 			}
 		}
 		fv, err := strconv.ParseFloat(s, 64)
 		if err != nil {
-			return NullValue(), err
+			return nullValue(), err
 		}
-		return FloatValue(fv), nil
+		return floatValue(fv), nil
 	case json.Delim:
 		switch t {
 		case '[':
@@ -277,13 +250,13 @@ func decodeJSONToken(dec *json.Decoder, tok json.Token) (Value, error) {
 			for dec.More() {
 				item, err := decodeJSONValue(dec)
 				if err != nil {
-					return NullValue(), err
+					return nullValue(), err
 				}
 				list = append(list, item)
 			}
 			// consume closing ']'
 			if _, err := dec.Token(); err != nil {
-				return NullValue(), err
+				return nullValue(), err
 			}
 			return Value{Kind: KindList, List: list}, nil
 		case '{':
@@ -291,27 +264,27 @@ func decodeJSONToken(dec *json.Decoder, tok json.Token) (Value, error) {
 			for dec.More() {
 				keyTok, err := dec.Token()
 				if err != nil {
-					return NullValue(), err
+					return nullValue(), err
 				}
 				key, ok := keyTok.(string)
 				if !ok {
-					return NullValue(), newErr(ErrEncoding, "expected string object key")
+					return nullValue(), newErr(errEncoding, "expected string object key")
 				}
 				val, err := decodeJSONValue(dec)
 				if err != nil {
-					return NullValue(), err
+					return nullValue(), err
 				}
 				m[key] = val
 			}
 			// consume closing '}'
 			if _, err := dec.Token(); err != nil {
-				return NullValue(), err
+				return nullValue(), err
 			}
 			return Value{Kind: KindMap, Map: m}, nil
 		default:
-			return NullValue(), newErr(ErrEncoding, "unexpected delimiter %q", t)
+			return nullValue(), newErr(errEncoding, "unexpected delimiter %q", t)
 		}
 	default:
-		return NullValue(), newErr(ErrEncoding, "unexpected JSON token")
+		return nullValue(), newErr(errEncoding, "unexpected JSON token")
 	}
 }

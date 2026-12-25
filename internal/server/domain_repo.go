@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 // repoDeps declares the explicit, immutable dependencies of the Repo service.
@@ -273,7 +274,7 @@ func (r *repoService) Create(ctx context.Context, req protocol.NewRepo) (protoco
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	_ = exec.CommandContext(ctx, "git", "init", "-b", "main", dir).Run()
+	_ = git.Open(dir).InitBranch(ctx, "main")
 	r.mu.Lock()
 	r.invalidateSummaryCacheLocked()
 	r.mu.Unlock()
@@ -296,7 +297,7 @@ func (r *repoService) Mount(ctx context.Context, req protocol.MountRepo) (protoc
 	}
 	if req.InitGit != nil && *req.InitGit {
 		if _, err := os.Stat(filepath.Join(cleanPath, ".git")); err != nil {
-			_ = exec.CommandContext(ctx, "git", "init", cleanPath).Run()
+			_ = git.Open(cleanPath).Init(ctx)
 		}
 	}
 	r.mu.Lock()

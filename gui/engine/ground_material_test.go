@@ -34,7 +34,7 @@ func TestGroundMeshClearance(t *testing.T) {
 				t.Fatalf("%s face %d has invalid normal %+v", m.Name, i, f.Normal)
 			}
 			for _, v := range f.V[:f.Count] {
-				if v.X > CanalMinX && v.X < CanalMaxX {
+				if v.X > canalMinX && v.X < canalMaxX {
 					t.Fatalf("%s face %d crosses canal at %+v", m.Name, i, v)
 				}
 			}

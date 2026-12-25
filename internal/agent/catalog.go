@@ -11,10 +11,14 @@ import (
 
 	"github.com/goccy/go-yaml"
 
+	"cmp"
+	"slices"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/x/frontmatter"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func (a *Service) TemplateList(ctx context.Context) []protocol.AgentTemplate {
@@ -78,7 +82,7 @@ func (a *Service) TemplateInstall(ctx context.Context, req protocol.AgentTemplat
 	}
 	id := tpl.Id
 	if _, exists := a.getAgentLocked(id); exists {
-		id = core.PrefixedID(tpl.Id)
+		id = xid.Prefixed(tpl.Id)
 	}
 	ag := protocol.Agent{
 		Id:          id,
@@ -118,7 +122,7 @@ func parseSkillDocument(id string, raw string, builtIn bool) protocol.Skill {
 	name := id
 	desc := ""
 	body := raw
-	if header, rest, ok := core.SplitFrontMatter(raw); ok {
+	if header, rest, ok := frontmatter.Split(raw); ok {
 		body = strings.TrimLeft(rest, "\r\n")
 		var fm skillDocFrontMatter
 		if err := yaml.Unmarshal([]byte(header), &fm); err == nil {
@@ -191,7 +195,7 @@ func (a *Service) SkillList(ctx context.Context) []protocol.Skill {
 	for _, sk := range byID {
 		out = append(out, sk)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Id < out[j].Id })
+	slices.SortFunc(out, func(a, b protocol.Skill) int { return cmp.Compare(a.Id, b.Id) })
 	return out
 }
 
@@ -200,7 +204,7 @@ func (a *Service) SkillCreate(ctx context.Context, req protocol.Skill) (protocol
 	_ = ctx
 	id := strings.TrimSpace(req.Id)
 	if id == "" {
-		id = core.PrefixedID("skill")
+		id = xid.Prefixed("skill")
 	}
 	if !safeAgentFileID(id) {
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid skill id")
@@ -269,7 +273,7 @@ func (a *Service) SkillDelete(ctx context.Context, id string) *protocol.ApiError
 
 func (a *Service) runtimeSettingsForLocked(id string) protocol.RuntimeSettings {
 	norm := NormalizeRuntimeAlias(id)
-	settings := LoadRuntimePresets("zh").DefaultSettings
+	settings := loadRuntimePresets("zh").DefaultSettings
 	if saved, ok := a.runtimeSettings[norm]; ok {
 		settings = saved
 	}
@@ -293,7 +297,7 @@ func (a *Service) runtimeInfoFor(id string, settings protocol.RuntimeSettings, r
 		}
 	}
 	inst := protocol.NewInstallationNotFound()
-	if id == OrchestratorRuntimeID {
+	if id == orchestratorRuntimeID {
 		ver := a.version
 		inst = protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 			Via:     protocol.ViaBundled,
@@ -305,8 +309,8 @@ func (a *Service) runtimeInfoFor(id string, settings protocol.RuntimeSettings, r
 	return protocol.RuntimeInfo{
 		Id:           id,
 		MachineId:    &localID,
-		Preset:       PresetOf(id, "zh"),
-		Support:      SupportOf(id, "zh"),
+		Preset:       presetOf(id, "zh"),
+		Support:      supportOf(id, "zh"),
 		Installation: inst,
 		Settings:     settings,
 		CheckedAt:    a.nowMS(),
@@ -326,7 +330,7 @@ func (a *Service) RuntimeList(ctx context.Context) []protocol.RuntimeInfo {
 	_ = ctx
 	a.triggerRuntimeProbe()
 
-	presets := LoadRuntimePresets("zh")
+	presets := loadRuntimePresets("zh")
 	a.mu.Lock()
 	rt := a.runtime
 	settingsSnap := a.snapshotRuntimeSettingsLocked()
@@ -480,7 +484,7 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 		importance = *req.Importance
 	}
 	now := a.nowMS()
-	id := core.PrefixedID("mem")
+	id := xid.Prefixed("mem")
 	entry := store.NewMemory{
 		ID:         id,
 		Agent:      strings.TrimSpace(req.Agent),

@@ -13,7 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	pkgagent "vibevalley.dev/vibevalley/pkg/agent"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type mossLiveLine struct {
@@ -406,7 +406,7 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created media.Del
 	sceneCtx := l.port.sceneCtx
 	l.port.mu.Unlock()
 	if sessID == "" {
-		sessID = kitcore.PrefixedID("voice-act")
+		sessID = xid.Prefixed("voice-act")
 	}
 
 	sysPrompt := "你是 VibeValley 实时语音助手的后台动作执行器（Vivian Action Session），正在配合用户的全双工语音指令实时操纵浏览器与全桌面：\n" +
@@ -480,7 +480,7 @@ func (l *mossLiveLine) runDelegatedAction(ctx context.Context, created media.Del
 	}
 	err := d.Runtime.SendTurn(ctx, agent.LiveTurnRequest{
 		Open:   openReq,
-		RunID:  kitcore.PrefixedID("vrun"),
+		RunID:  xid.Prefixed("vrun"),
 		Prompt: promptBuilder.String(),
 	}, sink)
 

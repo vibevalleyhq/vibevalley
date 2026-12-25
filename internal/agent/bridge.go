@@ -1,6 +1,3 @@
-// Package runtimebridge wires VibeValley's pure-Go agent runtime stack
-// (`kit/oar`, `kit/agent`, and `internal/agent`) together with `internal/storesql`
-// and `internal/server/gateway` for M3 server orchestration.
 package agent
 
 import (
@@ -11,69 +8,22 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent/machine"
 	"vibevalley.dev/vibevalley/internal/agent/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/agent"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	"vibevalley.dev/vibevalley/pkg/agent/plugin"
-	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	kitnet "vibevalley.dev/vibevalley/pkg/net"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
-	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
 const (
 	defaultServerVersion = "0.1.0"
-	wsMaxFrameBytes      = 16 << 20
-	wsChannelBuffer      = 64
 )
-
-// Options configures OpenBridge.
-type Options struct {
-	// Home is the server home directory used when Store is nil.
-	Home string
-	// Store optionally supplies an already-open store.Store. When non-nil,
-	// Bridge shares its SQL pool and does not close Store on Bridge.Close.
-	Store *store.Store
-	// Clock supplies wall timestamps (defaults to kitcore.SystemClock).
-	Clock kitcore.Clock
-	// Tasks optionally supplies a parent TaskGroup. When nil, Bridge creates
-	// and shuts down its own TaskGroup.
-	Tasks *kitcore.TaskGroup
-	// ServerVersion is reported in MachineHelloAck frames.
-	ServerVersion string
-	// FakeMode registers deterministic ScriptedRuntime drivers ("scripted", "fake")
-	// for offline/integration testing.
-	FakeMode bool
-	// ScriptedScript optionally overrides the default Script used by ScriptedRuntime
-	// when FakeMode is true (defaults to oar.EchoScript()).
-	ScriptedScript *oar.Script
-	// ChatRouting optionally supplies live multi-provider routing and model discovery for Vivian.
-	ChatRouting *agent.ChatRouting
-	// SearchResolver optionally overrides Vivian's web search settings resolver (settings > env).
-	SearchResolver tools.SearchResolver
-	// Locale controls localized preset/support text in ProbeAllRuntimes (default "zh").
-	Locale string
-	// AttachmentReader optionally serves MachineAttachmentFetch requests over Machine WS.
-	AttachmentReader func(ctx context.Context, id string) (mime string, data []byte, apiErr *protocol.ApiError)
-	// OnMachineChange optionally receives live machine upserts/removals for StateFeed mirroring.
-	OnMachineChange func(m protocol.Machine, removed bool)
-	// Gateway optionally binds the 2-tool progressive Vivian plugin + native tool
-	// GatewayExtension onto the in-process Vivian Harness.
-	Gateway *plugin.GatewayExtension
-	// MCPServerProvider optionally returns the VibeValley Streamable HTTP MCP server
-	// spec (with 2-tool gateway headers and session/caller identity) injected into
-	// external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).
-	MCPServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
-}
 
 type registryProvider struct {
 	reg *oar.Registry
@@ -114,56 +64,8 @@ func (h *bridgeMachineHost) ReadAttachmentBytes(ctx context.Context, id string) 
 	return h.attachRead(ctx, id)
 }
 
-// Bridge integrates OAR runtimes, the built-in durable Vivian agent runtime,
-// SQLite durable storage, remote MachineBus WebSockets, and Chinese GSE
-// memory recall for M3 Server.
-type Bridge struct {
-	Registry        *oar.Registry
-	Store           *store.Store
-	DurableStore    *durable.Store
-	Execution       *agent.SharedExecution
-	Machines        *MachineService
-	MachineRegistry *pool.MachineRegistry
-
-	vivian      *agent.VibeValleyRuntime
-	chatRouting *agent.ChatRouting
-	gateway     *plugin.GatewayExtension
-	clock     kitcore.Clock
-	tasks     *kitcore.TaskGroup
-	ownsTasks bool
-	ownsStore bool
-	fakeMode  bool
-	locale    string
-	closeOnce sync.Once
-
-	mcpProvMu         sync.RWMutex
-	mcpServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
-
-	liveMu           sync.Mutex
-	liveSessions     map[string]*managedLiveSession
-	crewMu           sync.Mutex
-	sessionCrews     map[string]*oar.OarMcpHandler
-	onCrewChange     func(sessionID string)
-	onIdleCrewReport func(sessionID string, reports []sessionmodel.SubagentReport)
-	homeDir          string
-	loginMu          sync.Mutex
-	loginFlows       map[string]*runtimeLoginFlow
-	registryMu       sync.RWMutex
-	probeMu          sync.RWMutex
-	liveProbes       map[string]cachedRuntimeProbe
-	modelsCache      map[string][]protocol.ModelEntry
-	diskProbeCache   map[string]persistedRuntimeProbe
-	credentialGen    atomic.Uint64
-
-	egressMu            sync.Mutex
-	egressCheckedAt     time.Time
-	egressCountry       string
-	egressWait          chan struct{}
-	DetectEgressCountry func(ctx context.Context) string
-}
-
 // OpenBridge constructs and wires a live runtime Bridge backed by store.Store.
-func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
+func openBridgeImpl(ctx context.Context, opts Options) (*Bridge, error) {
 	clock := opts.Clock
 	if clock == nil {
 		clock = kitcore.SystemClock{}
@@ -212,8 +114,8 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		}
 	}
 
-	// Share the real 6 durable_* tables in server.db via store.Store.Pool().
-	durStore, err := durable.OpenPoolStoreWithClock(ctx, storeSvc.Pool(), func() int64 {
+	// Share the real 6 durable_* tables in server.db via store.Store.OpenDurableStore.
+	durStore, err := storeSvc.OpenDurableStore(ctx, func() int64 {
 		return clock.Now().UnixMilli()
 	})
 	if err != nil {
@@ -260,7 +162,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		attachRead: opts.AttachmentReader,
 		onChange:   opts.OnMachineChange,
 	}
-	machines := OpenMachineService(host, registryProvider{reg: reg}, serverVersion)
+	machines := machine.Open(host, registryProvider{reg: reg}, serverVersion)
 
 	bridge := &Bridge{
 		Registry:          reg,
@@ -281,7 +183,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		locale:            locale,
 		homeDir:           strings.TrimSpace(opts.Home),
 		liveSessions:      make(map[string]*managedLiveSession),
-		sessionCrews:      make(map[string]*oar.OarMcpHandler),
+		sessionCrews:      make(map[string]*oar.MCPHandler),
 		liveProbes:        make(map[string]cachedRuntimeProbe),
 		modelsCache:       make(map[string][]protocol.ModelEntry),
 		diskProbeCache:    make(map[string]persistedRuntimeProbe),
@@ -512,16 +414,16 @@ func (b *Bridge) RecallMemories(memories []protocol.Memory, query string, limit 
 		return []protocol.Memory{}
 	}
 	if limit <= 0 {
-		limit = SearchLimit
+		limit = searchLimit
 	}
 	byID := make(map[string]protocol.Memory, len(memories))
-	rows := make([]MemoryRow, 0, len(memories))
+	rows := make([]memoryRow, 0, len(memories))
 	for _, m := range memories {
 		byID[m.Id] = m
 		rows = append(rows, protocolMemoryToRow(m))
 	}
 
-	scored := Search(rows, "", query, nil, limit, nil)
+	scored := search(rows, "", query, nil, limit, nil)
 	out := make([]protocol.Memory, 0, len(scored))
 	for _, hit := range scored {
 		if orig, ok := byID[hit.Memory.ID]; ok {
@@ -531,18 +433,18 @@ func (b *Bridge) RecallMemories(memories []protocol.Memory, query string, limit 
 	return out
 }
 
-func protocolMemoryToRow(m protocol.Memory) MemoryRow {
+func protocolMemoryToRow(m protocol.Memory) memoryRow {
 	var imp *int64
 	if m.Importance != nil {
 		v := int64(*m.Importance)
 		imp = &v
 	}
-	return MemoryRow{
+	return memoryRow{
 		ID:         m.Id,
 		Agent:      m.Agent,
-		Kind:       MemoryKind(m.Kind),
+		Kind:       memoryKind(m.Kind),
 		Text:       m.Text,
-		Author:     ActorKind(m.Author),
+		Author:     actorKind(m.Author),
 		Repo:       m.Repo,
 		Session:    m.Session,
 		At:         m.At,
@@ -557,102 +459,9 @@ func protocolMemoryToRow(m protocol.Memory) MemoryRow {
 	}
 }
 
-func extractBearerToken(r *http.Request) string {
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
-		return strings.TrimSpace(auth[7:])
-	}
-	return ""
-}
-
-// MachineTokenAuth validates a paired remote device bearer token and reports
-// whether it authenticated and whether it carries the remote machine scope.
-type MachineTokenAuth func(ctx context.Context, token string) (authed bool, machineScope bool)
-
-// MachineWSHandler returns an http.Handler for `/api/v1/machine/ws` that
-// authenticates paired remote device tokens, strictly enforces machine scope,
-// upgrades to WebSocket via kit/net.AcceptWS, and bridges bidirectional
-// MachineWireFrame messages into Bridge.Machines.
-func (b *Bridge) MachineWSHandler(auth MachineTokenAuth) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if auth == nil {
-			http.Error(w, "remote machine authentication unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if strings.TrimSpace(r.URL.Query().Get("token")) != "" {
-			http.Error(w, "query string tokens are not permitted; use Authorization: Bearer", http.StatusUnauthorized)
-			return
-		}
-		token := extractBearerToken(r)
-		if token == "" {
-			http.Error(w, "missing bearer token", http.StatusUnauthorized)
-			return
-		}
-		authed, machineScope := auth(r.Context(), token)
-		if !authed {
-			http.Error(w, "invalid device token", http.StatusUnauthorized)
-			return
-		}
-		if !machineScope {
-			http.Error(w, "machine scope required", http.StatusForbidden)
-			return
-		}
-
-		ws, err := kitnet.AcceptWS(w, r, &kitnet.WSAcceptOptions{
-			ReadLimit: wsMaxFrameBytes,
-		})
-		if err != nil {
-			return
-		}
-		defer func() {
-			_ = ws.CloseNormal("machine link closed")
-		}()
-
-		connCtx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-
-		incoming := make(chan machineproto.MachineWireFrame, wsChannelBuffer)
-		outgoing := make(chan machineproto.MachineWireFrame, wsChannelBuffer)
-		b.Machines.AcceptConnection(incoming, outgoing)
-
-		writeDone := make(chan struct{})
-		b.tasks.Go("runtimebridge.machine_ws.writer", func(taskCtx context.Context) {
-			defer close(writeDone)
-			for {
-				select {
-				case <-connCtx.Done():
-					return
-				case <-taskCtx.Done():
-					cancel()
-					return
-				case frame, ok := <-outgoing:
-					if !ok {
-						return
-					}
-					if err := ws.WriteJSON(connCtx, frame); err != nil {
-						cancel()
-						return
-					}
-				}
-			}
-		})
-
-		for {
-			var frame machineproto.MachineWireFrame
-			if err := ws.ReadJSON(connCtx, &frame); err != nil {
-				break
-			}
-			select {
-			case incoming <- frame:
-			case <-connCtx.Done():
-				break
-			}
-		}
-
-		close(incoming)
-		cancel()
-		<-writeDone
-	})
+// MachineWSHandler returns an http.Handler for `/api/v1/machine/ws` backed by Bridge.Machines.
+func (b *Bridge) MachineWSHandler(auth machine.TokenAuth) http.Handler {
+	return b.Machines.WSHandler(auth)
 }
 
 // Close shuts down the machine service, execution harness, built-in runtime,

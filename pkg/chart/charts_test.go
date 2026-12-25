@@ -14,7 +14,7 @@ func verifyChartOutputs(t *testing.T, name string, jsonSpec string, opts *Render
 		t.Fatalf("%s: ParseSpec failed: %v", name, err)
 	}
 
-	rendered, err := Render(spec, opts)
+	rendered, err := render(spec, opts)
 	if err != nil {
 		t.Fatalf("%s: Render failed: %v", name, err)
 	}
@@ -25,12 +25,12 @@ func verifyChartOutputs(t *testing.T, name string, jsonSpec string, opts *Render
 		t.Fatalf("%s: SVG must not contain <foreignObject>", name)
 	}
 
-	svgOnly, err := RenderSVG(spec, opts)
+	svgOnly, err := renderSVG(spec, opts)
 	if err != nil || svgOnly != rendered.SVG {
 		t.Fatalf("%s: RenderSVG mismatch: err=%v", name, err)
 	}
 
-	hmOnly, err := RenderHitMap(spec, opts)
+	hmOnly, err := renderHitMap(spec, opts)
 	if err != nil {
 		t.Fatalf("%s: RenderHitMap failed: %v", name, err)
 	}
@@ -38,7 +38,7 @@ func verifyChartOutputs(t *testing.T, name string, jsonSpec string, opts *Render
 		t.Fatalf("%s: RenderHitMap count mismatch", name)
 	}
 
-	pngBytes, err := RenderPNG(spec, opts)
+	pngBytes, err := renderPNG(spec, opts)
 	if err != nil {
 		t.Fatalf("%s: RenderPNG failed: %v", name, err)
 	}
@@ -299,7 +299,7 @@ func TestAllChartTypes_SVG_PNG_HitMaps(t *testing.T) {
 	})
 
 	t.Run("css_variables_mode_and_png_fallback", func(t *testing.T) {
-		cssOpts := DefaultRenderOptions().WithTheme(ThemeCSSVariables())
+		cssOpts := defaultRenderOptions().WithTheme(themeCSSVariables())
 		res := verifyChartOutputs(t, "css-vars-bar", `{
 			"type": "bar", "categories": ["A", "B"], "series": [{"name": "S", "data": [10, 20]}]
 		}`, &cssOpts)

@@ -10,6 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 const memoryScopeEverywhere = "*"
@@ -330,7 +331,7 @@ func formatMemoryRecallCounter(recalled int64, recalledAt *int64, zh bool) strin
 		return design.PickLocale(zh, "从未召回", "never recalled")
 	}
 	if recalledAt != nil && *recalledAt > 0 {
-		ago := design.FormatRelativeTime(*recalledAt, time.Now().UnixMilli(), design.RelativeTimeOptions{Zh: zh})
+		ago := date.FormatRelativeTime(*recalledAt, time.Now().UnixMilli(), date.RelativeTimeOptions{Locale: date.Locale(zh)})
 		return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次 · 最近 %s", "recalled %d times · last %s"), recalled, ago)
 	}
 	return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次", "recalled %d times"), recalled)

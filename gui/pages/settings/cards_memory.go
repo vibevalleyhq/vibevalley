@@ -13,23 +13,8 @@ import (
 // MemorySourceKey builds the FieldSource / BoolSource key of one memory-source draft field.
 // Fields: "url", "user", "key" (strings); "enabled", "read", "write", "everything",
 // "open" (card expanded) and "removeKey" (saved key staged for removal) (bools).
-func MemorySourceKey(kind protocol.MemorySourceKind, field string) string {
+func memorySourceKeyImpl(kind protocol.MemorySourceKind, field string) string {
 	return string(kind) + ":" + field
-}
-
-// MemorySourcesPanelProps configures the pure Memory sources panel.
-// Every draft is a caller-owned signal resolved by key through Fields / Flags.
-type MemorySourcesPanelProps struct {
-	Zh      bool
-	Sources []protocol.MemorySource // saved state; a kind with no entry is "unset"
-	Fields  FieldSource             // MemorySourceKey(kind, "url"|"user"|"key")
-	Flags   BoolSource              // MemorySourceKey(kind, "enabled"|"read"|"write"|"everything"|"open"|"removeKey")
-	Dirty   bool
-	Busy    bool
-	Error   string
-	Notice  string
-	OnSave  func()
-	OnUndo  func()
 }
 
 func memorySourceLabel(kind protocol.MemorySourceKind) string {
@@ -85,7 +70,7 @@ func vmsFlagRow(p design.Palette, flags BoolSource, kind protocol.MemorySourceKi
 	if sig == nil {
 		return
 	}
-	Row(p, title, hint, last, func() {
+	intRow(p, title, hint, last, func() {
 		design.Switch(sig, title, p).Label("source-" + field + "-" + string(kind))
 	})
 }
@@ -105,8 +90,8 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 	removing := props.Flags.Bind(MemorySourceKey(kind, "removeKey"))
 
 	myui.Column().Label("source-" + string(kind)).Style(style.Width(style.Percent(100))).Children(func() {
-		Group(p, label, memorySourceNote(zh, kind), func() {
-			Row(p, label, memorySourceAddress(kind), open == nil, func() {
+		group(p, label, memorySourceNote(zh, kind), func() {
+			intRow(p, label, memorySourceAddress(kind), open == nil, func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					vmsSourceMark(p, zh, saved)
 					if enabled != nil {
@@ -130,7 +115,7 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 			}
 			myui.Show(func() bool { return open.Get() }, func() {
 				myui.Column().Label("source-form-"+string(kind)).Style(style.Width(style.Percent(100)), style.Background(p.Side)).Children(func() {
-					InputRow(p, tr(zh, "Address", "服务地址"), tr(zh, "Where "+label+" listens.", label+" 监听端点"),
+					inputRow(p, tr(zh, "Address", "服务地址"), tr(zh, "Where "+label+" listens.", label+" 监听端点"),
 						memorySourceAddress(kind), "source-address-"+string(kind), props.Fields.Bind(MemorySourceKey(kind, "url")), false)
 					var key protocol.KeyStatus
 					if saved != nil {
@@ -155,7 +140,7 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 						})
 					})
 					if kind == protocol.MemorySourceKindEveros {
-						InputRow(p, tr(zh, "User", "用户标识"), tr(zh, "EverOS user id that owns the memories.", "所属 EverOS 用户 ID"),
+						inputRow(p, tr(zh, "User", "用户标识"), tr(zh, "EverOS user id that owns the memories.", "所属 EverOS 用户 ID"),
 							"", "source-user-"+string(kind), props.Fields.Bind(MemorySourceKey(kind, "user")), false)
 					}
 					everything := kind == protocol.MemorySourceKindNowledge
@@ -171,7 +156,7 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 }
 
 // MemorySourcesPanel renders the Nowledge Mem and EverOS memory-source cards and their SaveBar.
-func MemorySourcesPanel(p design.Palette, props MemorySourcesPanelProps) {
+func memorySourcesPanelImpl(p design.Palette, props MemorySourcesPanelProps) {
 	myui.Column().
 		Label("settings-memory-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
@@ -187,33 +172,6 @@ func MemorySourcesPanel(p design.Palette, props MemorySourcesPanelProps) {
 }
 
 // --- GitHub ---
-
-// GitHubTokenPanelProps configures the pure GitHub access panel (gh CLI status + token form).
-type GitHubTokenPanelProps struct {
-	Zh bool
-
-	// gh CLI status.
-	GhInstalled bool
-	GhAuthed    bool
-	GhUser      string
-	GhVersion   string
-	Reason      string                  // server explanation shown as a hint under the mode chip
-	AuthMode    protocol.GitHubAuthMode // token | gh | none; derived when empty
-	Refreshing  bool
-	OnRefresh   func()
-
-	// Token form.
-	Status          protocol.KeyStatus
-	TokenDraft      *myui.Signal[string]
-	Removing        *myui.Signal[bool] // saved token staged for removal
-	OnOpenTokenPage func()             // opens github.com/settings/tokens
-	Dirty           bool
-	Busy            bool
-	Error           string
-	Notice          string
-	OnSave          func()
-	OnUndo          func()
-}
 
 func vmsGitHubMode(props GitHubTokenPanelProps) protocol.GitHubAuthMode {
 	if props.AuthMode != "" {
@@ -231,15 +189,15 @@ func vmsGitHubMode(props GitHubTokenPanelProps) protocol.GitHubAuthMode {
 
 // GitHubTokenPanel renders the GitHub access page: how pull requests are delivered,
 // the local gh CLI state with a refresh button, and the personal access token form.
-func GitHubTokenPanel(p design.Palette, props GitHubTokenPanelProps) {
+func gitHubTokenPanelImpl(p design.Palette, props GitHubTokenPanelProps) {
 	zh := props.Zh
 	mode := vmsGitHubMode(props)
 	myui.Column().
 		Label("settings-github-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			Group(p, "GitHub", tr(zh, "Pull-request delivery", "PR 交付"), func() {
-				Row(p, tr(zh, "Status", "状态"), props.Reason, false, func() {
+			group(p, "GitHub", tr(zh, "Pull-request delivery", "PR 交付"), func() {
+				intRow(p, tr(zh, "Status", "状态"), props.Reason, false, func() {
 					switch mode {
 					case protocol.GitHubAuthModeToken:
 						vmsChip(p, "check", tr(zh, "Token", "令牌"), design.TagToneOk, "github-mode-token")
@@ -256,7 +214,7 @@ func GitHubTokenPanel(p design.Palette, props GitHubTokenPanelProps) {
 						hint = tr(zh, "Install GitHub CLI first. ", "请先安装 GitHub CLI。") + hint
 					}
 				}
-				Row(p, tr(zh, "GitHub CLI", "GitHub 命令行"), hint, true, func() {
+				intRow(p, tr(zh, "GitHub CLI", "GitHub 命令行"), hint, true, func() {
 					vmsControls(func() {
 						switch {
 						case !props.GhInstalled:
@@ -287,7 +245,7 @@ func GitHubTokenPanel(p design.Palette, props GitHubTokenPanelProps) {
 				})
 			})
 
-			Group(p, tr(zh, "Personal access token", "个人访问令牌"), tr(zh, "Used for the GitHub REST API", "用于 GitHub REST API"), func() {
+			group(p, tr(zh, "Personal access token", "个人访问令牌"), tr(zh, "Used for the GitHub REST API", "用于 GitHub REST API"), func() {
 				myui.Dynamic(func() {
 					removing := props.Removing != nil && props.Removing.Get()
 					KeyRow(p, KeyRowProps{
@@ -308,7 +266,7 @@ func GitHubTokenPanel(p design.Palette, props GitHubTokenPanelProps) {
 					})
 				})
 				if props.OnOpenTokenPage != nil {
-					Row(p, tr(zh, "Create a token", "创建令牌"), "github.com/settings/tokens", true, func() {
+					intRow(p, tr(zh, "Create a token", "创建令牌"), "github.com/settings/tokens", true, func() {
 						design.ActionButtonWithIcon("link", tr(zh, "Open GitHub", "打开 GitHub"), design.ButtonGhost, p).
 							Label("github-token-link").
 							OnClick(props.OnOpenTokenPage)

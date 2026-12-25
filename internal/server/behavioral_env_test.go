@@ -81,7 +81,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		Clock:        core.NewManualClock(1_735_000_000_000),
 		FakeRuntime:  servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"),
 		SkipHomeLock: true,
-		ConnectorOptions: &connector.ConnectorOptions{
+		ConnectorOptions: &connector.Options{
 			WeixinBaseURL: wxMock.URL,
 			Moment:        50 * time.Millisecond,
 			Reconnect:     50 * time.Millisecond,

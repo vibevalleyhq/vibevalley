@@ -64,18 +64,18 @@ func nonZero(v, fallback float64) float64 {
 }
 
 // ReactiveLinearGrad encodes a CSS-style linear gradient for scene2d Rect/Circle fills.
-type ReactiveLinearGrad struct {
+type reactiveLinearGrad struct {
 	Angle float64          `json:"angle"`
-	Stops []VectorGradStop `json:"stops"`
+	Stops []vectorGradStop `json:"stops"`
 }
 
-func paintReactiveLinearGrad(painter *ui.Painter, r ui.Rect, rad float32, lg *ReactiveLinearGrad, alpha float64) {
+func paintReactiveLinearGrad(painter *ui.Painter, r ui.Rect, rad float32, lg *reactiveLinearGrad, alpha float64) {
 	if lg == nil || len(lg.Stops) < 2 || r.W <= 0 || r.H <= 0 {
 		return
 	}
 	stops := make([]ui.GradientStop, 0, len(lg.Stops))
 	for _, st := range lg.Stops {
-		c, _ := ParseColorCached(st.Color)
+		c, _ := parseColorCached(st.Color)
 		stops = append(stops, ui.GradientStop{At: float32(clamp01(st.Offset)), Color: c.StyleColor(alpha)})
 	}
 	painter.FillGradient(r, ui.LinearGradient{Angle: float32(lg.Angle), Stops: stops}, rad)
@@ -106,7 +106,7 @@ func imageConfigFromAsset(dir, src string) (int, int) {
 	return cfg.Width, cfg.Height
 }
 
-func paintReactiveTextCoreText(painter *ui.Painter, r ui.Rect, n *ReactiveNode, col RGBAf, fs float32, fw int, scale float32, alpha, sat float64) bool {
+func paintReactiveTextCoreText(painter *ui.Painter, r ui.Rect, n *reactiveNode, col rgbAf, fs float32, fw int, scale float32, alpha, sat float64) bool {
 	if strings.Contains(n.Text, "\n") || (n.TextWrap != "" && n.TextWrap != "pre" && n.TextWrap != "false" && r.W > 0) {
 		return false
 	}
@@ -117,7 +117,7 @@ func paintReactiveTextCoreText(painter *ui.Painter, r ui.Rect, n *ReactiveNode, 
 		effCol.G = lum + (col.G-lum)*sat
 		effCol.B = lum + (col.B-lum)*sat
 	}
-	ct, ok := coreTextRenderLine(n.Text, n.FontFamily, float64(fs), fw, false, 0, effCol, true, RGBAf{}, 0)
+	ct, ok := coreTextRenderLine(n.Text, n.FontFamily, float64(fs), fw, false, 0, effCol, true, rgbAf{}, 0)
 	if !ok || ct == nil || ct.bm == nil {
 		return false
 	}
@@ -137,7 +137,7 @@ func paintReactiveTextCoreText(painter *ui.Painter, r ui.Rect, n *ReactiveNode, 
 	return true
 }
 
-func (p *Project) paintGPUTarget(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintGPUTarget(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	if p == nil || p.gpuBox == nil || p.gpuBox.host == nil || cmd.GPUTargetID <= 0 {
 		return
 	}
@@ -163,14 +163,14 @@ func (p *Project) paintGPUTarget(painter *ui.Painter, cmd *DrawCmd, scale float3
 	})
 }
 
-func (p *Project) paintScene3D(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintScene3D(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	if cmd.Scene3D == nil {
 		return
 	}
 	reqW := int(math.Round(cmd.DW * float64(scale)))
 	reqH := int(math.Round(cmd.DH * float64(scale)))
 	bm := world3d.Render(cmd.Scene3D, reqW, reqH, func(w, h int, rawCmds json.RawMessage) (*image.RGBA, error) {
-		var cmds []DrawCmd
+		var cmds []drawCmd
 		if err := json.Unmarshal(rawCmds, &cmds); err != nil {
 			return nil, err
 		}
@@ -194,7 +194,7 @@ func (p *Project) paintScene3D(painter *ui.Painter, cmd *DrawCmd, scale float32,
 	})
 }
 
-func (p *Project) paintVideoFrame(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64) {
+func (p *Project) paintVideoFrame(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64) {
 	if cmd.ImgSrc == "" {
 		return
 	}
@@ -294,7 +294,7 @@ func readProjectMetaStage(absDir string) (w, h int, fps, poster float64) {
 	return 0, 0, 0, 0
 }
 
-func applyReactiveNodeDefaults(n *ReactiveNode) {
+func applyReactiveNodeDefaults(n *reactiveNode) {
 	if n == nil {
 		return
 	}

@@ -124,7 +124,7 @@ func (s *IssueRepo) GetComment(ctx context.Context, issueID, commentID string) (
 	return &c, nil
 }
 
-func (s *IssueRepo) CreateCommentInTx(ctx context.Context, tx *db.Tx, input NewIssueComment) (protocol.IssueComment, bool, error) {
+func (s *IssueRepo) CreateCommentInTx(ctx context.Context, tx *Tx, input NewIssueComment) (protocol.IssueComment, bool, error) {
 	var sendKey *string
 	if input.SendKey != nil {
 		t := strings.TrimSpace(*input.SendKey)
@@ -138,7 +138,7 @@ func (s *IssueRepo) CreateCommentInTx(ctx context.Context, tx *db.Tx, input NewI
 			err error
 		)
 		sk := sql.NullString{String: *sendKey, Valid: true}
-		row, err = sqliteQ(tx).IssueGetCommentBySendKey(ctx, sqlitegen.IssueGetCommentBySendKeyParams{
+		row, err = sqliteQ(tx.raw).IssueGetCommentBySendKey(ctx, sqlitegen.IssueGetCommentBySendKeyParams{
 			IssueID: input.IssueID,
 			SendKey: sk,
 		})
@@ -177,7 +177,7 @@ func (s *IssueRepo) CreateCommentInTx(ctx context.Context, tx *db.Tx, input NewI
 		SendKey:     nullString(sendKey),
 		CreatedAt:   input.CreatedAt,
 	}
-	err = sqliteQ(tx).IssueInsertComment(ctx, p)
+	err = sqliteQ(tx.raw).IssueInsertComment(ctx, p)
 	if err != nil {
 		return protocol.IssueComment{}, false, wrapErr("issue.create_comment.insert", err)
 	}
@@ -199,7 +199,7 @@ func (s *IssueRepo) CreateComment(ctx context.Context, input NewIssueComment) (p
 		comment  protocol.IssueComment
 		inserted bool
 	)
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		c, ins, err := s.CreateCommentInTx(ctx, tx, input)
 		if err != nil {
 			return err
@@ -213,8 +213,8 @@ func (s *IssueRepo) CreateComment(ctx context.Context, input NewIssueComment) (p
 
 func (s *IssueRepo) DeleteComment(ctx context.Context, issueID, commentID string) (bool, error) {
 	var deleted bool
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		n, err := sqliteQ(tx).IssueDeleteComment(ctx, sqlitegen.IssueDeleteCommentParams{
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).IssueDeleteComment(ctx, sqlitegen.IssueDeleteCommentParams{
 			ID:      commentID,
 			IssueID: issueID,
 		})
@@ -232,8 +232,8 @@ func (s *IssueRepo) DeleteComment(ctx context.Context, issueID, commentID string
 
 func (s *IssueRepo) DeleteCommentsForIssue(ctx context.Context, issueID string) (int64, error) {
 	var n int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		cnt, err := sqliteQ(tx).IssueDeleteCommentsForIssue(ctx, issueID)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		cnt, err := sqliteQ(tx.raw).IssueDeleteCommentsForIssue(ctx, issueID)
 		if err != nil {
 			return wrapErr("issue.delete_comments_for_issue", err)
 		}
@@ -287,7 +287,7 @@ func (s *IssueRepo) AppendActivities(ctx context.Context, records []protocol.Iss
 	if len(records) == 0 {
 		return nil
 	}
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		for _, rec := range records {
 			actorJSON, err := db.EncodeJSON(rec.Actor)
 			if err != nil {
@@ -314,7 +314,7 @@ func (s *IssueRepo) AppendActivities(ctx context.Context, records []protocol.Iss
 				Payload:   payloadJSON,
 				CreatedAt: rec.CreatedAt,
 			}
-			if err := sqliteQ(tx).IssueInsertActivity(ctx, p); err != nil {
+			if err := sqliteQ(tx.raw).IssueInsertActivity(ctx, p); err != nil {
 				return wrapErr("issue.append_activities", err)
 			}
 		}

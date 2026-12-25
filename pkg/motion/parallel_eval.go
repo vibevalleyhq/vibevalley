@@ -108,11 +108,11 @@ func prefetchTimes(t, duration float64, idle bool) ([3]float64, int) {
 	return times, len(times)
 }
 
-func (p *Project) prewarmFrameAssets(frame *ReactiveFrame) {
+func (p *Project) prewarmFrameAssets(frame *reactiveFrame) {
 	p.prewarmFrameAssetsWithLead(frame, 0)
 }
 
-func (p *Project) prewarmFrameAssetsWithLead(frame *ReactiveFrame, leadSecs float64) {
+func (p *Project) prewarmFrameAssetsWithLead(frame *reactiveFrame, leadSecs float64) {
 	if p == nil || frame == nil || p.closed.Load() {
 		return
 	}
@@ -121,7 +121,7 @@ func (p *Project) prewarmFrameAssetsWithLead(frame *ReactiveFrame, leadSecs floa
 	}
 }
 
-func (p *Project) prewarmNodeAssets(n *ReactiveNode, leadSecs float64) {
+func (p *Project) prewarmNodeAssets(n *reactiveNode, leadSecs float64) {
 	if n == nil || p.closed.Load() {
 		return
 	}
@@ -136,7 +136,7 @@ func (p *Project) prewarmNodeAssets(n *ReactiveNode, leadSecs float64) {
 	}
 }
 
-func (p *Project) prewarmCmdAssets(cmds []DrawCmd, leadSecs float64) {
+func (p *Project) prewarmCmdAssets(cmds []drawCmd, leadSecs float64) {
 	for i := range cmds {
 		if p.closed.Load() {
 			return
@@ -200,7 +200,7 @@ func (p *Project) spawnEvalWorker(ctx context.Context, linked *moejs.Module) (*m
 type parallelFramePipeline struct {
 	tg      *core.TaskGroup
 	window  chan struct{}
-	results []chan *ReactiveFrame
+	results []chan *reactiveFrame
 }
 
 func (p *Project) startParallelExportPipeline(parentCtx context.Context, startSecs, fps float64, totalFrames int) *parallelFramePipeline {
@@ -229,9 +229,9 @@ func (p *Project) startParallelExportPipeline(parentCtx context.Context, startSe
 		runtimes = append(runtimes, rt)
 	}
 
-	results := make([]chan *ReactiveFrame, totalFrames)
+	results := make([]chan *reactiveFrame, totalFrames)
 	for i := range results {
-		results[i] = make(chan *ReactiveFrame, 1)
+		results[i] = make(chan *reactiveFrame, 1)
 	}
 
 	// Bounded sliding window semaphore prevents unbounded RAM usage on long 60fps exports.
@@ -280,7 +280,7 @@ func (p *Project) startParallelExportPipeline(parentCtx context.Context, startSe
 	return pipe
 }
 
-func (pf *parallelFramePipeline) take(frameIdx int) *ReactiveFrame {
+func (pf *parallelFramePipeline) take(frameIdx int) *reactiveFrame {
 	if pf == nil || frameIdx < 0 || frameIdx >= len(pf.results) {
 		return nil
 	}

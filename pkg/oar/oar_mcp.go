@@ -18,21 +18,8 @@ import (
 
 const maxMcpWaitTimeout = 10 * time.Minute
 
-// OarMcpOptions configures an OarMcpHandler (`oar mcp` subagent delegation server).
-type OarMcpOptions struct {
-	Crew            CrewOptions
-	AllowedRuntimes []string
-}
-
-// OarMcpHandler exposes a multi-runtime Crew over MCP (`runtimes`, `run`, `spawn`, `send`, `wait`, `list`, `interrupt`, `close`).
-type OarMcpHandler struct {
-	mcp.BaseMcpHandler
-	crew     *Crew
-	registry *Registry
-}
-
-// NewOarMcpHandler creates an OarMcpHandler backed by an isolated Crew.
-func NewOarMcpHandler(opts OarMcpOptions) *OarMcpHandler {
+// NewMCPHandler creates an MCPHandler backed by an isolated Crew.
+func newOarMcpHandlerImpl(opts MCPOptions) *MCPHandler {
 	baseReg := opts.Crew.Runtimes
 	if baseReg == nil {
 		baseReg = DefaultRuntimes()
@@ -52,8 +39,8 @@ func NewOarMcpHandler(opts OarMcpOptions) *OarMcpHandler {
 	}
 	crewOpts := opts.Crew
 	crewOpts.Runtimes = filteredReg
-	h := &OarMcpHandler{
-		crew:     NewCrew(crewOpts),
+	h := &MCPHandler{
+		crew:     newCrew(crewOpts),
 		registry: filteredReg,
 	}
 	h.Info = mcp.NewServerInfo("oar-mcp", "0.1.0")
@@ -61,15 +48,15 @@ func NewOarMcpHandler(opts OarMcpOptions) *OarMcpHandler {
 }
 
 // Crew returns the underlying multi-runtime subagent Crew.
-func (h *OarMcpHandler) Crew() *Crew { return h.crew }
+func (h *MCPHandler) Crew() *Crew { return h.crew }
 
 // Close shuts down every subagent managed by this MCP handler.
-func (h *OarMcpHandler) Close(ctx context.Context) {
+func (h *MCPHandler) Close(ctx context.Context) {
 	h.crew.Close(ctx)
 }
 
 // ListTools advertises the 8 standard `oar mcp` subagent delegation tools.
-func (h *OarMcpHandler) ListTools(context.Context, *mcp.RequestContext) ([]mcp.ToolDef, *mcp.RpcError) {
+func (h *MCPHandler) ListTools(context.Context, *mcp.RequestContext) ([]mcp.ToolDef, *mcp.RpcError) {
 	return []mcp.ToolDef{
 		{
 			Name:         "runtimes",
@@ -212,7 +199,7 @@ func (a mcpSpawnArgs) toSpawnOptions() SpawnOptions {
 }
 
 // CallTool executes one of the 8 `oar mcp` subagent orchestration tools.
-func (h *OarMcpHandler) CallTool(ctx context.Context, _ *mcp.RequestContext, name string, arguments json.RawMessage) (mcp.ToolCallResult, *mcp.RpcError) {
+func (h *MCPHandler) CallTool(ctx context.Context, _ *mcp.RequestContext, name string, arguments json.RawMessage) (mcp.ToolCallResult, *mcp.RpcError) {
 	decodeArgs := func(dst any) *mcp.RpcError {
 		trimmed := bytes.TrimSpace(arguments)
 		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
@@ -396,7 +383,7 @@ func (h *OarMcpHandler) CallTool(ctx context.Context, _ *mcp.RequestContext, nam
 	}
 }
 
-func (h *OarMcpHandler) withUnreadNote(info SubagentInfo) any {
+func (h *MCPHandler) withUnreadNote(info SubagentInfo) any {
 	unread := h.crew.UnreadRefs()
 	if len(unread) == 0 {
 		return info
@@ -410,13 +397,13 @@ func (h *OarMcpHandler) withUnreadNote(info SubagentInfo) any {
 	}
 }
 
-// ServeOarMcpStdio serves an OarMcpHandler over newline-delimited JSON-RPC on in/out.
+// ServeMCPStdio serves an MCPHandler over newline-delimited JSON-RPC on in/out.
 // Concurrent requests run in parallel so long `run`/`wait` calls do not block `send`/`interrupt`/`list`,
 // `notifications/cancelled` cancels matching in-flight requests without losing unread reports,
 // and EOF or ctx cancellation cleanly closes every spawned subagent.
-func ServeOarMcpStdio(ctx context.Context, in io.Reader, out io.Writer, handler *OarMcpHandler) error {
+func serveOarMcpStdioImpl(ctx context.Context, in io.Reader, out io.Writer, handler *MCPHandler) error {
 	if handler == nil {
-		handler = NewOarMcpHandler(OarMcpOptions{})
+		handler = NewMCPHandler(MCPOptions{})
 	}
 	defer handler.Close(context.Background())
 

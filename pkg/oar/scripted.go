@@ -12,72 +12,31 @@ import (
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-// StepKind discriminates a scripted turn Step.
-type StepKind uint8
-
-const (
-	StepEmit StepKind = iota + 1
-	StepEmitFrom
-	StepSleep
-	StepPermission
-)
-
-// Step is one deterministic action inside a scripted turn.
-type Step struct {
-	Kind      StepKind
-	AgentPath []string
-	Event     core.EventKind
-	Sleep     time.Duration
-	RequestID string
-	Tool      string
-	Input     json.RawMessage
-	Summary   string
-	Denied    []Step
-}
-
-func StepText(text string) Step {
+func stepTextImpl(text string) Step {
 	return Step{Kind: StepEmit, Event: core.EventKind{Type: core.EventTextDelta, Text: text}}
 }
 
-func StepThinking(text string) Step {
+func stepThinkingImpl(text string) Step {
 	return Step{Kind: StepEmit, Event: core.EventKind{Type: core.EventThinkingDelta, Text: text}}
 }
 
-func StepSleepMs(ms uint64) Step {
+func stepSleepMsImpl(ms uint64) Step {
 	return Step{Kind: StepSleep, Sleep: time.Duration(ms) * time.Millisecond}
 }
 
-func StepFinish(reason core.StopReason) Step {
+func stepFinishImpl(reason core.StopReason) Step {
 	return Step{Kind: StepEmit, Event: core.EventKind{Type: core.EventTurnFinished, Reason: reason}}
 }
 
-func StepEmitEvent(kind core.EventKind) Step {
+func stepEmitEventImpl(kind core.EventKind) Step {
 	return Step{Kind: StepEmit, Event: kind}
 }
 
-func StepEmitFromPath(path []string, kind core.EventKind) Step {
+func stepEmitFromPath(path []string, kind core.EventKind) Step {
 	return Step{Kind: StepEmitFrom, AgentPath: path, Event: kind}
 }
 
-// TurnAsk describes the turn passed to a ComputedTurn callback.
-type TurnAsk struct {
-	Prompt             string
-	Turn               int
-	Cwd                string
-	AppendSystemPrompt *string
-	McpServers         []core.McpServer
-}
-
-// ComputedTurn dynamically produces steps for a scripted turn.
-type ComputedTurn func(ask *TurnAsk) ([]Step, error)
-
-// Script defines a sequence of turns (or a ComputedTurn generator) for ScriptedRuntime.
-type Script struct {
-	Turns    [][]Step
-	Computed ComputedTurn
-}
-
-func NewScript() Script {
+func newScriptImpl() Script {
 	return Script{}
 }
 
@@ -89,16 +48,16 @@ func (s Script) Turn(steps []Step) Script {
 	return s
 }
 
-func ComputedScript(fn ComputedTurn) Script {
+func computedScriptImpl(fn ComputedTurn) Script {
 	return Script{Computed: fn}
 }
 
-func EchoScript() Script {
+func echoScriptImpl() Script {
 	return NewScript().Turn([]Step{StepText("{prompt}")})
 }
 
 // DemoScript tours thinking, text, tool call, permission request, file change, subagent, usage, and a follow-up question.
-func DemoScript() Script {
+func demoScript() Script {
 	writeInput := json.RawMessage(`{"file_path":"notes.txt","content":"hello"}`)
 	taskInput := json.RawMessage(`{"description":"review the note"}`)
 	inTok := uint64(1200)
@@ -128,7 +87,7 @@ func DemoScript() Script {
 			StepEmitEvent(core.EventKind{Type: core.EventToolCallFinished, ID: "tool-1", OK: true, Output: "File created"}),
 			StepEmitEvent(core.EventKind{Type: core.EventFileChanged, Path: "notes.txt", Change: core.FileCreated}),
 			StepEmitEvent(core.EventKind{Type: core.EventToolCallStarted, ID: "task-1", Name: "Task", Input: taskInput}),
-			StepEmitFromPath([]string{"task-1"}, core.EventKind{Type: core.EventTextDelta, Text: "The note looks fine."}),
+			stepEmitFromPath([]string{"task-1"}, core.EventKind{Type: core.EventTextDelta, Text: "The note looks fine."}),
 			StepEmitEvent(core.EventKind{Type: core.EventToolCallFinished, ID: "task-1", OK: true, Output: "The note looks fine."}),
 			StepText("Done."),
 			StepEmitEvent(core.EventKind{
@@ -143,17 +102,7 @@ func DemoScript() Script {
 		})
 }
 
-// ScriptedRuntime is an offline deterministic runtime with no binary or login.
-type ScriptedRuntime struct {
-	id           string
-	displayName  string
-	script       Script
-	capabilities core.Capabilities
-	models       []core.ModelInfo
-	opened       atomic.Uint64
-}
-
-func NewScriptedRuntime(id string, script Script) *ScriptedRuntime {
+func newScriptedRuntimeImpl(id string, script Script) *ScriptedRuntime {
 	return &ScriptedRuntime{
 		id:          id,
 		displayName: "Scripted (testing)",
@@ -172,8 +121,8 @@ func NewScriptedRuntime(id string, script Script) *ScriptedRuntime {
 	}
 }
 
-func DemoScriptedRuntime() *ScriptedRuntime {
-	return NewScriptedRuntime("scripted", DemoScript())
+func demoScriptedRuntimeImpl() *ScriptedRuntime {
+	return NewScriptedRuntime("scripted", demoScript())
 }
 
 func (r *ScriptedRuntime) WithCapabilities(caps core.Capabilities) *ScriptedRuntime {

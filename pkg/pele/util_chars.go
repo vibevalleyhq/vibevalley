@@ -8,7 +8,7 @@ import (
 )
 
 // IsSpace matches JS `\s`.
-func IsSpace(c rune) bool {
+func isSpace(c rune) bool {
 	if c < 128 {
 		return c == 32 || (c >= 9 && c <= 13)
 	}
@@ -17,24 +17,24 @@ func IsSpace(c rune) bool {
 		c == 0x3000 || c == 0xfeff
 }
 
-func IsLineEnd(c rune) bool {
+func isLineEnd(c rune) bool {
 	return c == 10 || c == 13 || c == 0x2028 || c == 0x2029
 }
 
-func IsDigit(c rune) bool {
+func isDigit(c rune) bool {
 	return c >= '0' && c <= '9'
 }
 
-func IsLetter(c rune) bool {
+func isLetter(c rune) bool {
 	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }
 
-func IsHex(c rune) bool {
+func isHex(c rune) bool {
 	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f')
 }
 
 // IsWord matches ASCII `\w`.
-func IsWord(c rune) bool {
+func isWord(c rune) bool {
 	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
 }
 
@@ -64,7 +64,7 @@ func initUnicodeTable() {
 	unicodeTable = out
 }
 
-func IsUnicodeLetter(code rune) bool {
+func isUnicodeLetter(code rune) bool {
 	if code < 0xaa || code > 0xffdc {
 		return false
 	}

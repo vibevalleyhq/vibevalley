@@ -12,7 +12,7 @@ type barDrawStyle struct {
 	showValues  bool
 }
 
-func buildValueAxisAndScale(base *AxisSpec, mode BarMode, dataMin, dataMax float64, defaultFmt NumberFormat) (AxisSpec, NumericScale) {
+func buildValueAxisAndScale(base *AxisSpec, mode BarMode, dataMin, dataMax float64, defaultFmt NumberFormat) (AxisSpec, intNumericScale) {
 	axis := *base
 	if mode.effective() == BarModePercentStacked {
 		if axis.Min == nil {
@@ -23,7 +23,7 @@ func buildValueAxisAndScale(base *AxisSpec, mode BarMode, dataMin, dataMax float
 		}
 	}
 	includeZero := axis.Scale.effective() == AxisScaleLinear
-	scale := BuildNumericScale(dataMin, dataMax, &axis, includeZero, defaultFmt)
+	scale := buildNumericScale(dataMin, dataMax, &axis, includeZero, defaultFmt)
 	return axis, scale
 }
 
@@ -36,7 +36,7 @@ type barHitRecord struct {
 	rect      Rect
 }
 
-func renderBar(spec *ChartSpec, bar *BarSpec, ctx drawCtx, sink drawSink) ChartHitMap {
+func renderBar(spec *Spec, bar *BarSpec, ctx drawCtx, sink drawSink) HitMap {
 	colors := make([]string, len(bar.Series))
 	legendItems := make([]legendItem, len(bar.Series))
 	for i, s := range bar.Series {
@@ -57,7 +57,7 @@ func renderBar(spec *ChartSpec, bar *BarSpec, ctx drawCtx, sink drawSink) ChartH
 	chrome := computeChromeLayout(spec, ctx, legendItems, defaultLegend)
 	chrome.drawHeader(sink, ctx.tokens)
 
-	hitMap := NewChartHitMap(ctx.width, ctx.height)
+	hitMap := newChartHitMap(ctx.width, ctx.height)
 	hitMap.Categories = append([]string(nil), bar.Categories...)
 	for i, s := range bar.Series {
 		hitMap.PushSeries(i, s.Name, colors[i])
@@ -130,7 +130,7 @@ func renderBar(spec *ChartSpec, bar *BarSpec, ctx drawCtx, sink drawSink) ChartH
 		if catMax < 1.0 {
 			catMax = 1.0
 		}
-		dummyY := BuildNumericScale(0.0, catMax, &spec.YAxis, true, FormatNumber)
+		dummyY := buildNumericScale(0.0, catMax, &spec.YAxis, true, FormatNumber)
 		annScales := annotationScales{
 			xMap:  xAxisMapping{numericScale: &xScale},
 			yLeft: &dummyY,
@@ -165,7 +165,7 @@ func renderBar(spec *ChartSpec, bar *BarSpec, ctx drawCtx, sink drawSink) ChartH
 }
 
 func populateVerticalBarHits(
-	hitMap *ChartHitMap,
+	hitMap *HitMap,
 	categories []string,
 	series []BarSeries,
 	colors []string,
@@ -187,7 +187,7 @@ func populateVerticalBarHits(
 
 	for cIdx, cat := range categories {
 		b := bands[cIdx]
-		entries := make([]ChartDatumHit, 0, len(series))
+		entries := make([]DatumHit, 0, len(series))
 		for sIdx, s := range series {
 			rec := findBarRecord(records, sIdx, cIdx)
 			if rec == nil {
@@ -196,8 +196,8 @@ func populateVerticalBarHits(
 			formattedValue, delta, formattedDelta := formatValueAndDelta(rec.val, prevVals[sIdx], defaultFmt, axis)
 			v := rec.val
 			prevVals[sIdx] = &v
-			nr := NormRectFromSVG(rec.rect, hitMap.Width, hitMap.Height)
-			entries = append(entries, ChartDatumHit{
+			nr := normRectFromSVG(rec.rect, hitMap.Width, hitMap.Height)
+			entries = append(entries, DatumHit{
 				SeriesIndex:    sIdx,
 				SeriesName:     s.Name,
 				Color:          colors[sIdx],
@@ -210,7 +210,7 @@ func populateVerticalBarHits(
 				RectNorm:       &nr,
 			})
 		}
-		hitMap.Columns = append(hitMap.Columns, ChartColumnHit{
+		hitMap.Columns = append(hitMap.Columns, ColumnHit{
 			Index:   cIdx,
 			Label:   cat,
 			XNorm:   b.xNorm,
@@ -222,7 +222,7 @@ func populateVerticalBarHits(
 }
 
 func populateHorizontalBarHits(
-	hitMap *ChartHitMap,
+	hitMap *HitMap,
 	categories []string,
 	series []BarSeries,
 	colors []string,
@@ -240,8 +240,8 @@ func populateHorizontalBarHits(
 			formattedValue, delta, formattedDelta := formatValueAndDelta(rec.val, prevVals[sIdx], defaultFmt, axis)
 			v := rec.val
 			prevVals[sIdx] = &v
-			nr := NormRectFromSVG(rec.rect, hitMap.Width, hitMap.Height)
-			hitMap.Points = append(hitMap.Points, ChartPointHit{
+			nr := normRectFromSVG(rec.rect, hitMap.Width, hitMap.Height)
+			hitMap.Points = append(hitMap.Points, PointHit{
 				SeriesIndex:    sIdx,
 				SeriesName:     s.Name,
 				Category:       cat,
@@ -325,8 +325,7 @@ func drawVerticalBars(
 	plot Rect,
 	series []BarSeries,
 	catCount int,
-	yScale *NumericScale,
-	style *barDrawStyle,
+	yScale *intNumericScale, style *barDrawStyle,
 	tokens *paintTokens,
 	records *[]barHitRecord,
 ) {
@@ -346,8 +345,7 @@ func drawBars(
 	plot Rect,
 	series []BarSeries,
 	catCount int,
-	scale *NumericScale,
-	style *barDrawStyle,
+	scale *intNumericScale, style *barDrawStyle,
 	tokens *paintTokens,
 	orientation BarOrientation,
 	records *[]barHitRecord,
@@ -453,7 +451,7 @@ func drawBars(
 					})
 				}
 				if style.showValues {
-					txt := FormatValue(val, fmtKind, style.axis.CurrencySymbol, style.axis.Decimals)
+					txt := formatValue(val, fmtKind, style.axis.CurrencySymbol, style.axis.Decimals)
 					lx, ly := barCenter(cross, barThick, vPx)
 					labels = append(labels, barLabel{
 						lx:       lx,
@@ -566,7 +564,7 @@ func drawBars(
 					})
 				}
 				if style.showValues && length >= labelMinLen {
-					txt := FormatValue(val, fmtKind, style.axis.CurrencySymbol, style.axis.Decimals)
+					txt := formatValue(val, fmtKind, style.axis.CurrencySymbol, style.axis.Decimals)
 					lx, ly := barCenter(cross, barThick, startPx+length*0.5)
 					labels = append(labels, barLabel{
 						lx:       lx,

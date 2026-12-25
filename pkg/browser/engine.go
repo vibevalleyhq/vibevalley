@@ -9,79 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 const maxConsoleEntries = 64
 
-// Options configures a Browser Use Engine.
-type Options struct {
-	// CDPURL attaches to an existing CDP endpoint (ws://... or http://127.0.0.1:<port>)
-	// instead of launching a managed local Chromium subprocess.
-	CDPURL     string
-	BinaryPath string
-	ProfileDir string
-	Headless   bool
-	Policy     Policy
-}
-
-// TabInfo describes one open browser page target.
-type TabInfo struct {
-	TargetID string `json:"targetId"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
-	Attached bool   `json:"attached"`
-}
-
-// ConsoleEntry records one browser console or runtime exception entry.
-type ConsoleEntry struct {
-	Level string `json:"level"`
-	Text  string `json:"text"`
-}
-
-// NetworkEntry records one failed HTTP response (>= 400) or network transport failure.
-type NetworkEntry struct {
-	URL       string `json:"url"`
-	Status    int    `json:"status,omitempty"`
-	ErrorText string `json:"errorText,omitempty"`
-}
-
-// NavigateResult summarizes the outcome of Engine.Navigate.
-type NavigateResult struct {
-	URL        string `json:"url"`
-	FrameID    string `json:"frameId,omitempty"`
-	SnapshotID string `json:"snapshotId"`
-}
-
-// ScreenshotResult summarizes a captured viewport screenshot.
-type ScreenshotResult struct {
-	Format     string `json:"format"`
-	ByteLength int    `json:"byteLength"`
-	SavedPath  string `json:"savedPath,omitempty"`
-	Base64     string `json:"base64,omitempty"`
-}
-
-// Engine manages a pure-Go CDP browser session, AX-tree short-ref snapshots,
-// snapshot epoch validation, console ring buffering, and navigation policy checks.
-type Engine struct {
-	opts Options
-
-	mu        sync.Mutex
-	conn      *CDPConn
-	launched  *LaunchedBrowser
-	targetID  string
-	sessionID string
-	frameID   string
-	epoch     uint64
-	refs      map[string]int64
-	lastURL   string
-	lastTitle string
-	console   []ConsoleEntry
-	network   []NetworkEntry
-}
-
-// NewEngine constructs a lazy Browser Use Engine with sensible headless defaults.
-func NewEngine(opts Options) *Engine {
+func newEngine(opts Options) *Engine {
 	return &Engine{
 		opts:  opts,
 		epoch: 1,

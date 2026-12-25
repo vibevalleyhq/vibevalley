@@ -12,10 +12,10 @@ import (
 )
 
 // AppletAppsDirName is the user Applications subfolder where installed note applets reside.
-const AppletAppsDirName = "VibeValley Apps"
+const appletAppsDirName = "VibeValley Apps"
 
 // AppletInstallSpec configures installing a standalone macOS `.app` note applet bundle.
-type AppletInstallSpec struct {
+type appletInstallSpec struct {
 	NoteID   string `json:"noteId"`
 	AppName  string `json:"appName"`
 	BundleID string `json:"bundleId,omitempty"`
@@ -26,7 +26,7 @@ type AppletInstallSpec struct {
 }
 
 // InstalledApplet describes a verified `.app` bundle installed on disk.
-type InstalledApplet struct {
+type installedApplet struct {
 	NoteID     string `json:"noteId"`
 	AppName    string `json:"appName"`
 	BundleID   string `json:"bundleId"`
@@ -37,20 +37,20 @@ type InstalledApplet struct {
 
 // AppletAppsDir resolves the installed note applets folder (`$VIBEVALLEY_APPS_DIR` or
 // `~/Applications/VibeValley Apps`).
-func AppletAppsDir() string {
+func appletAppsDir() string {
 	if envDir, ok := env.VarTrimmed("VIBEVALLEY_APPS_DIR"); ok {
 		return envDir
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return filepath.Join("/Applications", AppletAppsDirName)
+		return filepath.Join("/Applications", appletAppsDirName)
 	}
-	return filepath.Join(home, "Applications", AppletAppsDirName)
+	return filepath.Join(home, "Applications", appletAppsDirName)
 }
 
 // EncodeICNS wraps a PNG image into a valid macOS Apple Icon Image (`icns`) container
 // using big-endian `ic08` (256x256 PNG) chunk framing (pure Go, zero CGO).
-func EncodeICNS(pngBytes []byte) ([]byte, error) {
+func encodeICNS(pngBytes []byte) ([]byte, error) {
 	if len(pngBytes) < 8 {
 		return nil, errors.New("icns: png payload too small")
 	}
@@ -66,7 +66,7 @@ func EncodeICNS(pngBytes []byte) ([]byte, error) {
 }
 
 // BuildAppletInfoPlist generates the macOS `Contents/Info.plist` XML for an installed note applet.
-func BuildAppletInfoPlist(bundleID, appName, execName, noteID string) string {
+func buildAppletInfoPlist(bundleID, appName, execName, noteID string) string {
 	esc := func(s string) string {
 		r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 		return r.Replace(s)
@@ -111,14 +111,14 @@ func sanitizeAppletFilename(name string) string {
 
 // InstallApplet creates and verifies a macOS `.app` bundle on disk for a VibeValley note
 // (with Contents/Info.plist, Contents/Resources/AppIcon.icns, and Contents/MacOS launcher).
-func InstallApplet(spec AppletInstallSpec) (InstalledApplet, error) {
+func installApplet(spec appletInstallSpec) (installedApplet, error) {
 	if strings.TrimSpace(spec.NoteID) == "" {
-		return InstalledApplet{}, errors.New("applet: noteId is required")
+		return installedApplet{}, errors.New("applet: noteId is required")
 	}
 	appName := sanitizeAppletFilename(spec.AppName)
 	appsDir := spec.AppsDir
 	if appsDir == "" {
-		appsDir = AppletAppsDir()
+		appsDir = appletAppsDir()
 	}
 	bundleID := strings.TrimSpace(spec.BundleID)
 	if bundleID == "" {
@@ -136,27 +136,27 @@ func InstallApplet(spec AppletInstallSpec) (InstalledApplet, error) {
 	macOSDir := filepath.Join(contentsDir, "MacOS")
 	resDir := filepath.Join(contentsDir, "Resources")
 	if err := os.MkdirAll(macOSDir, 0o755); err != nil {
-		return InstalledApplet{}, fmt.Errorf("applet: mkdir MacOS: %w", err)
+		return installedApplet{}, fmt.Errorf("applet: mkdir MacOS: %w", err)
 	}
 	if err := os.MkdirAll(resDir, 0o755); err != nil {
-		return InstalledApplet{}, fmt.Errorf("applet: mkdir Resources: %w", err)
+		return installedApplet{}, fmt.Errorf("applet: mkdir Resources: %w", err)
 	}
 
 	const execName = "vibevalley-applet"
 	plistPath := filepath.Join(contentsDir, "Info.plist")
-	plist := BuildAppletInfoPlist(bundleID, appName, execName, spec.NoteID)
+	plist := buildAppletInfoPlist(bundleID, appName, execName, spec.NoteID)
 	if err := os.WriteFile(plistPath, []byte(plist), 0o644); err != nil {
-		return InstalledApplet{}, fmt.Errorf("applet: write Info.plist: %w", err)
+		return installedApplet{}, fmt.Errorf("applet: write Info.plist: %w", err)
 	}
 
 	iconPath := filepath.Join(resDir, "AppIcon.icns")
 	if len(spec.IconPNG) > 0 {
-		icns, err := EncodeICNS(spec.IconPNG)
+		icns, err := encodeICNS(spec.IconPNG)
 		if err != nil {
-			return InstalledApplet{}, err
+			return installedApplet{}, err
 		}
 		if err := os.WriteFile(iconPath, icns, 0o644); err != nil {
-			return InstalledApplet{}, fmt.Errorf("applet: write AppIcon.icns: %w", err)
+			return installedApplet{}, fmt.Errorf("applet: write AppIcon.icns: %w", err)
 		}
 	}
 
@@ -167,10 +167,10 @@ func InstallApplet(spec AppletInstallSpec) (InstalledApplet, error) {
 	launcher := fmt.Sprintf("#!/bin/sh\nexec %q --route %q \"$@\"\n", targetBin, "/notes/"+spec.NoteID)
 	launcherPath := filepath.Join(macOSDir, execName)
 	if err := os.WriteFile(launcherPath, []byte(launcher), 0o755); err != nil {
-		return InstalledApplet{}, fmt.Errorf("applet: write launcher: %w", err)
+		return installedApplet{}, fmt.Errorf("applet: write launcher: %w", err)
 	}
 
-	installed := InstalledApplet{
+	installed := installedApplet{
 		NoteID:     spec.NoteID,
 		AppName:    appName,
 		BundleID:   bundleID,
@@ -178,15 +178,15 @@ func InstallApplet(spec AppletInstallSpec) (InstalledApplet, error) {
 		IconPath:   iconPath,
 		PlistPath:  plistPath,
 	}
-	if err := VerifyAppletBundle(installed.BundlePath); err != nil {
-		return InstalledApplet{}, err
+	if err := verifyAppletBundle(installed.BundlePath); err != nil {
+		return installedApplet{}, err
 	}
 	return installed, nil
 }
 
 // VerifyAppletBundle checks that an installed `.app` bundle has valid Contents/Info.plist
 // and executable launcher layout.
-func VerifyAppletBundle(bundlePath string) error {
+func verifyAppletBundle(bundlePath string) error {
 	plistPath := filepath.Join(bundlePath, "Contents", "Info.plist")
 	raw, err := os.ReadFile(plistPath)
 	if err != nil {
@@ -204,7 +204,7 @@ func VerifyAppletBundle(bundlePath string) error {
 }
 
 // UninstallApplet removes an installed `.app` bundle from disk.
-func UninstallApplet(bundlePath string) error {
+func uninstallApplet(bundlePath string) error {
 	if !strings.HasSuffix(bundlePath, ".app") {
 		return errors.New("applet uninstall: path must end with .app")
 	}

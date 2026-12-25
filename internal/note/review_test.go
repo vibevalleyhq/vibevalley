@@ -8,7 +8,7 @@ import (
 )
 
 func TestTemplateAndBidirectionalReconcileSyncDocAndBase(t *testing.T) {
-	baseDoc := DefaultReviewBaseDocument(new("vibevalley"), 1)
+	baseDoc := defaultReviewBaseDocument(new("vibevalley"), 1)
 	rectKind := protocol.MediaAnnotationKindRect
 	anns := []protocol.MediaAnnotation{
 		{
@@ -40,7 +40,7 @@ func TestTemplateAndBidirectionalReconcileSyncDocAndBase(t *testing.T) {
 	}
 
 	seq := 0
-	out, err := SyncDocToBase("n_doc", blocks, &baseDoc, nil, 100, func() string {
+	out, err := syncDocToBase("n_doc", blocks, &baseDoc, nil, 100, func() string {
 		seq++
 		return fmt.Sprintf("row-%d", seq)
 	})
@@ -60,21 +60,21 @@ func TestTemplateAndBidirectionalReconcileSyncDocAndBase(t *testing.T) {
 	if row.AnnotationRef == nil || row.AnnotationRef.NoteId != "n_doc" || row.AnnotationRef.BlockId != "b_media" || row.AnnotationRef.AnnotationId != "ann-1" {
 		t.Fatalf("unexpected annotationRef: %+v", row.AnnotationRef)
 	}
-	if CellAsText(row.Cells[ReviewColScreenshot]) != "asset/light.png" {
-		t.Fatalf("unexpected screenshot cell: %+v", row.Cells[ReviewColScreenshot])
+	if CellAsText(row.Cells[reviewColScreenshot]) != "asset/light.png" {
+		t.Fatalf("unexpected screenshot cell: %+v", row.Cells[reviewColScreenshot])
 	}
-	if CellAsText(row.Cells[AccColKind]) != "finding" {
-		t.Fatalf("expected finding kind, got %q", CellAsText(row.Cells[AccColKind]))
+	if CellAsText(row.Cells[accColKind]) != "finding" {
+		t.Fatalf("expected finding kind, got %q", CellAsText(row.Cells[accColKind]))
 	}
-	if CellAsText(row.Cells[ReviewColResult]) != "fail" {
-		t.Fatalf("expected fail result, got %q", CellAsText(row.Cells[ReviewColResult]))
+	if CellAsText(row.Cells[reviewColResult]) != "fail" {
+		t.Fatalf("expected fail result, got %q", CellAsText(row.Cells[reviewColResult]))
 	}
 
 	// Edit Base row: result -> pass, severity -> p2, spawned issue -> i145, then sync BaseToDoc
-	row.Cells[ReviewColResult] = TextCell("pass")
-	row.Cells[ReviewColSeverity] = TextCell("p2")
+	row.Cells[reviewColResult] = TextCell("pass")
+	row.Cells[reviewColSeverity] = TextCell("p2")
 	spawned := protocol.IssueId("i145")
-	row.Cells[ReviewColToIssue] = protocol.BaseCellValue{
+	row.Cells[reviewColToIssue] = protocol.BaseCellValue{
 		Tag: protocol.BaseCellValueTagAgentRun,
 		AgentRun: &protocol.BaseCellAgentRun{
 			Status:         "done",
@@ -83,14 +83,14 @@ func TestTemplateAndBidirectionalReconcileSyncDocAndBase(t *testing.T) {
 		},
 	}
 
-	out2, err := SyncBaseToDoc("n_doc", blocks, &baseDoc, nil, 200, func() string { return "unused" })
+	out2, err := syncBaseToDoc("n_doc", blocks, &baseDoc, nil, 200, func() string { return "unused" })
 	if err != nil {
 		t.Fatalf("SyncBaseToDoc: %v", err)
 	}
 	if out2.UpdatedAnnotations != 1 || !out2.DocChanged {
 		t.Fatalf("unexpected out2: %+v", out2)
 	}
-	entries := CollectDocAnnotations(blocks)
+	entries := collectDocAnnotations(blocks)
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 annotation entry, got %d", len(entries))
 	}
@@ -109,20 +109,20 @@ func TestTemplateAndBidirectionalReconcileSyncDocAndBase(t *testing.T) {
 	}
 
 	// Clear annotation ref on base sheet
-	clearedID, ok := ClearAnnotationRefOnBaseSheet(&baseDoc.Sheets[0], "n_doc", "b_media", "ann-1", 300)
+	clearedID, ok := clearAnnotationRefOnBaseSheet(&baseDoc.Sheets[0], "n_doc", "b_media", "ann-1", 300)
 	if !ok || clearedID != "row-1" || baseDoc.Sheets[0].Rows[0].AnnotationRef != nil {
 		t.Fatalf("expected annotationRef cleared on row-1, got id=%q ok=%v ref=%+v", clearedID, ok, baseDoc.Sheets[0].Rows[0].AnnotationRef)
 	}
 }
 
 func TestReviewReconcileErrorsAndAliasColumns(t *testing.T) {
-	emptyDoc := DefaultBaseDocument()
-	if _, err := ReconcileReviewChecklist("n_doc", nil, &emptyDoc, nil, protocol.ReviewSyncDirectionDocToBase, 1, nil); err == nil {
+	emptyDoc := defaultBaseDocument()
+	if _, err := reconcileReviewChecklist("n_doc", nil, &emptyDoc, nil, protocol.ReviewSyncDirectionDocToBase, 1, nil); err == nil {
 		t.Fatal("expected error for base with no sheets")
 	}
 
-	doc := DefaultReviewBaseDocument(nil, 1)
-	if _, err := ReconcileReviewChecklist("n_doc", nil, &doc, new("missing"), protocol.ReviewSyncDirectionDocToBase, 1, nil); err == nil {
+	doc := defaultReviewBaseDocument(nil, 1)
+	if _, err := reconcileReviewChecklist("n_doc", nil, &doc, new("missing"), protocol.ReviewSyncDirectionDocToBase, 1, nil); err == nil {
 		t.Fatal("expected error for missing sheet")
 	}
 
@@ -144,7 +144,7 @@ func TestReviewReconcileErrorsAndAliasColumns(t *testing.T) {
 			}),
 		},
 	}
-	patch := ExtractAnnotationPatchFromBaseRow(&sheet, &sheet.Rows[0])
+	patch := extractAnnotationPatchFromBaseRow(&sheet, &sheet.Rows[0])
 	if patch.Title == nil || *patch.Title != "Adjusted Title" {
 		t.Fatalf("unexpected title patch: %+v", patch)
 	}

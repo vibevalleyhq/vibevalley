@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -67,11 +65,7 @@ func (pg *Page) AttachPersistence(ctx context.Context, store workspace.Persisten
 }
 
 func openDefaultPersistenceStore() workspace.Persistence {
-	dbPath := filepath.Join(env.Home(), "shell", "state.db")
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-		return nil
-	}
-	opened, err := workspace.OpenStore(context.Background(), dbPath)
+	opened, err := workspace.OpenDefaultStore(context.Background())
 	if err != nil {
 		return nil
 	}
@@ -331,38 +325,39 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 	if len(savedLayouts) > 0 {
 		pg.savedLayoutsByPath = savedLayouts
 		for _, r := range pg.Repos {
-			if l, ok := savedLayouts[filepath.Clean(r.Path)]; ok && len(l.Sessions) > 0 {
-				prevSessions := r.Layout.Sessions
-				r.Layout = l.Clone()
-				var savedActiveSID string
-				if activeSW := r.Layout.ActiveSessionPtr(); activeSW != nil && activeSW.SessionID() != "" {
-					savedActiveSID = activeSW.SessionID()
-				}
-				// Preserve any live sessions already discovered before persistence finished loading.
-				for _, sw := range prevSessions {
-					sid := sw.SessionID()
-					if sid == "" {
-						continue
-					}
-					if existing := r.Layout.SessionPtr(sid); existing != nil {
-						if sw.Title != nil && *sw.Title != "" {
-							tCopy := *sw.Title
-							existing.Title = &tCopy
-						}
-						continue
-					}
-					var titlePtr *string
-					if sw.Title != nil {
-						tCopy := *sw.Title
-						titlePtr = &tCopy
-					}
-					r.Layout.OpenChatSession(sid, sw.Runtime, sw.CWD(), titlePtr)
-				}
-				if savedActiveSID != "" {
-					r.Layout.Activate(savedActiveSID)
-				}
-				pg.SyncedRepoKeys = ""
+			l, ok := savedLayouts[filepath.Clean(r.Path)]
+			if !ok || len(l.Sessions) == 0 {
+				continue
 			}
+			prevSessions := r.Layout.Sessions
+			r.Layout = l.Clone()
+			var savedActiveSID string
+			if activeSW := r.Layout.ActiveSessionPtr(); activeSW != nil {
+				savedActiveSID = activeSW.SessionID()
+			}
+			// Preserve any live sessions already discovered before persistence finished loading.
+			for _, sw := range prevSessions {
+				sid := sw.SessionID()
+				if sid == "" {
+					continue
+				}
+				var titlePtr *string
+				if sw.Title != nil && *sw.Title != "" {
+					tCopy := *sw.Title
+					titlePtr = &tCopy
+				}
+				if existing := r.Layout.SessionPtr(sid); existing != nil {
+					if titlePtr != nil {
+						existing.Title = titlePtr
+					}
+					continue
+				}
+				r.Layout.OpenChatSession(sid, sw.Runtime, sw.CWD(), titlePtr)
+			}
+			if savedActiveSID != "" {
+				r.Layout.Activate(savedActiveSID)
+			}
+			pg.SyncedRepoKeys = ""
 		}
 	}
 	if hasEnv {
@@ -376,7 +371,7 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 		for k, snap := range envSnap.Sessions {
 			openFiles := make([]RightOpenFile, 0, len(snap.OpenFiles))
 			for _, it := range snap.OpenFiles {
-				isImg := IsImageFilePath(it.Path)
+				isImg := isImageFilePath(it.Path)
 				lang := design.DetectCodeLanguage(it.Path)
 				if isImg {
 					lang = "image"
@@ -401,8 +396,8 @@ func (pg *Page) applyLoadedPersistedState(s *state.App, loaded persistedLoadResu
 				perm = defaultPermissionModeForRuntime(snap.ActiveRuntime)
 			}
 			if len(snap.QueuedPrompts) > 0 {
-				_ = pg.stepTurnLocked(k, TurnEvent{
-					Kind:     TurnEvRestorePersistedQueue,
+				_ = pg.stepTurnLocked(k, turnEvent{
+					Kind:     turnEvRestorePersistedQueue,
 					Restored: snap.QueuedPrompts,
 				})
 			}

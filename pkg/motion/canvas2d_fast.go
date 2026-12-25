@@ -46,7 +46,7 @@ func (p *Project) retainLayerCanvas(key layerCanvasKey, cv *ui.Canvas) {
 	p.layerCanvases.Insert(key, cv, key.w*key.h*4)
 }
 
-func (p *Project) captureFrameLayerDefs(frame *ReactiveFrame) {
+func (p *Project) captureFrameLayerDefs(frame *reactiveFrame) {
 	if p == nil || frame == nil {
 		return
 	}
@@ -55,7 +55,7 @@ func (p *Project) captureFrameLayerDefs(frame *ReactiveFrame) {
 	}
 }
 
-func (p *Project) captureNodeLayerDefs(n *ReactiveNode) {
+func (p *Project) captureNodeLayerDefs(n *reactiveNode) {
 	if n == nil {
 		return
 	}
@@ -67,7 +67,7 @@ func (p *Project) captureNodeLayerDefs(n *ReactiveNode) {
 	}
 }
 
-func (p *Project) captureCmdListLayerDefs(cmds []DrawCmd) {
+func (p *Project) captureCmdListLayerDefs(cmds []drawCmd) {
 	for i := range cmds {
 		cmd := &cmds[i]
 		if cmd.Op == "cachedLayer" && cmd.LayerKey != "" && len(cmd.Children) > 0 {
@@ -83,14 +83,14 @@ func (p *Project) captureCmdListLayerDefs(cmds []DrawCmd) {
 	}
 }
 
-func (p *Project) storeLayerDef(key string, defs []DrawCmd) {
+func (p *Project) storeLayerDef(key string, defs []drawCmd) {
 	p.layerDefMu.Lock()
 	defer p.layerDefMu.Unlock()
 	if p.closed.Load() {
 		return
 	}
 	if p.layerDefs == nil {
-		p.layerDefs = make(map[string][]DrawCmd, 32)
+		p.layerDefs = make(map[string][]drawCmd, 32)
 	}
 	if _, exists := p.layerDefs[key]; !exists {
 		if len(p.layerDefOrder) >= 192 {
@@ -103,14 +103,14 @@ func (p *Project) storeLayerDef(key string, defs []DrawCmd) {
 	p.layerDefs[key] = defs
 }
 
-func (p *Project) lookupLayerDef(key string) []DrawCmd {
+func (p *Project) lookupLayerDef(key string) []drawCmd {
 	p.layerDefMu.RLock()
 	defs := p.layerDefs[key]
 	p.layerDefMu.RUnlock()
 	return defs
 }
 
-func (p *Project) cachedLayerImage(painter *ui.Painter, cmd *DrawCmd, scale float32, curM ui.Matrix) (*ui.Bitmap, ui.Rect) {
+func (p *Project) cachedLayerImage(painter *ui.Painter, cmd *drawCmd, scale float32, curM ui.Matrix) (*ui.Bitmap, ui.Rect) {
 	if cmd.LayerKey == "" || p.closed.Load() {
 		return nil, ui.Rect{}
 	}
@@ -189,7 +189,7 @@ func (p *Project) cachedLayerImage(painter *ui.Painter, cmd *DrawCmd, scale floa
 	return bm, dst
 }
 
-func (p *Project) paintCachedLayer(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64, curM ui.Matrix) {
+func (p *Project) paintCachedLayer(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64, curM ui.Matrix) {
 	bm, dst := p.cachedLayerImage(painter, cmd, scale, curM)
 	if bm == nil {
 		return
@@ -201,7 +201,7 @@ func (p *Project) paintCachedLayer(painter *ui.Painter, cmd *DrawCmd, scale floa
 
 // tryStrokeMotionPolyline renders pure straight-segment M/L/Z SVG paths directly on the GPU
 // via Painter.StrokePolyline without consuming MaskAtlas space or falling back to CPU masks.
-func tryStrokeMotionPolyline(painter *ui.Painter, cmd *DrawCmd, scale float32, alpha float64, col RGBAf) bool {
+func tryStrokeMotionPolyline(painter *ui.Painter, cmd *drawCmd, scale float32, alpha float64, col rgbAf) bool {
 	if cmd.Path == nil || cmd.Path.D == "" || len(cmd.Dash) >= 2 || cmd.Shadow != nil {
 		return false
 	}
@@ -355,7 +355,7 @@ func parseMLPolylinePoints(d string, scale float32) ([][2]float32, bool, bool) {
 	return pts, allPairs, len(pts) >= 2
 }
 
-func drawCmdLocalBounds(cmd *DrawCmd) ([4]float64, bool) {
+func drawCmdLocalBounds(cmd *drawCmd) ([4]float64, bool) {
 	if cmd == nil {
 		return [4]float64{}, false
 	}
@@ -430,7 +430,7 @@ func drawCmdLocalBounds(cmd *DrawCmd) ([4]float64, bool) {
 	return [4]float64{}, false
 }
 
-func transformBoundsByGroup(b [4]float64, g *GroupSpec) ([4]float64, bool) {
+func transformBoundsByGroup(b [4]float64, g *groupSpec) ([4]float64, bool) {
 	if g == nil {
 		return b, true
 	}
@@ -449,7 +449,7 @@ func transformBoundsByGroup(b [4]float64, g *GroupSpec) ([4]float64, bool) {
 	return [4]float64{x0, y0, x1, y1}, true
 }
 
-func pathSpecBounds(sp *PathSpec) ([4]float64, bool) {
+func pathSpecBounds(sp *pathSpec) ([4]float64, bool) {
 	if sp == nil {
 		return [4]float64{}, false
 	}

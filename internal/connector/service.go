@@ -1,19 +1,15 @@
-// Package connector implements the isolated external IM bridge service (Weixin iLink + outbox).
-// It explicitly depends only on store.ConnectorRepo, kit/core.Clock, TaskGroup, and callbacks.
 package connector
 
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const (
@@ -21,21 +17,9 @@ const (
 	localUserParticipant = "user:self"
 )
 
-// ConnectorOptions configures external IM bridge endpoints, polling, and retry timing.
-type ConnectorOptions struct {
-	WeixinBaseURL string
-	HTTPClient    *http.Client
-	Moment        time.Duration
-	Reconnect     time.Duration
-	RetryFirst    time.Duration
-	RetryMost     time.Duration
-	OutboxPoll    time.Duration
-}
-
-// DefaultConnectorOptions returns production defaults for external IM bridges.
-func DefaultConnectorOptions() ConnectorOptions {
-	return ConnectorOptions{
-		WeixinBaseURL: WeixinDefaultBaseURL,
+func defaultOptions() Options {
+	return Options{
+		WeixinBaseURL: DefaultWeixinBaseURL,
 		Moment:        1500 * time.Millisecond,
 		Reconnect:     2 * time.Second,
 		RetryFirst:    30 * time.Second,
@@ -44,8 +28,8 @@ func DefaultConnectorOptions() ConnectorOptions {
 	}
 }
 
-func normalizeConnectorOptions(opts ConnectorOptions) ConnectorOptions {
-	def := DefaultConnectorOptions()
+func normalizeOptions(opts Options) Options {
+	def := defaultOptions()
 	if strings.TrimSpace(opts.WeixinBaseURL) == "" {
 		opts.WeixinBaseURL = def.WeixinBaseURL
 	}
@@ -67,22 +51,6 @@ func normalizeConnectorOptions(opts ConnectorOptions) ConnectorOptions {
 	return opts
 }
 
-// ConnectorInboundDispatch describes an authenticated inbound IM message handed to the host.
-type ConnectorInboundDispatch struct {
-	Connector       protocol.ConnectorID
-	InboundID       string
-	Text            string
-	SendKey         string
-	QuotedMessageID *string
-	BoundChannelID  *string
-}
-
-// ConnectorHost connects a ConnectorService to channels without importing domain siblings directly.
-type ConnectorHost interface {
-	ChannelName(ctx context.Context, channelID *string) string
-	HandleInbound(ctx context.Context, req ConnectorInboundDispatch) (deliveredID string, replyText string, err error)
-}
-
 type connectorSigningIn struct {
 	Attempt    uint64
 	State      protocol.ConnectorState
@@ -90,50 +58,12 @@ type connectorSigningIn struct {
 	VerifyCode string
 }
 
-// Deps declares the explicit, immutable dependencies of the Connector service.
-type Deps struct {
-	Repo           *store.ConnectorRepo
-	Clock          core.Clock
-	Tasks          *core.TaskGroup
-	Options        ConnectorOptions
-	Host           ConnectorHost
-	OutboxSettings func() protocol.ConnectorOutboxSettings
-	MarkDirty      func(protocol.SliceMask)
-	BumpDomain     func(...protocol.DomainStampKind)
-}
-
-// Service manages external IM bridges (Feishu, QQ, Weixin) persisted via store.ConnectorRepo.
-type Service struct {
-	opMu           sync.Mutex
-	mu             sync.Mutex
-	repo           *store.ConnectorRepo
-	clock          core.Clock
-	tasks          *core.TaskGroup
-	markDirty      func(protocol.SliceMask)
-	bumpDomain     func(...protocol.DomainStampKind)
-	opts           ConnectorOptions
-	wx             *weixinClient
-	host           ConnectorHost
-	pairCodes      map[protocol.ConnectorID]string
-	outboxSettings func() protocol.ConnectorOutboxSettings
-
-	wxGen         *core.TaskGroup
-	wxSigning     *connectorSigningIn
-	wxPendingChan *string
-	wxErr         string
-	wxLoginTry    uint64
-	wxProgCh      chan struct{}
-	wxWakeCh      chan struct{}
-	closing       atomic.Bool
-}
-
-// New initializes Connector Service with explicit narrow dependencies.
-func New(deps Deps) *Service {
+func newService(deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = core.SystemClock{}
 	}
-	norm := normalizeConnectorOptions(deps.Options)
+	norm := normalizeOptions(deps.Options)
 	return &Service{
 		repo:           deps.Repo,
 		clock:          clk,
@@ -162,7 +92,7 @@ func (c *Service) rootContext() context.Context {
 }
 
 // SetHost wires the L4 orchestration host used for inbound dispatch and channel display names.
-func (c *Service) SetHost(host ConnectorHost) {
+func (c *Service) SetHost(host Host) {
 	c.mu.Lock()
 	c.host = host
 	c.mu.Unlock()
@@ -400,7 +330,7 @@ func (c *Service) Login(ctx context.Context, req protocol.ConnectorLoginInput) (
 		c.mu.Unlock()
 		return c.statusOf(ctx, id), nil
 	}
-	code := strings.ToUpper(core.PrefixedID("")[:6])
+	code := strings.ToUpper(xid.Prefixed("")[:6])
 	c.mu.Lock()
 	c.pairCodes[id] = code
 	c.mu.Unlock()

@@ -342,7 +342,6 @@ func (t *TraceContext) EffectiveTraceID(explicit *string) *string {
 	return nil
 }
 
-
 // FrameGuard scopes a raw wire frame so native events emitted during its processing
 // are coalesced into the same VoyageRecord and flushed on Close.
 type FrameGuard struct {

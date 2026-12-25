@@ -267,7 +267,7 @@ func (pg *Page) buildProfilePanelProps(s *state.App) ProfilePanelProps {
 
 func (pg *Page) renderCompactProfileGroup(s *state.App, p design.Palette) {
 	props := pg.buildProfilePanelProps(s)
-	CompactProfileCard(p, props, pg.extra.profileAvatarOpen)
+	compactProfileCard(p, props, pg.extra.profileAvatarOpen)
 }
 
 // --- Voice ---
@@ -382,7 +382,7 @@ func (pg *Page) renderVoicePanelAsync(s *state.App, p design.Palette, voiceCatal
 		voices := append([]string(nil), names...)
 		props := VoicePanelProps{
 			Zh:                 zh,
-			Features:           DefaultVoiceFeatures(),
+			Features:           defaultVoiceFeatures(),
 			Readiness:          readiness,
 			OnFix:              func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
 			CallState:          callState,

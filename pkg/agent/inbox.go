@@ -7,18 +7,9 @@ import (
 )
 
 const (
-	KindPrompt   = "prompt"
-	KindSteer    = "steer"
-	KindFollowUp = "follow_up"
-)
-
-// WhenBusy controls how a submission behaves when a conversation already has an active generation task.
-type WhenBusy string
-
-const (
-	WhenBusySteer  WhenBusy = "steer"
-	WhenBusyQueue  WhenBusy = "queue"
-	WhenBusyReject WhenBusy = "reject"
+	kindPrompt   = "prompt"
+	kindSteer    = "steer"
+	kindFollowUp = "follow_up"
 )
 
 type steerPayload struct {
@@ -33,12 +24,12 @@ type followUpPayload struct {
 }
 
 // SubmitPrompt enqueues a prompt submission in tx.
-func SubmitPrompt(tx *durable.Tx, conv, requestID string, payload json.RawMessage, notifyTask string) (durable.Submission, bool, error) {
-	return tx.Submit(conv, requestID, KindPrompt, payload, notifyTask)
+func submitPrompt(tx *durable.Tx, conv, requestID string, payload json.RawMessage, notifyTask string) (durable.Submission, bool, error) {
+	return tx.Submit(conv, requestID, kindPrompt, payload, notifyTask)
 }
 
 // SubmitSteer enqueues a user steering submission in tx.
-func SubmitSteer(tx *durable.Tx, conv, requestID, text string) (durable.Submission, bool, error) {
+func submitSteer(tx *durable.Tx, conv, requestID, text string) (durable.Submission, bool, error) {
 	raw, err := json.Marshal(steerPayload{
 		Text:    text,
 		Source:  "user",
@@ -47,11 +38,11 @@ func SubmitSteer(tx *durable.Tx, conv, requestID, text string) (durable.Submissi
 	if err != nil {
 		return durable.Submission{}, false, durable.WrapError(durable.ErrJSON, "marshal steer payload", err)
 	}
-	return tx.Submit(conv, requestID, KindSteer, raw, "")
+	return tx.Submit(conv, requestID, kindSteer, raw, "")
 }
 
 // SubmitFollowUp enqueues a follow-up submission in tx.
-func SubmitFollowUp(tx *durable.Tx, conv, requestID, text, notifyTask string) (durable.Submission, bool, error) {
+func submitFollowUp(tx *durable.Tx, conv, requestID, text, notifyTask string) (durable.Submission, bool, error) {
 	raw, err := json.Marshal(followUpPayload{
 		Text:   text,
 		Source: "user",
@@ -59,17 +50,17 @@ func SubmitFollowUp(tx *durable.Tx, conv, requestID, text, notifyTask string) (d
 	if err != nil {
 		return durable.Submission{}, false, durable.WrapError(durable.ErrJSON, "marshal follow_up payload", err)
 	}
-	return tx.Submit(conv, requestID, KindFollowUp, raw, notifyTask)
+	return tx.Submit(conv, requestID, kindFollowUp, raw, notifyTask)
 }
 
 // TakePendingSteers atomically transitions queued steer submissions to placed and returns them.
-func TakePendingSteers(tx *durable.Tx, conv string) ([]durable.Submission, error) {
-	return takeQueuedKind(tx, conv, KindSteer)
+func takePendingSteers(tx *durable.Tx, conv string) ([]durable.Submission, error) {
+	return takeQueuedKind(tx, conv, kindSteer)
 }
 
 // TakePendingFollowUps atomically transitions queued follow-up submissions to placed and returns them.
-func TakePendingFollowUps(tx *durable.Tx, conv string) ([]durable.Submission, error) {
-	return takeQueuedKind(tx, conv, KindFollowUp)
+func takePendingFollowUps(tx *durable.Tx, conv string) ([]durable.Submission, error) {
+	return takeQueuedKind(tx, conv, kindFollowUp)
 }
 
 func takeQueuedKind(tx *durable.Tx, conv, kind string) ([]durable.Submission, error) {

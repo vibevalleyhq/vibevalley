@@ -2,46 +2,6 @@ package markdown
 
 import "strings"
 
-// TrailingOpenFence holds metadata for a fenced code block whose opening fence
-// arrived at FenceStart and is currently unclosed in a streaming Markdown buffer.
-type TrailingOpenFence struct {
-	// FenceStart is the byte offset of the opening fence in the full Markdown source
-	// (stable key for this block across incremental chunks).
-	FenceStart int
-	// Language is the normalized fence info language (first whitespace-delimited token, lowercase),
-	// or empty if no language was specified.
-	Language string
-	// Info is the trimmed full info string after the opening fence characters.
-	Info string
-	// Body is the current body text inside the open fence (excluding opening line and any partial closer).
-	Body string
-	// FenceChar is '`' or '~'.
-	FenceChar byte
-	// FenceLen is the number of fence characters (>= 3).
-	FenceLen int
-}
-
-// FenceAdvance is the result of advancing an ActiveFenceCursor over newly appended bytes.
-type FenceAdvance struct {
-	// Closed is true when a valid closing fence line arrived; caller should fall through to normal boundary commit.
-	Closed bool
-	// Open is non-nil when the fence is still open, carrying the latest body snapshot.
-	Open *TrailingOpenFence
-}
-
-// ActiveFenceCursor tracks an active unclosed fenced block so subsequent appended chunks
-// scan only bytes past ScanPos (O(delta)).
-type ActiveFenceCursor struct {
-	fenceChar  byte
-	fenceLen   int
-	fenceStart int
-	bodyStart  int
-	// scanPos is the byte offset inside the full source where the last complete '\n' inside this fence ended.
-	scanPos  int
-	language string
-	info     string
-}
-
 // ScanPos returns the byte offset where incremental line scanning will resume on the next append.
 func (c *ActiveFenceCursor) ScanPos() int {
 	return c.scanPos
@@ -54,7 +14,7 @@ func (c *ActiveFenceCursor) Advance(text string) FenceAdvance {
 		relNL := strings.IndexByte(text[pos:], '\n')
 		if relNL >= 0 {
 			line := stripTrailingCR(text[pos : pos+relNL])
-			if IsClosingFence(line, c.fenceChar, c.fenceLen) {
+			if isClosingFence(line, c.fenceChar, c.fenceLen) {
 				return FenceAdvance{Closed: true}
 			}
 			pos += relNL + 1
@@ -62,7 +22,7 @@ func (c *ActiveFenceCursor) Advance(text string) FenceAdvance {
 		}
 		line := stripTrailingCR(text[pos:])
 		bodyEnd := len(text)
-		if IsPartialClosingFence(line, c.fenceChar, c.fenceLen) {
+		if isPartialClosingFence(line, c.fenceChar, c.fenceLen) {
 			bodyEnd = pos
 		}
 		c.scanPos = pos
@@ -94,16 +54,6 @@ func (c *ActiveFenceCursor) Advance(text string) FenceAdvance {
 	}
 }
 
-// BoundaryScan is the output of ScanSafeBoundary over the uncommitted tail of a Markdown stream.
-type BoundaryScan struct {
-	// CommitRel is the relative byte offset inside rem up to which content is safely complete and freezeable.
-	CommitRel int
-	// OpenFence is non-nil when rem ends inside an unclosed top-level fenced code block.
-	OpenFence *TrailingOpenFence
-	// Cursor tracks OpenFence for O(delta) subsequent appends when OpenFence is non-nil.
-	Cursor *ActiveFenceCursor
-}
-
 type fenceState struct {
 	ch        byte
 	length    int
@@ -130,7 +80,7 @@ const (
 // It cleanly handles fenced code blocks (backtick/tilde), display math blocks ($$), CommonMark HTML blocks
 // (types 1–5 that may contain internal blank lines), tables, lists, blockquotes, setext underlines,
 // ATX headings, and incomplete trailing constructs.
-func ScanSafeBoundary(rem string, baseOffset int) BoundaryScan {
+func scanSafeBoundaryImpl(rem string, baseOffset int) BoundaryScan {
 	commitRel := 0
 	pos := 0
 	var inFence *fenceState
@@ -155,14 +105,14 @@ func ScanSafeBoundary(rem string, baseOffset int) BoundaryScan {
 		line := stripTrailingCR(rem[pos:lineEnd])
 
 		if inFence != nil {
-			if hasNL && IsClosingFence(line, inFence.ch, inFence.length) {
+			if hasNL && isClosingFence(line, inFence.ch, inFence.length) {
 				inFence = nil
 				inBlock = false
 				pendingBlankEnd = -1
 				commitRel = nextPos
 			} else if !hasNL {
 				bodyEnd := len(rem)
-				if IsPartialClosingFence(line, inFence.ch, inFence.length) {
+				if isPartialClosingFence(line, inFence.ch, inFence.length) {
 					bodyEnd = pos
 				}
 				bodyStart := min(inFence.bodyStart, bodyEnd)
@@ -338,13 +288,13 @@ func ScanSafeBoundary(rem string, baseOffset int) BoundaryScan {
 
 // SplitStable splits src in O(len(src)) into its finalized stable prefix and unstable streaming tail,
 // plus any trailing open fenced code block metadata.
-func SplitStable(src string) (stable string, unstable string, openFence *TrailingOpenFence) {
+func splitStable(src string) (stable string, unstable string, openFence *TrailingOpenFence) {
 	scan := ScanSafeBoundary(src, 0)
 	return src[:scan.CommitRel], src[scan.CommitRel:], scan.OpenFence
 }
 
 // StreamSplit is the incremental split snapshot produced by StreamScanner.
-type StreamSplit struct {
+type streamSplit struct {
 	// Stable is the finalized prefix safe to cache/freeze.
 	Stable string
 	// Unstable is the remaining live streaming tail.
@@ -364,26 +314,26 @@ type StreamSplit struct {
 // It remembers the furthest committed offset and active open-fence cursor across streaming
 // appends so previously finalized blocks are never re-scanned. If the input stops being an
 // append-only extension (e.g., an edit/reset), it cleanly resets and rescans.
-type StreamScanner struct {
+type streamScanner struct {
 	committedPrefix string
 	committedOffset int
 	cursor          *ActiveFenceCursor
 }
 
 // NewStreamScanner creates a fresh StreamScanner.
-func NewStreamScanner() *StreamScanner {
-	return &StreamScanner{}
+func newStreamScanner() *streamScanner {
+	return &streamScanner{}
 }
 
 // Reset clears all incremental state.
-func (s *StreamScanner) Reset() {
+func (s *streamScanner) Reset() {
 	s.committedPrefix = ""
 	s.committedOffset = 0
 	s.cursor = nil
 }
 
 // Update advances the scanner with the latest full Markdown source buffer.
-func (s *StreamScanner) Update(fullText string) StreamSplit {
+func (s *streamScanner) Update(fullText string) streamSplit {
 	prevOffset := s.committedOffset
 	resetOccurred := false
 
@@ -397,7 +347,7 @@ func (s *StreamScanner) Update(fullText string) StreamSplit {
 	if s.cursor != nil {
 		adv := s.cursor.Advance(fullText)
 		if !adv.Closed {
-			return StreamSplit{
+			return streamSplit{
 				Stable:          fullText[:s.committedOffset],
 				Unstable:        fullText[s.committedOffset:],
 				CommittedOffset: s.committedOffset,
@@ -420,7 +370,7 @@ func (s *StreamScanner) Update(fullText string) StreamSplit {
 	}
 	s.cursor = scan.Cursor
 
-	return StreamSplit{
+	return streamSplit{
 		Stable:            fullText[:s.committedOffset],
 		Unstable:          fullText[s.committedOffset:],
 		CommittedOffset:   s.committedOffset,
@@ -431,7 +381,7 @@ func (s *StreamScanner) Update(fullText string) StreamSplit {
 }
 
 // Finalize flushes the entire fullText into Stable and clears any active fence cursor.
-func (s *StreamScanner) Finalize(fullText string) StreamSplit {
+func (s *streamScanner) Finalize(fullText string) streamSplit {
 	prevOffset := s.committedOffset
 	hasRefDef := false
 	if len(fullText) >= s.committedOffset && strings.HasPrefix(fullText, s.committedPrefix) {
@@ -442,7 +392,7 @@ func (s *StreamScanner) Finalize(fullText string) StreamSplit {
 	s.committedPrefix = fullText
 	s.committedOffset = len(fullText)
 	s.cursor = nil
-	return StreamSplit{
+	return streamSplit{
 		Stable:            fullText,
 		Unstable:          "",
 		CommittedOffset:   len(fullText),
@@ -495,13 +445,13 @@ func parseOpeningFenceWithInfo(line string) (fenceChar byte, fenceLen int, lang 
 
 // ParseOpeningFence parses an opening Markdown fenced code block delimiter line
 // (0–3 leading spaces + >=3 backticks or tildes).
-func ParseOpeningFence(line string) (fenceChar byte, fenceLen int, lang string, ok bool) {
+func parseOpeningFence(line string) (fenceChar byte, fenceLen int, lang string, ok bool) {
 	ch, n, l, _, matched := parseOpeningFenceWithInfo(line)
 	return ch, n, l, matched
 }
 
 // IsClosingFence reports whether line is a valid closing fence for (ch, minLen).
-func IsClosingFence(line string, ch byte, minLen int) bool {
+func isClosingFence(line string, ch byte, minLen int) bool {
 	indent, rest := leadingSpaces(line)
 	if indent > 3 {
 		return false
@@ -515,7 +465,7 @@ func IsClosingFence(line string, ch byte, minLen int) bool {
 
 // IsPartialClosingFence reports whether an incomplete trailing line looks like a partial
 // closing fence (e.g. "“" for a "```" fence).
-func IsPartialClosingFence(line string, ch byte, minLen int) bool {
+func isPartialClosingFence(line string, ch byte, minLen int) bool {
 	indent, rest := leadingSpaces(line)
 	if indent > 3 || len(rest) == 0 {
 		return false
@@ -625,7 +575,7 @@ func closesHTMLBlock(line string, kind htmlBlockKind) bool {
 
 // ContainsDeferredRefDef reports whether slice contains a Markdown link reference
 // or footnote definition (`[id]: ...`).
-func ContainsDeferredRefDef(slice string) bool {
+func containsDeferredRefDefImpl(slice string) bool {
 	for rawLine := range strings.SplitSeq(slice, "\n") {
 		line := stripTrailingCR(rawLine)
 		indent, rest := leadingSpaces(line)

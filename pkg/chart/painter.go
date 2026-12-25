@@ -35,17 +35,6 @@ type drawOp struct {
 	textSt  textStyle
 }
 
-// Scene holds pre-laid-out vector draw commands and hit-test geometry for fast,
-// repeated direct GPU rendering onto a mygo/ui *ui.Painter (e.g. across hover/animation frames).
-type Scene struct {
-	Width  float64
-	Height float64
-	HitMap ChartHitMap
-	tokens paintTokens
-	ops    []drawOp
-	paths  []*ui.Path // lazily or eagerly parsed SVG paths indexed by op position
-}
-
 // OpCount returns the number of recorded vector draw operations in the scene.
 func (s *Scene) OpCount() int {
 	if s == nil {
@@ -140,10 +129,10 @@ func (r *sceneRecorder) text(x, y float64, content string, style textStyle) {
 	})
 }
 
-// CompileScene validates and lays out a ChartSpec into a reusable vector Scene
+// CompileScene validates and lays out a Spec into a reusable vector Scene
 // that can be painted directly onto a mygo/ui *ui.Painter without recomputing layout.
-func CompileScene(spec *ChartSpec, opts *RenderOptions) (*Scene, error) {
-	if err := ValidateSpec(spec); err != nil {
+func compileSceneImpl(spec *Spec, opts *RenderOptions) (*Scene, error) {
+	if err := validateSpec(spec); err != nil {
 		return nil, err
 	}
 	ro := resolveRenderOptions(opts)
@@ -180,14 +169,14 @@ func CompileScene(spec *ChartSpec, opts *RenderOptions) (*Scene, error) {
 }
 
 // PainterTextMeasurer adapts a mygo/ui *ui.Painter to TextMeasurer for exact shaped metrics.
-type PainterTextMeasurer struct {
+type painterTextMeasurer struct {
 	Painter *ui.Painter
 }
 
 // Measure measures text using Painter.ShapeText when non-nil, falling back to DefaultTextMeasurer.
-func (m PainterTextMeasurer) Measure(text string, fontSize float64, bold bool) TextMetrics {
+func (m painterTextMeasurer) Measure(text string, fontSize float64, bold bool) TextMetrics {
 	if m.Painter == nil {
-		return DefaultTextMeasurer{}.Measure(text, fontSize, bold)
+		return defaultTextMeasurer{}.Measure(text, fontSize, bold)
 	}
 	weight := style.Weight(400)
 	if bold {
@@ -195,47 +184,26 @@ func (m PainterTextMeasurer) Measure(text string, fontSize float64, bold bool) T
 	}
 	layout := m.Painter.ShapeText(text, style.Of(style.FontSize(float32(fontSize)), style.FontWeight(weight)), 0)
 	if layout == nil {
-		return DefaultTextMeasurer{}.Measure(text, fontSize, bold)
+		return defaultTextMeasurer{}.Measure(text, fontSize, bold)
 	}
 	return TextMetrics{Width: float64(layout.Width), Height: float64(layout.Height)}
 }
 
-// PainterOptions controls how a ChartSpec or Scene is painted onto a *ui.Painter.
-type PainterOptions struct {
-	// Viewport positions and optionally scales/clips the chart inside the given DIP rect.
-	// When Viewport.W > 0 && Viewport.H > 0 and Fit is true, the chart is uniformly scaled
-	// and centered inside Viewport; otherwise it is translated to (Viewport.X, Viewport.Y)
-	// and scaled by Scale (default 1.0).
-	Viewport ui.Rect
-	// Fit uniformly scales the chart to fit inside Viewport when Viewport has non-zero size.
-	Fit bool
-	// Scale applies a uniform scale factor when Fit is false (values <= 0 default to 1.0).
-	Scale float32
-	// Clip clips drawing to Viewport when Viewport has non-zero size.
-	Clip bool
-	// FillBackground paints the resolved theme background rectangle before drawing chart geometry.
-	FillBackground bool
-	// Hover optionally draws an interactive crosshair and active datum highlight overlay.
-	Hover *ChartHoverTarget
-	// Render configures theme and text measurement when using PaintSpec.
-	Render *RenderOptions
-}
-
-// PaintSpec validates, compiles, and paints a ChartSpec directly onto a mygo/ui *ui.Painter,
-// returning its ChartHitMap for interactive pointer hit testing.
-func PaintSpec(p *ui.Painter, spec *ChartSpec, opts *PainterOptions) (ChartHitMap, error) {
+// PaintSpec validates, compiles, and paints a Spec directly onto a mygo/ui *ui.Painter,
+// returning its HitMap for interactive pointer hit testing.
+func paintSpecImpl(p *ui.Painter, spec *Spec, opts *PainterOptions) (HitMap, error) {
 	var renderOpts RenderOptions
 	if opts != nil && opts.Render != nil {
 		renderOpts = resolveRenderOptions(opts.Render)
 	} else {
-		renderOpts = DefaultRenderOptions()
+		renderOpts = defaultRenderOptions()
 		if p != nil {
-			renderOpts.Measurer = PainterTextMeasurer{Painter: p}
+			renderOpts.Measurer = painterTextMeasurer{Painter: p}
 		}
 	}
 	scene, err := CompileScene(spec, &renderOpts)
 	if err != nil {
-		return ChartHitMap{}, err
+		return HitMap{}, err
 	}
 	PaintScene(p, scene, opts)
 	return scene.HitMap, nil
@@ -243,7 +211,7 @@ func PaintSpec(p *ui.Painter, spec *ChartSpec, opts *PainterOptions) (ChartHitMa
 
 // PaintScene paints a compiled Scene onto a mygo/ui *ui.Painter with optional viewport,
 // background fill, and hover/highlight overlays. A nil Painter or nil Scene is a safe no-op.
-func PaintScene(p *ui.Painter, scene *Scene, opts *PainterOptions) {
+func paintSceneImpl(p *ui.Painter, scene *Scene, opts *PainterOptions) {
 	if p == nil || scene == nil {
 		return
 	}
@@ -432,7 +400,7 @@ func paintTextOp(p *ui.Painter, op *drawOp) {
 	}
 }
 
-func paintHoverOverlay(p *ui.Painter, scene *Scene, hover *ChartHoverTarget) {
+func paintHoverOverlay(p *ui.Painter, scene *Scene, hover *HoverTarget) {
 	w := float32(scene.Width)
 	h := float32(scene.Height)
 	plot := scene.HitMap.Plot
@@ -519,9 +487,9 @@ func parseUIColor(raw string, opacity float64) style.Color {
 			s = strings.TrimSpace(after)
 		}
 	}
-	rgb, ok := ParseRGB(s)
+	rgb, ok := parseRGB(s)
 	if !ok {
-		rgb = NewRGB(0x1c, 0x19, 0x17)
+		rgb = newRGB(0x1c, 0x19, 0x17)
 	}
 	alpha := clampFloat(opacity, 0.0, 1.0)
 	return style.RGBA(rgb.R, rgb.G, rgb.B, float32(alpha))

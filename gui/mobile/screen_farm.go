@@ -159,7 +159,7 @@ func (sc *farmScreen) updateShop(a *App, id string) {
 				view, err = a.Bridge.Call(ctx, protocol.OpGameShopList, protocol.NoInput{})
 			}
 		}
-		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		//cse:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
 		a.UpdateOnMain(func() {
 			sc.busy.Set(false)
 			if err != nil {

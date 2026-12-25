@@ -100,15 +100,14 @@ type windowsWASAPIBackend struct {
 	tasks         *kitcore.TaskGroup
 }
 
-// NewPlatformBackend returns the Windows WASAPI + Voice Capture DSP backend.
-func NewPlatformBackend() Backend {
+func newPlatformBackend() Backend {
 	mode := AECModeHardware
 	if err := modOle32.Load(); err != nil {
 		mode = AECModePTTFallback
 	}
 	return &windowsWASAPIBackend{
 		aecMode:     mode,
-		captureRing: NewCaptureRing(CaptureRingCapacity, CaptureFrameBytes),
+		captureRing: NewCaptureRing(captureRingCapacity, captureFrameBytes),
 		tasks:       kitcore.NewTaskGroup(nil),
 	}
 }
@@ -138,7 +137,7 @@ func (b *windowsWASAPIBackend) StartPCM(format PcmFormat) error {
 		b.outputActive = false
 		b.stopOutput = nil
 		b.playback.stop()
-		return &DeviceError{Op: "StartPCM", Message: "backend closed", Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "StartPCM", Message: "backend closed", Err: errDeviceUnavailable}
 	}
 	if err := <-ready; err != nil {
 		b.outputActive = false
@@ -194,7 +193,7 @@ func (b *windowsWASAPIBackend) CaptureStart() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.captureActive {
-		return ErrCaptureAlreadyActive
+		return errCaptureAlreadyActive
 	}
 	b.captureRing.Reset()
 	stopCh := make(chan struct{})
@@ -206,7 +205,7 @@ func (b *windowsWASAPIBackend) CaptureStart() error {
 	}) {
 		b.captureActive = false
 		b.stopCapture = nil
-		return &DeviceError{Op: "CaptureStart", Message: "backend closed", Err: ErrDeviceUnavailable}
+		return &deviceError{Op: "CaptureStart", Message: "backend closed", Err: errDeviceUnavailable}
 	}
 	if err := <-ready; err != nil {
 		b.captureActive = false
@@ -248,7 +247,7 @@ func openWASAPIClient(dataFlow uintptr, format PcmFormat) (client uintptr, bufFr
 		uintptr(unsafe.Pointer(&enumerator)),
 	)
 	if hrFailed(hr) || enumerator == 0 {
-		return 0, 0, 0, &DeviceError{Op: "CoCreateInstance(MMDeviceEnumerator)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr)), Err: ErrDeviceUnavailable}
+		return 0, 0, 0, &deviceError{Op: "CoCreateInstance(MMDeviceEnumerator)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr)), Err: errDeviceUnavailable}
 	}
 	defer comRelease(enumerator)
 
@@ -256,14 +255,14 @@ func openWASAPIClient(dataFlow uintptr, format PcmFormat) (client uintptr, bufFr
 	// IMMDeviceEnumerator::GetDefaultAudioEndpoint (vtable index 4) using eCommunications role for OS voice DSP.
 	hr = comCall(enumerator, 4, dataFlow, eCommunications, uintptr(unsafe.Pointer(&device)))
 	if hrFailed(hr) || device == 0 {
-		return 0, 0, 0, &DeviceError{Op: "GetDefaultAudioEndpoint", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr)), Err: ErrDeviceUnavailable}
+		return 0, 0, 0, &deviceError{Op: "GetDefaultAudioEndpoint", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr)), Err: errDeviceUnavailable}
 	}
 	defer comRelease(device)
 
 	// IMMDevice::Activate (vtable index 3)
 	hr = comCall(device, 3, uintptr(unsafe.Pointer(&iidIAudioClient)), clsctxAll, 0, uintptr(unsafe.Pointer(&client)))
 	if hrFailed(hr) || client == 0 {
-		return 0, 0, 0, &DeviceError{Op: "IMMDevice.Activate(IAudioClient)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr)), Err: ErrDeviceUnavailable}
+		return 0, 0, 0, &deviceError{Op: "IMMDevice.Activate(IAudioClient)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr)), Err: errDeviceUnavailable}
 	}
 
 	wfx := waveFormatEx{
@@ -280,27 +279,27 @@ func openWASAPIClient(dataFlow uintptr, format PcmFormat) (client uintptr, bufFr
 	hr = comCall(client, 3, audclntShareModeShared, uintptr(streamFlags), uintptr(bufferDuration), 0, uintptr(unsafe.Pointer(&wfx)), 0)
 	if hrFailed(hr) {
 		comRelease(client)
-		return 0, 0, 0, &DeviceError{Op: "IAudioClient.Initialize", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
+		return 0, 0, 0, &deviceError{Op: "IAudioClient.Initialize", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
 	}
 
 	// IAudioClient::GetBufferSize (vtable index 4)
 	hr = comCall(client, 4, uintptr(unsafe.Pointer(&bufFrames)))
 	if hrFailed(hr) {
 		comRelease(client)
-		return 0, 0, 0, &DeviceError{Op: "IAudioClient.GetBufferSize", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
+		return 0, 0, 0, &deviceError{Op: "IAudioClient.GetBufferSize", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
 	}
 
 	ev, err = windows.CreateEvent(nil, 0, 0, nil)
 	if err != nil {
 		comRelease(client)
-		return 0, 0, 0, &DeviceError{Op: "CreateEvent", Err: err}
+		return 0, 0, 0, &deviceError{Op: "CreateEvent", Err: err}
 	}
 	// IAudioClient::SetEventHandle (vtable index 13)
 	hr = comCall(client, 13, uintptr(ev))
 	if hrFailed(hr) {
 		_ = windows.CloseHandle(ev)
 		comRelease(client)
-		return 0, 0, 0, &DeviceError{Op: "IAudioClient.SetEventHandle", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
+		return 0, 0, 0, &deviceError{Op: "IAudioClient.SetEventHandle", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
 	}
 	return client, bufFrames, ev, nil
 }
@@ -327,14 +326,14 @@ func (b *windowsWASAPIBackend) renderLoop(format PcmFormat, stopCh <-chan struct
 	// IAudioClient::GetService (vtable index 14)
 	hr := comCall(client, 14, uintptr(unsafe.Pointer(&iidIAudioRenderClient)), uintptr(unsafe.Pointer(&renderClient)))
 	if hrFailed(hr) || renderClient == 0 {
-		ready <- &DeviceError{Op: "GetService(IAudioRenderClient)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
+		ready <- &deviceError{Op: "GetService(IAudioRenderClient)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
 		return
 	}
 	defer comRelease(renderClient)
 
 	// IAudioClient::Start (vtable index 10)
 	if hr := comCall(client, 10); hrFailed(hr) {
-		ready <- &DeviceError{Op: "IAudioClient.Start(render)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
+		ready <- &deviceError{Op: "IAudioClient.Start(render)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
 		return
 	}
 	ready <- nil
@@ -401,13 +400,13 @@ func (b *windowsWASAPIBackend) captureLoop(stopCh <-chan struct{}, ready chan<- 
 	var captureClient uintptr
 	hr := comCall(client, 14, uintptr(unsafe.Pointer(&iidIAudioCaptureClient)), uintptr(unsafe.Pointer(&captureClient)))
 	if hrFailed(hr) || captureClient == 0 {
-		ready <- &DeviceError{Op: "GetService(IAudioCaptureClient)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
+		ready <- &deviceError{Op: "GetService(IAudioCaptureClient)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
 		return
 	}
 	defer comRelease(captureClient)
 
 	if hr := comCall(client, 10); hrFailed(hr) {
-		ready <- &DeviceError{Op: "IAudioClient.Start(capture)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
+		ready <- &deviceError{Op: "IAudioClient.Start(capture)", Message: fmt.Sprintf("HRESULT 0x%x", uint32(hr))}
 		return
 	}
 	ready <- nil

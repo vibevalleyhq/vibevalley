@@ -7,10 +7,10 @@ import (
 )
 
 func registerDiag_cynefin() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramCynefin,
 		Section: "cynefin",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseCynefinModel(src, ctx)
 		},
 	})
@@ -44,7 +44,7 @@ func cynefinCanonicalDomain(s string) string {
 	return ""
 }
 
-func parseCynefinModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseCynefinModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &cynefinModel{
 		title: ctx.Title,
 		items: map[string][]string{},
@@ -63,16 +63,16 @@ func parseCynefinModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramCynefin, src, 0, "Expected cynefin header", false, ctx.Origin)
+			return nil, syntaxError(DiagramCynefin, src, 0, "Expected cynefin header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -110,12 +110,12 @@ func parseCynefinModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramCynefin, src, 0, "Expected cynefin header", false, ctx.Origin)
+		return nil, syntaxError(DiagramCynefin, src, 0, "Expected cynefin header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *cynefinModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 14.0)
 	small := size * 0.85
 	pad := spOptFloat(ctx.Options.Padding, 16.0)
@@ -155,7 +155,7 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		fill := ctx.Theme.SeriesColor(q.palIdx, ctx.Palette)
 		out.WriteString(fmt.Sprintf(`<g class="pele-cynefin-domain pele-cynefin-%s">`, q.key))
 		out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" fill="%s" fill-opacity="0.18" stroke="%s" stroke-width="1.5"/>`,
-			Num(q.x), Num(q.y), Num(quadW), Num(quadH), fill, ctx.Theme.Border()))
+			intNum(q.x), intNum(q.y), intNum(quadW), intNum(quadH), fill, ctx.Theme.Border()))
 
 		// Header positioned away from center confusion box
 		hx := q.x + 16.0
@@ -164,9 +164,9 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		}
 		hy := q.y + 24.0
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-weight="700" fill="%s">%s</text>`,
-			Num(hx), Num(hy), Num(size*1.05), ctx.Theme.Fg(), EscText(q.label)))
+			intNum(hx), intNum(hy), intNum(size*1.05), ctx.Theme.Fg(), escText(q.label)))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" fill="%s">%s</text>`,
-			Num(hx), Num(hy+16.0), Num(small*0.9), ctx.Theme.Muted(), EscText(q.sub)))
+			intNum(hx), intNum(hy+16.0), intNum(small*0.9), ctx.Theme.Muted(), escText(q.sub)))
 
 		items := m.items[q.key]
 		maxVis := 5
@@ -175,11 +175,11 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			if i >= maxVis {
 				rem := len(items) - maxVis
 				out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s" font-style="italic" fill="%s">+%d more</text>`,
-					Num(hx+6), Num(iy), Num(small), ctx.Theme.Muted(), rem))
+					intNum(hx+6), intNum(iy), intNum(small), ctx.Theme.Muted(), rem))
 				break
 			}
-			lbl := LayoutLabel("• "+it, false, ctx.Measurer, small, quadW-42, TextStyleNone, nil, nil)
-			out.WriteString(LabelSVG(&lbl, hx+lbl.Width/2.0, iy, fmt.Sprintf(` font-size="%s" fill="%s"`, Num(small), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
+			lbl := layoutLabel("• "+it, false, ctx.Measurer, small, quadW-42, TextStyleNone, nil, nil)
+			out.WriteString(labelSVG(&lbl, hx+lbl.Width/2.0, iy, fmt.Sprintf(` font-size="%s" fill="%s"`, intNum(small), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
 			iy += lbl.Height + 6.0
 		}
 		out.WriteString(`</g>`)
@@ -187,10 +187,10 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 
 	// Cliff curve separating Clear and Chaotic along the bottom center boundary
 	cliffPath := fmt.Sprintf("M %s %s C %s %s, %s %s, %s %s",
-		Num(cx), Num(cy+54),
-		Num(cx+26), Num(cy+quadH*0.55),
-		Num(cx-14), Num(cy+quadH*0.78),
-		Num(cx+18), Num(gridY+gridH))
+		intNum(cx), intNum(cy+54),
+		intNum(cx+26), intNum(cy+quadH*0.55),
+		intNum(cx-14), intNum(cy+quadH*0.78),
+		intNum(cx+18), intNum(gridY+gridH))
 	out.WriteString(fmt.Sprintf(`<path class="pele-cynefin-cliff" d="%s" fill="none" stroke="%s" stroke-width="2.5" stroke-dasharray="6 3"/>`,
 		cliffPath, ctx.Theme.Accent()))
 
@@ -199,9 +199,9 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	confX, confY := cx-confW/2.0, cy-confH/2.0
 	out.WriteString(`<g class="pele-cynefin-domain pele-cynefin-confusion">`)
 	out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="8" fill="%s" stroke="%s" stroke-width="1.5"/>`,
-		Num(confX), Num(confY), Num(confW), Num(confH), ctx.Theme.Surface(), ctx.Theme.Border()))
+		intNum(confX), intNum(confY), intNum(confW), intNum(confH), ctx.Theme.Surface(), ctx.Theme.Border()))
 	out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="700" fill="%s">Confusion</text>`,
-		Num(cx), Num(confY+18), Num(small*1.05), ctx.Theme.Fg()))
+		intNum(cx), intNum(confY+18), intNum(small*1.05), ctx.Theme.Fg()))
 
 	confItems := m.items["confusion"]
 	const confMax = 3
@@ -210,11 +210,11 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		if i >= confMax {
 			rem := len(confItems) - confMax
 			out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-style="italic" fill="%s">+%d more</text>`,
-				Num(cx), Num(ciy), Num(small*0.88), ctx.Theme.Muted(), rem))
+				intNum(cx), intNum(ciy), intNum(small*0.88), ctx.Theme.Muted(), rem))
 			break
 		}
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-			Num(cx), Num(ciy), Num(small*0.88), ctx.Theme.Fg(), EscText(it)))
+			intNum(cx), intNum(ciy), intNum(small*0.88), ctx.Theme.Fg(), escText(it)))
 		ciy += 16.0
 	}
 	out.WriteString(`</g>`)
@@ -235,19 +235,19 @@ func (m *cynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		sx, sy := p1[0]+ux*36, p1[1]+uy*36
 		ex, ey := p2[0]-ux*36, p2[1]-uy*36
 		mx, my := (sx+ex)/2.0-uy*22, (sy+ey)/2.0+ux*22
-		pathD := fmt.Sprintf("M %s %s Q %s %s %s %s", Num(sx), Num(sy), Num(mx), Num(my), Num(ex), Num(ey))
+		pathD := fmt.Sprintf("M %s %s Q %s %s %s %s", intNum(sx), intNum(sy), intNum(mx), intNum(my), intNum(ex), intNum(ey))
 		out.WriteString(fmt.Sprintf(`<g class="pele-cynefin-transition"><path d="%s" fill="none" stroke="%s" stroke-width="1.8"/>%s`,
-			pathD, ctx.Theme.Line(), Marker("arrow", ex, ey, ex-mx, ey-my, ctx.Theme.Line(), ctx.Theme.Bg())))
+			pathD, ctx.Theme.Line(), marker("arrow", ex, ey, ex-mx, ey-my, ctx.Theme.Line(), ctx.Theme.Bg())))
 		if tr.label != "" {
 			lx, ly := (sx+2*mx+ex)/4.0, (sy+2*my+ey)/4.0
-			lbl := LayoutLabel(tr.label, false, ctx.Measurer, small*0.9, 140, TextStyleNone, nil, nil)
+			lbl := layoutLabel(tr.label, false, ctx.Measurer, small*0.9, 140, TextStyleNone, nil, nil)
 			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="4" fill="%s" fill-opacity="0.92" stroke="%s" stroke-width="1"/>`,
-				Num(lx-lbl.Width/2-5), Num(ly-lbl.Height/2-3), Num(lbl.Width+10), Num(lbl.Height+6), ctx.Theme.Bg(), ctx.Theme.Border()))
-			out.WriteString(LabelSVG(&lbl, lx, ly, fmt.Sprintf(` font-size="%s" fill="%s"`, Num(small*0.9), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
+				intNum(lx-lbl.Width/2-5), intNum(ly-lbl.Height/2-3), intNum(lbl.Width+10), intNum(lbl.Height+6), ctx.Theme.Bg(), ctx.Theme.Border()))
+			out.WriteString(labelSVG(&lbl, lx, ly, fmt.Sprintf(` font-size="%s" fill="%s"`, intNum(small*0.9), ctx.Theme.Fg()), ctx.Theme, ctx.Icons))
 		}
 		out.WriteString(`</g>`)
 	}
 
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, gridW+pad*2, gridH+pad*2, out.String(), ctx.Theme)
-	return ctx.Finish("cynefin", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, gridW+pad*2, gridH+pad*2, out.String(), ctx.Theme)
+	return ctx.Finish("cynefin", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

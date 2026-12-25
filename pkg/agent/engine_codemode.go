@@ -9,7 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 type codemodeToolMemo struct {
@@ -19,7 +19,7 @@ type codemodeToolMemo struct {
 
 // CheckDispatchedMemo returns a cached memoized Transition if a dispatched extension tool already finished.
 func (e *Engine) CheckDispatchedMemo(tc *durable.TaskContext) (bool, durable.Transition, error) {
-	if tc.Task.PhaseName == Run {
+	if tc.Task.PhaseName == run {
 		if raw, ok := memoLookup(tc.Task.Memo, "toolOutput"); ok {
 			var out codemodeToolMemo
 			if err := json.Unmarshal(raw, &out); err == nil {
@@ -43,7 +43,7 @@ func (e *Engine) CheckDispatchedMemo(tc *durable.TaskContext) (bool, durable.Tra
 
 // CompleteDispatchedTool memoizes and returns the terminal Transition for an extension-dispatched tool.
 func (e *Engine) CompleteDispatchedTool(ctx context.Context, tc *durable.TaskContext, call *ai.ToolCall, text string, isError bool) (durable.Transition, error) {
-	if tc.Task.PhaseName == Run {
+	if tc.Task.PhaseName == run {
 		var decoded json.RawMessage
 		if json.Valid([]byte(text)) {
 			decoded = json.RawMessage(text)
@@ -103,7 +103,7 @@ type codemodeParkCheckpoint struct {
 func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, name string, args json.RawMessage) (durable.Transition, error) {
 	conv := tc.Task.ConversationID
 	park := func(signal string, untilMS *int64) durable.Transition {
-		return durable.Sleep(Run, nil, untilMS, signal)
+		return durable.Sleep(run, nil, untilMS, signal)
 	}
 
 	var provider string
@@ -122,7 +122,7 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 		return durable.Transition{}, err
 	}
 	if brain == nil {
-		return park(AttachedSignal, nil), nil
+		return park(attachedSignal, nil), nil
 	}
 	if strings.HasPrefix(conv, "worker:") {
 		if err := e.clearAttachedSignals(ctx, tc.Task.ID); err != nil {
@@ -147,7 +147,7 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 	}
 
 	var cp checkpoint
-	obs := func(ev AgentEvent) { e.Emit(conv, tc.Task.ID, ev) }
+	obs := func(ev Event) { e.Emit(conv, tc.Task.ID, ev) }
 
 	if !memoBool(tc.Task.Memo, "approved") && !memoBool(tc.Task.Memo, "toolStarted") {
 		turnCtx := e.makeHookCtx(tc, &cp, brain, obs)
@@ -167,9 +167,9 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 		if parkCP.Parked {
 			parkSig := parkCP.ParkSignal
 			if parkSig == "" {
-				parkSig = PermissionSignal
+				parkSig = permissionSignal
 			}
-			if tc.Signal != nil && tc.Signal.SignalName == PermissionSignal {
+			if tc.Signal != nil && tc.Signal.SignalName == permissionSignal {
 				var dec permissionDecisionPayload
 				if err := json.Unmarshal(tc.Signal.Payload, &dec); err != nil {
 					return durable.Transition{}, durable.WrapError(durable.ErrJSON, "decode permission decision", err)
@@ -199,7 +199,7 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 				return park(parkSig, parkCP.ParkUntilMS), nil
 			}
 		} else {
-			tr, err := LoadTranscript(ctx, e.store, conv)
+			tr, err := loadTranscript(ctx, e.store, conv)
 			if err != nil {
 				return durable.Transition{}, err
 			}
@@ -261,7 +261,7 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 
 	if memoBool(tc.Task.Memo, "toolStarted") && !tool.ReplaySafe() {
 		msg := "tool execution interrupted; inspect workspace before retrying"
-		if status := GitStatusSummary(ctx, brain.Cwd); status != "" {
+		if status := gitStatusSummary(ctx, brain.Cwd); status != "" {
 			msg += "\nworkspace git status:\n" + status
 		}
 		return durable.Transition{}, durable.NewError(durable.ErrInvalid, msg)
@@ -276,7 +276,7 @@ func (e *Engine) RunCodeModeTool(ctx context.Context, tc *durable.TaskContext, n
 	tctx := &tools.ToolContext{
 		Cancel: ai.CancelTokenFromContext(tc.Context()),
 		OnUpdate: func(upd tools.ToolUpdate) {
-			e.Emit(conv, tc.Task.ID, AgentEvent{
+			e.Emit(conv, tc.Task.ID, Event{
 				Kind: EventToolUpdate,
 				ID:   tc.Task.ID,
 				Name: name,
@@ -335,7 +335,7 @@ func (e *Engine) CompactManual(ctx context.Context, conv, fallbackModel string) 
 		if brain != nil {
 			comp = e.effectiveCompactor(brain)
 		} else {
-			comp = Deterministic(e.store)
+			comp = deterministic(e.store)
 		}
 	}
 
@@ -345,7 +345,7 @@ func (e *Engine) CompactManual(ctx context.Context, conv, fallbackModel string) 
 	}
 	var p compactionEventPayload
 	_ = json.Unmarshal(entry.Payload, &p)
-	e.Emit(conv, "manual-compact", AgentEvent{
+	e.Emit(conv, "manual-compact", Event{
 		Kind:    EventCompacted,
 		Level:   LevelManual.Name(),
 		Summary: p.Summary,
@@ -393,7 +393,7 @@ type pathArgWire struct {
 	Path string `json:"path"`
 }
 
-func recordToolFileOp(ops *FileOps, toolName string, args json.RawMessage) {
+func recordToolFileOp(ops *intFileOps, toolName string, args json.RawMessage) {
 	var p pathArgWire
 	if err := json.Unmarshal(args, &p); err != nil {
 		return
@@ -411,11 +411,11 @@ func recordToolFileOp(ops *FileOps, toolName string, args json.RawMessage) {
 }
 
 // GitStatusSummary returns up to 20 lines of `git status --short` for cwd (empty if not a git repo or clean).
-func GitStatusSummary(ctx context.Context, cwd string) string {
+func gitStatusSummary(ctx context.Context, cwd string) string {
 	if strings.TrimSpace(cwd) == "" {
 		return ""
 	}
-	repo := kitcore.NewGitRepo(cwd)
+	repo := git.Open(cwd)
 	if _, err := repo.TopLevel(ctx); err != nil {
 		return ""
 	}

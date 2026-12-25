@@ -86,9 +86,9 @@ func RenderInlineRichText(p design.Palette, ctx *DocContext, text string, st Inl
 
 func renderInlineRichTextForBlock(p design.Palette, ctx *DocContext, blockID, text string, st InlineTextStyle) {
 	st = resolveInlineStyle(p, st)
-	font := design.DefaultTypography.Sans
+	font := design.FontSans()
 	if st.Monospace {
-		font = design.DefaultTypography.Mono
+		font = design.FontMono()
 	}
 	if strings.TrimSpace(text) == "" {
 		ph := st.Placeholder
@@ -96,7 +96,7 @@ func renderInlineRichTextForBlock(p design.Palette, ctx *DocContext, blockID, te
 			ph = locales.NotesEditParagraphOrType()
 		}
 		myui.Text(ph).Style(
-			style.Font(font),
+			font,
 			style.FontSize(st.FontSize),
 			style.LineHeight(st.LineHeight),
 			style.FontWeight(style.Weight(st.FontWeight)),
@@ -114,7 +114,7 @@ func renderInlineRichTextForBlock(p design.Palette, ctx *DocContext, blockID, te
 
 	rtAttrs := []style.Attr{
 		style.Width(style.Percent(100)),
-		style.Font(font),
+		font,
 		style.FontSize(st.FontSize),
 		style.LineHeight(st.LineHeight),
 		style.FontWeight(style.Weight(st.FontWeight)),

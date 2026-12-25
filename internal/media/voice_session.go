@@ -12,33 +12,33 @@ import (
 )
 
 // VoiceSessionErrorKind classifies voice call, dictation ASR, and streamed TTS errors.
-type VoiceSessionErrorKind uint8
+type voiceSessionErrorKind uint8
 
 const (
-	ErrKindInvalidOwner VoiceSessionErrorKind = iota
-	ErrKindAlreadyActive
-	ErrKindAudio
-	ErrKindHost
-	ErrKindTaskCancelled
-	ErrKindAborted
-	ErrKindWire
-	ErrKindSpeechStreamEnded
-	ErrKindInvalidSpeechFormat
-	ErrKindAudioBeforeFormat
-	ErrKindInvalidSpeechAudio
-	ErrKindIncompleteSampleFrame
-	ErrKindSpeechDoneWithoutFormat
-	ErrKindSpeechGenerationFailed
+	errKindInvalidOwner voiceSessionErrorKind = iota
+	errKindAlreadyActive
+	errKindAudio
+	errKindHost
+	errKindTaskCancelled
+	errKindAborted
+	errKindWire
+	errKindSpeechStreamEnded
+	errKindInvalidSpeechFormat
+	errKindAudioBeforeFormat
+	errKindInvalidSpeechAudio
+	errKindIncompleteSampleFrame
+	errKindSpeechDoneWithoutFormat
+	errKindSpeechGenerationFailed
 )
 
 // VoiceSessionError is the typed domain error for live voice, ASR, and speech runtimes.
-type VoiceSessionError struct {
-	Kind    VoiceSessionErrorKind
+type voiceSessionError struct {
+	Kind    voiceSessionErrorKind
 	Message string
 	Cause   error
 }
 
-func (e *VoiceSessionError) Error() string {
+func (e *voiceSessionError) Error() string {
 	if e == nil {
 		return ""
 	}
@@ -49,28 +49,28 @@ func (e *VoiceSessionError) Error() string {
 		return e.Cause.Error()
 	}
 	switch e.Kind {
-	case ErrKindAborted:
+	case errKindAborted:
 		return "dictation aborted"
-	case ErrKindSpeechStreamEnded:
+	case errKindSpeechStreamEnded:
 		return "speech stream ended without completion"
-	case ErrKindInvalidSpeechFormat:
+	case errKindInvalidSpeechFormat:
 		return "invalid speech PCM format"
-	case ErrKindAudioBeforeFormat:
+	case errKindAudioBeforeFormat:
 		return "speech audio arrived before its format"
-	case ErrKindInvalidSpeechAudio:
+	case errKindInvalidSpeechAudio:
 		return "invalid or out-of-order speech audio"
-	case ErrKindIncompleteSampleFrame:
+	case errKindIncompleteSampleFrame:
 		return "speech chunk contains an incomplete sample frame"
-	case ErrKindSpeechDoneWithoutFormat:
+	case errKindSpeechDoneWithoutFormat:
 		return "speech completed without a format"
-	case ErrKindSpeechGenerationFailed:
+	case errKindSpeechGenerationFailed:
 		return "speech generation failed"
 	default:
 		return "voice session error"
 	}
 }
 
-func (e *VoiceSessionError) Unwrap() error {
+func (e *voiceSessionError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -80,17 +80,17 @@ func (e *VoiceSessionError) Unwrap() error {
 // CancelPair implements two-stage cancellation:
 //   - Stop requests graceful stop (draining in-flight work);
 //   - Abort cancels both Abort and its child Stop immediately.
-type CancelPair struct {
+type cancelPair struct {
 	StopCtx     context.Context
 	CancelStop  context.CancelFunc
 	AbortCtx    context.Context
 	CancelAbort context.CancelFunc
 }
 
-func newCancelPair(parent context.Context) CancelPair {
+func newCancelPair(parent context.Context) cancelPair {
 	abortCtx, cancelAbort := context.WithCancel(parent)
 	stopCtx, cancelStop := context.WithCancel(abortCtx)
-	return CancelPair{
+	return cancelPair{
 		StopCtx:     stopCtx,
 		CancelStop:  cancelStop,
 		AbortCtx:    abortCtx,
@@ -100,7 +100,7 @@ func newCancelPair(parent context.Context) CancelPair {
 
 // OwnerSlot manages a single-owner voice/audio session with structured TaskGroup execution
 // and idle notifications for preemption.
-type OwnerSlot[S any] struct {
+type ownerSlot[S any] struct {
 	mu          sync.Mutex
 	state       S
 	defaultFn   func() S
@@ -114,8 +114,8 @@ type OwnerSlot[S any] struct {
 }
 
 // NewOwnerSlot creates a single-owner session slot.
-func NewOwnerSlot[S any](defaultFn func() S, cloneFn func(S) S) *OwnerSlot[S] {
-	s := &OwnerSlot[S]{
+func newOwnerSlot[S any](defaultFn func() S, cloneFn func(S) S) *ownerSlot[S] {
+	s := &ownerSlot[S]{
 		state:     defaultFn(),
 		defaultFn: defaultFn,
 		cloneFn:   cloneFn,
@@ -125,7 +125,7 @@ func NewOwnerSlot[S any](defaultFn func() S, cloneFn func(S) S) *OwnerSlot[S] {
 	return s
 }
 
-func (s *OwnerSlot[S]) State(owner string) S {
+func (s *ownerSlot[S]) State(owner string) S {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.owner == owner {
@@ -134,25 +134,25 @@ func (s *OwnerSlot[S]) State(owner string) S {
 	return s.defaultFn()
 }
 
-func (s *OwnerSlot[S]) IsIdle(pred func(*S) bool) bool {
+func (s *ownerSlot[S]) IsIdle(pred func(*S) bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return pred(&s.state)
 }
 
-func (s *OwnerSlot[S]) WithState(fn func(*S)) {
+func (s *ownerSlot[S]) WithState(fn func(*S)) {
 	s.mu.Lock()
 	fn(&s.state)
 	s.mu.Unlock()
 }
 
-func (s *OwnerSlot[S]) ReadState(fn func(*S) S) S {
+func (s *ownerSlot[S]) ReadState(fn func(*S) S) S {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return fn(&s.state)
 }
 
-func (s *OwnerSlot[S]) UpdateOwned(owner string, fn func(*S)) S {
+func (s *ownerSlot[S]) UpdateOwned(owner string, fn func(*S)) S {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.owner != owner {
@@ -163,12 +163,12 @@ func (s *OwnerSlot[S]) UpdateOwned(owner string, fn func(*S)) S {
 }
 
 // TryStart starts a single-owner session on the slot's TaskGroup.
-func (s *OwnerSlot[S]) TryStart(
+func (s *ownerSlot[S]) TryStart(
 	taskName string,
 	owner string,
 	conflictMsg string,
 	initState func() S,
-	run func(pair CancelPair) error,
+	run func(pair cancelPair) error,
 	finish func(*S, error),
 ) (S, error) {
 	s.mu.Lock()
@@ -179,7 +179,7 @@ func (s *OwnerSlot[S]) TryStart(
 			return cur, nil
 		}
 		s.mu.Unlock()
-		return s.defaultFn(), &VoiceSessionError{Kind: ErrKindAlreadyActive, Message: conflictMsg}
+		return s.defaultFn(), &voiceSessionError{Kind: errKindAlreadyActive, Message: conflictMsg}
 	}
 	pair := newCancelPair(s.tasks.Context())
 	s.state = initState()
@@ -205,7 +205,7 @@ func (s *OwnerSlot[S]) TryStart(
 }
 
 // Stop triggers immediate abort cancellation.
-func (s *OwnerSlot[S]) Stop(owner string, hasOwner bool, onStop func(*S)) S {
+func (s *ownerSlot[S]) Stop(owner string, hasOwner bool, onStop func(*S)) S {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if hasOwner && owner != s.owner {
@@ -222,7 +222,7 @@ func (s *OwnerSlot[S]) Stop(owner string, hasOwner bool, onStop func(*S)) S {
 }
 
 // StopStaged triggers graceful stop on first owner call and escalates to abort on second or forced stop.
-func (s *OwnerSlot[S]) StopStaged(owner string, hasOwner bool, isIdle func(*S) bool, onGraceful, onForce func(*S)) S {
+func (s *ownerSlot[S]) StopStaged(owner string, hasOwner bool, isIdle func(*S) bool, onGraceful, onForce func(*S)) S {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if hasOwner && owner != s.owner {
@@ -254,7 +254,7 @@ func (s *OwnerSlot[S]) StopStaged(owner string, hasOwner bool, isIdle func(*S) b
 }
 
 // WaitIdle waits up to timeout until the slot is not running, pred(&state) is true, and extraCheck() is true.
-func (s *OwnerSlot[S]) WaitIdle(ctx context.Context, timeout time.Duration, pred func(*S) bool, extraCheck func() bool) {
+func (s *ownerSlot[S]) WaitIdle(ctx context.Context, timeout time.Duration, pred func(*S) bool, extraCheck func() bool) {
 	check := func() bool {
 		s.mu.Lock()
 		done := !s.running && pred(&s.state) && (extraCheck == nil || extraCheck())
@@ -283,36 +283,36 @@ func (s *OwnerSlot[S]) WaitIdle(ctx context.Context, timeout time.Duration, pred
 }
 
 // WireError represents a transport/protocol failure or cancellation inside RunMossSession.
-type WireError struct {
+type wireError struct {
 	Cancelled bool
 	Message   string
 }
 
-func (e *WireError) Error() string {
+func (e *wireError) Error() string {
 	if e.Cancelled {
 		return "cancelled"
 	}
 	return e.Message
 }
 
-func wireCancelled() *WireError        { return &WireError{Cancelled: true} }
-func wireFailed(msg string) *WireError { return &WireError{Message: msg} }
+func wireCancelled() *wireError        { return &wireError{Cancelled: true} }
+func wireFailed(msg string) *wireError { return &wireError{Message: msg} }
 
 // LiveSink is the narrow WebSocket writer interface used by RunMossSession.
-type LiveSink interface {
-	SendEvent(ctx context.Context, frame LiveFrame) error
+type liveSink interface {
+	SendEvent(ctx context.Context, frame liveFrame) error
 	SendBinary(ctx context.Context, frame []byte) error
 	Close()
 }
 
 // LiveSource is the narrow WebSocket reader interface used by RunMossSession.
-type LiveSource interface {
-	Recv(ctx context.Context) (Incoming, error)
+type liveSource interface {
+	Recv(ctx context.Context) (incoming, error)
 }
 
-type mossWriterSink struct{ w *LiveWriter }
+type mossWriterSink struct{ w *liveWriter }
 
-func (s mossWriterSink) SendEvent(ctx context.Context, frame LiveFrame) error {
+func (s mossWriterSink) SendEvent(ctx context.Context, frame liveFrame) error {
 	return s.w.Send(ctx, frame)
 }
 func (s mossWriterSink) SendBinary(ctx context.Context, frame []byte) error {
@@ -320,14 +320,14 @@ func (s mossWriterSink) SendBinary(ctx context.Context, frame []byte) error {
 }
 func (s mossWriterSink) Close() { s.w.Close() }
 
-type mossReaderSource struct{ r *LiveReader }
+type mossReaderSource struct{ r *liveReader }
 
-func (s mossReaderSource) Recv(ctx context.Context) (Incoming, error) {
+func (s mossReaderSource) Recv(ctx context.Context) (incoming, error) {
 	return s.r.Recv(ctx)
 }
 
-func connectMoss(ctx context.Context, rawURL, bearerToken, label string) (LiveSink, LiveSource, error) {
-	w, r, err := Connect(ctx, rawURL, bearerToken)
+func connectMoss(ctx context.Context, rawURL, bearerToken, label string) (liveSink, liveSource, error) {
+	w, r, err := connect(ctx, rawURL, bearerToken)
 	if err != nil {
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 			return nil, nil, wireCancelled()
@@ -339,69 +339,69 @@ func connectMoss(ctx context.Context, rawURL, bearerToken, label string) (LiveSi
 }
 
 // MossTick holds frames and captured mic bytes produced on a 20 ms tick.
-type MossTick struct {
-	PreEvent   *LiveFrame
+type mossTick struct {
+	PreEvent   *liveFrame
 	MicBytes   []byte
-	PostEvents []LiveFrame
+	PostEvents []liveFrame
 }
 
 // MossHandler plugs call-specific or ASR-specific behavior into RunMossSession.
-type MossHandler interface {
+type mossHandler interface {
 	Label() string
 	StopAudio()
 	OnReady(sessionID string, outputPCMRate *uint32) error
 	AfterReady()
-	OnEffect(effect Effect) error
-	OnTick(session *Session) (MossTick, error)
-	BeforeText(session *Session) []LiveFrame
-	OnAudio(session *Session, audio []byte) ([]LiveFrame, error)
-	OnOutbound(session *Session, msg LiveVoiceOutbound) []LiveFrame
+	OnEffect(effect intEffect) error
+	OnTick(session *intSession) (mossTick, error)
+	BeforeText(session *intSession) []liveFrame
+	OnAudio(session *intSession, audio []byte) ([]liveFrame, error)
+	OnOutbound(session *intSession, msg LiveVoiceOutbound) []liveFrame
 }
 
 // RolloverChecker may be implemented by a MossHandler to allow proactive WebSocket rollover
 // before MOSS-Live-1.1's 60-minute connection duration limit.
-type RolloverChecker interface {
+type rolloverChecker interface {
 	CanRollover() bool
 }
 
 // ProactiveRolloverAge is the 55-minute threshold after which an idle call proactively rolls over.
-const ProactiveRolloverAge = 55 * time.Minute
+const proactiveRolloverAge = 55 * time.Minute
 
 // SessionEndKind distinguishes clean termination from reconnectable leg termination.
-type SessionEndKind uint8
+type sessionEndKind uint8
 
 const (
-	SessionEndClean SessionEndKind = iota
-	SessionEndReconnect
+	sessionEndClean sessionEndKind = iota
+	sessionEndReconnect
 )
 
 // SessionEnd is the outcome of one WebSocket leg in RunMossSession.
-type SessionEnd struct {
-	Kind        SessionEndKind
+type sessionEnd struct {
+	Kind        sessionEndKind
 	ResumeSetup *Setup
 	Reason      string
 	Proactive   bool
 }
 
 type recvResult struct {
-	msg Incoming
+	msg incoming
 	err error
 }
 
 // RunMossSession executes one MOSS realtime WebSocket leg:
 // setup handshake + SETUP_TIMEOUT, 20ms periodic tick, cancel-safe frame dispatch,
 // and reconnect detection (ignoring WS close code 1008).
-func RunMossSession(
+func runMossSession(
 	ctx context.Context,
-	sink LiveSink,
-	source LiveSource,
+	sink liveSink,
+	source liveSource,
 	setup Setup,
 	outgoing <-chan LiveVoiceOutbound,
-	handler MossHandler,
-) (SessionEnd, error) {
-	sess, first, err := NewSession(setup)
+	handler mossHandler,
+) (sessionEnd, error) {
+	sess, first, err := newSession(setup)
 	if err != nil {
-		return SessionEnd{}, wireFailed(err.Error())
+		return sessionEnd{}, wireFailed(err.Error())
 	}
 
 	// Decouple legCtx from ctx so coder/websocket Read(rctx) does not auto-close the socket
@@ -420,7 +420,7 @@ func RunMossSession(
 			case <-rctx.Done():
 				return
 			}
-			if rerr != nil || msg.Kind == IncomingClosed {
+			if rerr != nil || msg.Kind == incomingClosed {
 				return
 			}
 		}
@@ -442,13 +442,13 @@ func RunMossSession(
 				case <-closeCtx.Done():
 					return
 				case rr := <-recvCh:
-					if rr.err != nil || rr.msg.Kind == IncomingClosed {
+					if rr.err != nil || rr.msg.Kind == incomingClosed {
 						return
 					}
-					if rr.msg.Kind == IncomingText {
+					if rr.msg.Kind == incomingText {
 						effs, _ := sess.OnText(rr.msg.Text)
 						for _, eff := range effs {
-							if eff.Kind == EffectClosed {
+							if eff.Kind == effectClosed {
 								return
 							}
 						}
@@ -458,8 +458,8 @@ func RunMossSession(
 		})
 	}
 
-	finish := func(end SessionEnd, ferr error) (SessionEnd, error) {
-		if (end.Kind == SessionEndClean && ctx.Err() != nil) || (ferr != nil && isWireCancelled(ferr)) {
+	finish := func(end sessionEnd, ferr error) (sessionEnd, error) {
+		if (end.Kind == sessionEndClean && ctx.Err() != nil) || (ferr != nil && isWireCancelled(ferr)) {
 			handler.StopAudio()
 			gracefulHangup()
 		}
@@ -469,7 +469,7 @@ func RunMossSession(
 		return end, ferr
 	}
 
-	sendFrame := func(frame LiveFrame) error {
+	sendFrame := func(frame liveFrame) error {
 		if ctx.Err() != nil {
 			return wireCancelled()
 		}
@@ -505,15 +505,22 @@ func RunMossSession(
 	}
 
 	if err := sendFrame(first); err != nil {
-		return finish(SessionEnd{}, err)
+		return finish(sessionEnd{}, err)
 	}
 
-	setupTimer := time.NewTimer(SETUP_TIMEOUT)
+	setupTimer := time.NewTimer(setup_timeout)
 	defer setupTimer.Stop()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 
-	var liveSince time.Time
+	loop := mossSessionLoop{
+		ctx:          ctx,
+		sess:         sess,
+		handler:      handler,
+		sendFrame:    sendFrame,
+		sendBinary:   sendBinary,
+		gracefulStop: gracefulHangup,
+	}
 
 	for {
 		var (
@@ -530,154 +537,183 @@ func RunMossSession(
 
 		select {
 		case <-ctx.Done():
-			return finish(SessionEnd{Kind: SessionEndClean}, nil)
-
+			return finish(sessionEnd{Kind: sessionEndClean}, nil)
 		case <-setupC:
-			return finish(SessionEnd{}, wireFailed("MOSS session setup timed out"))
-
+			return finish(sessionEnd{}, wireFailed("MOSS session setup timed out"))
 		case rr := <-recvCh:
-			if rr.err != nil {
-				if ctx.Err() != nil {
-					return finish(SessionEnd{Kind: SessionEndClean}, nil)
-				}
-				if sess.IsLive() && sess.SessionID() != "" {
-					resume := sess.Resume()
-					return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: rr.err.Error()}, nil)
-				}
-				return finish(SessionEnd{}, wireFailed(rr.err.Error()))
+			if end, err, done := loop.onRecv(rr); done {
+				return finish(end, err)
 			}
-			switch rr.msg.Kind {
-			case IncomingText:
-				for _, ev := range handler.BeforeText(sess) {
-					if err := sendFrame(ev); err != nil {
-						return finish(SessionEnd{}, err)
-					}
-				}
-				effects, err := sess.OnText(rr.msg.Text)
-				if err != nil {
-					return finish(SessionEnd{}, wireFailed(err.Error()))
-				}
-				for _, eff := range effects {
-					switch eff.Kind {
-					case EffectSend:
-						if err := sendFrame(eff.Frame); err != nil {
-							return finish(SessionEnd{}, err)
-						}
-					case EffectReady:
-						if err := handler.OnReady(eff.SessionID, eff.OutputPCMRate); err != nil {
-							return finish(SessionEnd{}, err)
-						}
-						if ctx.Err() != nil {
-							return finish(SessionEnd{Kind: SessionEndClean}, nil)
-						}
-						liveSince = time.Now()
-						handler.AfterReady()
-					case EffectWarning:
-						slog.Warn("moss error event", "label", handler.Label(), "code", eff.Code, "message", eff.Message)
-					case EffectClosed:
-						return finish(SessionEnd{Kind: SessionEndClean}, nil)
-					case EffectClosing:
-						if eff.Reconnect != nil && *eff.Reconnect && sess.SessionID() != "" {
-							resume := sess.Resume()
-							reason := eff.Message
-							if reason == "" {
-								reason = "server requested reconnect"
-							}
-							return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: reason}, nil)
-						}
-						return finish(SessionEnd{Kind: SessionEndClean}, nil)
-					default:
-						if err := handler.OnEffect(eff); err != nil {
-							return finish(SessionEnd{}, err)
-						}
-					}
-				}
-
-			case IncomingAudio:
-				frames, err := handler.OnAudio(sess, rr.msg.Audio)
-				if err != nil {
-					return finish(SessionEnd{}, err)
-				}
-				for _, ev := range frames {
-					if err := sendFrame(ev); err != nil {
-						return finish(SessionEnd{}, err)
-					}
-				}
-
-			case IncomingClosed:
-				wasLive := sess.IsLive()
-				// Ignore WS close code 1008 (policy violation / Rejected): never auto-resume on 1008.
-				if wasLive && sess.SessionID() != "" &&
-					(rr.msg.Closed.Kind == ClosedDropped || rr.msg.Closed.Kind == ClosedRetryLater) &&
-					rr.msg.Closed.Code != 1008 {
-					resume := sess.Resume()
-					return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: fmt.Sprintf("closed(%d): %s", rr.msg.Closed.Code, rr.msg.Closed.Reason)}, nil)
-				}
-				if msg, isErr := rr.msg.Closed.IntoError(wasLive); isErr {
-					return finish(SessionEnd{}, wireFailed(msg))
-				}
-				return finish(SessionEnd{Kind: SessionEndClean}, nil)
-			}
-
 		case msg, ok := <-outC:
 			if !ok {
 				outgoing = nil
 				continue
 			}
-			for _, ev := range handler.OnOutbound(sess, msg) {
-				if err := sendFrame(ev); err != nil {
-					if !isWireCancelled(err) && sess.SessionID() != "" {
-						resume := sess.Resume()
-						return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: err.Error()}, nil)
-					}
-					return finish(SessionEnd{}, err)
-				}
+			if end, err, done := loop.onOutbound(msg); done {
+				return finish(end, err)
 			}
-
 		case <-tickC:
-			if !liveSince.IsZero() && time.Since(liveSince) >= ProactiveRolloverAge && sess.SessionID() != "" {
-				if rc, ok := handler.(RolloverChecker); ok && rc.CanRollover() {
-					gracefulHangup()
-					resume := sess.Resume()
-					return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: "proactive 55m rollover", Proactive: true}, nil)
-				}
-			}
-			tickRes, err := handler.OnTick(sess)
-			if err != nil {
-				return finish(SessionEnd{}, err)
-			}
-			if tickRes.PreEvent != nil {
-				if err := sendFrame(*tickRes.PreEvent); err != nil {
-					if !isWireCancelled(err) && sess.SessionID() != "" {
-						resume := sess.Resume()
-						return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: err.Error()}, nil)
-					}
-					return finish(SessionEnd{}, err)
-				}
-			}
-			for _, tagged := range sess.PushMic(tickRes.MicBytes) {
-				if err := sendBinary(tagged); err != nil {
-					if !isWireCancelled(err) && sess.SessionID() != "" {
-						resume := sess.Resume()
-						return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: err.Error()}, nil)
-					}
-					return finish(SessionEnd{}, err)
-				}
-			}
-			for _, ev := range tickRes.PostEvents {
-				if err := sendFrame(ev); err != nil {
-					if !isWireCancelled(err) && sess.SessionID() != "" {
-						resume := sess.Resume()
-						return finish(SessionEnd{Kind: SessionEndReconnect, ResumeSetup: &resume, Reason: err.Error()}, nil)
-					}
-					return finish(SessionEnd{}, err)
-				}
+			if end, err, done := loop.onTick(); done {
+				return finish(end, err)
 			}
 		}
 	}
 }
 
+type mossSessionLoop struct {
+	ctx          context.Context
+	sess         *intSession
+	handler      mossHandler
+	sendFrame    func(liveFrame) error
+	sendBinary   func([]byte) error
+	gracefulStop func()
+	liveSince    time.Time
+}
+
+func (l *mossSessionLoop) reconnectEnd(reason string, proactive bool) (sessionEnd, error, bool) {
+	resume := l.sess.Resume()
+	return sessionEnd{Kind: sessionEndReconnect, ResumeSetup: &resume, Reason: reason, Proactive: proactive}, nil, true
+}
+
+func (l *mossSessionLoop) reconnectOrErr(err error) (sessionEnd, error, bool) {
+	if !isWireCancelled(err) && l.sess.SessionID() != "" {
+		return l.reconnectEnd(err.Error(), false)
+	}
+	return sessionEnd{}, err, true
+}
+
+func (l *mossSessionLoop) onRecv(rr recvResult) (sessionEnd, error, bool) {
+	if rr.err != nil {
+		if l.ctx.Err() != nil {
+			return sessionEnd{Kind: sessionEndClean}, nil, true
+		}
+		if l.sess.IsLive() && l.sess.SessionID() != "" {
+			return l.reconnectEnd(rr.err.Error(), false)
+		}
+		return sessionEnd{}, wireFailed(rr.err.Error()), true
+	}
+	switch rr.msg.Kind {
+	case incomingText:
+		return l.onText(rr.msg.Text)
+	case incomingAudio:
+		frames, err := l.handler.OnAudio(l.sess, rr.msg.Audio)
+		if err != nil {
+			return sessionEnd{}, err, true
+		}
+		for _, ev := range frames {
+			if err := l.sendFrame(ev); err != nil {
+				return sessionEnd{}, err, true
+			}
+		}
+	case incomingClosed:
+		wasLive := l.sess.IsLive()
+		// Ignore WS close code 1008 (policy violation / Rejected): never auto-resume on 1008.
+		if wasLive && l.sess.SessionID() != "" &&
+			(rr.msg.Closed.Kind == closedDropped || rr.msg.Closed.Kind == closedRetryLater) &&
+			rr.msg.Closed.Code != 1008 {
+			return l.reconnectEnd(fmt.Sprintf("closed(%d): %s", rr.msg.Closed.Code, rr.msg.Closed.Reason), false)
+		}
+		if msg, isErr := rr.msg.Closed.IntoError(wasLive); isErr {
+			return sessionEnd{}, wireFailed(msg), true
+		}
+		return sessionEnd{Kind: sessionEndClean}, nil, true
+	}
+	return sessionEnd{}, nil, false
+}
+
+func (l *mossSessionLoop) onText(text string) (sessionEnd, error, bool) {
+	for _, ev := range l.handler.BeforeText(l.sess) {
+		if err := l.sendFrame(ev); err != nil {
+			return sessionEnd{}, err, true
+		}
+	}
+	effects, err := l.sess.OnText(text)
+	if err != nil {
+		return sessionEnd{}, wireFailed(err.Error()), true
+	}
+	for _, eff := range effects {
+		if end, ferr, done := l.onEffect(eff); done {
+			return end, ferr, true
+		}
+	}
+	return sessionEnd{}, nil, false
+}
+
+func (l *mossSessionLoop) onEffect(eff intEffect) (sessionEnd, error, bool) {
+	switch eff.Kind {
+	case effectSend:
+		if err := l.sendFrame(eff.Frame); err != nil {
+			return sessionEnd{}, err, true
+		}
+	case effectReady:
+		if err := l.handler.OnReady(eff.SessionID, eff.OutputPCMRate); err != nil {
+			return sessionEnd{}, err, true
+		}
+		if l.ctx.Err() != nil {
+			return sessionEnd{Kind: sessionEndClean}, nil, true
+		}
+		l.liveSince = time.Now()
+		l.handler.AfterReady()
+	case effectWarning:
+		slog.Warn("moss error event", "label", l.handler.Label(), "code", eff.Code, "message", eff.Message)
+	case effectClosed:
+		return sessionEnd{Kind: sessionEndClean}, nil, true
+	case effectClosing:
+		if eff.Reconnect != nil && *eff.Reconnect && l.sess.SessionID() != "" {
+			reason := eff.Message
+			if reason == "" {
+				reason = "server requested reconnect"
+			}
+			return l.reconnectEnd(reason, false)
+		}
+		return sessionEnd{Kind: sessionEndClean}, nil, true
+	default:
+		if err := l.handler.OnEffect(eff); err != nil {
+			return sessionEnd{}, err, true
+		}
+	}
+	return sessionEnd{}, nil, false
+}
+
+func (l *mossSessionLoop) onOutbound(msg LiveVoiceOutbound) (sessionEnd, error, bool) {
+	for _, ev := range l.handler.OnOutbound(l.sess, msg) {
+		if err := l.sendFrame(ev); err != nil {
+			return l.reconnectOrErr(err)
+		}
+	}
+	return sessionEnd{}, nil, false
+}
+
+func (l *mossSessionLoop) onTick() (sessionEnd, error, bool) {
+	if !l.liveSince.IsZero() && time.Since(l.liveSince) >= proactiveRolloverAge && l.sess.SessionID() != "" {
+		if rc, ok := l.handler.(rolloverChecker); ok && rc.CanRollover() {
+			l.gracefulStop()
+			return l.reconnectEnd("proactive 55m rollover", true)
+		}
+	}
+	tickRes, err := l.handler.OnTick(l.sess)
+	if err != nil {
+		return sessionEnd{}, err, true
+	}
+	if tickRes.PreEvent != nil {
+		if err := l.sendFrame(*tickRes.PreEvent); err != nil {
+			return l.reconnectOrErr(err)
+		}
+	}
+	for _, tagged := range l.sess.PushMic(tickRes.MicBytes) {
+		if err := l.sendBinary(tagged); err != nil {
+			return l.reconnectOrErr(err)
+		}
+	}
+	for _, ev := range tickRes.PostEvents {
+		if err := l.sendFrame(ev); err != nil {
+			return l.reconnectOrErr(err)
+		}
+	}
+	return sessionEnd{}, nil, false
+}
+
 func isWireCancelled(err error) bool {
-	var we *WireError
+	var we *wireError
 	return errors.As(err, &we) && we.Cancelled
 }

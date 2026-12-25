@@ -12,21 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-const (
-	// MigrationsTable records applied SQLite schema migrations (`0001_init`, `0002_...`).
-	MigrationsTable = "schema_migrations"
-
-	// InitMigrationVersion is the squashed initial schema migration version.
-	InitMigrationVersion = "0001_init"
-
-	legacySeaQLMigrationsTable = "seaql_server_migrations"
-	legacySeaQLDurableTable    = "seaql_migrations"
-	legacySquashAnchor         = "m20261216_000002_full_structural_upgrade"
-	legacyDropBindingVersion   = "m20261217_000001_drop_channel_agent_binding"
-	legacyVivianProfileVersion = "m20261219_000001_vivian_agent_profile"
-	legacyProjectsTableVersion = "m20261221_000001_projects_table"
-)
-
 var legacyKnownVersions = map[string]struct{}{
 	"m20261203_000001_baseline":                         {},
 	"m20261206_000001_split_issue_refining":             {},
@@ -62,9 +47,9 @@ func buildMigrations() []db.Migration {
 	return migs
 }
 
-// Migrations is the ordered list of forward-only SQLite migrations auto-discovered
+// migrations is the ordered list of forward-only SQLite migrations auto-discovered
 // from internal/store/sqlite/migrations/*.up.sql.
-var Migrations = buildMigrations()
+var migrations = buildMigrations()
 
 func sqliteHasTable(ctx context.Context, pool *db.SqlPool, table string) (bool, error) {
 	var one int
@@ -81,7 +66,7 @@ func sqliteHasTable(ctx context.Context, pool *db.SqlPool, table string) (bool, 
 // checkUnknownMigrations rejects databases whose migration history contains versions
 // unknown to this binary (either in schema_migrations or legacy seaql_server_migrations).
 func checkUnknownMigrations(ctx context.Context, pool *db.SqlPool, dbPath string) error {
-	if unknown, err := db.UnknownAppliedMigrations(ctx, pool, MigrationsTable, Migrations); err != nil {
+	if unknown, err := db.UnknownAppliedMigrations(ctx, pool, MigrationsTable, migrations); err != nil {
 		return wrapErr("check unknown migrations", err)
 	} else if len(unknown) > 0 {
 		applied, _ := listAppliedMigrations(ctx, pool, map[string]struct{}{MigrationsTable: {}})
@@ -201,19 +186,15 @@ func adoptLegacySeaQLHistory(ctx context.Context, pool *db.SqlPool, nowSec int64
 	return err
 }
 
-// PendingMigrations returns unapplied migration versions without mutating the database.
-func PendingMigrations(ctx context.Context, pool *db.SqlPool) ([]string, error) {
-	return db.PendingMigrations(ctx, pool, MigrationsTable, Migrations)
+func pendingMigrations(ctx context.Context, pool *db.SqlPool) ([]string, error) {
+	return db.PendingMigrations(ctx, pool, MigrationsTable, migrations)
 }
 
-// HasPendingMigrations reports whether any migration is pending.
-func HasPendingMigrations(ctx context.Context, pool *db.SqlPool) (bool, error) {
-	return db.HasPendingMigrations(ctx, pool, MigrationsTable, Migrations)
+func hasPendingMigrations(ctx context.Context, pool *db.SqlPool) (bool, error) {
+	return db.HasPendingMigrations(ctx, pool, MigrationsTable, migrations)
 }
 
-// MigrationUp checks for ahead-of-binary migrations, hands off legacy SeaQL history if present,
-// and applies all pending numbered `.up.sql` migrations atomically.
-func MigrationUp(ctx context.Context, pool *db.SqlPool, dbPath string) ([]string, error) {
+func migrationUp(ctx context.Context, pool *db.SqlPool, dbPath string) ([]string, error) {
 	nowSec := time.Now().Unix()
 
 	if err := checkUnknownMigrations(ctx, pool, dbPath); err != nil {
@@ -222,7 +203,7 @@ func MigrationUp(ctx context.Context, pool *db.SqlPool, dbPath string) ([]string
 	if err := adoptLegacySeaQLHistory(ctx, pool, nowSec); err != nil {
 		return nil, wrapErr("adopt legacy migration history", err)
 	}
-	applied, err := db.RunMigrations(ctx, pool, MigrationsTable, Migrations, nowSec)
+	applied, err := db.RunMigrations(ctx, pool, MigrationsTable, migrations, nowSec)
 	if err != nil {
 		return applied, wrapErr("run migrations", err)
 	}

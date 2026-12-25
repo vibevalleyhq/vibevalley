@@ -2,20 +2,8 @@ package canvas
 
 import "strings"
 
-// PresenceColor identifies one of the 6 collaborator palette accents.
-type PresenceColor string
-
-const (
-	PresenceCoral    PresenceColor = "coral"
-	PresenceTeal     PresenceColor = "teal"
-	PresenceBlue     PresenceColor = "blue"
-	PresenceLeaf     PresenceColor = "leaf"
-	PresenceWheat    PresenceColor = "wheat"
-	PresenceLavender PresenceColor = "lavender"
-)
-
 // AllPresenceColors lists all 6 collaborator palette colors.
-var AllPresenceColors = [6]PresenceColor{
+var allPresenceColors = [6]PresenceColor{
 	PresenceCoral,
 	PresenceTeal,
 	PresenceBlue,
@@ -25,7 +13,7 @@ var AllPresenceColors = [6]PresenceColor{
 }
 
 // PresenceColorFromWire normalizes a wire presence color name.
-func PresenceColorFromWire(raw string) PresenceColor {
+func presenceColorFromWire(raw string) PresenceColor {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "teal":
 		return PresenceTeal
@@ -52,29 +40,17 @@ func (c PresenceColor) String() string {
 
 // PresenceColorForActorID deterministically assigns one of 6 high-contrast
 // collaborator palette colors from an actor/agent ID using FNV-1a 64-bit.
-func PresenceColorForActorID(actorID string) PresenceColor {
+func presenceColorForActorID(actorID string) PresenceColor {
 	var h uint64 = 14695981039346656037
 	for i := 0; i < len(actorID); i++ {
 		h ^= uint64(actorID[i])
 		h *= 1099511628211
 	}
-	return AllPresenceColors[int(h%uint64(len(AllPresenceColors)))]
+	return allPresenceColors[int(h%uint64(len(allPresenceColors)))]
 }
 
-// PresenceKind classifies how a collaborator presence is rendered.
-type PresenceKind string
-
-const (
-	PresenceKindCursor      PresenceKind = "cursor"
-	PresenceKindBlockCursor PresenceKind = "block_cursor"
-	PresenceKindSelection   PresenceKind = "selection"
-	PresenceKindHighlight   PresenceKind = "highlight"
-	PresenceKindClaim       PresenceKind = "claim"
-	PresenceKindViewport    PresenceKind = "viewport"
-)
-
 // PresenceKindFromWire normalizes a wire presence kind.
-func PresenceKindFromWire(raw string) PresenceKind {
+func presenceKindFromWire(raw string) PresenceKind {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "block_cursor", "blockcursor":
 		return PresenceKindBlockCursor
@@ -99,15 +75,6 @@ func (k PresenceKind) String() string {
 	return string(k)
 }
 
-// PresenceViewport describes a remote collaborator's visible world viewport.
-type PresenceViewport struct {
-	X    float64  `json:"x"`
-	Y    float64  `json:"y"`
-	W    float64  `json:"w"`
-	H    float64  `json:"h"`
-	Zoom *float64 `json:"zoom,omitempty"`
-}
-
 // Clone returns a deep copy of PresenceViewport.
 func (v PresenceViewport) Clone() PresenceViewport {
 	out := v
@@ -120,7 +87,7 @@ func (v PresenceViewport) Rect() (Rect2, bool) {
 	if isFinite(v.X) && isFinite(v.Y) && isFinite(v.W) && isFinite(v.H) && v.W > 1.0 && v.H > 1.0 {
 		return Rect2{X: v.X, Y: v.Y, W: v.W, H: v.H}, true
 	}
-	return ZeroRect, false
+	return zeroRect, false
 }
 
 // Center returns the midpoint of the viewport.
@@ -128,28 +95,8 @@ func (v PresenceViewport) Center() Point2 {
 	return Point2{X: v.X + v.W*0.5, Y: v.Y + v.H*0.5}
 }
 
-// Presence represents a live collaborator cursor, selection, highlight, claim, or viewport.
-type Presence struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Color       PresenceColor     `json:"color"`
-	CustomColor *string           `json:"custom_color,omitempty"`
-	Kind        PresenceKind      `json:"kind"`
-	X           float64           `json:"x"`
-	Y           float64           `json:"y"`
-	W           *float64          `json:"w,omitempty"`
-	H           *float64          `json:"h,omitempty"`
-	Status      *string           `json:"status,omitempty"`
-	SelectedIDs []ElementID       `json:"selected_ids"`
-	Viewport    *PresenceViewport `json:"viewport,omitempty"`
-	UpdatedAt   *int64            `json:"updated_at,omitempty"`
-	HasCursor   bool              `json:"has_cursor"`
-	HideLabel   bool              `json:"hide_label"`
-	Rev         int64             `json:"rev"`
-}
-
 // DefaultPresence constructs a Presence with canonical defaults (HasCursor = true, Coral, Cursor).
-func DefaultPresence() Presence {
+func defaultPresence() Presence {
 	return Presence{
 		Color:     PresenceCoral,
 		Kind:      PresenceKindCursor,
@@ -181,14 +128,14 @@ func (p Presence) Clone() Presence {
 // RegionRect returns the explicit highlight/selection/claim rectangle if present and valid.
 func (p *Presence) RegionRect() (Rect2, bool) {
 	if p.W == nil || p.H == nil {
-		return ZeroRect, false
+		return zeroRect, false
 	}
 	w, h := *p.W, *p.H
 	if !isFinite(w) || w <= 1.0 || !isFinite(h) || h <= 1.0 {
-		return ZeroRect, false
+		return zeroRect, false
 	}
 	if !isFinite(p.X) || !isFinite(p.Y) || p.Kind == PresenceKindViewport {
-		return ZeroRect, false
+		return zeroRect, false
 	}
 	return Rect2{X: p.X, Y: p.Y, W: w, H: h}, true
 }
@@ -206,18 +153,8 @@ func (p *Presence) FocusPoint() Point2 {
 	return Point2{X: p.X, Y: p.Y}
 }
 
-// CanvasGuidance tracks collaborative camera guidance: following an actor,
-// focusing an element or world region, and highlighting target elements.
-type CanvasGuidance struct {
-	FollowActorID  *string     `json:"followActorId,omitempty"`
-	FocusRect      *Rect2      `json:"focusRect,omitempty"`
-	FocusElementID *ElementID  `json:"focusElementId,omitempty"`
-	HighlightIDs   []ElementID `json:"highlightIds,omitempty"`
-	Banner         string      `json:"banner,omitempty"`
-}
-
 // Follow sets the guidance state to follow actorID (empty string clears follow).
-func (g *CanvasGuidance) Follow(actorID string) {
+func (g *Guidance) Follow(actorID string) {
 	actorID = strings.TrimSpace(actorID)
 	if actorID == "" {
 		g.FollowActorID = nil
@@ -227,12 +164,12 @@ func (g *CanvasGuidance) Follow(actorID string) {
 }
 
 // ClearFollow disables actor following.
-func (g *CanvasGuidance) ClearFollow() {
+func (g *Guidance) ClearFollow() {
 	g.FollowActorID = nil
 }
 
 // FocusElement targets a specific element and highlights it.
-func (g *CanvasGuidance) FocusElement(id ElementID, banner string) {
+func (g *Guidance) FocusElement(id ElementID, banner string) {
 	g.FocusElementID = &id
 	g.FocusRect = nil
 	g.HighlightIDs = []ElementID{id}
@@ -240,7 +177,7 @@ func (g *CanvasGuidance) FocusElement(id ElementID, banner string) {
 }
 
 // FocusRegion targets an arbitrary world rectangle.
-func (g *CanvasGuidance) FocusRegion(rect Rect2, banner string) {
+func (g *Guidance) FocusRegion(rect Rect2, banner string) {
 	r := rect
 	g.FocusRect = &r
 	g.FocusElementID = nil
@@ -248,7 +185,7 @@ func (g *CanvasGuidance) FocusRegion(rect Rect2, banner string) {
 }
 
 // SetHighlights sets the highlighted element IDs for guidance overlays.
-func (g *CanvasGuidance) SetHighlights(ids ...ElementID) {
+func (g *Guidance) SetHighlights(ids ...ElementID) {
 	if len(ids) == 0 {
 		g.HighlightIDs = nil
 		return
@@ -257,7 +194,7 @@ func (g *CanvasGuidance) SetHighlights(ids ...ElementID) {
 }
 
 // Clear resets all guidance targets.
-func (g *CanvasGuidance) Clear() {
+func (g *Guidance) Clear() {
 	g.FollowActorID = nil
 	g.FocusRect = nil
 	g.FocusElementID = nil
@@ -266,7 +203,7 @@ func (g *CanvasGuidance) Clear() {
 }
 
 // ResolveCamera computes the target camera for the current guidance state, if any.
-func (g *CanvasGuidance) ResolveCamera(ctrl *WhiteboardController) (Camera, bool) {
+func (g *Guidance) ResolveCamera(ctrl *WhiteboardController) (Camera, bool) {
 	if ctrl == nil {
 		return Camera{}, false
 	}
@@ -295,7 +232,7 @@ func (g *CanvasGuidance) ResolveCamera(ctrl *WhiteboardController) (Camera, bool
 }
 
 // ApplyGuidance applies g to ctrl, updating follow actor or smoothly panning to focus.
-func (g *CanvasGuidance) ApplyGuidance(ctrl *WhiteboardController, animate bool) []ControllerEffect {
+func (g *Guidance) ApplyGuidance(ctrl *WhiteboardController, animate bool) []ControllerEffect {
 	if ctrl == nil {
 		return nil
 	}

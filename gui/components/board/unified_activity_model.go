@@ -7,11 +7,11 @@ import (
 	"time"
 	"unicode"
 
-	"vibevalley.dev/vibevalley/gui/design"
+	"github.com/egoist/mygo/i18n"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/pinyin"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // Unified activity filter values.
@@ -125,7 +125,7 @@ func uaCmpInt64(a, b int64) int {
 
 // UnifiedDayKey is the local calendar day (in loc, UTC when nil) of an epoch-ms timestamp.
 func UnifiedDayKey(at int64, loc *time.Location) string {
-	return time.UnixMilli(at).In(uaLoc(loc)).Format("2006-01-02")
+	return date.FormatDateIn(at, uaLoc(loc))
 }
 
 func uaLoc(loc *time.Location) *time.Location {
@@ -241,20 +241,7 @@ func UnifiedMilestoneTone(kind protocol.MilestoneKind) string {
 
 // UnifiedDayLabel renders "Today", "Yesterday", "Jan 2" (same year) or "Jan 2, 2006".
 func UnifiedDayLabel(at, now int64, loc *time.Location) string {
-	l := uaLoc(loc)
-	d, n := time.UnixMilli(at).In(l), time.UnixMilli(now).In(l)
-	mid := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, time.UTC) }
-	days := int(mid(n).Sub(mid(d)).Hours() / 24)
-	switch {
-	case days == 0:
-		return strings.TrimSpace(locales.BoardToday())
-	case days == 1:
-		return locales.BoardYesterday()
-	case d.Year() == n.Year():
-		return d.Format(locales.BoardMonthDayFormat())
-	default:
-		return d.Format(locales.BoardDateFormat())
-	}
+	return date.FormatDayHeadingIn(at, now, i18n.Locale(), uaLoc(loc))
 }
 
 // UnifiedShortMoment is the compact timestamp: "just now", "5m", "14:03" (today) or "Jan 2".
@@ -263,17 +250,17 @@ func UnifiedShortMoment(at, now int64, loc *time.Location) string {
 		return ""
 	}
 	l := uaLoc(loc)
+	locale := i18n.Locale()
 	if now-at < 3_600_000 {
-		return design.RelativeAgo(at, now)
+		return date.RelativeAgo(at, now, locale)
 	}
-	d, n := time.UnixMilli(at).In(l), time.UnixMilli(now).In(l)
-	if d.Year() == n.Year() && d.YearDay() == n.YearDay() {
-		return d.Format("15:04")
+	if date.SameLocalDayIn(at, now, l) {
+		return date.FormatClockIn(at, locale, l)
 	}
-	if d.Year() == n.Year() {
-		return d.Format(locales.BoardMonthDayFormat())
+	if time.UnixMilli(at).In(l).Year() == time.UnixMilli(now).In(l).Year() {
+		return date.FormatMonthDayIn(at, locale, l)
 	}
-	return d.Format(locales.BoardDateFormat())
+	return date.FormatFullDateIn(at, locale, l)
 }
 
 // UnifiedTookText formats a duration in ms as "42s", "3m 05s" or "1h 02m".

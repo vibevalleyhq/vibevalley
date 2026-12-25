@@ -78,15 +78,15 @@ func areaField(p design.Palette, sig *myui.Signal[string], id, placeholder strin
 	ta := design.BareTextArea(sig, p)
 	ta.Placeholder(placeholder)
 	ta.Label(id)
-	font := design.DefaultTypography.Sans
+	font := design.FontSans()
 	if mono {
-		font = design.DefaultTypography.Mono
+		font = design.FontMono()
 	}
 	ta.Style(
 		style.Width(style.Percent(100)), style.Height(h), style.Padding(8, 10, 8, 10),
 		style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
 		style.BorderWidth(1), style.BorderColor(p.Line), style.Focused(style.BorderColor(p.Focus)),
-		style.Font(font), style.FontSize(12), style.TextColor(p.Ink),
+		font, style.FontSize(12), style.TextColor(p.Ink),
 	)
 }
 

@@ -3,8 +3,8 @@ package notes
 import (
 	"fmt"
 	"strings"
-	"time"
 	"vibevalley.dev/vibevalley/internal/note"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -375,7 +375,7 @@ func renderNotesHistoryDrawer(p design.Palette, s *state.App, st *Page, activeEn
 							st.previewHistoryRPC(s, activeEntry.ID, cur.Frontiers)
 						}).
 						Children(func() {
-							design.Text(time.UnixMilli(cur.At).Local().Format("01-02 15:04")+" · "+author, design.RoleCaption, p)
+							design.Text(date.FormatDateTime(cur.At)+" · "+author, design.RoleCaption, p)
 							design.Text(summary, design.RoleCaption, p, style.TextColor(p.Muted))
 						})
 				}

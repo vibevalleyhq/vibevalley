@@ -15,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type actionDraft struct {
@@ -175,7 +175,7 @@ func (d *actionDraft) submit(app *App, iss protocol.Issue, act protocol.IssueAct
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		err := runAction(ctx, app.Bridge, sessions, iss, a, text)
-		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		//cse:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
 		app.UpdateOnMain(func() {
 			d.busy.Set(false)
 			if err != nil {
@@ -223,7 +223,7 @@ func runAction(ctx context.Context, b *bridge.Bridge, sessions []protocol.Sessio
 		}
 		return nil
 	}
-	key := kitcore.PrefixedID("mobile")
+	key := xid.Prefixed("mobile")
 	if a.Does == protocol.IssueActionDoesMove && a.Status != nil {
 		req := protocol.IssueStatusUpdateInput{Id: iss.Id, Status: *a.Status, RequestKey: &key}
 		if words != "" {

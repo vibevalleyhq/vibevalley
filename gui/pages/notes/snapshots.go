@@ -136,7 +136,7 @@ type notesDocSnap struct {
 	b1Text         string
 	b2Text         string
 	mdSource       string
-	chartSpec      chart.ChartSpec
+	chartSpec      chart.Spec
 	motionProject  *motion.Project
 	motionTime     float64
 	motionPlaying  bool
@@ -210,19 +210,19 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 	}
 }
 
-func defaultNotesChartSpec() chart.ChartSpec {
+func defaultNotesChartSpec() chart.Spec {
 	title := "网关压测与协同流水线 P50 / P99 耗时 (ms)"
 	subtitle := "core-gateway · 1,500 QPS 稳态基线"
 	w, h := 620.0, 280.0
 	cr := 4.0
 	c1, c2 := "#4D7A2A", "#D96B27"
-	return chart.ChartSpec{
+	return chart.Spec{
 		Title:    &title,
 		Subtitle: &subtitle,
 		Width:    &w,
 		Height:   &h,
 		Legend:   chart.LegendTop,
-		Kind: chart.ChartKind{
+		Kind: chart.Kind{
 			Type: chart.ChartTypeBar,
 			Bar: &chart.BarSpec{
 				Categories: []string{"鉴权", "限流", "刷新锁", "文档同步", "入职流"},

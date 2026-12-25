@@ -53,7 +53,7 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 				pg.track(s)
 				curChID := pg.SelectedChannelID
 				if ss := sessionsSliceGet(s); ss != nil {
-					pg.renderChannelLiveActivityBar(s, p, curChID, FilterSessionsForChannel(ss.Sessions, curChID))
+					pg.renderChannelLiveActivityBar(s, p, curChID, filterSessionsForChannel(ss.Sessions, curChID))
 				}
 				pg.RenderChannelReplyingBanner(s, p)
 				notice := ex.deliveryError
@@ -391,7 +391,7 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 								workingSessID := ""
 								if available && !tl.Unavailable && !hasDraft {
 									if ss := sessionsSliceGet(s); ss != nil {
-										for _, sess := range FilterSessionsForChannel(ss.Sessions, tl.ActiveCh.Id) {
+										for _, sess := range filterSessionsForChannel(ss.Sessions, tl.ActiveCh.Id) {
 											if sess.Phase.Tag == protocol.PhaseKindWorking {
 												workingSessID = string(sess.Id)
 												break
@@ -467,20 +467,20 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 func (pg *Page) channelAutocompleteCandidates(s *state.App, match ChannelTriggerMatch) []ChannelNameable {
 	switch match.Trigger {
 	case '/':
-		return FilterChannelNameables(BuildChannelSlashCommandCandidates(isChannelZh(s)), match.Query)
+		return FilterChannelNameables(buildChannelSlashCommandCandidates(isChannelZh(s)), match.Query)
 	case '@':
 		ex := pg.getExtra()
 		var sessions []protocol.SessionView
 		if ss := sessionsSlicePeek(s); ss != nil {
 			sessions = ss.Sessions
 		}
-		return FilterChannelNameables(BuildChannelAgentMentionCandidates(pg.availableChannelAgents(ex), sessions), match.Query)
+		return FilterChannelNameables(buildChannelAgentMentionCandidates(pg.availableChannelAgents(ex), sessions), match.Query)
 	default:
 		var issues []protocol.Issue
 		if b := boardSlicePeek(s); b != nil {
 			issues = b.Issues
 		}
-		return FilterChannelNameables(BuildChannelHashRefCandidates(issues), match.Query)
+		return FilterChannelNameables(buildChannelHashRefCandidates(issues), match.Query)
 	}
 }
 

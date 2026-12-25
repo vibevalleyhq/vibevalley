@@ -8,34 +8,34 @@ import (
 )
 
 // DbErrorKind classifies opaque persistence errors exposed by internal/store.
-type DbErrorKind uint8
+type dbErrorKind uint8
 
 const (
-	DbErrInternal DbErrorKind = iota
-	DbErrNotFound
-	DbErrRevisionConflict
-	DbErrSchemaMismatch
-	DbErrRefused
+	dbErrInternal dbErrorKind = iota
+	dbErrNotFound
+	dbErrRevisionConflict
+	dbErrSchemaMismatch
+	dbErrRefused
 )
 
 // DbError is the opaque error type returned by Database and Service methods so callers
 // outside internal/storesql never depend on database/sql or SQLite/PG driver internals.
-type DbError struct {
-	Kind           DbErrorKind
+type dbError struct {
+	Kind           dbErrorKind
 	Msg            string
 	Cause          error
-	SchemaReport   *db.SchemaMismatchReport
+	schemaReport   *db.SchemaMismatchReport
 	ConflictEntity string
 	ConflictID     string
 	ExpectedRev    int64
 	ActualRev      *int64
 }
 
-func (e *DbError) Error() string {
-	if e.SchemaReport != nil {
-		return e.SchemaReport.Error()
+func (e *dbError) Error() string {
+	if e.schemaReport != nil {
+		return e.schemaReport.Error()
 	}
-	if e.Kind == DbErrRevisionConflict {
+	if e.Kind == dbErrRevisionConflict {
 		actual := "none"
 		if e.ActualRev != nil {
 			actual = fmt.Sprintf("%d", *e.ActualRev)
@@ -51,18 +51,18 @@ func (e *DbError) Error() string {
 	return e.Msg
 }
 
-func (e *DbError) Unwrap() error { return e.Cause }
+func (e *dbError) Unwrap() error { return e.Cause }
 
 func wrapErr(msg string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if _, ok := errors.AsType[*DbError](err); ok {
+	if _, ok := errors.AsType[*dbError](err); ok {
 		return err
 	}
 	if rc, ok := errors.AsType[*db.RevisionConflictError](err); ok {
-		return &DbError{
-			Kind:           DbErrRevisionConflict,
+		return &dbError{
+			Kind:           dbErrRevisionConflict,
 			ConflictEntity: rc.Table,
 			ConflictID:     rc.ID,
 			ExpectedRev:    rc.Expected,
@@ -71,32 +71,31 @@ func wrapErr(msg string, err error) error {
 		}
 	}
 	if db.IsNotFound(err) {
-		return &DbError{Kind: DbErrNotFound, Msg: msg, Cause: err}
+		return &dbError{Kind: dbErrNotFound, Msg: msg, Cause: err}
 	}
-	return &DbError{Kind: DbErrInternal, Msg: msg, Cause: err}
+	return &dbError{Kind: dbErrInternal, Msg: msg, Cause: err}
 }
 
-func errCustom(msg string) *DbError {
-	return &DbError{Kind: DbErrInternal, Msg: msg}
+func errCustom(msg string) *dbError {
+	return &dbError{Kind: dbErrInternal, Msg: msg}
 }
 
-func errNotFound(msg string) *DbError {
-	return &DbError{Kind: DbErrNotFound, Msg: msg}
+func errNotFound(msg string) *dbError {
+	return &dbError{Kind: dbErrNotFound, Msg: msg}
 }
 
-func errRefused(msg string) *DbError {
-	return &DbError{Kind: DbErrRefused, Msg: msg}
+func errRefused(msg string) *dbError {
+	return &dbError{Kind: dbErrRefused, Msg: msg}
 }
 
-func errSchemaMismatch(report *db.SchemaMismatchReport) *DbError {
-	return &DbError{Kind: DbErrSchemaMismatch, SchemaReport: report}
+func errSchemaMismatch(report *db.SchemaMismatchReport) *dbError {
+	return &dbError{Kind: dbErrSchemaMismatch, schemaReport: report}
 }
 
-// SchemaMismatch extracts the SchemaMismatchReport from err if present.
-func SchemaMismatch(err error) *db.SchemaMismatchReport {
-	var de *DbError
-	if errors.As(err, &de) && de.SchemaReport != nil {
-		return de.SchemaReport
+func schemaMismatch(err error) *db.SchemaMismatchReport {
+	var de *dbError
+	if errors.As(err, &de) && de.schemaReport != nil {
+		return de.schemaReport
 	}
 	if rep, ok := errors.AsType[*db.SchemaMismatchReport](err); ok {
 		return rep
@@ -104,26 +103,36 @@ func SchemaMismatch(err error) *db.SchemaMismatchReport {
 	return nil
 }
 
+// SchemaMismatchMessage returns the formatted schema mismatch error text when err
+// reports missing/incompatible tables or columns.
+func schemaMismatchMessageImpl(err error) (string, bool) {
+	rep := schemaMismatch(err)
+	if rep == nil {
+		return "", false
+	}
+	return rep.Error(), true
+}
+
 // IsRevisionConflict reports whether err is an optimistic-locking CAS revision conflict.
-func IsRevisionConflict(err error) bool {
-	var de *DbError
-	if errors.As(err, &de) && de.Kind == DbErrRevisionConflict {
+func isRevisionConflict(err error) bool {
+	var de *dbError
+	if errors.As(err, &de) && de.Kind == dbErrRevisionConflict {
 		return true
 	}
 	return db.IsRevisionConflict(err)
 }
 
 // IsNotFound reports whether err represents a missing row or entity.
-func IsNotFound(err error) bool {
-	var de *DbError
-	if errors.As(err, &de) && de.Kind == DbErrNotFound {
+func isNotFoundImpl(err error) bool {
+	var de *dbError
+	if errors.As(err, &de) && de.Kind == dbErrNotFound {
 		return true
 	}
 	return db.IsNotFound(err)
 }
 
 // IsRefused reports whether err is a domain refusal (e.g. note move cycle).
-func IsRefused(err error) bool {
-	var de *DbError
-	return errors.As(err, &de) && de.Kind == DbErrRefused
+func isRefused(err error) bool {
+	var de *dbError
+	return errors.As(err, &de) && de.Kind == dbErrRefused
 }

@@ -14,15 +14,6 @@ import (
 	"unicode/utf8"
 )
 
-// ComponentStream consumes complete lines of an assistant's ui fence. It owns
-// the unfinished suffix and open container stack. The runtime owns all nodes and user edits.
-type ComponentStream struct {
-	pending     string
-	line, count int
-	bytes       int
-	stack       []componentFrame
-}
-
 type componentFrame struct {
 	tag, id string
 	tab     *string
@@ -37,7 +28,7 @@ const (
 
 // Push applies only complete controls and formulas to rt. On error, stop
 // feeding the stream and keep the valid prefix for read-only inspection.
-func (s *ComponentStream) Push(rt *GenUiRuntime, delta string, finish bool) error {
+func (s *ComponentStream) Push(rt *Runtime, delta string, finish bool) error {
 	if len(delta) > maxInterfaceBytes-s.bytes {
 		return errors.New("interface byte budget exceeded")
 	}
@@ -75,7 +66,7 @@ func (s *ComponentStream) Push(rt *GenUiRuntime, delta string, finish bool) erro
 	return nil
 }
 
-func (s *ComponentStream) append(rt *GenUiRuntime, line string) error {
+func (s *ComponentStream) append(rt *Runtime, line string) error {
 	s.line++
 	line = strings.TrimSpace(line)
 	if line == "" {
@@ -87,7 +78,7 @@ func (s *ComponentStream) append(rt *GenUiRuntime, line string) error {
 	return nil
 }
 
-func (s *ComponentStream) applyLine(rt *GenUiRuntime, line string) error {
+func (s *ComponentStream) applyLine(rt *Runtime, line string) error {
 	parent := componentFrame{id: "root"}
 	if depth := len(s.stack); depth > 0 {
 		parent = s.stack[depth-1]
@@ -138,7 +129,7 @@ func (s *ComponentStream) applyLine(rt *GenUiRuntime, line string) error {
 		rt.ensureRoot()
 	}
 	s.count++
-	if err := rt.appendChild(parent.id, parent.tab, NewNode(id, k)); err != nil {
+	if err := rt.appendChild(parent.id, parent.tab, newNode(id, k)); err != nil {
 		return err
 	}
 	if spec.Container {
@@ -164,48 +155,48 @@ func normalizeComponentFormula(raw string) string {
 
 // Opening and closing tags occupy their own lines so no incomplete element
 // changes the tree. Closing tags are matched against the stack in applyLine.
-func readElement(line string) (ComponentSpec, map[string]string, error) {
+func readElement(line string) (componentSpec, map[string]string, error) {
 	d := xml.NewDecoder(strings.NewReader(line))
 	tok, err := d.RawToken()
 	tag, ok := tok.(xml.StartElement)
 	if err != nil || !ok || tag.Name.Space != "" {
-		return ComponentSpec{}, nil, errors.New("invalid component")
+		return componentSpec{}, nil, errors.New("invalid component")
 	}
-	spec, known := LookupComponent(tag.Name.Local)
+	spec, known := lookupComponent(tag.Name.Local)
 	if !known {
-		return ComponentSpec{}, nil, errors.New("unsupported component")
+		return componentSpec{}, nil, errors.New("unsupported component")
 	}
 	if spec.Container {
 		if strings.HasSuffix(line, "/>") {
-			return ComponentSpec{}, nil, errors.New("expected opening tag")
+			return componentSpec{}, nil, errors.New("expected opening tag")
 		}
 	} else {
 		if t, _ := d.RawToken(); t != tag.End() || !strings.HasSuffix(line, "/>") {
-			return ComponentSpec{}, nil, errors.New("expected self-closing component")
+			return componentSpec{}, nil, errors.New("expected self-closing component")
 		}
 	}
 	if _, err := d.RawToken(); err != io.EOF {
-		return ComponentSpec{}, nil, errors.New("expected one tag per line")
+		return componentSpec{}, nil, errors.New("expected one tag per line")
 	}
 	attrs := make(map[string]string, len(tag.Attr))
 	for _, a := range tag.Attr {
 		if _, exists := attrs[a.Name.Local]; exists || a.Name.Space != "" || a.Value == "" {
-			return ComponentSpec{}, nil, errors.New("invalid attribute")
+			return componentSpec{}, nil, errors.New("invalid attribute")
 		}
 		if !spec.AllowsAttr(a.Name.Local) {
-			return ComponentSpec{}, nil, errors.New("unsupported attribute")
+			return componentSpec{}, nil, errors.New("unsupported attribute")
 		}
 		attrs[a.Name.Local] = a.Value
 	}
 	for _, req := range spec.RequiredAttrs {
 		if attrs[req] == "" {
-			return ComponentSpec{}, nil, fmt.Errorf("missing required attribute %q", req)
+			return componentSpec{}, nil, fmt.Errorf("missing required attribute %q", req)
 		}
 	}
 	return spec, attrs, nil
 }
 
-func appendItem(rt *GenUiRuntime, parentID, tag string, attrs map[string]string, id string) (componentFrame, error) {
+func appendItem(rt *Runtime, parentID, tag string, attrs map[string]string, id string) (componentFrame, error) {
 	var frame componentFrame
 	parent, ok := rt.Doc().Nodes[parentID]
 	if !ok {
@@ -262,7 +253,7 @@ func plainComponentText(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
-func decodeComponent(spec ComponentSpec, attrs map[string]string, id string, state *StateStore) (NodeKind, StateValue, error) {
+func decodeComponent(spec componentSpec, attrs map[string]string, id string, state *StateStore) (NodeKind, StateValue, error) {
 	var k NodeKind
 	var initial StateValue
 	invalid := func(reason string) (NodeKind, StateValue, error) {
@@ -404,7 +395,7 @@ func decodeComponent(spec ComponentSpec, attrs map[string]string, id string, sta
 		} else {
 			k.Kind = KindMetric
 			if f := attrs["format"]; f != "" {
-				format, e := ParseFormatKind(f)
+				format, e := parseFormatKind(f)
 				if e != nil {
 					return invalid("invalid metric format")
 				}
@@ -434,11 +425,11 @@ func validFormula(value string, state *StateStore) bool {
 	if len(value) > 512 {
 		return false
 	}
-	ex, err := ParseExpr(value)
+	ex, err := parseExpr(value)
 	if err != nil {
 		return false
 	}
-	for _, key := range ReferencedKeys(ex) {
+	for _, key := range referencedKeys(ex) {
 		if !state.ContainsKey(key) {
 			return false
 		}

@@ -351,9 +351,9 @@ func (pg *Page) buildDataAboutProps(s *state.App) DataAboutExtrasProps {
 }
 
 func (pg *Page) renderVersionCLIExtras(s *state.App, p design.Palette) {
-	VersionCLIPanel(p, pg.buildDataAboutProps(s))
+	versionCLIPanel(p, pg.buildDataAboutProps(s))
 }
 
 func (pg *Page) renderStoragePanel(s *state.App, p design.Palette) {
-	StoragePanel(p, pg.buildDataAboutProps(s))
+	storagePanel(p, pg.buildDataAboutProps(s))
 }

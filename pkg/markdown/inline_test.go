@@ -36,14 +36,14 @@ func TestInlineIssue333UnclosedBoldWithNestedItalicAndBold(t *testing.T) {
 	spans := ParseInlineSpans(src)
 	want := []InlineSpan{
 		plainSpan("**未闭合的粗体、"),
-		textSpan("斜体里有 ", ItalicMark()),
-		textSpan("粗体", BoldMark(), ItalicMark()),
-		textSpan(" 嵌套", ItalicMark()),
+		textSpan("斜体里有 ", italicMark()),
+		textSpan("粗体", boldMark(), italicMark()),
+		textSpan(" 嵌套", italicMark()),
 	}
 	if !reflect.DeepEqual(spans, want) {
 		t.Fatalf("got %+v\nwant %+v", spans, want)
 	}
-	if got := SpansPlainText(spans); got != "**未闭合的粗体、斜体里有 粗体 嵌套" {
+	if got := spansPlainText(spans); got != "**未闭合的粗体、斜体里有 粗体 嵌套" {
 		t.Fatalf("unexpected plain text: %q", got)
 	}
 }
@@ -56,44 +56,44 @@ func TestInlineNestedBoldItalicTripleAndStrike(t *testing.T) {
 		{
 			"**bold *nested italic* end**",
 			[]InlineSpan{
-				textSpan("bold ", BoldMark()),
-				textSpan("nested italic", BoldMark(), ItalicMark()),
-				textSpan(" end", BoldMark()),
+				textSpan("bold ", boldMark()),
+				textSpan("nested italic", boldMark(), italicMark()),
+				textSpan(" end", boldMark()),
 			},
 		},
 		{
 			"*italic **nested bold** end*",
 			[]InlineSpan{
-				textSpan("italic ", ItalicMark()),
-				textSpan("nested bold", BoldMark(), ItalicMark()),
-				textSpan(" end", ItalicMark()),
+				textSpan("italic ", italicMark()),
+				textSpan("nested bold", boldMark(), italicMark()),
+				textSpan(" end", italicMark()),
 			},
 		},
 		{
 			"***bold and italic***",
-			[]InlineSpan{textSpan("bold and italic", BoldMark(), ItalicMark())},
+			[]InlineSpan{textSpan("bold and italic", boldMark(), italicMark())},
 		},
 		{
 			"***bold** and italic*",
 			[]InlineSpan{
-				textSpan("bold", BoldMark(), ItalicMark()),
-				textSpan(" and italic", ItalicMark()),
+				textSpan("bold", boldMark(), italicMark()),
+				textSpan(" and italic", italicMark()),
 			},
 		},
 		{
 			"***italic* and bold**",
 			[]InlineSpan{
-				textSpan("italic", BoldMark(), ItalicMark()),
-				textSpan(" and bold", BoldMark()),
+				textSpan("italic", boldMark(), italicMark()),
+				textSpan(" and bold", boldMark()),
 			},
 		},
 		{
 			"~~strike **bold** and *em*~~",
 			[]InlineSpan{
-				textSpan("strike ", StrikeMark()),
-				textSpan("bold", BoldMark(), StrikeMark()),
-				textSpan(" and ", StrikeMark()),
-				textSpan("em", StrikeMark(), ItalicMark()),
+				textSpan("strike ", strikeMark()),
+				textSpan("bold", boldMark(), strikeMark()),
+				textSpan(" and ", strikeMark()),
+				textSpan("em", strikeMark(), italicMark()),
 			},
 		},
 		{
@@ -113,13 +113,13 @@ func TestInlineCodeProtectsInnerSyntaxAndNestsInsideMarks(t *testing.T) {
 	src := "Use `[[note:id|title]]`, `#99`, and `**not bold**` inside **code**."
 	want := []InlineSpan{
 		plainSpan("Use "),
-		textSpan("[[note:id|title]]", CodeMark()),
+		textSpan("[[note:id|title]]", codeMark()),
 		plainSpan(", "),
-		textSpan("#99", CodeMark()),
+		textSpan("#99", codeMark()),
 		plainSpan(", and "),
-		textSpan("**not bold**", CodeMark()),
+		textSpan("**not bold**", codeMark()),
 		plainSpan(" inside "),
-		textSpan("code", BoldMark()),
+		textSpan("code", boldMark()),
 		plainSpan("."),
 	}
 	if got := ParseInlineSpans(src); !reflect.DeepEqual(got, want) {
@@ -128,16 +128,16 @@ func TestInlineCodeProtectsInnerSyntaxAndNestsInsideMarks(t *testing.T) {
 
 	boldCode := "**机器 1 条命令退出码 `0`**：`build`"
 	wantBoldCode := []InlineSpan{
-		textSpan("机器 1 条命令退出码 ", BoldMark()),
-		textSpan("0", BoldMark(), CodeMark()),
+		textSpan("机器 1 条命令退出码 ", boldMark()),
+		textSpan("0", boldMark(), codeMark()),
 		plainSpan("："),
-		textSpan("build", CodeMark()),
+		textSpan("build", codeMark()),
 	}
 	if got := ParseInlineSpans(boldCode); !reflect.DeepEqual(got, wantBoldCode) {
 		t.Fatalf("boldCode got %+v\nwant %+v", got, wantBoldCode)
 	}
 
-	if got := ParseInlineSpans("Run ``a ` b`` now"); !reflect.DeepEqual(got, []InlineSpan{plainSpan("Run "), textSpan("a ` b", CodeMark()), plainSpan(" now")}) {
+	if got := ParseInlineSpans("Run ``a ` b`` now"); !reflect.DeepEqual(got, []InlineSpan{plainSpan("Run "), textSpan("a ` b", codeMark()), plainSpan(" now")}) {
 		t.Fatalf("multi-backtick got %+v", got)
 	}
 	if got := ParseInlineSpans("unclosed `` ticks"); !reflect.DeepEqual(got, []InlineSpan{plainSpan("unclosed `` ticks")}) {
@@ -150,9 +150,9 @@ func TestInlineLinksMathImagesWikilinksAndRefs(t *testing.T) {
 	href := "https://vibevalley.dev/docs#top"
 	wantLink := []InlineSpan{
 		plainSpan("Read "),
-		textSpan("bold", LinkMark(href), BoldMark()),
-		textSpan(" ", LinkMark(href)),
-		textSpan("api", LinkMark(href), CodeMark()),
+		textSpan("bold", linkMark(href), boldMark()),
+		textSpan(" ", linkMark(href)),
+		textSpan("api", linkMark(href), codeMark()),
 		plainSpan(" today"),
 	}
 	if !reflect.DeepEqual(linkSpans, wantLink) {
@@ -160,7 +160,7 @@ func TestInlineLinksMathImagesWikilinksAndRefs(t *testing.T) {
 	}
 
 	wikiHref := "https://en.wikipedia.org/wiki/Rust_(programming_language)"
-	if got := ParseInlineSpans("[Rust](" + wikiHref + ")"); !reflect.DeepEqual(got, []InlineSpan{textSpan("Rust", LinkMark(wikiHref))}) {
+	if got := ParseInlineSpans("[Rust](" + wikiHref + ")"); !reflect.DeepEqual(got, []InlineSpan{textSpan("Rust", linkMark(wikiHref))}) {
 		t.Fatalf("balanced parens link got %+v", got)
 	}
 
@@ -177,7 +177,7 @@ func TestInlineLinksMathImagesWikilinksAndRefs(t *testing.T) {
 	if !reflect.DeepEqual(mathSpans, wantMath) {
 		t.Fatalf("math/image got %+v\nwant %+v", mathSpans, wantMath)
 	}
-	if rt := SpansToMarkdown(mathSpans); rt != "Energy $E = mc^2$ costs $5 and $10, display $$a+b$$, pic ![Logo](https://x.dev/a.png)" {
+	if rt := spansToMarkdown(mathSpans); rt != "Energy $E = mc^2$ costs $5 and $10, display $$a+b$$, pic ![Logo](https://x.dev/a.png)" {
 		t.Fatalf("math/image roundtrip mismatch: %q", rt)
 	}
 
@@ -203,19 +203,19 @@ func TestInlineLinksMathImagesWikilinksAndRefs(t *testing.T) {
 	if !reflect.DeepEqual(refs, wantRefs) {
 		t.Fatalf("refs got %+v\nwant %+v", refs, wantRefs)
 	}
-	if got := SpansToMarkdown(spans); got != refSrc {
+	if got := spansToMarkdown(spans); got != refSrc {
 		t.Fatalf("roundtrip mismatch:\ngot  %q\nwant %q", got, refSrc)
 	}
 }
 
 func TestInlineCrossingDelimitersEscapesAndJSONRoundTrip(t *testing.T) {
-	if got := ParseInlineSpans("**a ~~b** c~~"); !reflect.DeepEqual(got, []InlineSpan{textSpan("a ~~b", BoldMark()), plainSpan(" c~~")}) {
+	if got := ParseInlineSpans("**a ~~b** c~~"); !reflect.DeepEqual(got, []InlineSpan{textSpan("a ~~b", boldMark()), plainSpan(" c~~")}) {
 		t.Fatalf("crossing delimiters got %+v", got)
 	}
-	if got := ParseInlineSpans("**a *b**"); !reflect.DeepEqual(got, []InlineSpan{plainSpan("*"), textSpan("a b", ItalicMark())}) {
+	if got := ParseInlineSpans("**a *b**"); !reflect.DeepEqual(got, []InlineSpan{plainSpan("*"), textSpan("a b", italicMark())}) {
 		t.Fatalf("delimiter split got %+v", got)
 	}
-	if got := ParseInlineSpans("a*b**c*"); !reflect.DeepEqual(got, []InlineSpan{plainSpan("a"), textSpan("b**c", ItalicMark())}) {
+	if got := ParseInlineSpans("a*b**c*"); !reflect.DeepEqual(got, []InlineSpan{plainSpan("a"), textSpan("b**c", italicMark())}) {
 		t.Fatalf("rule of three got %+v", got)
 	}
 	if got := ParseInlineSpans(`\*literal\* and \` + "`not code" + `\` + "`"); !reflect.DeepEqual(got, []InlineSpan{plainSpan("*literal* and `not code`")}) {
@@ -235,7 +235,7 @@ func TestInlineCrossingDelimitersEscapesAndJSONRoundTrip(t *testing.T) {
 	}
 	for _, sample := range samples {
 		spans := ParseInlineSpans(sample)
-		if rt := SpansToMarkdown(spans); rt != sample {
+		if rt := spansToMarkdown(spans); rt != sample {
 			t.Fatalf("roundtrip failed for %q: got %q", sample, rt)
 		}
 		raw, err := json.Marshal(spans)

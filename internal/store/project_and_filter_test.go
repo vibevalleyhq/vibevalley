@@ -108,7 +108,7 @@ func TestMigration0015MigratesLegacyKVProjects(t *testing.T) {
 	if err := st.KV.Put(ctx, "project", "registry", legacyJSON, 2222); err != nil {
 		t.Fatalf("KV.Put legacy: %v", err)
 	}
-	if err := st.Database.Pool().ExecScript(ctx, `
+	if err := ExportStorePool(st).ExecScript(ctx, `
 		DROP TABLE project;
 		DELETE FROM schema_migrations WHERE version = '0005_projects_table';
 	`); err != nil {

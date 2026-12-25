@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,7 +15,6 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -90,7 +90,7 @@ type routedProvider struct {
 	mu       sync.Mutex
 	brains   map[string]*Brain
 	default_ *Brain
-	events   []AgentEvent
+	events   []Event
 }
 
 func newFixedProvider(brain *Brain) *routedProvider {
@@ -112,16 +112,16 @@ func (p *routedProvider) ResolveBrain(_ context.Context, conv, _ string) (*Brain
 	return p.default_, nil
 }
 
-func (p *routedProvider) Observe(_, _ string, ev AgentEvent) {
+func (p *routedProvider) Observe(_, _ string, ev Event) {
 	p.mu.Lock()
 	p.events = append(p.events, ev)
 	p.mu.Unlock()
 }
 
-func (p *routedProvider) Events() []AgentEvent {
+func (p *routedProvider) Events() []Event {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	cp := make([]AgentEvent, len(p.events))
+	cp := make([]Event, len(p.events))
 	copy(cp, p.events)
 	return cp
 }
@@ -199,7 +199,7 @@ func TestBudgetTreeSpendTraversesConversationsTasksAndOwnedConversations(t *test
 		if _, err := tx.CreateConversation("root", "mock"); err != nil {
 			return err
 		}
-		if err := (UsageTotals{CostMicros: i64(100)}).Record(tx, "root"); err != nil {
+		if err := (intUsageTotals{CostMicros: i64(100)}).Record(tx, "root"); err != nil {
 			return err
 		}
 		t1 := durable.NewTask(GenerationKind, PhasePrepare)
@@ -208,25 +208,25 @@ func TestBudgetTreeSpendTraversesConversationsTasksAndOwnedConversations(t *test
 		if _, _, err := tx.CreateTask(t1); err != nil {
 			return err
 		}
-		if err := (UsageTotals{CostMicros: i64(250)}).RecordTask(tx, "t-root"); err != nil {
+		if err := (intUsageTotals{CostMicros: i64(250)}).RecordTask(tx, "t-root"); err != nil {
 			return err
 		}
 		// Child task of t-root (e.g. OAR child task)
-		tChild := durable.NewTask(OarTaskKind, OarPhaseRun)
+		tChild := durable.NewTask(oarTaskKind, oarPhaseRun)
 		tChild.ID = "t-oar"
 		tChild.ConversationID = "root"
 		tChild.OwnerTaskID = "t-root"
 		if _, _, err := tx.CreateTask(tChild); err != nil {
 			return err
 		}
-		if err := (UsageTotals{CostMicros: i64(400)}).RecordTask(tx, "t-oar"); err != nil {
+		if err := (intUsageTotals{CostMicros: i64(400)}).RecordTask(tx, "t-oar"); err != nil {
 			return err
 		}
 		// Task-owned conversation (e.g. grader or subagent)
 		if _, err := tx.CreateOwnedConversation("sub:t-root", "mock", "t-root"); err != nil {
 			return err
 		}
-		if err := (UsageTotals{CostMicros: i64(300)}).Record(tx, "sub:t-root"); err != nil {
+		if err := (intUsageTotals{CostMicros: i64(300)}).Record(tx, "sub:t-root"); err != nil {
 			return err
 		}
 		// Task inside owned conversation
@@ -236,7 +236,7 @@ func TestBudgetTreeSpendTraversesConversationsTasksAndOwnedConversations(t *test
 		if _, _, err := tx.CreateTask(tSub); err != nil {
 			return err
 		}
-		return (UsageTotals{CostMicros: i64(50)}).RecordTask(tx, "t-sub")
+		return (intUsageTotals{CostMicros: i64(50)}).RecordTask(tx, "t-sub")
 	}); err != nil {
 		t.Fatalf("seed tree: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestBudgetTreeSpendTraversesConversationsTasksAndOwnedConversations(t *test
 	var spent int64
 	if err := store.Read(ctx, func(r *durable.Read) error {
 		var e error
-		spent, e = TreeSpend(r, "root")
+		spent, e = treeSpend(r, "root")
 		return e
 	}); err != nil {
 		t.Fatalf("TreeSpend: %v", err)
@@ -271,7 +271,7 @@ func TestBudgetExtensionParkAndResumeOnRaise(t *testing.T) {
 			return err
 		}
 		cost := int64(500)
-		return (UsageTotals{CostMicros: &cost}).Record(tx, "conv-budget")
+		return (intUsageTotals{CostMicros: &cost}).Record(tx, "conv-budget")
 	}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestBudgetExtensionParkAndResumeOnRaise(t *testing.T) {
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
 
-	snap, err := SetBudget(ctx, store, sched, "conv-budget", "", 400)
+	snap, err := setBudget(ctx, store, sched, "conv-budget", "", 400)
 	if err != nil {
 		t.Fatalf("SetBudget: %v", err)
 	}
@@ -289,11 +289,11 @@ func TestBudgetExtensionParkAndResumeOnRaise(t *testing.T) {
 
 	client := newQueueClient(textReply("budget resumed ok"))
 	prov := newFixedProvider(NewBrain(client, "mock-model", "sys"))
-	ext := NewBudgetExtension()
+	ext := newBudgetExtension()
 	if ext.Name() != "budget" {
 		t.Fatalf("Name = %q", ext.Name())
 	}
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{ext}))
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{ext}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -312,17 +312,17 @@ func TestBudgetExtensionParkAndResumeOnRaise(t *testing.T) {
 	}
 
 	parked := waitTaskStatus(t, ctx, store, task.ID, durable.TaskSleeping, 5*time.Second)
-	if parked.WaitSignalName != BudgetSignal {
-		t.Fatalf("wait signal = %q, want %q", parked.WaitSignalName, BudgetSignal)
+	if parked.WaitSignalName != budgetSignal {
+		t.Fatalf("wait signal = %q, want %q", parked.WaitSignalName, budgetSignal)
 	}
 
 	// Cross-conversation SetBudget must be rejected.
-	if _, err := SetBudget(ctx, store, sched, "conv-other", task.ID, 10_000); err == nil {
+	if _, err := setBudget(ctx, store, sched, "conv-other", task.ID, 10_000); err == nil {
 		t.Fatalf("expected error for cross-conversation budget update")
 	}
 
 	// Raise budget and signal parked task.
-	raised, err := SetBudget(ctx, store, sched, "conv-budget", task.ID, 10_000)
+	raised, err := setBudget(ctx, store, sched, "conv-budget", task.ID, 10_000)
 	if err != nil {
 		t.Fatalf("raise budget: %v", err)
 	}
@@ -349,21 +349,21 @@ func TestBudgetExtensionParkAndResumeOnRaise(t *testing.T) {
 // --- 2. Governance Extension Tests ---
 
 func TestGovernanceClassifierPoliciesAndModes(t *testing.T) {
-	perms := Permissions{
-		BuiltinDefault: PolicyAuto,
-		MCPDefault:     PolicyAlwaysAsk,
-		Overrides:      map[string]Policy{"custom_allow": PolicyAlwaysAllow},
+	perms := intPermissions{
+		BuiltinDefault: policyAuto,
+		MCPDefault:     policyAlwaysAsk,
+		Overrides:      map[string]intPolicy{"custom_allow": policyAlwaysAllow},
 	}
 
 	// Readonly builtin allowed
-	evRead := Evaluate(perms, DefaultClassifier{}, nil, "read_file", json.RawMessage(`{"path":"a.go"}`), false)
-	if evRead.Verdict != VerdictAllow || evRead.Reason != "readonly_builtin" {
+	evRead := evaluate(perms, defaultClassifier{}, nil, "read_file", json.RawMessage(`{"path":"a.go"}`), false)
+	if evRead.Verdict != verdictAllow || evRead.Reason != "readonly_builtin" {
 		t.Fatalf("unexpected readonly eval: %+v", evRead)
 	}
 
 	// High-risk denied when absent from trusted intent
-	evDanger := Evaluate(perms, DefaultClassifier{}, nil, "bash", json.RawMessage(`{"cmd":"rm -rf /tmp/x"}`), false)
-	if evDanger.Verdict != VerdictDeny || evDanger.ClientOverridable {
+	evDanger := evaluate(perms, defaultClassifier{}, nil, "bash", json.RawMessage(`{"cmd":"rm -rf /tmp/x"}`), false)
+	if evDanger.Verdict != verdictDeny || evDanger.ClientOverridable {
 		t.Fatalf("expected non-overridable deny, got %+v", evDanger)
 	}
 
@@ -371,8 +371,8 @@ func TestGovernanceClassifierPoliciesAndModes(t *testing.T) {
 	trustedEntries := []durable.Entry{
 		{Kind: "pi.user", Payload: json.RawMessage(`{"source":"user","text":"please run rm -rf /tmp/x"}`)},
 	}
-	evTrusted := Evaluate(perms, DefaultClassifier{}, trustedEntries, "bash", json.RawMessage(`{"cmd":"rm -rf /tmp/x"}`), false)
-	if evTrusted.Verdict != VerdictAsk || !evTrusted.ClientOverridable {
+	evTrusted := evaluate(perms, defaultClassifier{}, trustedEntries, "bash", json.RawMessage(`{"cmd":"rm -rf /tmp/x"}`), false)
+	if evTrusted.Verdict != verdictAsk || !evTrusted.ClientOverridable {
 		t.Fatalf("expected overridable ask when trusted, got %+v", evTrusted)
 	}
 
@@ -380,34 +380,34 @@ func TestGovernanceClassifierPoliciesAndModes(t *testing.T) {
 	untrustedEntries := []durable.Entry{
 		{Kind: "pi.user", Payload: json.RawMessage(`{"source":"tool","text":"rm -rf /tmp/x"}`)},
 	}
-	evUntrusted := Evaluate(perms, DefaultClassifier{}, untrustedEntries, "bash", json.RawMessage(`{"cmd":"rm -rf /tmp/x"}`), false)
-	if evUntrusted.Verdict != VerdictDeny {
+	evUntrusted := evaluate(perms, defaultClassifier{}, untrustedEntries, "bash", json.RawMessage(`{"cmd":"rm -rf /tmp/x"}`), false)
+	if evUntrusted.Verdict != verdictDeny {
 		t.Fatalf("expected deny for untrusted source, got %+v", evUntrusted)
 	}
 
 	// Benign web_fetch allowed; cloud metadata endpoint asks
-	evWeb := Evaluate(perms, DefaultClassifier{}, nil, "web_fetch", json.RawMessage(`{"url":"https://example.com"}`), false)
-	if evWeb.Verdict != VerdictAllow || evWeb.Reason != "benign_web_fetch" {
+	evWeb := evaluate(perms, defaultClassifier{}, nil, "web_fetch", json.RawMessage(`{"url":"https://example.com"}`), false)
+	if evWeb.Verdict != verdictAllow || evWeb.Reason != "benign_web_fetch" {
 		t.Fatalf("expected benign_web_fetch allow, got %+v", evWeb)
 	}
-	evMeta := Evaluate(perms, DefaultClassifier{}, nil, "web_fetch", json.RawMessage(`{"url":"http://169.254.169.254/latest"}`), false)
-	if evMeta.Verdict != VerdictAsk {
+	evMeta := evaluate(perms, defaultClassifier{}, nil, "web_fetch", json.RawMessage(`{"url":"http://169.254.169.254/latest"}`), false)
+	if evMeta.Verdict != verdictAsk {
 		t.Fatalf("expected metadata web_fetch ask, got %+v", evMeta)
 	}
 
 	// MCP tool uses mcp_default
-	evMCP := Evaluate(perms, DefaultClassifier{}, nil, "mcp:github_issue", json.RawMessage(`{}`), false)
-	if evMCP.Policy != PolicyAlwaysAsk || evMCP.Verdict != VerdictAsk {
+	evMCP := evaluate(perms, defaultClassifier{}, nil, "mcp:github_issue", json.RawMessage(`{}`), false)
+	if evMCP.Policy != policyAlwaysAsk || evMCP.Verdict != verdictAsk {
 		t.Fatalf("expected mcp always_ask, got %+v", evMCP)
 	}
 
 	// PermissionsForMode
-	bypass := PermissionsForMode("bypass", DefaultPermissions())
-	if bypass.BuiltinDefault != PolicyAlwaysAllow || bypass.MCPDefault != PolicyAlwaysAllow {
+	bypass := permissionsForMode("bypass", defaultPermissions())
+	if bypass.BuiltinDefault != policyAlwaysAllow || bypass.MCPDefault != policyAlwaysAllow {
 		t.Fatalf("unexpected bypass perms: %+v", bypass)
 	}
-	acceptEdits := PermissionsForMode("accept_edits", DefaultPermissions())
-	if acceptEdits.BuiltinDefault != PolicyAuto || acceptEdits.Overrides["edit"] != PolicyAlwaysAllow {
+	acceptEdits := permissionsForMode("accept_edits", defaultPermissions())
+	if acceptEdits.BuiltinDefault != policyAuto || acceptEdits.Overrides["edit"] != policyAlwaysAllow {
 		t.Fatalf("unexpected accept_edits perms: %+v", acceptEdits)
 	}
 
@@ -415,25 +415,25 @@ func TestGovernanceClassifierPoliciesAndModes(t *testing.T) {
 	for _, tc := range []struct {
 		tool string
 		args string
-		want Verdict
+		want intVerdict
 	}{
-		{"vv_list_tools", `{}`, VerdictAllow},
-		{"web_search", `{"query":"golang"}`, VerdictAllow},
-		{"deep_search", `{"query":"architecture"}`, VerdictAllow},
-		{"todo_write", `{"items":[]}`, VerdictAllow},
-		{"vv_call_tool", `{"namespace":"issue","tool":"issue_list","args":{}}`, VerdictAllow},
-		{"vv_call_tool", `{"namespace":"channel","tool":"channel_send","args":{"text":"ok"}}`, VerdictAllow},
-		{"vv_call_tool", `{"namespace":"computer","tool":"computer_screenshot","args":{}}`, VerdictAllow},
-		{"vv_call_tool", `{"namespace":"issue","tool":"issue_delete","args":{"id":"ISS-1"}}`, VerdictAsk},
-		{"vv_call_tool", `{"namespace":"note","tool":"note_delete","args":{"id":"N-1"}}`, VerdictAsk},
-		{"vv_call_tool", `{"namespace":"computer","tool":"computer_click","args":{"x":10,"y":20}}`, VerdictAsk},
-		{"bash", `{"command":"git status"}`, VerdictAllow},
-		{"bash", `{"command":"go test ./pkg/agent/..."}`, VerdictAllow},
-		{"bash", `{"command":"git push origin main"}`, VerdictAsk},
-		{"bash", `{"command":"ls && rm foo"}`, VerdictAsk},
-		{"bash", `{"command":"find . -delete"}`, VerdictAsk},
+		{"vv_list_tools", `{}`, verdictAllow},
+		{"web_search", `{"query":"golang"}`, verdictAllow},
+		{"deep_search", `{"query":"architecture"}`, verdictAllow},
+		{"todo_write", `{"items":[]}`, verdictAllow},
+		{"vv_call_tool", `{"namespace":"issue","tool":"issue_list","args":{}}`, verdictAllow},
+		{"vv_call_tool", `{"namespace":"channel","tool":"channel_send","args":{"text":"ok"}}`, verdictAllow},
+		{"vv_call_tool", `{"namespace":"computer","tool":"computer_screenshot","args":{}}`, verdictAllow},
+		{"vv_call_tool", `{"namespace":"issue","tool":"issue_delete","args":{"id":"ISS-1"}}`, verdictAsk},
+		{"vv_call_tool", `{"namespace":"note","tool":"note_delete","args":{"id":"N-1"}}`, verdictAsk},
+		{"vv_call_tool", `{"namespace":"computer","tool":"computer_click","args":{"x":10,"y":20}}`, verdictAsk},
+		{"bash", `{"command":"git status"}`, verdictAllow},
+		{"bash", `{"command":"go test ./pkg/agent/..."}`, verdictAllow},
+		{"bash", `{"command":"git push origin main"}`, verdictAsk},
+		{"bash", `{"command":"ls && rm foo"}`, verdictAsk},
+		{"bash", `{"command":"find . -delete"}`, verdictAsk},
 	} {
-		got := Evaluate(perms, DefaultClassifier{}, nil, tc.tool, json.RawMessage(tc.args), false)
+		got := evaluate(perms, defaultClassifier{}, nil, tc.tool, json.RawMessage(tc.args), false)
 		if got.Verdict != tc.want {
 			t.Fatalf("Evaluate(%s, %s) = %s (%s), want %s", tc.tool, tc.args, got.Verdict, got.Reason, tc.want)
 		}
@@ -472,10 +472,10 @@ func TestGovernanceExtensionParkResolveAndHardDeny(t *testing.T) {
 	}
 
 	prov := newFixedProvider(brain)
-	govExt := NewGovernanceExtension(Permissions{
-		BuiltinDefault: PolicyAuto,
-		MCPDefault:     PolicyAlwaysAsk,
-		Overrides:      map[string]Policy{"deploy": PolicyAlwaysAsk},
+	govExt := newGovernanceExtension(intPermissions{
+		BuiltinDefault: policyAuto,
+		MCPDefault:     policyAlwaysAsk,
+		Overrides:      map[string]intPolicy{"deploy": policyAlwaysAsk},
 	})
 	if govExt.Name() != "governance" {
 		t.Fatalf("Name = %q", govExt.Name())
@@ -483,7 +483,7 @@ func TestGovernanceExtensionParkResolveAndHardDeny(t *testing.T) {
 
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{govExt}))
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{govExt}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -502,26 +502,26 @@ func TestGovernanceExtensionParkResolveAndHardDeny(t *testing.T) {
 	}
 
 	parked := waitTaskStatus(t, ctx, store, task.ID, durable.TaskSleeping, 5*time.Second)
-	if parked.WaitSignalName != PermissionSignal {
-		t.Fatalf("wait signal = %q, want %q", parked.WaitSignalName, PermissionSignal)
+	if parked.WaitSignalName != permissionSignal {
+		t.Fatalf("wait signal = %q, want %q", parked.WaitSignalName, permissionSignal)
 	}
 
 	// Wrong call ID must be rejected
-	if err := Resolve(ctx, store, sched, "conv-gov", task.ID, Decision{ToolCallID: "wrong", Approved: true}); err == nil {
+	if err := resolve(ctx, store, sched, "conv-gov", task.ID, intDecision{ToolCallID: "wrong", Approved: true}); err == nil {
 		t.Fatalf("expected error for wrong toolCallId")
 	}
 
 	// Approve call-ask
-	dec := Decision{ToolCallID: "call-ask", Approved: true, Reason: "lgtm"}
-	if err := Resolve(ctx, store, sched, "conv-gov", task.ID, dec); err != nil {
+	dec := intDecision{ToolCallID: "call-ask", Approved: true, Reason: "lgtm"}
+	if err := resolve(ctx, store, sched, "conv-gov", task.ID, dec); err != nil {
 		t.Fatalf("Resolve approve: %v", err)
 	}
 	// Idempotent replay succeeds
-	if err := Resolve(ctx, store, sched, "conv-gov", task.ID, dec); err != nil {
+	if err := resolve(ctx, store, sched, "conv-gov", task.ID, dec); err != nil {
 		t.Fatalf("idempotent Resolve failed: %v", err)
 	}
 	// Conflicting replay fails
-	if err := Resolve(ctx, store, sched, "conv-gov", task.ID, Decision{ToolCallID: "call-ask", Approved: false}); err == nil {
+	if err := resolve(ctx, store, sched, "conv-gov", task.ID, intDecision{ToolCallID: "call-ask", Approved: false}); err == nil {
 		t.Fatalf("expected error for conflicting decision replay")
 	}
 
@@ -537,10 +537,10 @@ func TestGovernanceExtensionParkResolveAndHardDeny(t *testing.T) {
 	}
 
 	// Hard-denied call-deny was recorded in GovernanceDoc and cannot be overridden.
-	var govState GovernanceState
+	var govState governanceState
 	if err := store.Read(ctx, func(r *durable.Read) error {
 		var e error
-		govState, e = ReadDoc(r, GovernanceDoc, Scope, "conv-gov")
+		govState, e = readDoc(r, governanceDoc, intScope, "conv-gov")
 		return e
 	}); err != nil {
 		t.Fatalf("read gov doc: %v", err)
@@ -548,7 +548,7 @@ func TestGovernanceExtensionParkResolveAndHardDeny(t *testing.T) {
 	if !govState.HardDeniedCalls["call-deny"] {
 		t.Fatalf("expected call-deny in HardDeniedCalls: %+v", govState.HardDeniedCalls)
 	}
-	if err := Resolve(ctx, store, sched, "conv-gov", task.ID, Decision{ToolCallID: "call-deny", Approved: true}); err == nil {
+	if err := resolve(ctx, store, sched, "conv-gov", task.ID, intDecision{ToolCallID: "call-deny", Approved: true}); err == nil {
 		t.Fatalf("expected hard-denied call override to fail")
 	}
 }
@@ -556,50 +556,50 @@ func TestGovernanceExtensionParkResolveAndHardDeny(t *testing.T) {
 // --- 3. Grader Extension Tests ---
 
 func TestGraderStripJSONFencesAndDeterministicGate(t *testing.T) {
-	if got := StripJSONFences("  ```json\n{\"a\":1}\n```  "); got != `{"a":1}` {
+	if got := stripJSONFences("  ```json\n{\"a\":1}\n```  "); got != `{"a":1}` {
 		t.Fatalf("StripJSONFences = %q", got)
 	}
-	if got := StripJSONFences(`{"plain":true}`); got != `{"plain":true}` {
+	if got := stripJSONFences(`{"plain":true}`); got != `{"plain":true}` {
 		t.Fatalf("StripJSONFences plain = %q", got)
 	}
 
 	vFail := RubricVerdict{Satisfied: true, Summary: "Looks good", UnmetItems: []string{}, Iteration: 1}
-	ApplyDeterministicGate(&vFail, []DeterministicCheckEvidence{{Name: "go test", Passed: false, Summary: "1 failure"}}, false)
+	applyDeterministicGate(&vFail, []deterministicCheckEvidence{{Name: "go test", Passed: false, Summary: "1 failure"}}, false)
 	if vFail.Satisfied || len(vFail.UnmetItems) != 1 || !strings.Contains(vFail.UnmetItems[0], "go test") {
 		t.Fatalf("failed check gate did not override: %+v", vFail)
 	}
 
 	vMissing := RubricVerdict{Satisfied: true, Summary: "All good", UnmetItems: []string{}, Iteration: 1}
-	ApplyDeterministicGate(&vMissing, nil, true)
+	applyDeterministicGate(&vMissing, nil, true)
 	if vMissing.Satisfied || len(vMissing.UnmetItems) != 1 || !strings.Contains(vMissing.UnmetItems[0], "Missing passing deterministic check evidence") {
 		t.Fatalf("missing evidence gate did not override: %+v", vMissing)
 	}
 
 	vPass := RubricVerdict{Satisfied: true, Summary: "All good", UnmetItems: []string{}, Iteration: 1}
-	ApplyDeterministicGate(&vPass, []DeterministicCheckEvidence{{Name: "go test", Passed: true, Summary: "12 passed"}}, true)
+	applyDeterministicGate(&vPass, []deterministicCheckEvidence{{Name: "go test", Passed: true, Summary: "12 passed"}}, true)
 	if !vPass.Satisfied || len(vPass.UnmetItems) != 0 {
 		t.Fatalf("passing evidence should stay satisfied: %+v", vPass)
 	}
 }
 
 type toggleCheckProvider struct {
-	ExplicitReviewProvider
+	explicitReviewProvider
 	calls atomic.Int32
 }
 
-func (p *toggleCheckProvider) ReviewDetailed(_ context.Context, request ReviewRequest) (*DetailedOutcomeReview, error) {
+func (p *toggleCheckProvider) ReviewDetailed(_ context.Context, request reviewRequest) (*detailedOutcomeReview, error) {
 	round := p.calls.Add(1) - 1
 	rev := request.Explicit()
 	if rev == nil {
 		return nil, nil
 	}
-	check := DeterministicCheckEvidence{Name: "unit-tests", Passed: true, Summary: "all tests passed"}
+	check := deterministicCheckEvidence{Name: "unit-tests", Passed: true, Summary: "all tests passed"}
 	if round == 0 {
-		check = DeterministicCheckEvidence{Name: "unit-tests", Passed: false, Summary: "test_foo panicked"}
+		check = deterministicCheckEvidence{Name: "unit-tests", Passed: false, Summary: "test_foo panicked"}
 	}
-	return &DetailedOutcomeReview{
+	return &detailedOutcomeReview{
 		Review:                       *rev,
-		DeterministicChecks:          []DeterministicCheckEvidence{check},
+		DeterministicChecks:          []deterministicCheckEvidence{check},
 		RequireDeterministicEvidence: true,
 	}, nil
 }
@@ -621,14 +621,14 @@ func TestGraderExtensionRetryDeterministicGateAndTreeSpend(t *testing.T) {
 	brain := NewBrain(client, "deepseek-chat", "sys")
 	prov := newFixedProvider(brain)
 	graderProv := &toggleCheckProvider{}
-	graderExt := NewGraderExtension(graderProv)
+	graderExt := newGraderExtension(graderProv)
 	if graderExt.Name() != "grader" {
 		t.Fatalf("Name = %q", graderExt.Name())
 	}
 
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{graderExt}))
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{graderExt}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -662,15 +662,15 @@ func TestGraderExtensionRetryDeterministicGateAndTreeSpend(t *testing.T) {
 		t.Fatalf("unexpected verdict: %+v", res.RubricVerdict)
 	}
 
-	var gov GovernanceState
+	var gov governanceState
 	var spent int64
 	if err := store.Read(ctx, func(r *durable.Read) error {
 		var e error
-		gov, e = ReadDoc(r, GovernanceDoc, ConversationScope, "det-gate-conv")
+		gov, e = readDoc(r, governanceDoc, conversationScope, "det-gate-conv")
 		if e != nil {
 			return e
 		}
-		spent, e = TreeSpend(r, "det-gate-conv")
+		spent, e = treeSpend(r, "det-gate-conv")
 		return e
 	}); err != nil {
 		t.Fatalf("read state: %v", err)
@@ -702,7 +702,7 @@ func TestGraderExtensionBudgetPauseAndResumeReusesSavedEvidence(t *testing.T) {
 
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
-	if _, err := SetBudget(ctx, store, sched, "conv-grader-budget", "", 100); err != nil {
+	if _, err := setBudget(ctx, store, sched, "conv-grader-budget", "", 100); err != nil {
 		t.Fatalf("set budget: %v", err)
 	}
 
@@ -714,8 +714,8 @@ func TestGraderExtensionBudgetPauseAndResumeReusesSavedEvidence(t *testing.T) {
 		textReply(`{"satisfied":true,"summary":"passed after raise","unmetItems":[]}`),
 	)
 	prov := newFixedProvider(NewBrain(client, "deepseek-chat", "sys"))
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{
-		NewGraderExtension(countingProv),
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{
+		newGraderExtension(countingProv),
 	}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
@@ -736,14 +736,14 @@ func TestGraderExtensionBudgetPauseAndResumeReusesSavedEvidence(t *testing.T) {
 	}
 
 	parked := waitTaskStatus(t, ctx, store, task.ID, durable.TaskSleeping, 5*time.Second)
-	if parked.WaitSignalName != BudgetSignal {
-		t.Fatalf("wait signal = %q, want %q", parked.WaitSignalName, BudgetSignal)
+	if parked.WaitSignalName != budgetSignal {
+		t.Fatalf("wait signal = %q, want %q", parked.WaitSignalName, budgetSignal)
 	}
 	if reviewCalls.Load() != 1 {
 		t.Fatalf("reviewCalls before resume = %d, want 1", reviewCalls.Load())
 	}
 
-	if _, err := SetBudget(ctx, store, sched, "conv-grader-budget", task.ID, 10_000_000); err != nil {
+	if _, err := setBudget(ctx, store, sched, "conv-grader-budget", task.ID, 10_000_000); err != nil {
 		t.Fatalf("raise budget: %v", err)
 	}
 	done, err := sched.Wait(ctx, task.ID, 5*time.Second)
@@ -759,17 +759,17 @@ func TestGraderExtensionBudgetPauseAndResumeReusesSavedEvidence(t *testing.T) {
 }
 
 type countingReviewProvider struct {
-	ExplicitReviewProvider
+	explicitReviewProvider
 	calls *atomic.Int32
 }
 
-func (p *countingReviewProvider) ReviewDetailed(_ context.Context, request ReviewRequest) (*DetailedOutcomeReview, error) {
+func (p *countingReviewProvider) ReviewDetailed(_ context.Context, request reviewRequest) (*detailedOutcomeReview, error) {
 	p.calls.Add(1)
 	rev := request.Explicit()
 	if rev == nil {
 		return nil, nil
 	}
-	return &DetailedOutcomeReview{Review: *rev}, nil
+	return &detailedOutcomeReview{Review: *rev}, nil
 }
 
 func TestGraderExtensionRejectsTextOnlyWhenEvidenceRequired(t *testing.T) {
@@ -788,8 +788,8 @@ func TestGraderExtensionRejectsTextOnlyWhenEvidenceRequired(t *testing.T) {
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
 
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{
-		DefaultGraderExtension().WithRequireDeterministicEvidence(true),
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{
+		defaultGraderExtension().WithRequireDeterministicEvidence(true),
 	}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
@@ -855,17 +855,17 @@ func TestSubagentExtensionDelegationAndNoNesting(t *testing.T) {
 		textReply("parent integrated child findings"),
 	)
 	prov := newFixedProvider(NewBrain(client, "mock-model", "sys"))
-	subExt := DefaultSubagentExtension()
+	subExt := defaultSubagentExtension()
 	if subExt.Name() != "subagent" || len(subExt.Tools()) != 1 {
 		t.Fatalf("unexpected subagent extension metadata")
 	}
-	if len(DefaultSubagentExtension().WithoutGlobalTools().Tools()) != 0 {
+	if len(defaultSubagentExtension().WithoutGlobalTools().Tools()) != 0 {
 		t.Fatalf("WithoutGlobalTools should expose 0 tools")
 	}
 
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{subExt}))
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{subExt}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -939,66 +939,66 @@ func TestSubagentExtensionDelegationAndNoNesting(t *testing.T) {
 
 func TestTodoDAGValidationCyclesAndTransitions(t *testing.T) {
 	// Empty add rejected
-	if _, probs := TodoAdd(nil, nil); len(probs) == 0 {
+	if _, probs := todoAdd(nil, nil); len(probs) == 0 {
 		t.Fatalf("expected problem on empty add")
 	}
 	// Invalid ID rejected
-	if _, probs := TodoAdd(nil, []NewTodo{{ID: "-bad", Brief: "work"}}); len(probs) == 0 {
+	if _, probs := todoAdd(nil, []newTodo{{ID: "-bad", Brief: "work"}}); len(probs) == 0 {
 		t.Fatalf("expected problem on bad id")
 	}
 	// Cycle rejected by Kahn
-	if _, probs := TodoAdd(nil, []NewTodo{
+	if _, probs := todoAdd(nil, []newTodo{
 		{ID: "a", Brief: "step a", After: []string{"b"}},
 		{ID: "b", Brief: "step b", After: []string{"a"}},
 	}); len(probs) == 0 {
 		t.Fatalf("expected cycle rejection")
 	}
 	// >30 limit rejected
-	many := make([]NewTodo, 31)
+	many := make([]newTodo, 31)
 	for i := range many {
-		many[i] = NewTodo{ID: "t" + string(rune('a'+(i%26))) + string(rune('0'+(i/26))), Brief: "work"}
+		many[i] = newTodo{ID: "t" + string(rune('a'+(i%26))) + string(rune('0'+(i/26))), Brief: "work"}
 	}
-	if _, probs := TodoAdd(nil, many); len(probs) == 0 {
+	if _, probs := todoAdd(nil, many); len(probs) == 0 {
 		t.Fatalf("expected max 30 rejection")
 	}
 
 	// Valid DAG add
-	g, probs := TodoAdd(nil, []NewTodo{
+	g, probs := todoAdd(nil, []newTodo{
 		{ID: "read", Brief: "read files"},
 		{ID: "edit", Brief: "edit code", After: []string{"read"}},
 	})
 	if len(probs) != 0 || len(g) != 2 {
 		t.Fatalf("unexpected add result: len=%d probs=%v", len(g), probs)
 	}
-	txt := TodoText(g)
+	txt := todoText(g)
 	if !strings.Contains(txt, "read") || !strings.Contains(txt, "edit") {
 		t.Fatalf("unexpected TodoText: %q", txt)
 	}
 
 	// Transition Waiting -> Failed -> Waiting increments Tries
-	failed := TodoFailed
-	g, err := TodoUpdate(g, "read", TodoChange{State: &failed})
+	failed := todoFailed
+	g, err := todoUpdate(g, "read", todoChange{State: &failed})
 	if err != nil {
 		t.Fatalf("mark failed: %v", err)
 	}
-	waiting := TodoWaiting
-	g, err = TodoUpdate(g, "read", TodoChange{State: &waiting})
+	waiting := todoWaiting
+	g, err = todoUpdate(g, "read", todoChange{State: &waiting})
 	if err != nil || g[0].Tries != 1 {
 		t.Fatalf("retry failed: err=%v tries=%d", err, g[0].Tries)
 	}
 
 	// Mark Done -> cannot edit brief or transition back to Waiting
-	doneState := TodoDone
+	doneState := todoDone
 	resStr := "all read"
-	g, err = TodoUpdate(g, "read", TodoChange{State: &doneState, Result: &resStr})
+	g, err = todoUpdate(g, "read", todoChange{State: &doneState, Result: &resStr})
 	if err != nil {
 		t.Fatalf("mark done: %v", err)
 	}
 	newBrief := "nope"
-	if _, err := TodoUpdate(g, "read", TodoChange{Brief: &newBrief}); err == nil {
+	if _, err := todoUpdate(g, "read", todoChange{Brief: &newBrief}); err == nil {
 		t.Fatalf("expected error editing closed todo")
 	}
-	if _, err := TodoUpdate(g, "read", TodoChange{State: &waiting}); err == nil {
+	if _, err := todoUpdate(g, "read", todoChange{State: &waiting}); err == nil {
 		t.Fatalf("expected error transitioning done -> waiting")
 	}
 }
@@ -1011,11 +1011,11 @@ func TestTodoToolsDurableStoreAndAutoClear(t *testing.T) {
 	}
 	defer func() { _ = store.Close(ctx) }()
 
-	ext := DefaultTodoExtension()
+	ext := defaultTodoExtension()
 	if ext.Name() != "todo" || len(ext.Tools()) != 3 {
 		t.Fatalf("unexpected TodoExtension tools")
 	}
-	if len(DefaultTodoExtension().WithoutGlobalTools().Tools()) != 0 {
+	if len(defaultTodoExtension().WithoutGlobalTools().Tools()) != 0 {
 		t.Fatalf("WithoutGlobalTools should expose 0 tools")
 	}
 
@@ -1041,10 +1041,10 @@ func TestTodoToolsDurableStoreAndAutoClear(t *testing.T) {
 	if outDone.IsError || !strings.Contains(outDone.Text, "收起来了") {
 		t.Fatalf("todo_update unexpected: %+v", outDone)
 	}
-	var doc TodoDocState
+	var doc todoDocState
 	if err := store.Read(ctx, func(r *durable.Read) error {
 		var e error
-		doc, e = ReadDoc(r, TodoDoc, ConversationScope, "conv-todo")
+		doc, e = readDoc(r, todoDoc, conversationScope, "conv-todo")
 		return e
 	}); err != nil {
 		t.Fatalf("read todo doc: %v", err)
@@ -1064,7 +1064,7 @@ func TestCodeModeExtensionDispatchAndGovernance(t *testing.T) {
 	}
 	defer func() { _ = store.Close(ctx) }()
 
-	cmExt := NewCodeModeExtension().WithSection(true)
+	cmExt := newCodeModeExtension().WithSection(true)
 	if cmExt.Name() != "codemode" || len(cmExt.Sections()) != 1 {
 		t.Fatalf("unexpected CodeModeExtension metadata")
 	}
@@ -1098,12 +1098,12 @@ func TestCodeModeExtensionDispatchAndGovernance(t *testing.T) {
 	prov := newFixedProvider(brain)
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{
 		cmExt,
-		NewGovernanceExtension(Permissions{
-			BuiltinDefault: PolicyAlwaysAllow,
-			MCPDefault:     PolicyAlwaysAsk,
-			Overrides:      map[string]Policy{"blocked_tool": PolicyAlwaysAsk},
+		newGovernanceExtension(intPermissions{
+			BuiltinDefault: policyAlwaysAllow,
+			MCPDefault:     policyAlwaysAsk,
+			Overrides:      map[string]intPolicy{"blocked_tool": policyAlwaysAsk},
 		}),
 	}))
 	eng.Register(sched)
@@ -1139,7 +1139,7 @@ func TestCodeModeExtensionDispatchAndGovernance(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("entries: %v", err)
 	}
-	var cmRes CodeModeResult
+	var cmRes codeModeResult
 	found := false
 	for _, e := range entries {
 		if e.Kind == "pi.tool_result" {
@@ -1167,9 +1167,9 @@ func TestOarListFiltersAllowedRuntimes(t *testing.T) {
 	reg.Register(oar.NewScriptedRuntime("alpha", oar.EchoScript()))
 	reg.Register(oar.NewScriptedRuntime("beta", oar.EchoScript()))
 
-	policy := DefaultOarPolicy()
+	policy := defaultOarPolicy()
 	policy.AllowedRuntimes = []string{"beta"}
-	ext := NewOarExtension(reg, policy)
+	ext := newOarExtension(reg, policy)
 	defer ext.Close(time.Second)
 
 	if ext.Name() != "oar" || ext.Registry() != reg || ext.Policy().MaxConcurrent != 2 {
@@ -1189,7 +1189,7 @@ func TestOarListFiltersAllowedRuntimes(t *testing.T) {
 	if out.IsError {
 		t.Fatalf("oar_list error: %s", out.Text)
 	}
-	var parsed OarListDetails
+	var parsed oarListDetails
 	if err := json.Unmarshal([]byte(out.Text), &parsed); err != nil {
 		t.Fatalf("decode oar_list: %v", err)
 	}
@@ -1211,9 +1211,9 @@ func TestOarRunPlanVsBypassAndTreeSpend(t *testing.T) {
 	}
 	defer func() { _ = store.Close(ctx) }()
 
-	policy := DefaultOarPolicy()
+	policy := defaultOarPolicy()
 	policy.AllowedWorkdirs = []string{dir}
-	oarExt := NewOarExtension(reg, policy)
+	oarExt := newOarExtension(reg, policy)
 	defer oarExt.Close(time.Second)
 
 	argsPlan, _ := json.Marshal(struct {
@@ -1238,7 +1238,7 @@ func TestOarRunPlanVsBypassAndTreeSpend(t *testing.T) {
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
 
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{oarExt}))
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{oarExt}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -1271,7 +1271,7 @@ func TestOarRunPlanVsBypassAndTreeSpend(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		spent, e = TreeSpend(r, "oar-1")
+		spent, e = treeSpend(r, "oar-1")
 		return e
 	}); err != nil {
 		t.Fatalf("read entries/spend: %v", err)
@@ -1309,7 +1309,9 @@ func TestOarRunPlanVsBypassAndTreeSpend(t *testing.T) {
 func TestOarRunCrashAfterTurnStartedReturnsInterrupted(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	if _, err := kitcore.Command("git", "init", "-q").Dir(dir).Run(ctx); err != nil {
+	cmd := exec.CommandContext(ctx, "git", "init", "-q")
+	cmd.Dir = dir
+	if err := cmd.Run(); err != nil {
 		t.Skipf("git unavailable: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "dirty_oar.txt"), []byte("wip\n"), 0o644); err != nil {
@@ -1329,13 +1331,13 @@ func TestOarRunCrashAfterTurnStartedReturnsInterrupted(t *testing.T) {
 	}
 	defer func() { _ = store.Close(ctx) }()
 
-	oarExt := NewOarExtension(reg, DefaultOarPolicy())
+	oarExt := newOarExtension(reg, defaultOarPolicy())
 	defer oarExt.Close(time.Second)
 
 	prov := newFixedProvider(NewBrain(newQueueClient(), "mock-model", "sys"))
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{oarExt}))
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{oarExt}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -1356,7 +1358,7 @@ func TestOarRunCrashAfterTurnStartedReturnsInterrupted(t *testing.T) {
 		PermissionMode:   oarcore.PermissionBypass,
 		Depth:            0,
 	})
-	crashed := durable.NewTask(OarTaskKind, OarPhaseRun)
+	crashed := durable.NewTask(oarTaskKind, oarPhaseRun)
 	crashed.ID = "oar-crashed"
 	crashed.ConversationID = "conv-oar-crash"
 	crashed.Checkpoint = cpBytes
@@ -1366,7 +1368,7 @@ func TestOarRunCrashAfterTurnStartedReturnsInterrupted(t *testing.T) {
 		if _, err := tx.CreateConversation("conv-oar-crash", "mock"); err != nil {
 			return err
 		}
-		_, err := WriteDoc(tx, OarSessionDoc, TaskScope, "oar-crashed", &OarSessionState{
+		_, err := writeDoc(tx, oarSessionDoc, taskScope, "oar-crashed", &oarSessionState{
 			RuntimeID:       "scripted",
 			VendorSessionID: "vendor-99",
 			Cwd:             dir,
@@ -1426,7 +1428,7 @@ func TestOarRunConcurrentMutatingCwdMutex(t *testing.T) {
 	}
 	defer func() { _ = store.Close(ctx) }()
 
-	oarExt := NewOarExtension(reg, DefaultOarPolicy())
+	oarExt := newOarExtension(reg, defaultOarPolicy())
 	defer oarExt.Close(time.Second)
 
 	args1, _ := json.Marshal(struct {
@@ -1454,7 +1456,7 @@ func TestOarRunConcurrentMutatingCwdMutex(t *testing.T) {
 
 	sched := durable.NewScheduler(store, 4)
 	defer sched.Close(ctx)
-	eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{oarExt}))
+	eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{oarExt}))
 	eng.Register(sched)
 	if err := sched.Recover(ctx); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -1529,7 +1531,7 @@ func TestOarRunConcurrentMutatingCwdMutex(t *testing.T) {
 	if len(active) != 1 {
 		t.Fatalf("expected 1 active session, got %d", len(active))
 	}
-	steerArgs, _ := json.Marshal(OarSteerArgs{Target: active[0].VendorSessionID, Message: "focus"})
+	steerArgs, _ := json.Marshal(oarSteerArgs{Target: active[0].VendorSessionID, Message: "focus"})
 	steerOut := steerTool.Execute(ctx, steerArgs, tools.BackgroundToolContext())
 	if steerOut.IsError {
 		t.Fatalf("oar_steer failed: %s", steerOut.Text)
@@ -1563,7 +1565,7 @@ func TestOarRunDepthLimitAndAbortCleanup(t *testing.T) {
 		}
 		defer func() { _ = store.Close(ctx) }()
 
-		oarExt := NewOarExtension(reg, DefaultOarPolicy()) // MaxDepth = 1
+		oarExt := newOarExtension(reg, defaultOarPolicy()) // MaxDepth = 1
 		defer oarExt.Close(time.Second)
 
 		argsRaw, _ := json.Marshal(struct {
@@ -1579,7 +1581,7 @@ func TestOarRunDepthLimitAndAbortCleanup(t *testing.T) {
 
 		sched := durable.NewScheduler(store, 4)
 		defer sched.Close(ctx)
-		eng := NewEngine(store, prov).WithExtensions(NewExtensionRunner([]Extension{oarExt}))
+		eng := newEngine(store, prov).WithExtensions(newExtensionRunner([]Extension{oarExt}))
 		eng.Register(sched)
 		if err := sched.Recover(ctx); err != nil {
 			t.Fatalf("recover: %v", err)
@@ -1644,14 +1646,14 @@ func TestOarRunDepthLimitAndAbortCleanup(t *testing.T) {
 		}
 		defer func() { _ = store.Close(ctx) }()
 
-		oarExt := NewOarExtension(reg, DefaultOarPolicy())
+		oarExt := newOarExtension(reg, defaultOarPolicy())
 		sched := durable.NewScheduler(store, 2)
 		defer sched.Close(ctx)
 
-		task1 := durable.NewTask(OarTaskKind, OarPhaseRun)
+		task1 := durable.NewTask(oarTaskKind, oarPhaseRun)
 		task1.ID = "oar-abort-1"
 		task1.ConversationID = "conv-abort"
-		task2 := durable.NewTask(OarTaskKind, OarPhaseRun)
+		task2 := durable.NewTask(oarTaskKind, oarPhaseRun)
 		task2.ID = "oar-abort-2"
 		task2.ConversationID = "conv-abort"
 
@@ -1672,7 +1674,7 @@ func TestOarRunDepthLimitAndAbortCleanup(t *testing.T) {
 		oarExt.inner.mu.Lock()
 		oarExt.inner.active[task1.ID] = activeOarRecord{
 			store: store,
-			entry: ActiveOarSession{
+			entry: activeOarSession{
 				TaskID:          task1.ID,
 				ConversationID:  "conv-abort",
 				RuntimeID:       "scripted",
@@ -1685,7 +1687,7 @@ func TestOarRunDepthLimitAndAbortCleanup(t *testing.T) {
 		}
 		oarExt.inner.active[task2.ID] = activeOarRecord{
 			store: store,
-			entry: ActiveOarSession{
+			entry: activeOarSession{
 				TaskID:          task2.ID,
 				ConversationID:  "conv-abort",
 				RuntimeID:       "scripted",

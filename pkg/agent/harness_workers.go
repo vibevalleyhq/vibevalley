@@ -3,31 +3,21 @@ package agent
 import (
 	"context"
 	"strings"
-	"sync"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 )
 
 // WorkerConversation builds the canonical worker conversation ID for session.
-func WorkerConversation(session string) string {
+func workerConversationImpl(session string) string {
 	return "worker:" + session
 }
-
-// Observer receives live AgentEvents emitted for an attached worker conversation.
-type Observer func(AgentEvent)
 
 type attachedWorker struct {
 	brain *Brain
 	on    Observer
 }
 
-// Workers tracks active in-process worker brains and event observers keyed by conversation ID.
-type Workers struct {
-	mu      sync.RWMutex
-	workers map[string]attachedWorker
-}
-
 // NewWorkers creates an empty Workers pool.
-func NewWorkers() *Workers {
+func newWorkers() *Workers {
 	return &Workers{
 		workers: make(map[string]attachedWorker),
 	}
@@ -66,7 +56,7 @@ func (w *Workers) Brain(conv string) *Brain {
 }
 
 // Observe delivers event to the attached observer for conv, if present.
-func (w *Workers) Observe(conv string, event AgentEvent) {
+func (w *Workers) Observe(conv string, event Event) {
 	w.mu.RLock()
 	wk, ok := w.workers[conv]
 	w.mu.RUnlock()
@@ -75,14 +65,11 @@ func (w *Workers) Observe(conv string, event AgentEvent) {
 	}
 }
 
-// WorkersOnly is a BrainProvider for standalone worker runtimes with no external orchestrator.
-type WorkersOnly struct{}
-
 func (WorkersOnly) ResolveBrain(_ context.Context, _, _ string) (*Brain, error) {
 	return nil, durable.NewError(durable.ErrInvalid, "no orchestrator in standalone worker runtime")
 }
 
-func (WorkersOnly) Observe(_, _ string, _ AgentEvent) {}
+func (WorkersOnly) Observe(_, _ string, _ Event) {}
 
 type harnessBrainProvider struct {
 	store    *durable.Store
@@ -150,7 +137,7 @@ func (p *harnessBrainProvider) ResolveBrain(ctx context.Context, conv, provider 
 	return nil, durable.NewError(durable.ErrInvalid, "no brain provider configured")
 }
 
-func (p *harnessBrainProvider) Observe(conv, taskID string, event AgentEvent) {
+func (p *harnessBrainProvider) Observe(conv, taskID string, event Event) {
 	if strings.HasPrefix(conv, "worker:") {
 		p.workers.Observe(conv, event)
 		return

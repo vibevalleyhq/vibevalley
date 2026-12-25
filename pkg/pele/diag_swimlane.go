@@ -7,36 +7,36 @@ import (
 )
 
 func registerDiag_swimlane() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramSwimlane,
 		Section: "swimlane",
 		Math:    true,
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			db, err := parseFlowchart(src, ctx, DiagramSwimlane)
 			if err != nil {
 				return nil, err
 			}
-			return &SwimlaneModel{Flow: db}, nil
+			return &swimlaneModel{Flow: db}, nil
 		},
 	})
 }
 
 const defaultSwimlaneID = "__swimlane_default__"
 
-type SwimlaneModel struct {
-	Flow *FlowDb
+type swimlaneModel struct {
+	Flow *flowDb
 }
 
-func (m *SwimlaneModel) DiagramType() DiagramType {
+func (m *swimlaneModel) DiagramType() DiagramType {
 	return DiagramSwimlane
 }
 
-func (m *SwimlaneModel) HitGraph() ExtractedModelGraph {
+func (m *swimlaneModel) HitGraph() extractedModelGraph {
 	return m.Flow.HitGraph()
 }
 
-func (m *SwimlaneModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
-	return RenderFlowchart(m.Flow, ctx, swimlaneVariant{}), nil
+func (m *swimlaneModel) Render(ctx *renderContext) (intRendered, *Error) {
+	return renderFlowchart(m.Flow, ctx, swimlaneVariant{}), nil
 }
 
 type swimlaneVariant struct{}
@@ -62,7 +62,7 @@ func (swimlaneVariant) PrepareNodes(nodes *[]flowGraphNode) {
 	}
 	*nodes = append(*nodes, flowGraphNode{
 		ID:        defaultSwimlaneID,
-		LabelType: FlowLabelText,
+		LabelType: flowLabelText,
 		Shape:     "rect",
 		IsGroup:   true,
 	})
@@ -77,7 +77,7 @@ func (swimlaneVariant) LayoutGraph(cnodes []layout.CNode, cedges []layout.CEdge,
 	return layout.LaneLayout(cnodes, cedges, dir, opt, pad)
 }
 
-func (swimlaneVariant) DrawGroup(c *layout.CNode, label *Label, style ResolvedStyle, classes, id string, dir layout.Dir, theme *SvgTheme, icons IconResolver) (string, bool) {
+func (swimlaneVariant) DrawGroup(c *layout.CNode, label *intLabel, style resolvedStyle, classes, id string, dir layout.Dir, theme *SvgTheme, icons IconResolver) (string, bool) {
 	left := c.X - c.W/2.0
 	top := c.Y - c.H/2.0
 	sideways := dir == layout.DirLR || dir == layout.DirRL
@@ -87,11 +87,11 @@ func (swimlaneVariant) DrawGroup(c *layout.CNode, label *Label, style ResolvedSt
 		cx = left + c.PadTop/2.0
 		cy = c.Y
 	}
-	ink := InkFill(style.Shape, style.Text, theme, theme.Muted())
-	text := LabelSVG(label, cx, cy, fmt.Sprintf(` class="pele-cluster-label"%s%s`, ink, style.Text), theme, icons)
+	ink := inkFill(style.Shape, style.Text, theme, theme.Muted())
+	text := labelSVG(label, cx, cy, fmt.Sprintf(` class="pele-cluster-label"%s%s`, ink, style.Text), theme, icons)
 	titlePart := text
 	if sideways && text != "" {
-		titlePart = fmt.Sprintf(`<g transform="rotate(-90 %s %s)">%s</g>`, Num(cx), Num(cy), text)
+		titlePart = fmt.Sprintf(`<g transform="rotate(-90 %s %s)">%s</g>`, intNum(cx), intNum(cy), text)
 	}
 	bandW := c.W
 	bandH := c.PadTop
@@ -101,8 +101,8 @@ func (swimlaneVariant) DrawGroup(c *layout.CNode, label *Label, style ResolvedSt
 	}
 	return fmt.Sprintf(
 		`<g class="pele-cluster pele-lane%s" data-id="%s"><rect %s fill="none" stroke="%s"/><rect %s width="%s" height="%s" fill="%s" stroke="%s"%s/>%s</g>`,
-		classes, id, RectBox(left, top, c.W, c.H), theme.Border(),
-		XYAttrs(left, top), Num(bandW), Num(bandH), theme.SurfaceAlt(), theme.Border(), style.Shape, titlePart,
+		classes, id, rectBox(left, top, c.W, c.H), theme.Border(),
+		xyAttrs(left, top), intNum(bandW), intNum(bandH), theme.SurfaceAlt(), theme.Border(), style.Shape, titlePart,
 	), true
 }
 

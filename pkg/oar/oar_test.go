@@ -961,13 +961,13 @@ func TestGoVoyageGoldenRoundTripAndRejectsBrokenEvidence(t *testing.T) {
 }
 
 func TestParseDepth(t *testing.T) {
-	if d, err := ParseDepth(""); err != nil || d != 0 {
+	if d, err := parseDepth(""); err != nil || d != 0 {
 		t.Fatalf("ParseDepth('') = %d, %v", d, err)
 	}
-	if d, err := ParseDepth("2"); err != nil || d != 2 {
+	if d, err := parseDepth("2"); err != nil || d != 2 {
 		t.Fatalf("ParseDepth('2') = %d, %v", d, err)
 	}
-	if _, err := ParseDepth("-1"); err == nil {
+	if _, err := parseDepth("-1"); err == nil {
 		t.Fatalf("expected negative depth error")
 	}
 }
@@ -1094,20 +1094,20 @@ func TestSetBinaryWinsOverPathAndCanBeDropped(t *testing.T) {
 
 // ---- Claude projector & driver offline tests -------------------------------
 
-func runClaudeFixture(t *testing.T, name string) []ClaudeOut {
+func runClaudeFixture(t *testing.T, name string) []claudeOut {
 	t.Helper()
-	p := NewClaudeProjector()
-	var out []ClaudeOut
+	p := newClaudeProjector()
+	var out []claudeOut
 	for _, msg := range loadFixtureDir(t, name, "recv") {
 		out = append(out, p.Feed(msg)...)
 	}
 	return out
 }
 
-func claudeOutKinds(out []ClaudeOut) []core.EventKind {
+func claudeOutKinds(out []claudeOut) []core.EventKind {
 	var kinds []core.EventKind
 	for _, o := range out {
-		if o.Kind == ClaudeOutEvent {
+		if o.Kind == claudeOutEvent {
 			kinds = append(kinds, o.Event)
 		}
 	}
@@ -1147,7 +1147,7 @@ func TestClaudeFixturesProjection(t *testing.T) {
 		out := runClaudeFixture(t, "claude-edit.jsonl")
 		var permTool string
 		for _, o := range out {
-			if o.Kind == ClaudeOutPermission {
+			if o.Kind == claudeOutPermission {
 				permTool = o.Tool
 				break
 			}
@@ -1186,7 +1186,7 @@ func TestClaudeFixturesProjection(t *testing.T) {
 		var questions []core.UserQuestionItem
 		var reqID string
 		for _, o := range out {
-			if o.Kind == ClaudeOutAsk {
+			if o.Kind == claudeOutAsk {
 				askInput = o.Input
 				questions = o.Questions
 				reqID = o.RequestID
@@ -1205,7 +1205,7 @@ func TestClaudeFixturesProjection(t *testing.T) {
 			}
 		}
 		prompt := core.UserQuestionPrompt{RequestID: reqID, Questions: questions}
-		oursRaw, err := ClaudeAnsweredInput(askInput, prompt, core.UserQuestionAnswer{
+		oursRaw, err := claudeAnsweredInput(askInput, prompt, core.UserQuestionAnswer{
 			Answers: map[string]core.QuestionItemAnswer{
 				"q0": {Selected: []string{"o1"}},
 				"q1": {Selected: []string{"o0", "o1"}},
@@ -1243,7 +1243,7 @@ func TestClaudeFixturesProjection(t *testing.T) {
 				t.Fatalf("answer[%q] = %q, want %q", k, ours.Answers[k], v)
 			}
 		}
-		if _, err := ClaudeAnsweredInput(askInput, prompt, core.UserQuestionAnswer{
+		if _, err := claudeAnsweredInput(askInput, prompt, core.UserQuestionAnswer{
 			Answers: map[string]core.QuestionItemAnswer{"q0": {Selected: []string{"o9"}}},
 		}); err == nil {
 			t.Fatalf("invalid option o9 must fail")
@@ -1254,10 +1254,10 @@ func TestClaudeFixturesProjection(t *testing.T) {
 		out := runClaudeFixture(t, "claude-plan.jsonl")
 		var plans []string
 		for _, o := range out {
-			if o.Kind == ClaudeOutPlan {
+			if o.Kind == claudeOutPlan {
 				plans = append(plans, o.Plan)
 			}
-			if o.Kind == ClaudeOutPermission && o.Tool == "ExitPlanMode" {
+			if o.Kind == claudeOutPermission && o.Tool == "ExitPlanMode" {
 				t.Fatalf("ExitPlanMode must not become generic permission")
 			}
 		}
@@ -1295,7 +1295,7 @@ func TestClaudeFixturesProjection(t *testing.T) {
 		}
 		var refusedErr string
 		for _, o := range out {
-			if o.Kind == ClaudeOutControlResponse && o.RequestID == "vibevalley-4" && !o.ControlResult.OK {
+			if o.Kind == claudeOutControlResponse && o.RequestID == "vibevalley-4" && !o.ControlResult.OK {
 				refusedErr = o.ControlResult.Err
 			}
 		}
@@ -1315,7 +1315,7 @@ func TestClaudeFixturesProjection(t *testing.T) {
 				break
 			}
 		}
-		cmds := ClaudeCommandsOf(initPayload)
+		cmds := claudeCommandsOf(initPayload)
 		foundCompactCmd, foundDeploy := false, false
 		for _, c := range cmds {
 			if c.Name == "compact" {
@@ -1405,7 +1405,7 @@ func TestClaudeLaunchAndCodexOpenOptions(t *testing.T) {
 		t.Fatalf("unexpected mcp config: %s", string(mcpBytes))
 	}
 
-	method, paramsRaw := CodexOpenRequest(&opts)
+	method, paramsRaw := codexOpenRequest(&opts)
 	if method != "thread/start" {
 		t.Fatalf("method = %q, want thread/start", method)
 	}
@@ -1446,7 +1446,7 @@ func TestClaudeUserContentImageSniffing(t *testing.T) {
 	if err := os.WriteFile(blob, png, 0o600); err != nil {
 		t.Fatalf("write blob: %v", err)
 	}
-	parts, err := ClaudeUserContent(dir, []core.ContentBlock{core.TextBlock("look"), core.ImageBlock(blob)})
+	parts, err := claudeUserContent(dir, []core.ContentBlock{core.TextBlock("look"), core.ImageBlock(blob)})
 	if err != nil {
 		t.Fatalf("ClaudeUserContent: %v", err)
 	}
@@ -1469,28 +1469,28 @@ func TestClaudeUserContentImageSniffing(t *testing.T) {
 }
 
 func TestLoginStatusAndAccountUsageProjection(t *testing.T) {
-	if ClaudeLoginStatus(true, `{"loggedIn": true, "authMethod": "claude.ai"}`) != core.LoginSignedIn {
+	if claudeLoginStatus(true, `{"loggedIn": true, "authMethod": "claude.ai"}`) != core.LoginSignedIn {
 		t.Fatalf("claude signed in failed")
 	}
-	if ClaudeLoginStatus(true, `{"loggedIn": false}`) != core.LoginSignedOut {
+	if claudeLoginStatus(true, `{"loggedIn": false}`) != core.LoginSignedOut {
 		t.Fatalf("claude signed out failed")
 	}
-	if ClaudeLoginStatus(false, `{"loggedIn":false}`) != core.LoginSignedOut {
+	if claudeLoginStatus(false, `{"loggedIn":false}`) != core.LoginSignedOut {
 		t.Fatalf("claude signed out exit!=0 failed")
 	}
-	if ClaudeLoginStatus(false, "connection reset") != core.LoginUnknown {
+	if claudeLoginStatus(false, "connection reset") != core.LoginUnknown {
 		t.Fatalf("claude unknown failed")
 	}
-	if CodexLoginStatus(true, "Logged in using ChatGPT\n") != core.LoginSignedIn {
+	if codexLoginStatus(true, "Logged in using ChatGPT\n") != core.LoginSignedIn {
 		t.Fatalf("codex signed in failed")
 	}
-	if CodexLoginStatus(false, "Not logged in\n") != core.LoginSignedOut {
+	if codexLoginStatus(false, "Not logged in\n") != core.LoginSignedOut {
 		t.Fatalf("codex signed out failed")
 	}
-	if CodexLoginStatus(true, "Not logged in\n") != core.LoginSignedOut {
+	if codexLoginStatus(true, "Not logged in\n") != core.LoginSignedOut {
 		t.Fatalf("codex signed out ok=true failed")
 	}
-	if CodexLoginStatus(false, "connection reset") != core.LoginUnknown {
+	if codexLoginStatus(false, "connection reset") != core.LoginUnknown {
 		t.Fatalf("codex unknown failed")
 	}
 
@@ -1501,7 +1501,7 @@ func TestLoginStatusAndAccountUsageProjection(t *testing.T) {
 			"codex": { "limitId": "codex", "primary": { "usedPercent": 50, "windowDurationMins": 10080, "resetsAt": 1787820410 }, "planType": "pro" }
 		}
 	}`)
-	cu, ok := CodexUsageOf(codexPayload, nil)
+	cu, ok := codexUsageOf(codexPayload, nil)
 	if !ok || cu.Kind != core.AccountUsageAvailable || cu.Plan == nil || *cu.Plan != "pro" || !cu.RateLimited {
 		t.Fatalf("codex usage = %+v, ok=%v", cu, ok)
 	}
@@ -1523,7 +1523,7 @@ func TestLoginStatusAndAccountUsageProjection(t *testing.T) {
 		}
 	}`)
 	email := "a@b.c"
-	clu, ok := ClaudeUsageOf(claudePayload, &email)
+	clu, ok := claudeUsageOf(claudePayload, &email)
 	if !ok || clu.Kind != core.AccountUsageAvailable || clu.Plan == nil || *clu.Plan != "team" || clu.Email == nil || *clu.Email != "a@b.c" || clu.RateLimited {
 		t.Fatalf("claude usage = %+v, ok=%v", clu, ok)
 	}
@@ -1534,7 +1534,7 @@ func TestLoginStatusAndAccountUsageProjection(t *testing.T) {
 
 // ---- Codex projector & subagents offline tests -----------------------------
 
-func runCodexFixture(t *testing.T, name string) ([]core.EventKind, []CodexServerRequest) {
+func runCodexFixture(t *testing.T, name string) ([]core.EventKind, []codexServerRequest) {
 	t.Helper()
 	msgs := loadFixtureDir(t, name, "recv")
 	var rootThread string
@@ -1554,9 +1554,9 @@ func runCodexFixture(t *testing.T, name string) ([]core.EventKind, []CodexServer
 	if rootThread == "" {
 		t.Fatalf("fixture %s missing thread/start result", name)
 	}
-	p := NewCodexProjector(rootThread)
+	p := newCodexProjector(rootThread)
 	var events []core.EventKind
-	var requests []CodexServerRequest
+	var requests []codexServerRequest
 	for _, m := range msgs {
 		var env struct {
 			ID     json.RawMessage `json:"id"`
@@ -1607,7 +1607,7 @@ func TestCodexFixturesProjection(t *testing.T) {
 		events, reqs := runCodexFixture(t, "codex-edit.jsonl")
 		hasPerm := false
 		for _, r := range reqs {
-			if r.Kind == CodexReqPermission {
+			if r.Kind == codexReqPermission {
 				hasPerm = true
 			}
 		}
@@ -1685,7 +1685,7 @@ func TestCodexSubagentCollaborationRegressions(t *testing.T) {
 	}
 
 	t.Run("wait_and_send_never_claim_child", func(t *testing.T) {
-		p := NewCodexProjector("root")
+		p := newCodexProjector("root")
 		for i, tool := range []string{"wait", "sendMessage", "wait"} {
 			ev := p.Notification("item/started", mkCollab("b", "c"+string(rune('0'+i)), tool, []string{"c"}, `{}`))
 			for _, e := range ev {
@@ -1714,7 +1714,7 @@ func TestCodexSubagentCollaborationRegressions(t *testing.T) {
 	})
 
 	t.Run("duplicate_terminal_delivery_settles_once", func(t *testing.T) {
-		p := NewCodexProjector("root")
+		p := newCodexProjector("root")
 		p.Notification("turn/started", mkTurn("child", "work", "inProgress"))
 		count := 0
 		for range 6 {
@@ -1733,7 +1733,7 @@ func TestCodexSubagentCollaborationRegressions(t *testing.T) {
 	})
 
 	t.Run("stale_wait_snapshot_and_old_turn_cannot_overwrite", func(t *testing.T) {
-		p := NewCodexProjector("root")
+		p := newCodexProjector("root")
 		p.Notification("turn/started", mkTurn("worker", "old", "inProgress"))
 		p.Notification("item/started", mkCollab("root", "w", "wait", []string{"worker"}, `{}`))
 		p.Notification("turn/completed", mkTurn("worker", "old", "completed"))
@@ -1760,7 +1760,7 @@ func TestCodexSubagentCollaborationRegressions(t *testing.T) {
 	})
 
 	t.Run("tools_keep_original_name_and_domain_action", func(t *testing.T) {
-		p := NewCodexProjector("root")
+		p := newCodexProjector("root")
 		cases := []struct {
 			kind   string
 			raw    string
@@ -1822,7 +1822,7 @@ func TestCodexSubagentCollaborationRegressions(t *testing.T) {
 		if err := json.Unmarshal(raw, &trace); err != nil {
 			t.Fatalf("unmarshal trace: %v", err)
 		}
-		p := NewCodexProjector("root-thread")
+		p := newCodexProjector("root-thread")
 		var spawned []string
 		var waits []bool
 		var ended []string
@@ -1871,7 +1871,7 @@ func TestCodexSubagentCollaborationRegressions(t *testing.T) {
 			}
 		}
 		vTurn := "verify-turn"
-		snap, err := CodexReadSubagentSnapshot(verifyRead, "verify-thread", &vTurn)
+		snap, err := codexReadSubagentSnapshot(verifyRead, "verify-thread", &vTurn)
 		if err != nil {
 			t.Fatalf("CodexReadSubagentSnapshot: %v", err)
 		}
@@ -1879,15 +1879,15 @@ func TestCodexSubagentCollaborationRegressions(t *testing.T) {
 			t.Fatalf("unexpected verify snapshot: %+v", snap)
 		}
 		otherTurn := "other-turn"
-		otherSnap, err := CodexReadSubagentSnapshot(verifyRead, "verify-thread", &otherTurn)
+		otherSnap, err := codexReadSubagentSnapshot(verifyRead, "verify-thread", &otherTurn)
 		if err != nil || otherSnap.Status != nil {
 			t.Fatalf("other turn snapshot = %+v, err=%v", otherSnap, err)
 		}
-		nilTurnSnap, err := CodexReadSubagentSnapshot(verifyRead, "verify-thread", nil)
+		nilTurnSnap, err := codexReadSubagentSnapshot(verifyRead, "verify-thread", nil)
 		if err != nil || nilTurnSnap.Status != nil {
 			t.Fatalf("nil turn snapshot = %+v, err=%v", nilTurnSnap, err)
 		}
-		if _, err := CodexReadSubagentSnapshot(verifyRead, "different-thread", &vTurn); err == nil {
+		if _, err := codexReadSubagentSnapshot(verifyRead, "different-thread", &vTurn); err == nil {
 			t.Fatalf("expected error for mismatched thread id")
 		}
 	})

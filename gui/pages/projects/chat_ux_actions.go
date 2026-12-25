@@ -48,7 +48,7 @@ func (pg *Page) respondPermissionOptimistic(s *state.App, sessionID string, req 
 	return ok
 }
 
-func attachChatSelectionCapture(el myui.Element, s *state.App, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
+func attachChatSelectionCapture(el myui.Element, s *state.App, pg *Page, opts chatFeedOptions, ev protocol.SessionEvent) {
 	el.OnPointer(func(pev myui.PointerEvent) {
 		if pev.Kind != myui.PointerRelease {
 			return

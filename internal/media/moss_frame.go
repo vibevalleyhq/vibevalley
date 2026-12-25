@@ -14,11 +14,11 @@ const (
 )
 
 // VideoSource identifies a MOSS Live video stream source ("camera" or "screen").
-type VideoSource string
+type intVideoSource string
 
 const (
-	VideoSourceCamera VideoSource = "camera"
-	VideoSourceScreen VideoSource = "screen"
+	videoSourceCamera intVideoSource = "camera"
+	videoSourceScreen intVideoSource = "screen"
 )
 
 func encodeAudioFrame(payload []byte) []byte {
@@ -33,7 +33,7 @@ func encodeSilentAudioFrame(length int) []byte {
 }
 
 // PCM16Duration returns the play time of mono PCM S16LE byte count at sampleRate Hz.
-func PCM16Duration(byteLen int, sampleRate uint32) time.Duration {
+func pcM16Duration(byteLen int, sampleRate uint32) time.Duration {
 	if sampleRate == 0 || byteLen <= 0 {
 		return 0
 	}
@@ -42,7 +42,7 @@ func PCM16Duration(byteLen int, sampleRate uint32) time.Duration {
 }
 
 // PCM16FramesDuration returns the play time of mono PCM S16LE sample frame count at sampleRate Hz.
-func PCM16FramesDuration(frames uint64, sampleRate uint32) time.Duration {
+func pcM16FramesDuration(frames uint64, sampleRate uint32) time.Duration {
 	if sampleRate == 0 || frames == 0 {
 		return 0
 	}
@@ -54,7 +54,7 @@ func PCM16FramesDuration(frames uint64, sampleRate uint32) time.Duration {
 }
 
 // PCM16ToWAV wraps signed 16-bit little-endian PCM bytes into a standard 44-byte RIFF/WAVE container.
-func PCM16ToWAV(pcm []byte, sampleRate uint32, channels uint16) []byte {
+func pcM16ToWAV(pcm []byte, sampleRate uint32, channels uint16) []byte {
 	var dataLen uint32
 	if len(pcm) > math.MaxUint32 {
 		dataLen = math.MaxUint32

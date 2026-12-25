@@ -9,7 +9,7 @@ import (
 )
 
 func registerDiag_requirement() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramRequirement,
 		Section: "requirement",
 		ParseFn: parseRequirementModel,
@@ -41,19 +41,19 @@ type reqModel struct {
 
 func (m *reqModel) DiagramType() DiagramType { return DiagramRequirement }
 
-func (m *reqModel) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(m.nodes))
+func (m *reqModel) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(m.nodes))
 	for _, n := range m.nodes {
-		nodes[n.name] = ModelNodeMeta{ID: n.name, Label: n.name}
+		nodes[n.name] = modelNodeMeta{ID: n.name, Label: n.name}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(m.edges))
+	edges := make([]modelEdgeMeta, 0, len(m.edges))
 	for _, e := range m.edges {
-		edges = append(edges, ModelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to, Label: e.rel})
+		edges = append(edges, modelEdgeMeta{ID: e.id, FromID: e.from, ToID: e.to, Label: e.rel})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }
 
-func (m *reqModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *reqModel) Render(ctx *renderContext) (intRendered, *Error) {
 	return drawRequirement(m, ctx), nil
 }
 
@@ -67,7 +67,7 @@ func (m *reqModel) ensureNode(name string) *reqNode {
 	return n
 }
 
-func parseRequirementModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseRequirementModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &reqModel{title: ctx.Title, byName: map[string]*reqNode{}, classDefs: map[string][]string{}}
 	started := false
 	var cur *reqNode
@@ -82,7 +82,7 @@ func parseRequirementModel(src string, ctx *ParseContext) (DiagramModel, *PeleEr
 				started = true
 				continue
 			}
-			return nil, SyntaxError(DiagramRequirement, src, 0, "Expected requirementDiagram header", false, ctx.Origin)
+			return nil, syntaxError(DiagramRequirement, src, 0, "Expected requirementDiagram header", false, ctx.Origin)
 		}
 		if cur != nil {
 			if line == "}" {
@@ -95,13 +95,13 @@ func parseRequirementModel(src string, ctx *ParseContext) (DiagramModel, *PeleEr
 			continue
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -166,7 +166,7 @@ func parseRequirementModel(src string, ctx *ParseContext) (DiagramModel, *PeleEr
 				m.ensureNode(fromID)
 				m.ensureNode(toID)
 				m.edges = append(m.edges, reqEdge{
-					id: fmt.Sprintf("L-%s-%s-%d", fromID, toID, len(m.edges)),
+					id:   fmt.Sprintf("L-%s-%s-%d", fromID, toID, len(m.edges)),
 					from: fromID, to: toID, rel: relName,
 				})
 				continue
@@ -180,7 +180,7 @@ func parseRequirementModel(src string, ctx *ParseContext) (DiagramModel, *PeleEr
 				m.ensureNode(fromID)
 				m.ensureNode(toID)
 				m.edges = append(m.edges, reqEdge{
-					id: fmt.Sprintf("L-%s-%s-%d", fromID, toID, len(m.edges)),
+					id:   fmt.Sprintf("L-%s-%s-%d", fromID, toID, len(m.edges)),
 					from: fromID, to: toID, rel: relName,
 				})
 				continue
@@ -189,7 +189,7 @@ func parseRequirementModel(src string, ctx *ParseContext) (DiagramModel, *PeleEr
 	}
 
 	if !started {
-		return nil, SyntaxError(DiagramRequirement, src, 0, "Expected requirementDiagram header", false, ctx.Origin)
+		return nil, syntaxError(DiagramRequirement, src, 0, "Expected requirementDiagram header", false, ctx.Origin)
 	}
 	return m, nil
 }
@@ -213,7 +213,7 @@ func reqLines(n *reqNode) []string {
 	return out
 }
 
-func drawRequirement(m *reqModel, ctx *RenderContext) Rendered {
+func drawRequirement(m *reqModel, ctx *renderContext) intRendered {
 	size := spOptFloat(ctx.Options.FontSize, 15.0)
 	small := math.Round(size * 0.8)
 	tiny := math.Round(size * 0.75)
@@ -236,10 +236,10 @@ func drawRequirement(m *reqModel, ctx *RenderContext) Rendered {
 	}
 
 	cedges := make([]layout.CEdge, 0, len(m.edges))
-	edgeLabels := make([]Label, 0, len(m.edges))
+	edgeLabels := make([]intLabel, 0, len(m.edges))
 	for _, e := range m.edges {
 		src, dst := index[e.from], index[e.to]
-		lbl := LayoutLabel("«"+e.rel+"»", false, ctx.Measurer, small, 160.0, TextStyleNone, nil, nil)
+		lbl := layoutLabel("«"+e.rel+"»", false, ctx.Measurer, small, 160.0, TextStyleNone, nil, nil)
 		edgeLabels = append(edgeLabels, lbl)
 		cedges = append(cedges, layout.NewCEdge(src, dst, 1, lbl.Width+10, lbl.Height+4))
 	}
@@ -247,7 +247,7 @@ func drawRequirement(m *reqModel, ctx *RenderContext) Rendered {
 	res := layout.CompoundLayout(cnodes, cedges, layout.DirTB, layout.LayeredOptions{
 		NodeSep: 44.0, EdgeSep: 18.0, RankSep: 64.0, PortSep: 20.0,
 	})
-	framed := FrameCompoundLayout(cnodes, cedges, res, m.title, size, 4000.0, ctx)
+	framed := frameCompoundLayout(cnodes, cedges, res, m.title, size, 4000.0, ctx)
 
 	var nodesOut, edgesOut, labelsOut strings.Builder
 	surface, border, muted, lineCol := ctx.Theme.Surface(), ctx.Theme.Border(), ctx.Theme.Muted(), ctx.Theme.Line()
@@ -259,21 +259,21 @@ func drawRequirement(m *reqModel, ctx *RenderContext) Rendered {
 			rawStyles = append(rawStyles, m.classDefs[cl]...)
 		}
 		rawStyles = append(rawStyles, n.styles...)
-		st := ResolveStyle(rawStyles)
-		color := InkFill(st.Shape, st.Text, ctx.Theme, "")
+		st := resolveStyle(rawStyles)
+		color := inkFill(st.Shape, st.Text, ctx.Theme, "")
 		x, y := -c.W/2, -c.H/2
 		headH := 42.0
 		var body strings.Builder
-		body.WriteString(fmt.Sprintf(`<rect %s rx="4" fill="%s" stroke="%s"%s/>`, RectBox(x, y, c.W, c.H), surface, border, st.Shape))
-		body.WriteString(fmt.Sprintf(`<text x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">«%s»</text>`, Num(y+15), Num(tiny), muted, EscText(n.kind)))
-		body.WriteString(fmt.Sprintf(`<text class="pele-label" x="0" y="%s" font-size="%s" font-weight="%s" text-anchor="middle"%s>%s</text>`, Num(y+33), Num(size), ctx.Theme.BoldWeight(), color, EscText(n.name)))
+		body.WriteString(fmt.Sprintf(`<rect %s rx="4" fill="%s" stroke="%s"%s/>`, rectBox(x, y, c.W, c.H), surface, border, st.Shape))
+		body.WriteString(fmt.Sprintf(`<text x="0" y="%s" font-size="%s" text-anchor="middle" fill="%s">«%s»</text>`, intNum(y+15), intNum(tiny), muted, escText(n.kind)))
+		body.WriteString(fmt.Sprintf(`<text class="pele-label" x="0" y="%s" font-size="%s" font-weight="%s" text-anchor="middle"%s>%s</text>`, intNum(y+33), intNum(size), ctx.Theme.BoldWeight(), color, escText(n.name)))
 		if len(bodyLines[i]) > 0 {
-			body.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, Num(x), Num(y+headH), Num(x+c.W), Num(y+headH), border))
+			body.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s"/>`, intNum(x), intNum(y+headH), intNum(x+c.W), intNum(y+headH), border))
 			for li, l := range bodyLines[i] {
-				body.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s"%s>%s</text>`, Num(x+10), Num(y+headH+15+float64(li)*18), Num(small), color, EscText(l)))
+				body.WriteString(fmt.Sprintf(`<text x="%s" y="%s" font-size="%s"%s>%s</text>`, intNum(x+10), intNum(y+headH+15+float64(li)*18), intNum(small), color, escText(l)))
 			}
 		}
-		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-requirement" data-id="%s" %s>%s</g>`, EscText(n.name), TranslateAttr(c.X, c.Y), body.String()))
+		nodesOut.WriteString(fmt.Sprintf(`<g class="pele-node pele-requirement" data-id="%s" %s>%s</g>`, escText(n.name), translateAttr(c.X, c.Y), body.String()))
 	}
 
 	for i := range cedges {
@@ -281,20 +281,20 @@ func drawRequirement(m *reqModel, ctx *RenderContext) Rendered {
 		if len(ce.Route) < 6 {
 			continue
 		}
-		path := RoutePath(ce.Route, "", 0, MarkerTrim("arrow_point"), nil, nil)
-		marks := Marker("arrow_point", path.EX, path.EY, path.EDX, path.EDY, lineCol, "none")
+		path := routePath(ce.Route, "", 0, markerTrim("arrow_point"), nil, nil)
+		marks := marker("arrow_point", path.EX, path.EY, path.EDX, path.EDY, lineCol, "none")
 		dash := ` stroke-dasharray="5 4"`
 		if strings.EqualFold(e.rel, "contains") {
 			dash = ""
 		}
-		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-req-edge" data-id="%s"><path d="%s"%s/>%s</g>`, EscText(e.id), path.D, dash, marks))
-		labelsOut.WriteString(EdgeLabelSVG(e.id, lbl, ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
+		edgesOut.WriteString(fmt.Sprintf(`<g class="pele-edge pele-req-edge" data-id="%s"><path d="%s"%s/>%s</g>`, escText(e.id), path.D, dash, marks))
+		labelsOut.WriteString(edgeLabelSVG(e.id, lbl, ce.LabelX, ce.LabelY, "", ctx.Theme, ctx.Icons))
 	}
 
 	var content strings.Builder
 	content.WriteString(framed.TitleSVG(ctx))
-	AppendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
+	appendEdgeLayers(&content, "", edgesOut.String(), "", labelsOut.String(), &small, ctx.Theme)
 	content.WriteString(fmt.Sprintf(`<g class="pele-nodes">%s</g>`, nodesOut.String()))
 
-	return ctx.Finish("requirement", framed.Width, framed.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
+	return ctx.Finish("requirement", framed.Width, framed.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, content.String(), nil)
 }

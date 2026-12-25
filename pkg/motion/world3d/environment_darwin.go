@@ -182,7 +182,7 @@ func (e *s3dMetalEngine) getEnvironment(preset int, sigma float64) objc.ID {
 		view := s3dMat4Invert(world)
 		fu := s3dFrameU{
 			View: s3dMat4F32(view), Proj: projM,
-			Lights: [4]float32{float32(len(envLights)), -1, 0, 0},
+			Lights:       [4]float32{float32(len(envLights)), -1, 0, 0},
 			ShadowMatrix: s3dMat4F32(s3dMat4Identity()),
 		}
 		lbuf := make([]s3dLightU, max(1, len(envLights)))

@@ -145,7 +145,7 @@ func jsonStructurallyEqual(t *testing.T, a, b []byte) bool {
 // --- model.rs tests ---
 
 func TestLiveModelRoundTripAndRefusesUnknown(t *testing.T) {
-	for _, m := range AllLiveModels {
+	for _, m := range allLiveModels {
 		got, err := ParseLiveModel(m.String())
 		if err != nil || got != m {
 			t.Fatalf("ParseLiveModel(%q) = (%q, %v), want %q", m, got, err, m)
@@ -167,26 +167,26 @@ func TestLiveModelRoundTripAndRefusesUnknown(t *testing.T) {
 // --- error.rs tests ---
 
 func TestMossApiErrorEnvelopePrecedenceAndRetryability(t *testing.T) {
-	e := MossApiErrorFromResponse(404, []byte(`{"error":{"code":"voice_not_found","type":"not_found_error","message":"no"}}`))
-	if e.Code != ErrCodeVoiceNotFound || e.Message != "no" {
+	e := mossApiErrorFromResponse(404, []byte(`{"error":{"code":"voice_not_found","type":"not_found_error","message":"no"}}`))
+	if e.Code != errCodeVoiceNotFound || e.Message != "no" {
 		t.Fatalf("got (%s, %q)", e.Code, e.Message)
 	}
-	e = MossApiErrorFromResponse(402, []byte(`{"error":{"type":"billing_error"}}`))
-	if e.Code != ErrCodeInsufficientCredits {
-		t.Fatalf("got %s, want %s", e.Code, ErrCodeInsufficientCredits)
+	e = mossApiErrorFromResponse(402, []byte(`{"error":{"type":"billing_error"}}`))
+	if e.Code != errCodeInsufficientCredits {
+		t.Fatalf("got %s, want %s", e.Code, errCodeInsufficientCredits)
 	}
-	e = MossApiErrorFromResponse(503, []byte(`<html>gateway</html>`))
-	if e.Code != ErrCodeService || !e.Retryable() {
+	e = mossApiErrorFromResponse(503, []byte(`<html>gateway</html>`))
+	if e.Code != errCodeService || !e.Retryable() {
 		t.Fatalf("got (%s, retryable=%v)", e.Code, e.Retryable())
 	}
-	e = MossApiErrorFromResponse(400, []byte(`{"error":{"code":"brand_new_code"}}`))
-	if e.Code != ErrorCode("brand_new_code") || e.Retryable() {
+	e = mossApiErrorFromResponse(400, []byte(`{"error":{"code":"brand_new_code"}}`))
+	if e.Code != errorCode("brand_new_code") || e.Retryable() {
 		t.Fatalf("got (%s, retryable=%v)", e.Code, e.Retryable())
 	}
 }
 
 func TestRefusedKeyIsNotRetryable(t *testing.T) {
-	e := MossApiErrorFromResponse(401, []byte(`{}`))
+	e := mossApiErrorFromResponse(401, []byte(`{}`))
 	if !e.RejectsKey() || e.Retryable() {
 		t.Fatalf("expected rejects_key=true, retryable=false, got (%v, %v)", e.RejectsKey(), e.Retryable())
 	}
@@ -201,19 +201,19 @@ func TestAudioFramesTagSilenceAndPCMDuration(t *testing.T) {
 	if got := len(encodeSilentAudioFrame(uplinkFrameBytes)); got != uplinkFrameBytes+1 {
 		t.Fatalf("silent audio len = %d, want %d", got, uplinkFrameBytes+1)
 	}
-	if d := PCM16Duration(uplinkFrameBytes, 16_000); d != 20*time.Millisecond {
+	if d := pcM16Duration(uplinkFrameBytes, 16_000); d != 20*time.Millisecond {
 		t.Fatalf("PCM16Duration = %v, want 20ms", d)
 	}
 }
 
 func TestFramesDurationAndWAVWrapping(t *testing.T) {
-	if d := PCM16FramesDuration(4_800, 48_000); d != 100*time.Millisecond {
+	if d := pcM16FramesDuration(4_800, 48_000); d != 100*time.Millisecond {
 		t.Fatalf("PCM16FramesDuration = %v, want 100ms", d)
 	}
-	if d := PCM16FramesDuration(100, 0); d != 0 {
+	if d := pcM16FramesDuration(100, 0); d != 0 {
 		t.Fatalf("zero sample rate duration = %v, want 0", d)
 	}
-	wav := PCM16ToWAV([]byte{1, 0, 2, 0}, 16_000, 1)
+	wav := pcM16ToWAV([]byte{1, 0, 2, 0}, 16_000, 1)
 	if string(wav[0:4]) != "RIFF" || string(wav[8:12]) != "WAVE" || len(wav) != 48 {
 		t.Fatalf("unexpected wav header/len=%d", len(wav))
 	}
@@ -282,11 +282,11 @@ func TestSessionUpdateKeepsResetsOrSetsEachField(t *testing.T) {
 }
 
 func TestFramesBreakingDocumentedLimitsAreRefused(t *testing.T) {
-	tooLong := appendPayload{Content: strings.Repeat("字", AppendChars+1)}
+	tooLong := appendPayload{Content: strings.Repeat("字", appendChars+1)}
 	if err := (clientEvent{action: "session.commentary.append", append: &tooLong}).check(); err == nil {
 		t.Fatal("expected error for 2001 runes")
 	}
-	exact := appendPayload{Content: strings.Repeat("字", AppendChars)}
+	exact := appendPayload{Content: strings.Repeat("字", appendChars)}
 	if err := (clientEvent{action: "session.commentary.append", append: &exact}).check(); err != nil {
 		t.Fatalf("expected 2000 runes valid, got %v", err)
 	}
@@ -310,7 +310,7 @@ func TestFramesBreakingDocumentedLimitsAreRefused(t *testing.T) {
 		t.Fatal("expected mp3 48kHz @ 16kbps error")
 	}
 
-	chunks := SplitInstructionChunks(" " + strings.Repeat("字", 4500) + " ")
+	chunks := splitInstructionChunks(" " + strings.Repeat("字", 4500) + " ")
 	if len(chunks) != 3 || runeCount(chunks[0]) != 2000 || runeCount(chunks[1]) != 2000 || runeCount(chunks[2]) != 500 {
 		t.Fatalf("unexpected chunk lengths: %d", len(chunks))
 	}
@@ -365,11 +365,11 @@ func TestUnknownActionsAndMalformedFrames(t *testing.T) {
 		t.Fatalf("actionOf = %q", actionOf(raw))
 	}
 	_, err = decodeServerEvent(`{"action":"response.audio.context","data":{"run_id":"r"}}`)
-	var decErr *DecodeError
+	var decErr *decodeError
 	if !errors.As(err, &decErr) || decErr.Action != "response.audio.context" {
 		t.Fatalf("expected malformed response.audio.context, got %v", err)
 	}
-	_, err = decodeServerEvent(strings.Repeat(" ", TextFrameMax+1))
+	_, err = decodeServerEvent(strings.Repeat(" ", textFrameMax+1))
 	if !errors.As(err, &decErr) || !decErr.TooLarge {
 		t.Fatalf("expected TooLarge, got %v", err)
 	}
@@ -411,7 +411,7 @@ func TestEndpointAddressesCarryModelAndNeverKey(t *testing.T) {
 
 func TestDelegationOutboundFramesMatchWireShapes(t *testing.T) {
 	scope := MemoryScopeUser
-	attach := NewAttachSessionFrame(nil, &scope)
+	attach := newAttachSessionFrame(nil, &scope)
 	assertJSONEqual(t, attach.ToJSON(), `{"action":"attach_session","session_id":null,"memory_scope":"user","delegation":{"type":"client"}}`)
 
 	thinking := NewThinkingAppendFrame("ev-1", "del-1", "checking files", AppendStatusInProgress)
@@ -419,20 +419,20 @@ func TestDelegationOutboundFramesMatchWireShapes(t *testing.T) {
 }
 
 func TestInboundDecoderValidatesDelegationAndPassesOtherThrough(t *testing.T) {
-	attached, err := DecodeInbound(`{"action":"session_attached","data":{"session_id":"s1","delegation":"client"}}`)
+	attached, err := decodeInbound(`{"action":"session_attached","data":{"session_id":"s1","delegation":"client"}}`)
 	if err != nil || attached.Kind != InboundSessionAttached || attached.SessionID != "s1" || attached.Delegation != "client" {
 		t.Fatalf("attached mismatch: %+v, %v", attached, err)
 	}
-	tagged, err := DecodeInbound(`{"action":"session_attached","data":{"session_id":"s2","delegation":{"type":"client"}}}`)
+	tagged, err := decodeInbound(`{"action":"session_attached","data":{"session_id":"s2","delegation":{"type":"client"}}}`)
 	if err != nil || tagged.Kind != InboundSessionAttached || tagged.SessionID != "s2" || tagged.Delegation != "client" {
 		t.Fatalf("tagged mismatch: %+v, %v", tagged, err)
 	}
-	created, err := DecodeInbound(`{"action":"session.delegation.created","data":{"delegation":{"id":"d1","type":"delegation","target":"client"},"objective":"summarize repo","purpose":"task","context":[{"role":"user","content":"hi"}]}}`)
+	created, err := decodeInbound(`{"action":"session.delegation.created","data":{"delegation":{"id":"d1","type":"delegation","target":"client"},"objective":"summarize repo","purpose":"task","context":[{"role":"user","content":"hi"}]}}`)
 	if err != nil || created.Kind != InboundDelegationCreated || created.Created == nil ||
 		created.Created.DelegationID != "d1" || created.Created.Purpose != TaskPurposeTask || len(created.Created.Context) != 1 {
 		t.Fatalf("created mismatch: %+v, %v", created, err)
 	}
-	other, err := DecodeInbound(`{"action":"output.transcript.done","data":{"text":"hello"}}`)
+	other, err := decodeInbound(`{"action":"output.transcript.done","data":{"text":"hello"}}`)
 	if err != nil || other.Kind != InboundOther {
 		t.Fatalf("other mismatch: %+v, %v", other, err)
 	}
@@ -441,11 +441,11 @@ func TestInboundDecoderValidatesDelegationAndPassesOtherThrough(t *testing.T) {
 // --- connect.rs unit tests ---
 
 func TestBuildConnectURLEnforcesWssOrLoopbackAndCleanBase(t *testing.T) {
-	got, err := BuildConnectURL("wss://api.mosi.cn/v1/realtime", "moss-live-1.0", "u 1")
+	got, err := buildConnectURL("wss://api.mosi.cn/v1/realtime", "moss-live-1.0", "u 1")
 	if err != nil || got != "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0&user=u+1" {
 		t.Fatalf("got (%q, %v)", got, err)
 	}
-	got, err = BuildConnectURL("ws://127.0.0.1:9000/v1/realtime", "", "")
+	got, err = buildConnectURL("ws://127.0.0.1:9000/v1/realtime", "", "")
 	if err != nil || got != "ws://127.0.0.1:9000/v1/realtime" {
 		t.Fatalf("got (%q, %v)", got, err)
 	}
@@ -456,10 +456,10 @@ func TestBuildConnectURLEnforcesWssOrLoopbackAndCleanBase(t *testing.T) {
 		"wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
 		"wss://api.mosi.cn/v1/realtime#frag",
 	} {
-		_, err := BuildConnectURL(bad, "", "")
-		code, ok := LiveErrorCodeOf(err)
-		if !ok || code != LiveErrPublicWssURLRequired {
-			t.Fatalf("BuildConnectURL(%q) = %v, want %s", bad, err, LiveErrPublicWssURLRequired)
+		_, err := buildConnectURL(bad, "", "")
+		code, ok := liveErrorCodeOf(err)
+		if !ok || code != liveErrPublicWssURLRequired {
+			t.Fatalf("BuildConnectURL(%q) = %v, want %s", bad, err, liveErrPublicWssURLRequired)
 		}
 	}
 }

@@ -13,24 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// DocHTMLInput configures self-contained standalone HTML export for a Block Doc.
-type DocHTMLInput struct {
-	Title               string
-	Blocks              []protocol.DocBlock
-	Assets              map[string]string
-	CoverDataURI        *string
-	CoverFocalY         *float64
-	Preset              protocol.NoteExportPreset
-	IncludeSpeakerNotes bool
-	Print               bool
-	// DiagramRenderer optionally renders Mermaid diagram source into standalone SVG.
-	// When nil, diagram blocks render cleanly as syntax-highlighted mermaid code blocks.
-	DiagramRenderer func(source string) (string, error)
-	// MotionPosterRenderer optionally renders a Dolly 2D motion scene at posterTimeSecs into standalone SVG.
-	// When nil, motionScene blocks render a clean summary box.
-	MotionPosterRenderer func(source string, atSecs float64) (string, error)
-}
-
 type exportHeading struct {
 	level uint8
 	text  string
@@ -101,7 +83,7 @@ section.slide + section.slide { break-before: page; }
 `
 
 // RenderDocHTML renders a Block Doc as one self-contained, print-ready HTML page.
-func RenderDocHTML(input DocHTMLInput) string {
+func renderDocHTMLImpl(input DocHTMLInput) string {
 	preset := input.Preset
 	if preset != protocol.NoteExportPresetSlides {
 		preset = protocol.NoteExportPresetDoc
@@ -204,7 +186,7 @@ func renderTocHTML(headings []exportHeading, maxLevel uint8) string {
 const lightSvgStyleTag = `<style>svg{color-scheme:light;--vv-page:#FCFCFB;--vv-side:#F6F5F3;--vv-surface:#FAF8F4;--vv-elevated:#FCFCFB;--vv-ink:#1F1914;--vv-muted:#5E5852;--vv-faint:#716A64;--vv-line:#D8D0C4;--vv-line-strong:#B8ADA0;--vv-accent:#4D7A2A;--vv-leaf:#74A046;--vv-wheat:#E5A93C;--vv-berry:#A83A2C;--vv-water:#2C6AA3;--vv-ok-soft:#E8F0DE;--vv-bad-soft:#F8E4E0;--vv-warn-soft:#FBF0D9;--vv-font-sans:"PingFang SC","SF Pro Text",sans-serif;--vv-font-mono:Menlo,monospace;}</style>`
 
 func injectLightSvgStyle(rawSvg string) string {
-	sanitized := SanitizeDocSvgMarkup(rawSvg)
+	sanitized := sanitizeDocSvgMarkup(rawSvg)
 	start := strings.Index(sanitized, "<svg")
 	if start >= 0 {
 		if relClose := strings.IndexByte(sanitized[start:], '>'); relClose >= 0 {
@@ -343,7 +325,7 @@ func formatHHMMSS(secs uint32) string {
 }
 
 func renderAssetFigure(label, asset string, ctx *exportHTMLCtx) string {
-	if data, ok := NoteAssetDataURI(asset, ctx.input.Assets); ok {
+	if data, ok := noteAssetDataURI(asset, ctx.input.Assets); ok {
 		return fmt.Sprintf(`<figure><img src="%s" alt=""><figcaption>%s</figcaption></figure>`, data, html.EscapeString(label))
 	}
 	return fmt.Sprintf(`<div class="box"><strong>%s:</strong> %s</div>`, html.EscapeString(label), html.EscapeString(asset))
@@ -362,7 +344,7 @@ func sanitizeNoteAssetRel(raw string) (string, bool) {
 
 // NoteAssetDataURI resolves an in-note relative asset path (`asset/...`) against preloaded data URIs,
 // rejecting paths outside `asset/` or containing `..`.
-func NoteAssetDataURI(raw string, assets map[string]string) (string, bool) {
+func noteAssetDataURI(raw string, assets map[string]string) (string, bool) {
 	if len(assets) == 0 {
 		return "", false
 	}
@@ -404,7 +386,7 @@ func readImageDataURI(path string) (string, bool) {
 }
 
 // LoadNoteAssets reads all image assets under <noteDir>/asset/ and the optional coverPath as data URIs.
-func LoadNoteAssets(noteDir string, coverPath string) (map[string]string, *string) {
+func loadNoteAssetsImpl(noteDir string, coverPath string) (map[string]string, *string) {
 	assets := make(map[string]string)
 	if strings.TrimSpace(noteDir) != "" {
 		assetDir := filepath.Join(noteDir, "asset")
@@ -430,7 +412,7 @@ func LoadNoteAssets(noteDir string, coverPath string) (map[string]string, *strin
 }
 
 // SanitizeExportStem sanitizes a note ID into a filesystem-safe export filename stem.
-func SanitizeExportStem(id string) string {
+func sanitizeExportStem(id string) string {
 	var b strings.Builder
 	b.Grow(len(id))
 	for _, r := range id {
@@ -447,15 +429,15 @@ func SanitizeExportStem(id string) string {
 }
 
 // ExportHTMLFilename returns the canonical export filename `<sanitized_id>_<preset>.html`.
-func ExportHTMLFilename(noteID protocol.NoteId, preset protocol.NoteExportPreset) string {
+func exportHTMLFilenameImpl(noteID protocol.NoteId, preset protocol.NoteExportPreset) string {
 	if preset != protocol.NoteExportPresetSlides {
 		preset = protocol.NoteExportPresetDoc
 	}
-	return fmt.Sprintf("%s_%s.html", SanitizeExportStem(string(noteID)), string(preset))
+	return fmt.Sprintf("%s_%s.html", sanitizeExportStem(string(noteID)), string(preset))
 }
 
 // ExportHTMLURL returns the canonical API URL for a note HTML export.
-func ExportHTMLURL(noteID protocol.NoteId, preset protocol.NoteExportPreset) string {
+func exportHTMLURLImpl(noteID protocol.NoteId, preset protocol.NoteExportPreset) string {
 	if preset != protocol.NoteExportPresetSlides {
 		preset = protocol.NoteExportPresetDoc
 	}
@@ -463,7 +445,7 @@ func ExportHTMLURL(noteID protocol.NoteId, preset protocol.NoteExportPreset) str
 }
 
 // WriteExportHTMLAtomic atomically writes rendered HTML to targetPath (creating parent dirs as needed).
-func WriteExportHTMLAtomic(targetPath string, content string) (protocol.NoteExportHtmlResult, error) {
+func writeExportHTMLAtomicImpl(targetPath string, content string) (protocol.NoteExportHtmlResult, error) {
 	dir := filepath.Dir(targetPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return protocol.NoteExportHtmlResult{}, internalErr("create export directory failed", err)

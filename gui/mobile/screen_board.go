@@ -15,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 var boardLanes = []protocol.IssueStatus{
@@ -386,7 +386,7 @@ func (sc *boardScreen) createIssue(a *App) {
 		return
 	}
 	sc.creating.Set(true)
-	key := kitcore.PrefixedID("mobile")
+	key := xid.Prefixed("mobile")
 	a.CallOp("mobile-issue-create", 10*time.Second, protocol.OpIssueCreate, protocol.IssueRequest{
 		Title: title, RequestKey: &key,
 	}, func(_ protocol.AppliedIssue, err error) {

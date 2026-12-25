@@ -10,46 +10,46 @@ import (
 )
 
 // SdkRuntime drives Claude-compatible stream-json SDK CLIs (Qwen Code, Qoder CLI).
-type SdkRuntime string
+type sdkRuntime string
 
 const (
-	SdkQwen  SdkRuntime = "qwen"
-	SdkQoder SdkRuntime = "qoder"
+	sdkQwen  sdkRuntime = "qwen"
+	sdkQoder sdkRuntime = "qoder"
 )
 
-func (r SdkRuntime) ID() string { return string(r) }
+func (r sdkRuntime) ID() string { return string(r) }
 
-func (r SdkRuntime) DisplayName() string {
+func (r sdkRuntime) DisplayName() string {
 	switch r {
-	case SdkQwen:
+	case sdkQwen:
 		return "Qwen Code"
-	case SdkQoder:
+	case sdkQoder:
 		return "Qoder CLI"
 	default:
 		return string(r)
 	}
 }
 
-func (r SdkRuntime) Capabilities() core.Capabilities {
+func (r sdkRuntime) Capabilities() core.Capabilities {
 	spec, _ := core.LookupRuntimeSpec(r.ID())
 	return spec.Capabilities
 }
 
-func (r SdkRuntime) RefusedOptions() []core.RefusableOption {
+func (r sdkRuntime) RefusedOptions() []core.RefusableOption {
 	return core.RuntimeRefusedOptions(r.ID())
 }
 
-func (r SdkRuntime) ProbesStartAgent() bool { return false }
+func (r sdkRuntime) ProbesStartAgent() bool { return false }
 
-func (r SdkRuntime) Installation(ctx context.Context) core.Installation {
+func (r sdkRuntime) Installation(ctx context.Context) core.Installation {
 	return core.ProbeInstallationWith(ctx, r.ID(), nil)
 }
 
-func (r SdkRuntime) ListModels(_ context.Context) ([]core.ModelInfo, error) {
+func (r sdkRuntime) ListModels(_ context.Context) ([]core.ModelInfo, error) {
 	return []core.ModelInfo{}, nil
 }
 
-func (r SdkRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
+func (r sdkRuntime) AccountUsage(_ context.Context) (core.AccountUsage, error) {
 	return core.AccountUsage{Kind: core.AccountUsageUnsupported, Reason: "capability_unavailable"}, nil
 }
 
@@ -115,7 +115,7 @@ func qoderConfig(opts *core.SessionOptions, args *[]string) (string, error) {
 	return dir, nil
 }
 
-func (r SdkRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
+func (r sdkRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
 	if err := opts.Prepare(r.ID()); err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func (r SdkRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 	var initReq json.RawMessage
 	var secretsDir string
 	switch r {
-	case SdkQwen:
+	case sdkQwen:
 		args = append(args, "--channel=SDK")
 		if opts.SystemPrompt != nil {
 			args = append(args, "--system-prompt", *opts.SystemPrompt)
@@ -160,7 +160,7 @@ func (r SdkRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 			qi.McpServers = qwenMcpConfig(opts.McpServers)
 		}
 		initReq, _ = json.Marshal(qi)
-	case SdkQoder:
+	case sdkQoder:
 		filtered := opts.Env[:0]
 		for _, kv := range opts.Env {
 			if kv.Key != "QODER_EXPOSE_TOKEN_USAGE" {

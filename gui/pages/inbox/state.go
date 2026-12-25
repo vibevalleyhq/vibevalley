@@ -1,7 +1,3 @@
-// Package inbox implements the desktop Inbox triage page (filters, keyboard navigation,
-// inline reply, voice call status bar, and local archive with undo).
-// All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, and Memos
-// with zero mutexes.
 package inbox
 
 import (
@@ -12,7 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type inlineReply struct {
@@ -28,16 +24,7 @@ type inboxUXState struct {
 	replies    map[string]*inlineReply
 }
 
-// Page owns local read, archive, and draft triage state scoped to `/inbox`
-// on the MyGo main thread with zero mutexes and without mutating Bridge snapshots.
-type Page struct {
-	localRev *myui.Signal[uint64]
-	Filter   *myui.Signal[string] // "all" | "unread" | "mentions"
-	readSet  map[string]bool
-	ux       *inboxUXState
-}
-
-func New() *Page {
+func newPage() *Page {
 	pg := &Page{
 		localRev: myui.NewSignal(uint64(0)),
 		Filter:   myui.NewSignal("all"),
@@ -385,7 +372,7 @@ func (pg *Page) SendInlineReply(s *state.App, item protocol.InboxItem, text stri
 		return false
 	}
 	if reply.text != trimmed || reply.destination != destination {
-		reply.text, reply.destination, reply.sendKey = trimmed, destination, core.PrefixedID("inbox")
+		reply.text, reply.destination, reply.sendKey = trimmed, destination, xid.Prefixed("inbox")
 	}
 	key := reply.sendKey
 	reply.sending, reply.problem = true, ""

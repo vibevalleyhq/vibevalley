@@ -12,7 +12,6 @@ import (
 
 	domaincore "vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -231,7 +230,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 		t.Fatalf("PutChecked = (%d, %v), want 2", rev2, err)
 	}
 	iss.Title = "Stale write"
-	if _, err := svc.Issue.PutChecked(ctx, &iss, rev1); !IsRevisionConflict(err) {
+	if _, err := svc.Issue.PutChecked(ctx, &iss, rev1); !isRevisionConflict(err) {
 		t.Fatalf("expected revision conflict, got %v", err)
 	}
 	stored, curRev, err := svc.Issue.GetWithRevision(ctx, "iss-rev-1")
@@ -261,7 +260,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 		t.Fatalf("Cron.UpsertChecked update = (%d, %v), want 2", crev2, err)
 	}
 	cron.Enabled = true
-	if _, err := svc.Cron.UpsertChecked(ctx, &cron, nil, &crev1); !IsRevisionConflict(err) {
+	if _, err := svc.Cron.UpsertChecked(ctx, &cron, nil, &crev1); !isRevisionConflict(err) {
 		t.Fatalf("expected cron revision conflict, got %v", err)
 	}
 	updatedCron, err := svc.Cron.MutateCAS(ctx, "cron-rev-1", func(c *protocol.Cron) { c.Pending = true })
@@ -275,7 +274,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 
 	// 3. PostCommitHooks discard on rollback / retry, fire FIFO on commit via WriteTx / WriteTxRetry.
 	var hookLog []string
-	err = svc.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	err = svc.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		tx.OnCommit(func() { hookLog = append(hookLog, "should-not-run") })
 		return fmt.Errorf("intentional rollback")
 	})
@@ -283,12 +282,12 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 		t.Fatalf("expected rollback to discard hooks, err=%v hookLog=%v", err, hookLog)
 	}
 	attempts := 0
-	err = svc.WriteTxRetry(ctx, 0, nil, func(tx *db.Tx) error {
+	err = svc.WriteTxRetry(ctx, 0, nil, func(tx *Tx) error {
 		attempts++
 		tx.OnCommit(func() { hookLog = append(hookLog, fmt.Sprintf("attempt-%d-a", attempts)) })
 		tx.OnCommit(func() { hookLog = append(hookLog, fmt.Sprintf("attempt-%d-b", attempts)) })
 		if attempts == 1 {
-			return &DbError{Kind: DbErrRevisionConflict, ConflictEntity: "test", ConflictID: "1", ExpectedRev: 1}
+			return &dbError{Kind: dbErrRevisionConflict, ConflictEntity: "test", ConflictID: "1", ExpectedRev: 1}
 		}
 		return nil
 	})
@@ -306,13 +305,13 @@ func TestCorruptCheckAndJSONFailLoudly(t *testing.T) {
 	svc := openTestStore(t)
 
 	// CHECK constraint rejects invalid enum value at write time.
-	_, err := svc.Pool().Writer().ExecVal(ctx, `INSERT INTO "remote_device" ("id","name","platform","token_hash","scope","created_at") VALUES ('d1','bad','invalid_os','h1','client',1)`)
+	_, err := ExportStorePool(svc).Writer().ExecVal(ctx, `INSERT INTO "remote_device" ("id","name","platform","token_hash","scope","created_at") VALUES ('d1','bad','invalid_os','h1','client',1)`)
 	if err == nil {
 		t.Fatalf("expected SQLite CHECK constraint to reject invalid platform")
 	}
 
 	// Corrupt JSON in cron.spec fails loudly on read.
-	_, err = svc.Pool().Writer().ExecVal(ctx, `INSERT INTO "cron" ("id","name","body","channel_id","spec","tz","enabled","created_at","set_by","pending","revision") VALUES ('c-bad','bad','body','general','{not-json','UTC',1,100,'user',0,1)`)
+	_, err = ExportStorePool(svc).Writer().ExecVal(ctx, `INSERT INTO "cron" ("id","name","body","channel_id","spec","tz","enabled","created_at","set_by","pending","revision") VALUES ('c-bad','bad','body','general','{not-json','UTC',1,100,'user',0,1)`)
 	if err != nil {
 		t.Fatalf("seed corrupt cron row: %v", err)
 	}
@@ -484,7 +483,7 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	}
 
 	// Channel + message + FTS5 search + delivery settle + delete channel cleanup.
-	if err := svc.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := svc.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
 		if err := svc.Channel.CreateChannelInTx(ctx, tx, NewChannel{ID: "ch-1", Name: "general", At: 100}); err != nil {
 			return err
 		}
@@ -509,13 +508,13 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 		t.Fatalf("FTS5 SearchMessages: %+v err=%v", hits, err)
 	}
 	// DeleteChannelInTx cleans session_inbox too.
-	if err := svc.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := svc.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
 		return svc.Channel.DeleteChannelInTx(ctx, tx, "ch-1")
 	}); err != nil {
 		t.Fatalf("DeleteChannelInTx WriteTx: %v", err)
 	}
 	var inboxLeft int64
-	_ = svc.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM "session_inbox" WHERE "channel_id" = 'ch-1'`).Scan(&inboxLeft)
+	_ = ExportStorePool(svc).Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM "session_inbox" WHERE "channel_id" = 'ch-1'`).Scan(&inboxLeft)
 	if inboxLeft != 0 {
 		t.Fatalf("expected 0 session_inbox rows after channel delete, got %d", inboxLeft)
 	}
@@ -542,7 +541,7 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 		NoteID:    "n-root",
 		TreeOrder: &NoteTreeOrderUpdate{ParentID: strPtr("n-child"), SortOrder: 1},
 		At:        200,
-	}); !IsRefused(err) {
+	}); !isRefused(err) {
 		t.Fatalf("expected cycle refusal, got %v", err)
 	}
 	// Deleting n-root must re-parent n-child to nil.
@@ -756,7 +755,7 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 		t.Fatalf("expected versions for note_body_1")
 	}
 	// Verify concurrent WAL reads via Service while a write transaction is open.
-	if err := svc.WriteTx(ctx, 0, nil, func(_ *db.Tx) error {
+	if err := svc.WriteTx(ctx, 0, nil, func(_ *Tx) error {
 		var wg sync.WaitGroup
 		errCh := make(chan error, 8)
 		for range 8 {

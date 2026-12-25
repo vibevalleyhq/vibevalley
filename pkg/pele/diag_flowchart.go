@@ -6,11 +6,11 @@ import (
 )
 
 func registerDiag_flowchart() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramFlowchart,
 		Section: "flowchart",
 		Math:    true,
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			db, err := parseFlowchart(src, ctx, DiagramFlowchart)
 			if err != nil {
 				return nil, err
@@ -85,7 +85,7 @@ var (
 	canonicalShapeMap  map[string]string
 )
 
-func CanonicalFlowShape(name string) string {
+func canonicalFlowShape(name string) string {
 	if name == "" {
 		return "rect"
 	}
@@ -105,19 +105,19 @@ func CanonicalFlowShape(name string) string {
 
 // --- Flowchart data structures ---
 
-type FlowLabelType uint8
+type flowLabelType uint8
 
 const (
-	FlowLabelText FlowLabelType = iota
-	FlowLabelString
-	FlowLabelMarkdown
+	flowLabelText flowLabelType = iota
+	flowLabelString
+	flowLabelMarkdown
 )
 
-type FlowNode struct {
+type flowNode struct {
 	ID          string
 	Text        string
 	HasText     bool
-	LabelType   FlowLabelType
+	LabelType   flowLabelType
 	ShapeType   string
 	Styles      []string
 	Classes     []string
@@ -134,14 +134,14 @@ type FlowNode struct {
 	AssetHeight *float64
 }
 
-type FlowEdge struct {
+type flowEdge struct {
 	ID              string
 	Start           string
 	End             string
 	ArrowStart      string
 	ArrowEnd        string
 	Text            string
-	LabelType       FlowLabelType
+	LabelType       flowLabelType
 	Thickness       string // "normal", "thick", "dotted", "invisible"
 	MinLen          int32
 	Style           []string
@@ -150,69 +150,69 @@ type FlowEdge struct {
 	IsUserDefinedID bool
 }
 
-type FlowClassDef struct {
+type flowClassDef struct {
 	ID         string
 	Styles     []string
 	TextStyles []string
 }
 
-type FlowSubgraph struct {
+type flowSubgraph struct {
 	ID        string
 	Title     string
 	Nodes     []string
 	Classes   []string
 	Styles    []string
 	Dir       string
-	LabelType FlowLabelType
+	LabelType flowLabelType
 	ParentID  string
 }
 
-type FlowDb struct {
+type flowDb struct {
 	diagType         DiagramType
 	Direction        string
 	Title            string
 	AccTitle         string
 	AccDescr         string
-	Nodes            []*FlowNode
-	NodeByID         map[string]*FlowNode
-	Edges            []*FlowEdge
-	Subgraphs        []*FlowSubgraph
-	SubgraphByID     map[string]*FlowSubgraph
-	ClassDefs        map[string]*FlowClassDef
+	Nodes            []*flowNode
+	NodeByID         map[string]*flowNode
+	Edges            []*flowEdge
+	Subgraphs        []*flowSubgraph
+	SubgraphByID     map[string]*flowSubgraph
+	ClassDefs        map[string]*flowClassDef
 	DefaultLinkStyle []string
 	LinkStyles       map[int][]string
 	MaxEdges         int
 	InheritDir       bool
 }
 
-func NewFlowDb(dt DiagramType, maxEdges int, inheritDir bool) *FlowDb {
+func newFlowDb(dt DiagramType, maxEdges int, inheritDir bool) *flowDb {
 	if maxEdges <= 0 {
-		maxEdges = DefaultMaxEdges
+		maxEdges = defaultMaxEdges
 	}
-	return &FlowDb{
+	return &flowDb{
 		diagType:     dt,
 		Direction:    "TB",
-		NodeByID:     make(map[string]*FlowNode),
-		SubgraphByID: make(map[string]*FlowSubgraph),
-		ClassDefs:    make(map[string]*FlowClassDef),
+		NodeByID:     make(map[string]*flowNode),
+		SubgraphByID: make(map[string]*flowSubgraph),
+		ClassDefs:    make(map[string]*flowClassDef),
 		LinkStyles:   make(map[int][]string),
 		MaxEdges:     maxEdges,
 		InheritDir:   inheritDir,
 	}
 }
 
-func (db *FlowDb) DiagramType() DiagramType {
+func (db *flowDb) DiagramType() DiagramType {
 	return db.diagType
 }
 
-func (db *FlowDb) ensureNode(id string) *FlowNode {
+func (db *flowDb) ensureNode(id string) *flowNode {
 	if n, ok := db.NodeByID[id]; ok {
 		return n
 	}
-	n := &FlowNode{
+	n := &flowNode{
 		ID:        id,
 		Text:      id,
-		LabelType: FlowLabelText,
+		LabelType: flowLabelText,
 		ShapeType: "rect",
 	}
 	db.Nodes = append(db.Nodes, n)
@@ -220,7 +220,7 @@ func (db *FlowDb) ensureNode(id string) *FlowNode {
 	return n
 }
 
-func (db *FlowDb) addNodeToActiveSubgraph(id string, sgStack []*FlowSubgraph) {
+func (db *flowDb) addNodeToActiveSubgraph(id string, sgStack []*flowSubgraph) {
 	if len(sgStack) == 0 {
 		return
 	}
@@ -237,23 +237,23 @@ func (db *FlowDb) addNodeToActiveSubgraph(id string, sgStack []*FlowSubgraph) {
 	top.Nodes = append(top.Nodes, id)
 }
 
-func (db *FlowDb) HitGraph() ExtractedModelGraph {
-	nodes := make(map[string]ModelNodeMeta, len(db.Nodes))
+func (db *flowDb) HitGraph() extractedModelGraph {
+	nodes := make(map[string]modelNodeMeta, len(db.Nodes))
 	for _, n := range db.Nodes {
 		lbl := n.Text
 		if lbl == "" {
 			lbl = n.ID
 		}
-		nodes[n.ID] = ModelNodeMeta{ID: n.ID, Label: lbl, Link: n.Link}
+		nodes[n.ID] = modelNodeMeta{ID: n.ID, Label: lbl, Link: n.Link}
 	}
-	edges := make([]ModelEdgeMeta, 0, len(db.Edges))
+	edges := make([]modelEdgeMeta, 0, len(db.Edges))
 	for _, e := range db.Edges {
-		edges = append(edges, ModelEdgeMeta{
+		edges = append(edges, modelEdgeMeta{
 			ID:     e.ID,
 			FromID: e.Start,
 			ToID:   e.End,
 			Label:  e.Text,
 		})
 	}
-	return ExtractedModelGraph{Nodes: nodes, Edges: edges}
+	return extractedModelGraph{Nodes: nodes, Edges: edges}
 }

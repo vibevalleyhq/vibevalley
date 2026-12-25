@@ -13,10 +13,10 @@ import (
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-const OrchestratorRuntimeID = "vivian"
+const orchestratorRuntimeID = "vivian"
 
 // PresetSupport holds localized prose and capability overrides from presets.json.
-type PresetSupport struct {
+type presetSupport struct {
 	Steer           bool                              `json:"steer"`
 	Refused         map[protocol.SessionOption]string `json:"refused"`
 	Capabilities    []protocol.RuntimeCapability      `json:"capabilities"`
@@ -25,26 +25,26 @@ type PresetSupport struct {
 }
 
 // RuntimePresets is the decoded form of assets/presets[.en].json.
-type RuntimePresets struct {
+type runtimePresets struct {
 	DefaultSettings protocol.RuntimeSettings `json:"defaultSettings"`
 	FallbackPreset  protocol.RuntimePreset   `json:"fallbackPreset"`
 	RuntimePresets  []protocol.RuntimePreset `json:"runtimePresets"`
-	RuntimeSupport  map[string]PresetSupport `json:"runtimeSupport"`
+	RuntimeSupport  map[string]presetSupport `json:"runtimeSupport"`
 	RuntimeIDs      []string                 `json:"runtimeIds"`
 }
 
 var (
 	presetsOnceZH sync.Once
-	presetsZH     RuntimePresets
+	presetsZH     runtimePresets
 	presetsOnceEN sync.Once
-	presetsEN     RuntimePresets
+	presetsEN     runtimePresets
 )
 
 // LoadRuntimePresets returns the localized runtime presets for locale ("en" or "zh").
-func LoadRuntimePresets(locale string) *RuntimePresets {
+func loadRuntimePresets(locale string) *runtimePresets {
 	if strings.EqualFold(locale, "en") {
 		presetsOnceEN.Do(func() {
-			p, err := assets.ReadServerJSON[RuntimePresets]("agent/presets.en.json")
+			p, err := assets.ReadServerJSON[runtimePresets]("agent/presets.en.json")
 			if err != nil {
 				panic("profile: invalid presets.en.json: " + err.Error())
 			}
@@ -53,7 +53,7 @@ func LoadRuntimePresets(locale string) *RuntimePresets {
 		return &presetsEN
 	}
 	presetsOnceZH.Do(func() {
-		p, err := assets.ReadServerJSON[RuntimePresets]("agent/presets.json")
+		p, err := assets.ReadServerJSON[runtimePresets]("agent/presets.json")
 		if err != nil {
 			panic("profile: invalid presets.json: " + err.Error())
 		}
@@ -63,8 +63,8 @@ func LoadRuntimePresets(locale string) *RuntimePresets {
 }
 
 // RuntimeLabel returns the localized display label for a runtime id.
-func RuntimeLabel(runtimeID, locale string) string {
-	for _, p := range LoadRuntimePresets(locale).RuntimePresets {
+func runtimeLabel(runtimeID, locale string) string {
+	for _, p := range loadRuntimePresets(locale).RuntimePresets {
 		if p.Id == runtimeID {
 			return p.Label
 		}
@@ -73,8 +73,8 @@ func RuntimeLabel(runtimeID, locale string) string {
 }
 
 // PresetOf returns the preset metadata for runtimeID, falling back to FallbackPreset.
-func PresetOf(runtimeID, locale string) protocol.RuntimePreset {
-	p := LoadRuntimePresets(locale)
+func presetOf(runtimeID, locale string) protocol.RuntimePreset {
+	p := loadRuntimePresets(locale)
 	for _, item := range p.RuntimePresets {
 		if item.Id == runtimeID {
 			return item
@@ -102,8 +102,8 @@ func sessionOptionOf(opt oarcore.RefusableOption) (protocol.SessionOption, bool)
 }
 
 // SupportOf returns runtime capability and refused-option metadata prior to probing.
-func SupportOf(runtimeID, locale string) protocol.RuntimeSupport {
-	presets := LoadRuntimePresets(locale)
+func supportOf(runtimeID, locale string) protocol.RuntimeSupport {
+	presets := loadRuntimePresets(locale)
 	preset, hasPreset := presets.RuntimeSupport[runtimeID]
 
 	if spec, ok := oarcore.LookupRuntimeSpec(runtimeID); ok {
@@ -129,7 +129,7 @@ func SupportOf(runtimeID, locale string) protocol.RuntimeSupport {
 		if oarcore.RuntimeTakesManualCompaction(spec.ID) {
 			caps = append(caps, protocol.RuntimeCapabilityCompact)
 		}
-		if spec.ID == OrchestratorRuntimeID {
+		if spec.ID == orchestratorRuntimeID {
 			caps = append(caps, protocol.RuntimeCapabilityCodeMode)
 		}
 		return protocol.RuntimeSupport{
@@ -159,7 +159,7 @@ func SupportOf(runtimeID, locale string) protocol.RuntimeSupport {
 }
 
 // Yuan formats CNY spend into concise prose.
-func Yuan(cny float64) string {
+func yuan(cny float64) string {
 	if cny > 0 && cny < 0.01 {
 		return "不到 ¥0.01"
 	}
@@ -205,59 +205,12 @@ func exhaustedWindow(g *windowGroup) *protocol.UsageWindow {
 
 // MoneyStop returns the reason a runtime cannot take work due to quota/balance/daily budget,
 // or "" when allowed.
-func MoneyStop(info *protocol.RuntimeInfo, locale string) string {
+func moneyStop(info *protocol.RuntimeInfo, locale string) string {
 	if info == nil {
 		return ""
 	}
-	if info.Usage != nil {
-		switch info.Usage.Status {
-		case protocol.AccountUsageStatusOk:
-			if info.Usage.Ok != nil && len(info.Usage.Ok.Windows) > 0 {
-				groups := groupWindows(info.Usage.Ok.Windows)
-				var exhausted []*protocol.UsageWindow
-				for i := range groups {
-					if w := exhaustedWindow(&groups[i]); w != nil {
-						exhausted = append(exhausted, w)
-					}
-				}
-				if len(groups) > 0 && len(exhausted) == len(groups) {
-					earliest := exhausted[0]
-					earliestAt := int64(math.MaxInt64)
-					if earliest.ResetsAt != nil && *earliest.ResetsAt != 0 {
-						earliestAt = *earliest.ResetsAt
-					}
-					for _, w := range exhausted[1:] {
-						at := int64(math.MaxInt64)
-						if w.ResetsAt != nil && *w.ResetsAt != 0 {
-							at = *w.ResetsAt
-						}
-						if at < earliestAt {
-							earliest = w
-							earliestAt = at
-						}
-					}
-					resets := ""
-					if earliest.ResetsAt != nil && *earliest.ResetsAt != 0 {
-						t := time.UnixMilli(*earliest.ResetsAt).Local()
-						resets = fmt.Sprintf("（%d月%d日 %02d:%02d 重置）", int(t.Month()), t.Day(), t.Hour(), t.Minute())
-					}
-					return fmt.Sprintf("%s 的 %s 额度已用完%s", RuntimeLabel(info.Id, locale), earliest.Label, resets)
-				}
-			}
-		case protocol.AccountUsageStatusBalance:
-			if b := info.Usage.Balance; b != nil && len(b.Balances) > 0 {
-				allZero := true
-				for _, item := range b.Balances {
-					if float64(item.Amount) > 0 {
-						allZero = false
-						break
-					}
-				}
-				if !b.Available || allZero {
-					return fmt.Sprintf("%s 余额不足", b.Provider)
-				}
-			}
-		}
+	if reason := usageStopReason(info, locale); reason != "" {
+		return reason
 	}
 	var budget, spent float64
 	if info.Settings.DailyBudget != nil {
@@ -267,13 +220,75 @@ func MoneyStop(info *protocol.RuntimeInfo, locale string) string {
 		spent = float64(*info.SpentToday)
 	}
 	if budget > 0 && spent >= budget {
-		return fmt.Sprintf("今日花费已达上限（已花 %s / 上限 %s）", Yuan(spent), Yuan(budget))
+		return fmt.Sprintf("今日花费已达上限（已花 %s / 上限 %s）", yuan(spent), yuan(budget))
 	}
 	return ""
 }
 
+func usageStopReason(info *protocol.RuntimeInfo, locale string) string {
+	if info.Usage == nil {
+		return ""
+	}
+	switch info.Usage.Status {
+	case protocol.AccountUsageStatusOk:
+		return exhaustedWindowReason(info, locale)
+	case protocol.AccountUsageStatusBalance:
+		b := info.Usage.Balance
+		if b == nil || len(b.Balances) == 0 {
+			return ""
+		}
+		allZero := true
+		for _, item := range b.Balances {
+			if float64(item.Amount) > 0 {
+				allZero = false
+				break
+			}
+		}
+		if !b.Available || allZero {
+			return fmt.Sprintf("%s 余额不足", b.Provider)
+		}
+	}
+	return ""
+}
+
+func exhaustedWindowReason(info *protocol.RuntimeInfo, locale string) string {
+	if info.Usage.Ok == nil || len(info.Usage.Ok.Windows) == 0 {
+		return ""
+	}
+	groups := groupWindows(info.Usage.Ok.Windows)
+	var exhausted []*protocol.UsageWindow
+	for i := range groups {
+		if w := exhaustedWindow(&groups[i]); w != nil {
+			exhausted = append(exhausted, w)
+		}
+	}
+	if len(groups) == 0 || len(exhausted) != len(groups) {
+		return ""
+	}
+	earliest := exhausted[0]
+	earliestAt := resetTimeOrMax(earliest)
+	for _, w := range exhausted[1:] {
+		if at := resetTimeOrMax(w); at < earliestAt {
+			earliest, earliestAt = w, at
+		}
+	}
+	resets := ""
+	if earliest.ResetsAt != nil && *earliest.ResetsAt != 0 {
+		t := time.UnixMilli(*earliest.ResetsAt).Local()
+		resets = fmt.Sprintf("（%d月%d日 %02d:%02d 重置）", int(t.Month()), t.Day(), t.Hour(), t.Minute())
+	}
+	return fmt.Sprintf("%s 的 %s 额度已用完%s", runtimeLabel(info.Id, locale), earliest.Label, resets)
+}
+
+func resetTimeOrMax(w *protocol.UsageWindow) int64 {
+	if w.ResetsAt != nil && *w.ResetsAt != 0 {
+		return *w.ResetsAt
+	}
+	return math.MaxInt64
+}
+
 // QuotaLeft returns the best remaining quota percentage across independent window groups.
-func QuotaLeft(usage *protocol.AccountUsage) (float64, bool) {
+func quotaLeft(usage *protocol.AccountUsage) (float64, bool) {
 	if usage == nil || usage.Status != protocol.AccountUsageStatusOk || usage.Ok == nil || len(usage.Ok.Windows) == 0 {
 		return 0, false
 	}
@@ -301,22 +316,22 @@ func QuotaLeft(usage *protocol.AccountUsage) (float64, bool) {
 }
 
 // QuotaOf constructs the wire RuntimeQuota summary from usage.
-func QuotaOf(usage *protocol.AccountUsage) *protocol.RuntimeQuota {
+func quotaOf(usage *protocol.AccountUsage) *protocol.RuntimeQuota {
 	if usage == nil {
 		return nil
 	}
-	left, hasLeft := QuotaLeft(usage)
+	left, hasLeft := quotaLeft(usage)
 	var leftPtr *protocol.JsNumber
 	if hasLeft {
 		v := protocol.JsNumber(left)
 		leftPtr = &v
 	}
-	text := QuotaText(usage)
+	text := quotaText(usage)
 	return &protocol.RuntimeQuota{Left: leftPtr, Text: text}
 }
 
 // QuotaText summarizes AccountUsage into a human-readable string.
-func QuotaText(usage *protocol.AccountUsage) string {
+func quotaText(usage *protocol.AccountUsage) string {
 	if usage == nil {
 		return "暂无额度信息"
 	}
@@ -345,7 +360,7 @@ func QuotaText(usage *protocol.AccountUsage) string {
 		}
 		return fmt.Sprintf("%s 余额 %s", usage.Balance.Provider, strings.Join(parts, " / "))
 	case protocol.AccountUsageStatusOk:
-		if left, ok := QuotaLeft(usage); ok {
+		if left, ok := quotaLeft(usage); ok {
 			return fmt.Sprintf("剩余约 %.0f%%", left)
 		}
 		return "可用"

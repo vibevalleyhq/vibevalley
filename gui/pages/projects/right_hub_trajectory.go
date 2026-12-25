@@ -11,7 +11,6 @@ import (
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
-	coretraj "vibevalley.dev/vibevalley/internal/core/trajectory"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -26,7 +25,7 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *state.App, pg *Page, 
 
 	editedFiles := ExtractHudEditedFiles(events)
 	nowMs := time.Now().UnixMilli()
-	proj := coretraj.ProjectTrajectory(events, nowMs)
+	proj := biztrajectory.ProjectTrajectory(events, nowMs)
 
 	var subagents *protocol.SessionSubagents
 	if s != nil && sid != "" {

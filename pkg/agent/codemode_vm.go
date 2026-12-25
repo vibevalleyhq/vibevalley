@@ -19,39 +19,39 @@ import (
 var codemodeContextJS string
 
 // CodeModeErrorKind classifies deterministic codemode sandbox errors.
-type CodeModeErrorKind uint8
+type codeModeErrorKind uint8
 
 const (
-	ErrSyntax CodeModeErrorKind = iota + 1
-	ErrVariableQuota
-	ErrQuotaExceeded
-	ErrStepQuotaExceeded
-	ErrPhaseYielded
-	ErrInvalidSleepDuration
-	ErrVirtualClockOverflow
-	ErrUnknownOperation
-	ErrCancelled
-	ErrTimeout
-	ErrJSON
-	ErrRuntime
-	ErrScript
+	errSyntax codeModeErrorKind = iota + 1
+	errVariableQuota
+	errQuotaExceeded
+	errStepQuotaExceeded
+	errPhaseYielded
+	errInvalidSleepDuration
+	errVirtualClockOverflow
+	errUnknownOperation
+	errCancelled
+	errTimeout
+	errJSON
+	errRuntime
+	errScript
 )
 
 // CodeModeError is a typed error returned by the codemode VM.
-type CodeModeError struct {
-	Kind    CodeModeErrorKind
+type codeModeError struct {
+	Kind    codeModeErrorKind
 	Message string
 	Cause   error
 }
 
-func (e *CodeModeError) Error() string {
+func (e *codeModeError) Error() string {
 	if e == nil {
 		return ""
 	}
 	return e.Message
 }
 
-func (e *CodeModeError) Unwrap() error {
+func (e *codeModeError) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -59,7 +59,7 @@ func (e *CodeModeError) Unwrap() error {
 }
 
 // CodeModeSpec configures a deterministic JavaScript codemode execution.
-type CodeModeSpec struct {
+type codeModeSpec struct {
 	Script         string `json:"script"`
 	Seed           uint64 `json:"seed"`
 	StartTimeMs    int64  `json:"startTimeMs"`
@@ -72,7 +72,7 @@ type CodeModeSpec struct {
 }
 
 // CodeModeResult is the terminal output of a completed codemode execution.
-type CodeModeResult struct {
+type codeModeResult struct {
 	Value          json.RawMessage `json:"value"`
 	ExecutedSteps  uint64          `json:"executedSteps"`
 	ReplayedCalls  uint64          `json:"replayedCalls"`
@@ -88,7 +88,7 @@ type toolRecord struct {
 }
 
 type sleepCheckpoint struct {
-	Spec     CodeModeSpec `json:"spec"`
+	Spec     codeModeSpec `json:"spec"`
 	SleepKey string       `json:"sleepKey"`
 	SleepMs  int64        `json:"sleepMs"`
 }
@@ -108,7 +108,7 @@ const (
 
 type vmOutcome struct {
 	kind     outcomeKind
-	result   CodeModeResult
+	result   codeModeResult
 	toolKey  string
 	toolCall toolCallCheckpoint
 	sleepKey string
@@ -140,14 +140,14 @@ func (r *replayState) random() float64 {
 	return r.rng.Float64()
 }
 
-func (r *replayState) request(op, name, rawArgs string) (string, *CodeModeError) {
+func (r *replayState) request(op, name, rawArgs string) (string, *codeModeError) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fatal != "" {
-		return "", &CodeModeError{Kind: ErrScript, Message: r.fatal}
+		return "", &codeModeError{Kind: errScript, Message: r.fatal}
 	}
 	if r.pending != nil {
-		return "", &CodeModeError{Kind: ErrPhaseYielded, Message: "phase yielded"}
+		return "", &codeModeError{Kind: errPhaseYielded, Message: "phase yielded"}
 	}
 	switch op {
 	case "call":
@@ -172,35 +172,35 @@ func (r *replayState) request(op, name, rawArgs string) (string, *CodeModeError)
 			}
 			encoded, err := json.Marshal(reply)
 			if err != nil {
-				return "", &CodeModeError{Kind: ErrJSON, Message: err.Error(), Cause: err}
+				return "", &codeModeError{Kind: errJSON, Message: err.Error(), Cause: err}
 			}
 			return string(encoded), nil
 		}
 		var raw json.RawMessage
 		if err := json.Unmarshal([]byte(rawArgs), &raw); err != nil {
-			return "", &CodeModeError{Kind: ErrJSON, Message: err.Error(), Cause: err}
+			return "", &codeModeError{Kind: errJSON, Message: err.Error(), Cause: err}
 		}
 		r.pending = &vmOutcome{
 			kind:     outcomeTool,
 			toolKey:  key,
 			toolCall: toolCallCheckpoint{ToolName: name, Args: raw},
 		}
-		return "", &CodeModeError{Kind: ErrPhaseYielded, Message: "phase yielded"}
+		return "", &codeModeError{Kind: errPhaseYielded, Message: "phase yielded"}
 
 	case "sleep":
 		var ms int64
 		if err := json.Unmarshal([]byte(rawArgs), &ms); err != nil {
-			return "", &CodeModeError{Kind: ErrInvalidSleepDuration, Message: "invalid sleep duration"}
+			return "", &codeModeError{Kind: errInvalidSleepDuration, Message: "invalid sleep duration"}
 		}
 		r.sleepSeq++
 		key := fmt.Sprintf("__cm_sleep_%d", r.sleepSeq)
 		if _, ok := r.finishedSleeps[key]; ok {
 			r.sleeps++
 			if ms > 0 && r.now > math.MaxInt64-ms {
-				return "", &CodeModeError{Kind: ErrVirtualClockOverflow, Message: "virtual clock overflow"}
+				return "", &codeModeError{Kind: errVirtualClockOverflow, Message: "virtual clock overflow"}
 			}
 			if ms < 0 && r.now < math.MinInt64-ms {
-				return "", &CodeModeError{Kind: ErrVirtualClockOverflow, Message: "virtual clock overflow"}
+				return "", &codeModeError{Kind: errVirtualClockOverflow, Message: "virtual clock overflow"}
 			}
 			r.now += ms
 			return "", nil
@@ -210,10 +210,10 @@ func (r *replayState) request(op, name, rawArgs string) (string, *CodeModeError)
 			sleepKey: key,
 			sleepMs:  ms,
 		}
-		return "", &CodeModeError{Kind: ErrPhaseYielded, Message: "phase yielded"}
+		return "", &codeModeError{Kind: errPhaseYielded, Message: "phase yielded"}
 
 	default:
-		return "", &CodeModeError{Kind: ErrUnknownOperation, Message: "unknown codemode operation"}
+		return "", &codeModeError{Kind: errUnknownOperation, Message: "unknown codemode operation"}
 	}
 }
 
@@ -236,10 +236,10 @@ func executeVM(
 	ctx context.Context,
 	taskID string,
 	createdAtMs int64,
-	spec *CodeModeSpec,
+	spec *codeModeSpec,
 	records map[string]toolRecord,
 	finishedSleeps map[string]struct{},
-) (vmOutcome, *CodeModeError) {
+) (vmOutcome, *codeModeError) {
 	maxVars := boundInt(spec.MaxVars, 256)
 	maxSteps := boundInt(spec.MaxSteps, 10_000)
 	maxMemory := boundInt(spec.MaxMemoryBytes, 16<<20)
@@ -248,7 +248,7 @@ func executeVM(
 	timeout := time.Duration(boundInt(spec.TimeoutMs, 5000)) * time.Millisecond
 
 	if len(spec.Script) > maxMemory {
-		return vmOutcome{}, &CodeModeError{Kind: ErrQuotaExceeded, Message: "script quota exceeded: source size"}
+		return vmOutcome{}, &codeModeError{Kind: errQuotaExceeded, Message: "script quota exceeded: source size"}
 	}
 
 	seed := spec.Seed
@@ -303,7 +303,7 @@ func executeVM(
 			rawArgs := moejs.Arg(args, 2).String()
 			reply, reqErr := state.request(op, name, rawArgs)
 			if reqErr != nil {
-				if reqErr.Kind == ErrPhaseYielded {
+				if reqErr.Kind == errPhaseYielded {
 					sb.Interrupt(js.ErrCancelled, "phase yielded")
 				}
 				return moejs.Undefined(), reqErr
@@ -332,11 +332,11 @@ func executeVM(
 			state.mu.Unlock()
 			if fatal != "" {
 				sb.Interrupt(js.ErrStepQuota, fatal)
-				return moejs.Undefined(), &CodeModeError{Kind: ErrStepQuotaExceeded, Message: fatal}
+				return moejs.Undefined(), &codeModeError{Kind: errStepQuotaExceeded, Message: fatal}
 			}
 			if pending {
 				sb.Interrupt(js.ErrCancelled, "phase yielded")
-				return moejs.Undefined(), &CodeModeError{Kind: ErrPhaseYielded, Message: "phase yielded"}
+				return moejs.Undefined(), &codeModeError{Kind: errPhaseYielded, Message: "phase yielded"}
 			}
 			return moejs.Undefined(), nil
 		})
@@ -348,7 +348,7 @@ func executeVM(
 			}
 			state.mu.Unlock()
 			sb.Interrupt(js.ErrQuotaExceeded, msg)
-			return moejs.Undefined(), &CodeModeError{Kind: ErrQuotaExceeded, Message: msg}
+			return moejs.Undefined(), &codeModeError{Kind: errQuotaExceeded, Message: msg}
 		})
 		dynamicCompileFn := rt.Function("compile", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
 			body := moejs.Arg(args, 0).String()
@@ -359,7 +359,7 @@ func executeVM(
 					state.fatal = msg
 				}
 				state.mu.Unlock()
-				return moejs.Undefined(), &CodeModeError{Kind: ErrQuotaExceeded, Message: msg}
+				return moejs.Undefined(), &codeModeError{Kind: errQuotaExceeded, Message: msg}
 			}
 			compiled, cErr := js.Instrument(body, guards, maxVars)
 			if cErr != nil {
@@ -431,7 +431,7 @@ func executeVM(
 			encoded = string(encodedBytes)
 		}
 		if len(encoded) > maxOutput {
-			return moejs.Undefined(), &CodeModeError{Kind: ErrQuotaExceeded, Message: "script quota exceeded: result size"}
+			return moejs.Undefined(), &codeModeError{Kind: errQuotaExceeded, Message: "script quota exceeded: result size"}
 		}
 		return moejs.String(encoded), nil
 	})
@@ -451,16 +451,16 @@ func executeVM(
 	if fatal != "" {
 		switch fatal {
 		case "execution cancelled":
-			return vmOutcome{}, &CodeModeError{Kind: ErrCancelled, Message: fatal}
+			return vmOutcome{}, &codeModeError{Kind: errCancelled, Message: fatal}
 		case "script timeout":
-			return vmOutcome{}, &CodeModeError{Kind: ErrTimeout, Message: fatal}
+			return vmOutcome{}, &codeModeError{Kind: errTimeout, Message: fatal}
 		case "step quota exceeded":
-			return vmOutcome{}, &CodeModeError{Kind: ErrStepQuotaExceeded, Message: fatal}
+			return vmOutcome{}, &codeModeError{Kind: errStepQuotaExceeded, Message: fatal}
 		default:
 			if strings.Contains(strings.ToLower(fatal), "quota") {
-				return vmOutcome{}, &CodeModeError{Kind: ErrQuotaExceeded, Message: fatal}
+				return vmOutcome{}, &codeModeError{Kind: errQuotaExceeded, Message: fatal}
 			}
-			return vmOutcome{}, &CodeModeError{Kind: ErrScript, Message: fatal}
+			return vmOutcome{}, &codeModeError{Kind: errScript, Message: fatal}
 		}
 	}
 	if runErr != nil {
@@ -473,11 +473,11 @@ func executeVM(
 	}
 	var raw json.RawMessage
 	if err := json.Unmarshal([]byte(encoded), &raw); err != nil {
-		return vmOutcome{}, &CodeModeError{Kind: ErrJSON, Message: err.Error(), Cause: err}
+		return vmOutcome{}, &codeModeError{Kind: errJSON, Message: err.Error(), Cause: err}
 	}
 	return vmOutcome{
 		kind: outcomeComplete,
-		result: CodeModeResult{
+		result: codeModeResult{
 			Value:          raw,
 			ExecutedSteps:  steps,
 			ReplayedCalls:  calls,
@@ -487,40 +487,40 @@ func executeVM(
 	}, nil
 }
 
-func mapJSError(err error) *CodeModeError {
+func mapJSError(err error) *codeModeError {
 	if err == nil {
 		return nil
 	}
-	if cmErr, ok := errors.AsType[*CodeModeError](err); ok {
+	if cmErr, ok := errors.AsType[*codeModeError](err); ok {
 		return cmErr
 	}
 	if jsErr, ok := errors.AsType[*js.Error](err); ok {
 		switch jsErr.Kind {
 		case js.ErrSyntax:
-			return &CodeModeError{Kind: ErrSyntax, Message: "script syntax: " + jsErr.Message, Cause: err}
+			return &codeModeError{Kind: errSyntax, Message: "script syntax: " + jsErr.Message, Cause: err}
 		case js.ErrVariableQuota:
-			return &CodeModeError{Kind: ErrVariableQuota, Message: jsErr.Message, Cause: err}
+			return &codeModeError{Kind: errVariableQuota, Message: jsErr.Message, Cause: err}
 		case js.ErrStepQuota:
-			return &CodeModeError{Kind: ErrStepQuotaExceeded, Message: "step quota exceeded", Cause: err}
+			return &codeModeError{Kind: errStepQuotaExceeded, Message: "step quota exceeded", Cause: err}
 		case js.ErrTimeout:
-			return &CodeModeError{Kind: ErrTimeout, Message: "script timeout", Cause: err}
+			return &codeModeError{Kind: errTimeout, Message: "script timeout", Cause: err}
 		case js.ErrCancelled:
-			return &CodeModeError{Kind: ErrCancelled, Message: "execution cancelled", Cause: err}
+			return &codeModeError{Kind: errCancelled, Message: "execution cancelled", Cause: err}
 		case js.ErrMemoryLimit, js.ErrStackOverflow, js.ErrQuotaExceeded:
-			return &CodeModeError{Kind: ErrQuotaExceeded, Message: "script quota exceeded: " + jsErr.Message, Cause: err}
+			return &codeModeError{Kind: errQuotaExceeded, Message: "script quota exceeded: " + jsErr.Message, Cause: err}
 		default:
 			msg := jsErr.Message
 			lower := strings.ToLower(msg)
 			if strings.Contains(lower, "out of memory") || strings.Contains(lower, "stack overflow") || strings.Contains(lower, "maximum call stack") || strings.Contains(lower, "quota") {
-				return &CodeModeError{Kind: ErrQuotaExceeded, Message: msg, Cause: err}
+				return &codeModeError{Kind: errQuotaExceeded, Message: msg, Cause: err}
 			}
-			return &CodeModeError{Kind: ErrScript, Message: msg, Cause: err}
+			return &codeModeError{Kind: errScript, Message: msg, Cause: err}
 		}
 	}
 	msg := err.Error()
 	lower := strings.ToLower(msg)
 	if strings.Contains(lower, "stack overflow") || strings.Contains(lower, "maximum call stack") || strings.Contains(lower, "out of memory") {
-		return &CodeModeError{Kind: ErrQuotaExceeded, Message: "script quota exceeded: " + msg, Cause: err}
+		return &codeModeError{Kind: errQuotaExceeded, Message: "script quota exceeded: " + msg, Cause: err}
 	}
-	return &CodeModeError{Kind: ErrScript, Message: msg, Cause: err}
+	return &codeModeError{Kind: errScript, Message: msg, Cause: err}
 }

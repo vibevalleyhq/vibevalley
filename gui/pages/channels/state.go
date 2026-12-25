@@ -1,7 +1,3 @@
-// Package channels implements the desktop Channels & Orchestrator route
-// (channel sidebar, message timeline, composer with @/# autocomplete,
-// history pagination, threads/pins/search/info drawers, reactions, and crons/issues tabs).
-// All UI state lives on the MyGo main thread with zero mutexes.
 package channels
 
 import (
@@ -9,48 +5,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
-
-// LocalChatMessage represents a pending or locally appended message in a channel timeline.
-type LocalChatMessage struct {
-	ID         string
-	Author     string
-	Body       string
-	NoteCardID string
-	Optimistic bool
-}
-
-// ChannelPanelKind identifies the active right-hand ChannelPanels drawer tab.
-type ChannelPanelKind string
-
-const (
-	ChannelPanelNone   ChannelPanelKind = ""
-	ChannelPanelThread ChannelPanelKind = "thread"
-	ChannelPanelPins   ChannelPanelKind = "pins"
-	ChannelPanelSearch ChannelPanelKind = "search"
-	ChannelPanelInfo   ChannelPanelKind = "info"
-)
-
-// MessageView carries normalized rendering data for one channel timeline message row.
-type MessageView struct {
-	ID           protocol.MessageId
-	Number       int64
-	ChannelID    string
-	Repo         string
-	Author       string
-	Role         string
-	Text         string
-	At           int64
-	Pinned       bool
-	Edited       bool
-	ReplyTo      *int64
-	ReplyPreview string
-	Reactions    []protocol.Reaction
-	Attachments  []protocol.Attachment
-	SendKey      string
-	PermResolved bool
-	Note         *protocol.NoteCard
-	Optimistic   bool
-}
 
 type chanRowKind uint8
 
@@ -70,25 +24,6 @@ type chanTimelineRow struct {
 	msg              *MessageView
 	day              string
 	firstUnread      bool
-}
-
-// TimelineSnapshot holds the memoized render snapshot for the active channel timeline.
-type TimelineSnapshot struct {
-	Collab                *protocol.CollabSlice
-	ActiveID              string
-	ActiveCh              *protocol.Channel
-	ChTab                 string
-	DisplayName           string
-	Desc                  string
-	RepoName              string
-	AboutLine             string
-	Unavailable           bool
-	MessagesFetched       bool
-	PendingNote           string
-	PendingAttach         string
-	PendingAttachImg      myui.ImageSource
-	ChanMsgs              []protocol.ChatMessage
-	LocalMsgs             []LocalChatMessage
 }
 
 type channelViewSnapshot struct {
@@ -226,21 +161,8 @@ type channelComposerExtra struct {
 	ux                     *channelUXState
 }
 
-// Page owns all reactive UI state, caches, optimistic overlays, and cross-page callbacks for `/channels`
-// on the MyGo main UI thread with zero mutexes.
-type Page struct {
-	SelectedChannelID string
-	ChannelSearch     *myui.Signal[string]
-	ChannelFilter     string // "all" | "channel" | "direct"
-	ChannelTab        string // "chat" | "issues" | "crons"
-	ChannelDraft      *myui.Signal[string]
-	LocalMessages     map[string][]LocalChatMessage
-
-	extra *channelComposerExtra
-}
-
 // New constructs a Channels page initialized with default filters, signals, and isolated state.
-func New() *Page {
+func newImpl() *Page {
 	ex := newChannelExtra()
 	return &Page{
 		ChannelSearch: myui.NewSignal(""),

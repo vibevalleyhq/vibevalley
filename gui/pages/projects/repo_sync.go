@@ -13,12 +13,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	"vibevalley.dev/vibevalley/pkg/vfs"
+	"vibevalley.dev/vibevalley/pkg/git"
 )
 
 type repoDiskSnapshot struct {
 	Dir        string
-	Git        projectGitSnapshot
+	Git        git.Snapshot
 	Tree       []design.TreeItemNode
 	LoadedDirs map[string]bool
 }
@@ -36,7 +36,7 @@ func repoTargetDirLocked(repo *RepoEntry) string {
 func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchService[repoDiskSnapshot] {
 	if s != nil {
 		pg.repoSvcShell = s
-		pg.repoSvcShellAtom.Store(s)
+		pg.asyncBridge().repoSvcShellAtom.Store(s)
 	}
 	if pg.repoSvc != nil {
 		return pg.repoSvc
@@ -54,9 +54,9 @@ func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchServic
 }
 
 func (pg *Page) inspectWorkspaceDir(canonicalDir string) repoDiskSnapshot {
-	gitSnap := inspectRealGitRepo(canonicalDir)
+	gitSnap := git.Open(canonicalDir).Inspect()
 	var expanded map[string]bool
-	if raw, ok := pg.expandedDirsByDir.Load(canonicalDir); ok {
+	if raw, ok := pg.asyncBridge().expandedDirsByDir.Load(canonicalDir); ok {
 		if dirs, ok := raw.([]string); ok && len(dirs) > 0 {
 			expanded = make(map[string]bool, len(dirs))
 			for _, d := range dirs {
@@ -74,7 +74,7 @@ func (pg *Page) inspectWorkspaceDir(canonicalDir string) repoDiskSnapshot {
 }
 
 func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot) {
-	sh := pg.repoSvcShellAtom.Load()
+	sh := pg.asyncBridge().repoSvcShellAtom.Load()
 	apply := func() {
 		tree := snap.Tree
 		loadedDirs := snap.LoadedDirs
@@ -115,7 +115,7 @@ func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot
 	pg.onMain(sh, apply)
 }
 
-func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap projectGitSnapshot, tree []design.TreeItemNode, loadedDirs map[string]bool) {
+func applySnapshotToRepoLocked(repo *RepoEntry, gitSnap git.Snapshot, tree []design.TreeItemNode, loadedDirs map[string]bool) {
 	repo.IsGit = gitSnap.IsRepo
 	if gitSnap.Branch != "" {
 		repo.Branch = gitSnap.Branch
@@ -212,7 +212,49 @@ type pendingDiffLoad struct {
 }
 
 // gitFileDiffLoader is a package-private hook so tests can verify lock-free execution.
-var gitFileDiffLoader = loadRealGitFileDiff
+var gitFileDiffLoader = func(repoPath string, ch GitChange) (string, string) {
+	return git.Open(repoPath).FileDiff(ch)
+}
+
+type gitTreeMark struct {
+	code  string
+	count int
+}
+
+// computeGitTreeStatus counts each path once even when it has both staged
+// and unstaged edits. Ancestor counts include directories not yet expanded.
+func computeGitTreeStatus(changes []GitChange) map[string]gitTreeMark {
+	if len(changes) == 0 {
+		return nil
+	}
+	marks := make(map[string]gitTreeMark, len(changes)*2)
+	for _, ch := range changes {
+		rel := filepath.ToSlash(filepath.Clean(ch.Path))
+		if rel == "." || rel == "/" {
+			continue
+		}
+		mark := marks[rel]
+		seen := mark.code != ""
+		if mark.code != "A" {
+			mark.code = ch.Status
+		}
+		marks[rel] = mark
+		if seen {
+			continue
+		}
+		for dir := filepath.ToSlash(filepath.Dir(rel)); dir != "." && dir != "/"; {
+			parent := marks[dir]
+			parent.count++
+			marks[dir] = parent
+			next := filepath.ToSlash(filepath.Dir(dir))
+			if next == dir {
+				break
+			}
+			dir = next
+		}
+	}
+	return marks
+}
 
 func (pg *Page) syncActiveRepoSelectionLocked(s *state.App, repo *RepoEntry) *pendingDiffLoad {
 	if repo == nil {
@@ -313,7 +355,7 @@ func scanRealRepoFileTree(rootPath string, expandedDirs map[string]bool) ([]desi
 // scanRepoDirChildren lists the direct, gitignore-filtered children of relDir
 // inside repoRoot without capping total repo size or nesting depth.
 func scanRepoDirChildren(repoRoot, relDir string) []design.TreeItemNode {
-	entries, err := vfs.ListDir(repoRoot, relDir, false)
+	entries, err := workspace.ListRepoDir(repoRoot, relDir)
 	if err != nil || len(entries) == 0 {
 		return nil
 	}
@@ -324,10 +366,10 @@ func scanRepoDirChildren(repoRoot, relDir string) []design.TreeItemNode {
 			relPath = relDir + "/" + e.Name
 		}
 		icon := "file"
-		switch e.Kind {
-		case vfs.EntryDir:
+		switch {
+		case e.IsDir:
 			icon = "folder"
-		case vfs.EntrySymlink:
+		case e.IsSymlink:
 			if info, statErr := os.Stat(e.Path); statErr == nil && info.IsDir() {
 				icon = "folder"
 			}
@@ -685,7 +727,7 @@ func (pg *Page) commitOpenedWorkspace(s *state.App, repo *RepoEntry, expectedKey
 	tCopy := openedTitle
 	repo.Layout.BindDraftSession(pendingDraftKey, openedID, rt, plan.wt, &tCopy)
 	pg.ensureSessionUIMapLocked()
-	sessKey := SessionKey(openedID)
+	sessKey := intSessionKey(openedID)
 	ui := pg.SessionUI[sessKey]
 	if ui == nil {
 		ui = pg.defaultSessionUILocked(rt)

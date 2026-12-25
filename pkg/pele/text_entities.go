@@ -107,7 +107,7 @@ func restorePlaceholders(text string) string {
 }
 
 // WrittenCodes restores encoded placeholder codes back to `#name;` syntax for error messages.
-func WrittenCodes(text string) string {
+func writtenCodes(text string) string {
 	if !strings.Contains(text, entityClose) {
 		return text
 	}
@@ -127,7 +127,7 @@ func WrittenCodes(text string) string {
 			innerStart += len(entityDegree)
 		}
 		end := innerStart
-		for end < len(text) && IsWord(rune(text[end])) {
+		for end < len(text) && isWord(rune(text[end])) {
 			end++
 		}
 		if end > innerStart && strings.HasPrefix(text[end:], entityClose) {
@@ -149,7 +149,7 @@ func WrittenCodes(text string) string {
 }
 
 // DecodeEntities decodes Mermaid `#35;` / `#quot;` placeholders and HTML entities in a single pass.
-func DecodeEntities(text string) string {
+func decodeEntities(text string) string {
 	src := text
 	if strings.Contains(src, entityClose) {
 		src = restorePlaceholders(src)
@@ -188,7 +188,7 @@ func tryDecodeEntity(src string, amp int) (rune, int, bool) {
 		if src[afterHash] == 'x' || src[afterHash] == 'X' {
 			hexStart := afterHash + 1
 			j := hexStart
-			for j < len(src) && IsHex(rune(src[j])) {
+			for j < len(src) && isHex(rune(src[j])) {
 				j++
 			}
 			if j > hexStart && j < len(src) && src[j] == ';' {
@@ -200,7 +200,7 @@ func tryDecodeEntity(src string, amp int) (rune, int, bool) {
 			}
 		} else {
 			j := afterHash
-			for j < len(src) && IsDigit(rune(src[j])) {
+			for j < len(src) && isDigit(rune(src[j])) {
 				j++
 			}
 			if j > afterHash && j < len(src) && src[j] == ';' {
@@ -214,7 +214,7 @@ func tryDecodeEntity(src string, amp int) (rune, int, bool) {
 		return 0, 0, false
 	}
 	j := start
-	for j < len(src) && IsWord(rune(src[j])) {
+	for j < len(src) && isWord(rune(src[j])) {
 		j++
 	}
 	if j > start && j < len(src) && src[j] == ';' {

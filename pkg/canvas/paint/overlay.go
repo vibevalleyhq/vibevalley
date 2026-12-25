@@ -172,7 +172,7 @@ func paintOverlayWorldContents(
 	pal *WhiteboardPalette,
 	zoom float64,
 	dismissedNotes map[string]struct{},
-	guidance *canvas.CanvasGuidance,
+	guidance *canvas.Guidance,
 	fastShadows bool,
 ) {
 	zf := float32(math.Max(zoom, 0.1))

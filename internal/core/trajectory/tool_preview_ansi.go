@@ -184,39 +184,39 @@ func applySGR(style *termStyle, params string) {
 			style.hasColor = false
 			style.color = ""
 		case c == 38:
-			if i+1 < len(codes) {
-				switch codes[i+1] {
-				case 5:
-					if i+2 < len(codes) {
-						if col, ok := termPalette(codes[i+2]); ok {
-							style.hasColor = true
-							style.color = col
-						} else {
-							style.hasColor = false
-							style.color = ""
-						}
-					} else {
-						style.hasColor = false
-						style.color = ""
-					}
-					i += 2
-				case 2:
-					style.hasColor = false
-					style.color = ""
-					i += 4
-				}
-			}
+			i += applySGRForegroundExt(style, codes, i)
 		case c == 48:
-			if i+1 < len(codes) {
-				switch codes[i+1] {
-				case 5:
-					i += 2
-				case 2:
-					i += 4
-				}
+			if i+1 < len(codes) && codes[i+1] == 5 {
+				i += 2
+			} else if i+1 < len(codes) && codes[i+1] == 2 {
+				i += 4
 			}
 		}
 	}
+}
+
+func applySGRForegroundExt(style *termStyle, codes []uint16, i int) int {
+	if i+1 >= len(codes) {
+		return 0
+	}
+	switch codes[i+1] {
+	case 5:
+		if i+2 < len(codes) {
+			if col, ok := termPalette(codes[i+2]); ok {
+				style.hasColor = true
+				style.color = col
+				return 2
+			}
+		}
+		style.hasColor = false
+		style.color = ""
+		return 2
+	case 2:
+		style.hasColor = false
+		style.color = ""
+		return 4
+	}
+	return 0
 }
 
 type termLineBuilder struct {
@@ -262,38 +262,7 @@ func TerminalLines(raw string, keep int) ([]TerminalLine, int64) {
 		case c == '\x1b':
 			line.push(text.String(), style)
 			text.Reset()
-			if i+1 < len(runes) {
-				i++
-				next := runes[i]
-				if next == '[' {
-					var params strings.Builder
-					var fin rune
-					for i+1 < len(runes) {
-						i++
-						p := runes[i]
-						if p >= 0x40 && p <= 0x7e {
-							fin = p
-							break
-						}
-						params.WriteRune(p)
-					}
-					if fin == 'm' {
-						applySGR(&style, params.String())
-					}
-				} else if next == ']' {
-					for i+1 < len(runes) {
-						i++
-						p := runes[i]
-						if p == '\x07' {
-							break
-						}
-						if p == '\x1b' && i+1 < len(runes) && runes[i+1] == '\\' {
-							i++
-							break
-						}
-					}
-				}
-			}
+			i = consumeEscapeSeq(runes, i, &style)
 		case c == '\n':
 			line.push(text.String(), style)
 			text.Reset()
@@ -342,6 +311,43 @@ func TerminalLines(raw string, keep int) ([]TerminalLine, int64) {
 	kept := make([]TerminalLine, len(lines)-hidden)
 	copy(kept, lines[hidden:])
 	return kept, int64(hidden)
+}
+
+func consumeEscapeSeq(runes []rune, i int, style *termStyle) int {
+	if i+1 >= len(runes) {
+		return i
+	}
+	i++
+	switch runes[i] {
+	case '[':
+		var params strings.Builder
+		var fin rune
+		for i+1 < len(runes) {
+			i++
+			p := runes[i]
+			if p >= 0x40 && p <= 0x7e {
+				fin = p
+				break
+			}
+			params.WriteRune(p)
+		}
+		if fin == 'm' {
+			applySGR(style, params.String())
+		}
+	case ']':
+		for i+1 < len(runes) {
+			i++
+			p := runes[i]
+			if p == '\x07' {
+				break
+			}
+			if p == '\x1b' && i+1 < len(runes) && runes[i+1] == '\\' {
+				i++
+				break
+			}
+		}
+	}
+	return i
 }
 
 func termLinePlainText(l TerminalLine) string {

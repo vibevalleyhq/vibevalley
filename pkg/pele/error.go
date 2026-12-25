@@ -8,15 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-type ErrorCode int
-
-const (
-	ErrorUnsupportedDiagram ErrorCode = iota
-	ErrorSyntax
-	ErrorSemantic
-	ErrorLimit
-)
-
 func (c ErrorCode) String() string {
 	switch c {
 	case ErrorUnsupportedDiagram:
@@ -32,34 +23,18 @@ func (c ErrorCode) String() string {
 	}
 }
 
-type SourceLocation struct {
-	Line    int
-	Column  int
-	Snippet string
-}
-
-type PeleError struct {
-	Message     string
-	Code        ErrorCode
-	DiagramType *DiagramType
-	MermaidType *MermaidType
-	Line        int
-	Column      int
-	Snippet     string
-}
-
-func NewPeleError(msg string, code ErrorCode) *PeleError {
-	return &PeleError{
+func newError(msg string, code ErrorCode) *Error {
+	return &Error{
 		Message: msg,
 		Code:    code,
 	}
 }
 
-func (e *PeleError) Error() string {
+func (e *Error) Error() string {
 	return e.Message
 }
 
-func (e *PeleError) WithDetected(d Detected) *PeleError {
+func (e *Error) WithDetected(d Detected) *Error {
 	if e.DiagramType == nil {
 		dt := d.DiagramType
 		e.DiagramType = &dt
@@ -71,36 +46,36 @@ func (e *PeleError) WithDetected(d Detected) *PeleError {
 	return e
 }
 
-func (e *PeleError) WithDiagramType(dt DiagramType) *PeleError {
+func (e *Error) WithDiagramType(dt DiagramType) *Error {
 	e.DiagramType = &dt
 	return e
 }
 
-func (e *PeleError) WithLocation(loc SourceLocation) *PeleError {
+func (e *Error) WithLocation(loc SourceLocation) *Error {
 	e.Line = loc.Line
 	e.Column = loc.Column
 	e.Snippet = loc.Snippet
 	return e
 }
 
-func (e *PeleError) RestoreWrittenCodes() *PeleError {
-	if m := WrittenCodes(e.Message); m != e.Message {
+func (e *Error) RestoreWrittenCodes() *Error {
+	if m := writtenCodes(e.Message); m != e.Message {
 		e.Message = m
 	}
-	if s := WrittenCodes(e.Snippet); s != e.Snippet {
+	if s := writtenCodes(e.Snippet); s != e.Snippet {
 		e.Snippet = s
 	}
 	return e
 }
 
 // Edit represents a byte range [From, To) in input replaced by Length bytes in output.
-type Edit struct {
+type intEdit struct {
 	From   int
 	To     int
 	Length int
 }
 
-func stepInput(edits []Edit, at int) int {
+func stepInput(edits []intEdit, at int) int {
 	shift := 0
 	for _, edit := range edits {
 		start := edit.From - shift
@@ -121,7 +96,7 @@ func stepInput(edits []Edit, at int) int {
 	return res
 }
 
-func InputOffset(steps [][]Edit, at int) int {
+func inputOffset(steps [][]intEdit, at int) int {
 	for _, step := range slices.Backward(steps) {
 		at = stepInput(step, at)
 	}
@@ -129,38 +104,38 @@ func InputOffset(steps [][]Edit, at int) int {
 }
 
 // SourceMap lazily maps byte offsets in preprocessed source back to original normalized text.
-type SourceMap struct {
+type sourceMap struct {
 	Parsed       string
 	rawInput     string
 	keepComments bool
 	once         sync.Once
 	original     string
-	steps        [][]Edit
+	steps        [][]intEdit
 }
 
-func NewSourceMap(parsed, rawInput string, keepComments bool) *SourceMap {
-	return &SourceMap{
+func newSourceMap(parsed, rawInput string, keepComments bool) *sourceMap {
+	return &sourceMap{
 		Parsed:       parsed,
 		rawInput:     rawInput,
 		keepComments: keepComments,
 	}
 }
 
-func (m *SourceMap) Resolve(src string, offset int) (string, int) {
+func (m *sourceMap) Resolve(src string, offset int) (string, int) {
 	if src == m.Parsed {
 		m.once.Do(func() {
-			var steps [][]Edit
-			if pre, err := PreprocessWithSteps(m.rawInput, &steps); err == nil {
+			var steps [][]intEdit
+			if pre, err := preprocessWithSteps(m.rawInput, &steps); err == nil {
 				body := pre.WithComments
 				if !m.keepComments {
-					body = CleanupComments(pre.WithComments, &steps)
+					body = cleanupComments(pre.WithComments, &steps)
 				}
-				_ = EncodeEntities(body, &steps)
+				_ = encodeEntities(body, &steps)
 			}
-			m.original = NormalizeLineBreaks(m.rawInput) + "\n"
+			m.original = normalizeLineBreaks(m.rawInput) + "\n"
 			m.steps = steps
 		})
-		mapped := min(InputOffset(m.steps, offset), len(m.original))
+		mapped := min(inputOffset(m.steps, offset), len(m.original))
 		return m.original, mapped
 	}
 	if offset > len(src) {
@@ -169,8 +144,8 @@ func (m *SourceMap) Resolve(src string, offset int) (string, int) {
 	return src, offset
 }
 
-func Locate(src string, offset int, origin *SourceMap) SourceLocation {
-	trimmedEnd := len(strings.TrimRightFunc(src, IsSpace))
+func locate(src string, offset int, origin *sourceMap) SourceLocation {
+	trimmedEnd := len(strings.TrimRightFunc(src, isSpace))
 	var resolvedSrc string
 	var resolvedOffset int
 	if trimmedEnd > 0 && offset >= trimmedEnd {
@@ -216,15 +191,15 @@ func Locate(src string, offset int, origin *SourceMap) SourceLocation {
 	}
 }
 
-func SyntaxError(dt DiagramType, src string, offset int, detail string, lexical bool, origin *SourceMap) *PeleError {
-	loc := Locate(src, offset, origin)
+func syntaxError(dt DiagramType, src string, offset int, detail string, lexical bool, origin *sourceMap) *Error {
+	loc := locate(src, offset, origin)
 	var msg string
 	if lexical {
 		msg = fmt.Sprintf("Lexical error on line %d. Unrecognized text.\n%s", loc.Line, loc.Snippet)
 	} else {
 		msg = fmt.Sprintf("Parse error on line %d:\n%s\n%s", loc.Line, loc.Snippet, detail)
 	}
-	return NewPeleError(msg, ErrorSyntax).WithDiagramType(dt).WithLocation(loc)
+	return newError(msg, ErrorSyntax).WithDiagramType(dt).WithLocation(loc)
 }
 
 func floorCharBoundary(s string, idx int) int {

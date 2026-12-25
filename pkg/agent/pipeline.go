@@ -9,19 +9,13 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 )
 
-// PromptSection is a keyed system prompt block contributed by an extension or resource.
-type PromptSection struct {
-	Key     string `json:"key"`
-	Content string `json:"content"`
-}
-
 // NewPromptSection creates a PromptSection.
-func NewPromptSection(key, content string) PromptSection {
+func newPromptSectionImpl(key, content string) PromptSection {
 	return PromptSection{Key: key, Content: content}
 }
 
 // Transcript is a loaded snapshot of visible durable entries for a conversation.
-type Transcript struct {
+type intTranscript struct {
 	ConversationID   string
 	ProviderAffinity string
 	Entries          []durable.Entry
@@ -29,7 +23,7 @@ type Transcript struct {
 }
 
 // LoadTranscript loads a conversation and its visible entries from store.
-func LoadTranscript(ctx context.Context, store *durable.Store, conv string) (*Transcript, error) {
+func loadTranscript(ctx context.Context, store *durable.Store, conv string) (*intTranscript, error) {
 	var c durable.Conversation
 	var entries []durable.Entry
 	if err := store.Read(ctx, func(r *durable.Read) error {
@@ -43,7 +37,7 @@ func LoadTranscript(ctx context.Context, store *durable.Store, conv string) (*Tr
 	}); err != nil {
 		return nil, err
 	}
-	return &Transcript{
+	return &intTranscript{
 		ConversationID:   conv,
 		ProviderAffinity: c.ProviderAffinity,
 		Entries:          entries,
@@ -95,14 +89,14 @@ func extractTextPayload(raw json.RawMessage) (string, bool) {
 }
 
 // AgentMessages converts raw durable entries into structured AgentMessages.
-func (t *Transcript) AgentMessages() []AgentMessage {
+func (t *intTranscript) AgentMessages() []Message {
 	if t == nil {
 		return nil
 	}
-	out := make([]AgentMessage, 0, len(t.Entries))
+	out := make([]Message, 0, len(t.Entries))
 	for _, e := range t.Entries {
 		seq := e.Seq
-		var msg AgentMessage
+		var msg Message
 		switch e.Kind {
 		case "pi.system":
 			text, isDelta := extractTextPayload(e.Payload)
@@ -183,7 +177,7 @@ func (t *Transcript) AgentMessages() []AgentMessage {
 }
 
 // ModelPayload encodes an assistant ai.Message into a durable pi.assistant entry payload.
-func ModelPayload(message *ai.Message, generationTask string) (json.RawMessage, error) {
+func modelPayload(message *ai.Message, generationTask string) (json.RawMessage, error) {
 	calls := make([]assistantToolCallWire, 0, len(message.ToolCalls))
 	for _, call := range message.ToolCalls {
 		var argsJSON json.RawMessage
@@ -220,7 +214,7 @@ func ModelPayload(message *ai.Message, generationTask string) (json.RawMessage, 
 }
 
 // TransformContext runs extension on_context hooks over messages.
-func TransformContext(ctx context.Context, messages []AgentMessage, extensions *ExtensionRunner, hctx *DurableHookCtx) ([]AgentMessage, error) {
+func transformContext(ctx context.Context, messages []Message, extensions *ExtensionRunner, hctx *DurableHookCtx) ([]Message, error) {
 	if extensions == nil {
 		return messages, nil
 	}
@@ -235,7 +229,7 @@ func TransformContext(ctx context.Context, messages []AgentMessage, extensions *
 // preserves reasoning_content on assistant tool calls,
 // sets Content to nil when assistant has tool_calls and empty text,
 // and enforces strict tool_call_id pairing before any subsequent non-tool message.
-func ConvertToLLM(messages []AgentMessage) []ai.Message {
+func convertToLLM(messages []Message) []ai.Message {
 	out := make([]ai.Message, 0, len(messages))
 	var pendingCallIDs []string
 	var tailDeltas []ai.Message

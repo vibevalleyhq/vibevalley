@@ -1,39 +1,14 @@
-// Package story implements VibeValley's built-in 3-pane component catalog and interactive
-// Story workbench mounted at /story. It is an isolated R3 page package with zero imports of
-// sibling gui/pages/*, internal/server, or internal/store.
 package story
 
 import (
 	"strings"
 	"sync"
 
-	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
-// Group identifies one of the 8 Story sidebar categories.
-type Group string
-
-const (
-	GroupFoundations Group = "foundations"
-	GroupInputs      Group = "inputs"
-	GroupSelection   Group = "selection"
-	GroupNavigation  Group = "navigation"
-	GroupFeedback    Group = "feedback"
-	GroupData        Group = "data"
-	GroupAgentic     Group = "agentic"
-	GroupArtifacts   Group = "artifacts"
-)
-
-// GroupMeta describes a sidebar category's display metadata.
-type GroupMeta struct {
-	ID    Group
-	Code  string
-	Title string
-}
-
 // AllGroups returns the 8 canonical Story categories in display order.
-func AllGroups() []GroupMeta {
+func allGroupsImpl() []GroupMeta {
 	return []GroupMeta{
 		{ID: GroupFoundations, Code: "01", Title: "Foundations"},
 		{ID: GroupInputs, Code: "02", Title: "Inputs & Actions"},
@@ -45,15 +20,6 @@ func AllGroups() []GroupMeta {
 		{ID: GroupArtifacts, Code: "08", Title: "Rich Artifacts & Native Surfaces"},
 	}
 }
-
-// Status indicates a component's alignment state against the Go component registry.
-type Status uint8
-
-const (
-	StatusReady Status = iota
-	StatusConverge
-	StatusMissing
-)
 
 // String returns a concise human-readable label for Status.
 func (s Status) String() string {
@@ -67,64 +33,15 @@ func (s Status) String() string {
 	}
 }
 
-// Dataset toggles between realistic demo fixtures and break-ui worst-case stress fixtures.
-type Dataset uint8
-
-const (
-	DataDemo Dataset = iota
-	DataWorstCase
-)
-
-// ThemeMode selects single-theme or side-by-side dual-theme rendering in the stage.
-type ThemeMode uint8
-
-const (
-	ThemeLight ThemeMode = iota
-	ThemeDark
-	ThemeDual
-)
-
-// SurfaceKind selects one of VibeValley's 4 elevation backdrops on the component stage.
-type SurfaceKind uint8
-
-const (
-	SurfaceRail SurfaceKind = iota
-	SurfaceSide
-	SurfacePage
-	SurfaceElevated
-)
-
-// Variant renders one cell of a story's variant matrix (e.g. tone x size x state).
-type Variant struct {
-	Name   string
-	Render func(p design.Palette, k *Knobs, d Dataset)
-}
-
-// StorySpec registers one interactive component story in the catalog.
-type StorySpec struct {
-	ID       string // kebab-case ID (e.g. "segmented-control")
-	Title    string
-	Group    Group
-	Ring     int    // 0=design, 1=widgets, 2=components/chart, 3=shell/page
-	GoPath   string // e.g. "gui/design.Segmented"
-	Status   Status
-	Summary  string
-	Snippet  string
-	Keywords []string
-	Knobs    func(k *Knobs)
-	Render   func(p design.Palette, k *Knobs, d Dataset)
-	Variants []Variant
-}
-
 var (
 	registryOnce sync.Once
-	registryAll  []StorySpec
-	registryByID map[string]StorySpec
+	registryAll  []Spec
+	registryByID map[string]Spec
 )
 
 func initRegistry() {
 	registryOnce.Do(func() {
-		groups := [][]StorySpec{
+		groups := [][]Spec{
 			stories01Foundations(),
 			stories02Inputs(),
 			stories03Selection(),
@@ -142,8 +59,8 @@ func initRegistry() {
 		for _, g := range groups {
 			total += len(g)
 		}
-		registryAll = make([]StorySpec, 0, total)
-		registryByID = make(map[string]StorySpec, total)
+		registryAll = make([]Spec, 0, total)
+		registryByID = make(map[string]Spec, total)
 		for _, g := range groups {
 			for _, spec := range g {
 				if spec.Snippet == "" {
@@ -156,18 +73,18 @@ func initRegistry() {
 	})
 }
 
-func defaultSnippet(s StorySpec) string {
+func defaultSnippet(s Spec) string {
 	return "// " + s.Title + " (" + s.ID + ")\n// Symbol: " + s.GoPath
 }
 
-// All returns every registered StorySpec in canonical group order.
-func All() []StorySpec {
+// All returns every registered Spec in canonical group order.
+func allImpl() []Spec {
 	initRegistry()
 	return registryAll
 }
 
 // ByID looks up a registered story by its kebab-case ID.
-func ByID(id string) (StorySpec, bool) {
+func byIDImpl(id string) (Spec, bool) {
 	initRegistry()
 	spec, ok := registryByID[id]
 	return spec, ok
@@ -175,10 +92,10 @@ func ByID(id string) (StorySpec, bool) {
 
 // Filter returns stories matching query (substring, fuzzy subsequence, or pinyin.Match)
 // and ringFilter (-1 for all rings, or 0/1/2/3).
-func Filter(query string, ringFilter int) []StorySpec {
+func filterImpl(query string, ringFilter int) []Spec {
 	initRegistry()
 	q := strings.TrimSpace(strings.ToLower(query))
-	out := make([]StorySpec, 0, len(registryAll))
+	out := make([]Spec, 0, len(registryAll))
 	for _, s := range registryAll {
 		if ringFilter >= 0 && s.Ring != ringFilter {
 			continue
@@ -191,7 +108,7 @@ func Filter(query string, ringFilter int) []StorySpec {
 	return out
 }
 
-func matchesStory(s StorySpec, q string) bool {
+func matchesStory(s Spec, q string) bool {
 	if matchesToken(s.ID, q) || matchesToken(s.Title, q) || matchesToken(s.GoPath, q) || matchesToken(s.Summary, q) {
 		return true
 	}

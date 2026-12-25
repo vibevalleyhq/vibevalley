@@ -255,7 +255,7 @@ func TestControllerEndToEndInteractionsHistoryAndConcurrency(t *testing.T) {
 	// Simulate remote rev bump on n-ui before undoing so Undo preserves live rev.
 	remoteUI := ctrl.Doc.Element("n-ui").Clone()
 	remoteUI.Rev = 77
-	wRemote := EncodeElementWrite(&remoteUI, false)
+	wRemote := encodeElementWrite(&remoteUI, false)
 	ctrl.ApplyRemoteDelta([]WhiteboardEntry{makeTestEntry(wRemote.Path, 77, *wRemote.Value)}, nil, 99)
 
 	for ctrl.History.CanUndo() {
@@ -284,13 +284,13 @@ func TestPresenceInterpolationFollowAndManualExit(t *testing.T) {
 	ctrl.SetViewportSize(1200, 760)
 	ctrl.SmoothAnimations = true
 
-	initial := DecodePresencesJSON(`[{"id":"p1","name":"Planner","color":"coral","x":100,"y":100,"status":"规划中"}]`)
+	initial := decodePresencesJSON(`[{"id":"p1","name":"Planner","color":"coral","x":100,"y":100,"status":"规划中"}]`)
 	ctrl.ApplyLivePresences(nil, initial)
 	if ctrl.NeedsAnimation() {
 		t.Fatal("first presence spawn must not spin idle animation")
 	}
 
-	moved := DecodePresencesJSON(`[{"id":"p1","name":"Planner","color":"coral","x":400,"y":280,"status":"规划中"}]`)
+	moved := decodePresencesJSON(`[{"id":"p1","name":"Planner","color":"coral","x":400,"y":280,"status":"规划中"}]`)
 	ctrl.ApplyLivePresences(nil, moved)
 	if !ctrl.NeedsAnimation() {
 		t.Fatal("presence move should start glide animation")
@@ -317,7 +317,7 @@ func TestPresenceInterpolationFollowAndManualExit(t *testing.T) {
 	}
 
 	// Reduced-motion snaps immediately.
-	moved2 := DecodePresencesJSON(`[{"id":"p1","name":"Planner","color":"coral","x":900,"y":600}]`)
+	moved2 := decodePresencesJSON(`[{"id":"p1","name":"Planner","color":"coral","x":900,"y":600}]`)
 	ctrl.ApplyLivePresences(nil, moved2)
 	snapRes := ctrl.StepAnimations(0.016, true)
 	if !snapRes.PresenceMoved || snapRes.StillAnimating {
@@ -328,7 +328,7 @@ func TestPresenceInterpolationFollowAndManualExit(t *testing.T) {
 	}
 
 	// Follow mode tracks viewport and exits on pan / wheel / reset / escape / peer offline.
-	withVP := DecodePresencesJSON(`[{"id":"p1","name":"Planner","color":"coral","x":1200,"y":800,"viewport":{"x":900,"y":600,"w":600,"h":400,"zoom":1.4}}]`)
+	withVP := decodePresencesJSON(`[{"id":"p1","name":"Planner","color":"coral","x":1200,"y":800,"viewport":{"x":900,"y":600,"w":600,"h":400,"zoom":1.4}}]`)
 	ctrl.ApplyLivePresences(nil, withVP)
 	p1 := "p1"
 	followEffs := ctrl.RunAction(BoardAction{Kind: ActionFollowActor, Actor: &p1})
@@ -432,7 +432,7 @@ func TestRegressionsCreateInlineEnterZoomRemoteRefitAndQuickAdd(t *testing.T) {
 	// 1. Creating Text / Card / Sticky / Callout opens inline editor; plain Rect does not.
 	ctrl := NewWhiteboardController(NewBoardDoc("Create Inline"))
 	ctrl.SetViewportSize(1200, 760)
-	for idx, tool := range []Tool{CardTool(), TextTool(), StickyTool(), CalloutTool()} {
+	for idx, tool := range []Tool{CardTool(), TextTool(), StickyTool(), calloutTool()} {
 		ctrl.SetTool(tool)
 		pos := downPrimary(NewPoint2(200+float64(idx)*120, 240))
 		ctrl.HandlePointerDown(pos)
@@ -461,7 +461,7 @@ func TestRegressionsCreateInlineEnterZoomRemoteRefitAndQuickAdd(t *testing.T) {
 
 	// 2. Enter starts inline edit & ZoomBy is proportional + GPUI bare arrow keys nudge.
 	doc := NewBoardDoc("Keys")
-	doc.Elements = append(doc.Elements, MakeStickyOrShape("n1", 100, 100, ShapeCard, "Hello", "", FillDefault))
+	doc.Elements = append(doc.Elements, makeStickyOrShape("n1", 100, 100, ShapeCard, "Hello", "", FillDefault))
 	kctrl := NewWhiteboardController(doc)
 	kctrl.Selection = []ElementID{"n1"}
 	enterEffs := kctrl.HandleKeyDown("enter", Modifiers{})
@@ -497,22 +497,22 @@ func TestRegressionsCreateInlineEnterZoomRemoteRefitAndQuickAdd(t *testing.T) {
 	// 3. Remote delta refits untouched camera, respects user-moved camera.
 	initDoc := NewBoardDoc("Delta AutoFit")
 	initDoc.Elements = append(initDoc.Elements,
-		MakeStickyOrShape("c1", 48, 40, ShapeCard, "c1", "", FillWater),
-		MakeStickyOrShape("c2", 340, 40, ShapeCard, "c2", "", FillWater),
+		makeStickyOrShape("c1", 48, 40, ShapeCard, "c1", "", FillWater),
+		makeStickyOrShape("c2", 340, 40, ShapeCard, "c2", "", FillWater),
 	)
 	dctrl := NewWhiteboardController(initDoc)
 	dctrl.SetViewportSize(900, 620)
 	camInitial := dctrl.Camera
-	c3 := MakeStickyOrShape("c3", 48, 360, ShapeCard, "c3", "", FillWater)
-	w3 := EncodeElementWrite(&c3, false)
+	c3 := makeStickyOrShape("c3", 48, 360, ShapeCard, "c3", "", FillWater)
+	w3 := encodeElementWrite(&c3, false)
 	deltaEffs := dctrl.ApplyRemoteDelta([]WhiteboardEntry{makeTestEntry(w3.Path, 2, *w3.Value)}, nil, 2)
 	if dctrl.Camera == camInitial || len(deltaEffs) == 0 {
 		t.Fatal("untouched camera should refit when remote delta expands bounds")
 	}
 	dctrl.MarkUserMovedCamera()
 	camLocked := dctrl.Camera
-	c4 := MakeStickyOrShape("c4", 48, 720, ShapeCard, "c4", "", FillWater)
-	w4 := EncodeElementWrite(&c4, false)
+	c4 := makeStickyOrShape("c4", 48, 720, ShapeCard, "c4", "", FillWater)
+	w4 := encodeElementWrite(&c4, false)
 	lockedEffs := dctrl.ApplyRemoteDelta([]WhiteboardEntry{makeTestEntry(w4.Path, 3, *w4.Value)}, nil, 3)
 	if dctrl.Camera != camLocked {
 		t.Fatal("remote delta must not override user-moved camera")
@@ -525,7 +525,7 @@ func TestRegressionsCreateInlineEnterZoomRemoteRefitAndQuickAdd(t *testing.T) {
 
 	// 4. Anchor port click quick-adds connected sibling node.
 	qdoc := NewBoardDoc("QuickAdd")
-	qdoc.Elements = append(qdoc.Elements, MakeStickyOrShape("n1", 100, 120, ShapeCard, "Step 1", "", FillWater))
+	qdoc.Elements = append(qdoc.Elements, makeStickyOrShape("n1", 100, 120, ShapeCard, "Step 1", "", FillWater))
 	qctrl := NewWhiteboardController(qdoc)
 	qctrl.SetViewportSize(1200, 800)
 	qctrl.Camera = Camera{PanX: 0, PanY: 0, Zoom: 1.0}
@@ -563,14 +563,14 @@ func TestAnimationsStaggerStrokeRevealPresenceGlideAndReduceMotion(t *testing.T)
 
 	// Initial load triggers zero animations; full snapshot clears pending animations.
 	initDoc := NewBoardDoc("Existing")
-	initDoc.Elements = append(initDoc.Elements, MakeStickyOrShape("s1", 40, 40, ShapeCard, "s1", "", FillWater))
+	initDoc.Elements = append(initDoc.Elements, makeStickyOrShape("s1", 40, 40, ShapeCard, "s1", "", FillWater))
 	ctrl := NewWhiteboardController(initDoc.Clone())
 	ctrl.SmoothAnimations = true
 	if len(ctrl.ElementAppear) != 0 || ctrl.NeedsAnimation() {
 		t.Fatal("initial load must trigger zero animations")
 	}
-	s3 := MakeStickyOrShape("s3", 520, 40, ShapeCard, "s3", "", FillWater)
-	w3 := EncodeElementWrite(&s3, false)
+	s3 := makeStickyOrShape("s3", 520, 40, ShapeCard, "s3", "", FillWater)
+	w3 := encodeElementWrite(&s3, false)
 	ctrl.ApplyRemoteDelta([]WhiteboardEntry{makeTestEntry(w3.Path, 2, *w3.Value)}, nil, 2)
 	if !ctrl.NeedsAnimation() {
 		t.Fatal("remote delta should start pop-in animation")
@@ -585,8 +585,8 @@ func TestAnimationsStaggerStrokeRevealPresenceGlideAndReduceMotion(t *testing.T)
 	stagger.SmoothAnimations = true
 	var entries []WhiteboardEntry
 	for idx, id := range []string{"a", "b", "c"} {
-		el := MakeStickyOrShape(id, float64(idx)*220, 0, ShapeCard, id, "", FillWater)
-		w := EncodeElementWrite(&el, false)
+		el := makeStickyOrShape(id, float64(idx)*220, 0, ShapeCard, id, "", FillWater)
+		w := encodeElementWrite(&el, false)
 		entries = append(entries, makeTestEntry(w.Path, 1, *w.Value))
 	}
 	stagger.ApplyRemoteDelta(entries, nil, 1)
@@ -605,8 +605,8 @@ func TestAnimationsStaggerStrokeRevealPresenceGlideAndReduceMotion(t *testing.T)
 	big.SmoothAnimations = true
 	var many []WhiteboardEntry
 	for i := range 20 {
-		el := MakeStickyOrShape(fmt.Sprintf("n%d", i), float64(i)*20, 0, ShapeCard, "x", "", FillWater)
-		w := EncodeElementWrite(&el, false)
+		el := makeStickyOrShape(fmt.Sprintf("n%d", i), float64(i)*20, 0, ShapeCard, "x", "", FillWater)
+		w := encodeElementWrite(&el, false)
 		many = append(many, makeTestEntry(w.Path, 1, *w.Value))
 	}
 	big.ApplyRemoteDelta(many, nil, 1)
@@ -638,11 +638,11 @@ func TestAnimationsStaggerStrokeRevealPresenceGlideAndReduceMotion(t *testing.T)
 		Curve: ArrowStraight, Style: StrokeSolid, EndHead: ArrowHeadArrow, StrokeWidth: 2,
 	})
 	pth := NewElementRecord("ink1", &PathElement{
-		Points: []StrokePoint{NewStrokePoint(40, 140, 0.7), NewStrokePoint(220, 140, 0.7)},
+		Points: []StrokePoint{newStrokePoint(40, 140, 0.7), newStrokePoint(220, 140, 0.7)},
 		Stroke: "#a83a2c", StrokeWidth: 3, Mode: InkPen,
 	})
-	wa := EncodeElementWrite(&arr, false)
-	wp := EncodeElementWrite(&pth, false)
+	wa := encodeElementWrite(&arr, false)
+	wp := encodeElementWrite(&pth, false)
 	flow.ApplyRemoteDelta([]WhiteboardEntry{makeTestEntry(wa.Path, 1, *wa.Value), makeTestEntry(wp.Path, 1, *wp.Value)}, nil, 1)
 	if math.Abs(float64(flow.ElementAppear["arr1"].DurationSecs-strokeRevealDurationSec)) > 1e-5 ||
 		math.Abs(float64(flow.ElementAppear["ink1"].DurationSecs-strokeRevealDurationSec)) > 1e-5 {
@@ -652,8 +652,8 @@ func TestAnimationsStaggerStrokeRevealPresenceGlideAndReduceMotion(t *testing.T)
 	// Reduce motion bypasses all animations immediately.
 	reduced := NewWhiteboardController(NewBoardDoc("Reduced"))
 	reduced.SmoothAnimations = false
-	elR := MakeStickyOrShape("s1", 20, 20, ShapeCard, "r", "", FillWater)
-	wR := EncodeElementWrite(&elR, false)
+	elR := makeStickyOrShape("s1", 20, 20, ShapeCard, "r", "", FillWater)
+	wR := encodeElementWrite(&elR, false)
 	reduced.ApplyRemoteDelta([]WhiteboardEntry{makeTestEntry(wR.Path, 1, *wR.Value)}, nil, 1)
 	if len(reduced.ElementAppear) != 0 || reduced.NeedsAnimation() {
 		t.Fatal("reduce motion must bypass entrance animations")
@@ -693,7 +693,7 @@ func TestStateMachineFullTransitionCoverageAndUXRegressions(t *testing.T) {
 		{StickyTool(), 340, 120, 560, 260},
 		{CardTool(), 620, 120, 840, 260},
 		{TextTool(), 120, 300, 360, 344},
-		{ContainerTool(), 100, 380, 500, 620},
+		{containerTool(), 100, 380, 500, 620},
 		{TimelineTool(), 560, 420, 1120, 500},
 		{TableTool(), 560, 560, 920, 720},
 	}
@@ -843,7 +843,7 @@ func TestStateMachineFullTransitionCoverageAndUXRegressions(t *testing.T) {
 	runUp("pan-up", makePtr(430, 420, PointerPrimary, 1, Modifiers{}))
 
 	// 8. Verify 100% of InteractionMode variants were covered!
-	for _, name := range AllInteractionModeNames {
+	for _, name := range allInteractionModeNames {
 		if !modesSeen[name] {
 			t.Fatalf("uncovered InteractionMode: %q (seen: %v)", name, modesSeen)
 		}
@@ -883,8 +883,8 @@ func TestPropertyBasedControllerInvariants(t *testing.T) {
 		SelectTool(),
 		HandTool(),
 		TextTool(),
-		CalloutTool(),
-		ContainerTool(),
+		calloutTool(),
+		containerTool(),
 		CardTool(),
 		StickyTool(),
 		ShapeTool(ShapeRect),

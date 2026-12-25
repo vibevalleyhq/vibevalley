@@ -9,8 +9,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/agent/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // MachineExec runs a timeout-bounded bash command on the local host or a connected remote
@@ -86,7 +86,7 @@ func (a *Service) recordMachineExecSessionEvents(ctx context.Context, sessionID 
 	if a.sessionRepo == nil {
 		return
 	}
-	runID := core.PrefixedID("run")
+	runID := xid.Prefixed("run")
 	now := a.nowMS()
 	okVal := res.ExitCode == 0 && !res.TimedOut
 	combined := FormatMachineExecOutput(res)
@@ -136,7 +136,7 @@ func (a *Service) recordMachineExecSessionEvents(ctx context.Context, sessionID 
 }
 
 // FormatMachineExecOutput formats a MachineExecResult into readable terminal output.
-func FormatMachineExecOutput(res protocol.MachineExecResult) string {
+func formatMachineExecOutputImpl(res protocol.MachineExecResult) string {
 	var b strings.Builder
 	if out := strings.TrimRight(res.Stdout, "\n"); out != "" {
 		b.WriteString(out)

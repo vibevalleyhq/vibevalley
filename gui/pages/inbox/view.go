@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 type inboxLayout int
@@ -465,7 +466,7 @@ func (pg *Page) renderItemRowStore(s *state.App, p design.Palette, row *myui.Sto
 							if ms-itemAt < time.Hour.Milliseconds() {
 								return board.UnifiedShortMoment(itemAt, ms, time.Local)
 							}
-							return time.UnixMilli(itemAt).Format("15:04")
+							return date.FormatClock(itemAt, s.LocaleCode())
 						}).Style(design.TextAttrs(design.RoleMuted, p)...).Style(
 							style.TextColor(p.Faint), style.FontFeatures("tnum"),
 							style.Position(style.Absolute), style.Right(0), style.Top(0),

@@ -16,15 +16,8 @@ type gridCellKey struct {
 	y int32
 }
 
-// SpatialIndex accelerates viewport culling and point/rectangle queries over BoardDoc elements.
-type SpatialIndex struct {
-	cells    map[gridCellKey][]int
-	overflow []int
-	rects    []Rect2
-}
-
 // BuildSpatialIndex constructs a uniform-grid SpatialIndex for doc.
-func BuildSpatialIndex(doc *BoardDoc) SpatialIndex {
+func buildSpatialIndexImpl(doc *BoardDoc) SpatialIndex {
 	lookup := doc.RectLookup()
 	cells := make(map[gridCellKey][]int)
 	var overflow []int

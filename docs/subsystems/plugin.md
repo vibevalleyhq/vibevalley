@@ -48,4 +48,4 @@ flowchart LR
 ## 怎么验证
 
 - `go test -race ./pkg/agent/plugin/... ./pkg/agent/... ./internal/server/...`
-- `go run ./cmd/ward all --strict`
+- `go run ./cmd/cse all --strict`

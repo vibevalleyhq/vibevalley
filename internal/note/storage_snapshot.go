@@ -14,9 +14,10 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
-func (s *NoteStorage) openNoteRoot(noteID string) (*os.Root, string, error) {
+func (s *Storage) openNoteRoot(noteID string) (*os.Root, string, error) {
 	dir, err := s.NoteDir(noteID)
 	if err != nil {
 		return nil, "", err
@@ -28,7 +29,7 @@ func (s *NoteStorage) openNoteRoot(noteID string) (*os.Root, string, error) {
 	return root, dir, nil
 }
 
-func (s *NoteStorage) ensureNoteRoot(noteID string) (*os.Root, string, error) {
+func (s *Storage) ensureNoteRoot(noteID string) (*os.Root, string, error) {
 	dir, err := s.NoteDir(noteID)
 	if err != nil {
 		return nil, "", err
@@ -51,7 +52,7 @@ func writeRootAtomic(root *os.Root, rel string, data []byte) error {
 			return err
 		}
 	}
-	tmpRel := ".tmp-" + core.NewID()
+	tmpRel := ".tmp-" + xid.New()
 	if dir != "." && dir != "" {
 		tmpRel = filepath.Join(dir, tmpRel)
 	}
@@ -122,7 +123,7 @@ func collectRelativeFiles(root *os.Root, skipAssets bool) (map[string]struct{}, 
 			return nil
 		}
 		if d.IsDir() {
-			if skipAssets && rel == AssetDir {
+			if skipAssets && rel == intAssetDir {
 				return fs.SkipDir
 			}
 			return nil
@@ -130,7 +131,7 @@ func collectRelativeFiles(root *os.Root, skipAssets bool) (map[string]struct{}, 
 		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
-		if _, err := ValidateNotePath(rel); err != nil {
+		if _, err := validateNotePath(rel); err != nil {
 			return nil
 		}
 		out[rel] = struct{}{}
@@ -142,7 +143,7 @@ func collectRelativeFiles(root *os.Root, skipAssets bool) (map[string]struct{}, 
 	return out, nil
 }
 
-func (s *NoteStorage) listDirFiles(root *os.Root, rootDir, prefix string) ([]protocol.NoteFileMeta, error) {
+func (s *Storage) listDirFiles(root *os.Root, rootDir, prefix string) ([]protocol.NoteFileMeta, error) {
 	paths, err := collectRelativeFiles(root, false)
 	if err != nil {
 		return nil, internalErr("list note files", err)
@@ -168,7 +169,7 @@ func (s *NoteStorage) listDirFiles(root *os.Root, rootDir, prefix string) ([]pro
 		}
 		out = append(out, protocol.NoteFileMeta{
 			Path:      rel,
-			Mime:      InferMIME(rel),
+			Mime:      inferMIME(rel),
 			Size:      info.Size(),
 			Hash:      hash,
 			UpdatedAt: mtime,
@@ -178,7 +179,7 @@ func (s *NoteStorage) listDirFiles(root *os.Root, rootDir, prefix string) ([]pro
 }
 
 // SnapshotDir returns the absolute immutable snapshot directory path for (noteID, storageID).
-func (s *NoteStorage) SnapshotDir(noteID, storageID string) (string, error) {
+func (s *Storage) SnapshotDir(noteID, storageID string) (string, error) {
 	if err := validateNoteIDSegment(noteID); err != nil {
 		return "", err
 	}
@@ -196,7 +197,7 @@ func (s *NoteStorage) SnapshotDir(noteID, storageID string) (string, error) {
 	return dir, nil
 }
 
-func (s *NoteStorage) openRootForStorage(noteID string, storageID *string) (*os.Root, error) {
+func (s *Storage) openRootForStorage(noteID string, storageID *string) (*os.Root, error) {
 	var dir string
 	var err error
 	if storageID != nil && *storageID != "" {
@@ -211,8 +212,8 @@ func (s *NoteStorage) openRootForStorage(noteID string, storageID *string) (*os.
 }
 
 // ReadFile reads one file from live directory or from immutable snapshot storageID.
-func (s *NoteStorage) ReadFile(noteID, title, path string, storageID *string) (protocol.NoteFileContent, error) {
-	if _, err := ValidateNotePath(path); err != nil {
+func (s *Storage) ReadFile(noteID, title, path string, storageID *string) (protocol.NoteFileContent, error) {
+	if _, err := validateNotePath(path); err != nil {
 		return protocol.NoteFileContent{}, noteRefusedErr(err.Error())
 	}
 	root, err := s.openRootForStorage(noteID, storageID)
@@ -233,11 +234,11 @@ func (s *NoteStorage) ReadFile(noteID, title, path string, storageID *string) (p
 	if err != nil {
 		return protocol.NoteFileContent{}, internalErr("read note file", err)
 	}
-	mime := InferMIME(path)
+	mime := inferMIME(path)
 	hash := SHA256Hex(data)
 	encoding := protocol.NoteFileEncodingBase64
 	content := ""
-	if IsTextMIME(mime) && utf8.Valid(data) {
+	if isTextMIME(mime) && utf8.Valid(data) {
 		encoding = protocol.NoteFileEncodingUtf8
 		content = string(data)
 	} else {
@@ -259,7 +260,7 @@ func (s *NoteStorage) ReadFile(noteID, title, path string, storageID *string) (p
 	}, nil
 }
 
-func (s *NoteStorage) readRawTree(noteID string, storageID *string, skipAssets bool) (map[string][]byte, error) {
+func (s *Storage) readRawTree(noteID string, storageID *string, skipAssets bool) (map[string][]byte, error) {
 	root, err := s.openRootForStorage(noteID, storageID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -285,18 +286,18 @@ func (s *NoteStorage) readRawTree(noteID string, storageID *string, skipAssets b
 }
 
 // ReadAllRaw reads every managed file from live directory or immutable snapshot.
-func (s *NoteStorage) ReadAllRaw(noteID string, storageID *string) (map[string][]byte, error) {
+func (s *Storage) ReadAllRaw(noteID string, storageID *string) (map[string][]byte, error) {
 	return s.readRawTree(noteID, storageID, false)
 }
 
 // ReadStructureFiles reads only manifest.json and structure/* files (skipping asset/*).
-func (s *NoteStorage) ReadStructureFiles(noteID string, storageID *string) (map[string][]byte, error) {
+func (s *Storage) ReadStructureFiles(noteID string, storageID *string) (map[string][]byte, error) {
 	return s.readRawTree(noteID, storageID, true)
 }
 
 // MaterializeDirectory reconciles live `<home>/note/<id>/` to the exact files map,
 // skipping byte-identical files to preserve inodes and avoid redundant fsyncs.
-func (s *NoteStorage) MaterializeDirectory(
+func (s *Storage) MaterializeDirectory(
 	noteID string,
 	noteType protocol.NoteType,
 	title string,
@@ -370,7 +371,7 @@ func (s *NoteStorage) MaterializeDirectory(
 		}
 		updatedMetas = append(updatedMetas, protocol.NoteFileMeta{
 			Path:      rel,
-			Mime:      InferMIME(rel),
+			Mime:      inferMIME(rel),
 			Size:      int64(len(data)),
 			Hash:      hash,
 			UpdatedAt: updatedAt,
@@ -385,7 +386,7 @@ func (s *NoteStorage) MaterializeDirectory(
 }
 
 // SnapshotVersion creates an immutable version snapshot under `<home>/note_snapshot/<id>/<storage_id>/`.
-func (s *NoteStorage) SnapshotVersion(noteID string) (storageID string, totalBytes int64, err error) {
+func (s *Storage) SnapshotVersion(noteID string) (storageID string, totalBytes int64, err error) {
 	srcRoot, _, err := s.openNoteRoot(noteID)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -395,7 +396,7 @@ func (s *NoteStorage) SnapshotVersion(noteID string) (storageID string, totalByt
 	}
 	defer srcRoot.Close()
 
-	storageID = core.NewID()
+	storageID = xid.New()
 	dstDir, err := s.SnapshotDir(noteID, storageID)
 	if err != nil {
 		return "", 0, err
@@ -427,7 +428,7 @@ func (s *NoteStorage) SnapshotVersion(noteID string) (storageID string, totalByt
 }
 
 // DeleteDirectory removes live directory and all version snapshots for noteID.
-func (s *NoteStorage) DeleteDirectory(noteID string) error {
+func (s *Storage) DeleteDirectory(noteID string) error {
 	s.mu.Lock()
 	s.previewCache.Remove(noteID)
 	s.coverCache.Remove(noteID)

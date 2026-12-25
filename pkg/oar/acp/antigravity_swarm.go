@@ -7,14 +7,13 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/git"
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
@@ -38,37 +37,7 @@ type diffCacheEntry struct {
 }
 
 func readWorktreeDiffStats(workspace string) (uint64, uint64, bool) {
-	info, err := os.Stat(workspace)
-	if err != nil || !info.IsDir() {
-		return 0, 0, false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	cmd := exec.Command("git", "-C", workspace, "diff", "--numstat", "HEAD")
-	out, err := core.RunOutputWithTimeout(ctx, cmd, 3*time.Second, 512*1024)
-	if err != nil || out.TimedOut || !out.Success() {
-		// Fallback for repos without HEAD commit yet.
-		cmd2 := exec.Command("git", "-C", workspace, "diff", "--numstat")
-		out2, err2 := core.RunOutputWithTimeout(ctx, cmd2, 3*time.Second, 512*1024)
-		if err2 != nil || out2.TimedOut || !out2.Success() {
-			return 0, 0, false
-		}
-		out = out2
-	}
-	var added, removed uint64
-	for line := range strings.SplitSeq(out.StdoutLossy(), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		if a, err := strconv.ParseUint(fields[0], 10, 64); err == nil {
-			added += a
-		}
-		if r, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
-			removed += r
-		}
-	}
-	return added, removed, true
+	return git.Open(workspace).DiffTotals(context.Background())
 }
 
 type fileStamp struct {

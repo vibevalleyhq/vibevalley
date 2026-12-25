@@ -67,11 +67,11 @@ func buildTimelineDoc(copy *TemplateCopy) BoardDoc {
 		}),
 	}
 
-	p1 := DefaultPresence()
+	p1 := defaultPresence()
 	p1.ID, p1.Name, p1.Color, p1.X, p1.Y, p1.Rev = "orchestrator", copy.OrchestratorLabel, PresenceCoral, 495.0, 96.0, 1
-	p2 := DefaultPresence()
+	p2 := defaultPresence()
 	p2.ID, p2.Name, p2.Color, p2.X, p2.Y, p2.Rev = "w1", copy.TeammateLabel, PresenceTeal, 826.0, 86.0, 1
-	p3 := DefaultPresence()
+	p3 := defaultPresence()
 	p3.ID, p3.Name, p3.Color, p3.X, p3.Y, p3.Rev = "user", copy.UserLabel, PresenceBlue, 636.0, 454.0, 1
 	doc.Presences = []Presence{p1, p2, p3}
 	return doc

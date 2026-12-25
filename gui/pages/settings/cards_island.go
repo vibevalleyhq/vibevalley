@@ -2,7 +2,6 @@ package settings
 
 import (
 	"slices"
-	"sort"
 	"strconv"
 
 	"github.com/egoist/mygo/style"
@@ -11,11 +10,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// RingTones lists the selectable Dynamic Island avatar ring colors in swatch order.
-var RingTones = []string{"auto", "leaf", "wheat", "berry", "water"}
-
 // AgentVisibilities lists the per-agent island visibility choices.
-var AgentVisibilities = []string{"pinned", "normal", "alertsOnly", "muted"}
+var agentVisibilities = []string{"pinned", "normal", "alertsOnly", "muted"}
 
 var islandInk = style.RGB(0x11, 0x10, 0x0E)
 var islandCream = style.RGB(0xEE, 0xDC, 0xB2)
@@ -63,16 +59,6 @@ func visibilityLabel(vis string) string {
 	}
 }
 
-// IslandPreviewStripProps configures the live notch preview.
-type IslandPreviewStripProps struct {
-	Zh        bool
-	Enabled   bool
-	Style     string // "full" | "compact" | "minimal"
-	HidePaths bool
-	Agents    []IslandAgent
-	Policies  map[string]IslandAgentPolicy
-}
-
 // previewAgents returns up to two non-muted agents, pinned first (stable by input order).
 func previewAgents(agents []IslandAgent, policies map[string]IslandAgentPolicy) []IslandAgent {
 	var visible []IslandAgent
@@ -81,10 +67,16 @@ func previewAgents(agents []IslandAgent, policies map[string]IslandAgentPolicy) 
 			visible = append(visible, a)
 		}
 	}
-	sort.SliceStable(visible, func(i, j int) bool {
-		pi := policies[visible[i].ID].Visibility == "pinned"
-		pj := policies[visible[j].ID].Visibility == "pinned"
-		return pi && !pj
+	slices.SortStableFunc(visible, func(a, b IslandAgent) int {
+		pa := policies[a.ID].Visibility == "pinned"
+		pb := policies[b.ID].Visibility == "pinned"
+		if pa == pb {
+			return 0
+		}
+		if pa {
+			return -1
+		}
+		return 1
 	})
 	if len(visible) > 2 {
 		visible = visible[:2]
@@ -94,7 +86,7 @@ func previewAgents(agents []IslandAgent, policies map[string]IslandAgentPolicy) 
 
 // IslandPreviewStrip renders `settings-island-preview`: the dark notch pill in the chosen
 // compact style, honoring per-agent ring tone, pin/mute order, hide-paths and enabled dimming.
-func IslandPreviewStrip(p design.Palette, props IslandPreviewStripProps) {
+func islandPreviewStripImpl(p design.Palette, props IslandPreviewStripProps) {
 	agents := previewAgents(props.Agents, props.Policies)
 	action := tr(props.Zh, "Editing file", "编辑文件")
 	if !props.HidePaths {
@@ -169,7 +161,7 @@ func IslandPreviewStrip(p design.Palette, props IslandPreviewStripProps) {
 }
 
 // AgentPolicyRowProps configures one row of the per-agent island policy table.
-type AgentPolicyRowProps struct {
+type agentPolicyRowProps struct {
 	Zh         bool
 	Agent      IslandAgent
 	Policy     IslandAgentPolicy
@@ -183,7 +175,7 @@ type AgentPolicyRowProps struct {
 // segmented control (`settings-island-agent-vis-<id>-<vis>`), five clickable color ring
 // swatches (`settings-island-agent-ring-<id>-<tone>`) and a runtime badge toggle
 // (`settings-island-agent-badge-<id>`).
-func AgentPolicyRow(p design.Palette, props AgentPolicyRowProps) {
+func agentPolicyRow(p design.Palette, props agentPolicyRowProps) {
 	a := props.Agent
 	vis := props.Policy.Visibility
 	if vis == "" {
@@ -211,8 +203,8 @@ func AgentPolicyRow(p design.Palette, props AgentPolicyRowProps) {
 				design.Tag(a.Code, design.TagToneNeutral, p)
 			}
 		})
-		opts := make([]design.SegmentedOption, 0, len(AgentVisibilities))
-		for _, v := range AgentVisibilities {
+		opts := make([]design.SegmentedOption, 0, len(agentVisibilities))
+		for _, v := range agentVisibilities {
 			opts = append(opts, design.SegmentedOption{
 				ID:        v,
 				TestLabel: "settings-island-agent-vis-" + a.ID + "-" + v,
@@ -268,7 +260,7 @@ func AgentPolicyRow(p design.Palette, props AgentPolicyRowProps) {
 
 // AgentPolicyTable renders `settings-island-agents`: heading, column header and one
 // AgentPolicyRow per agent. It renders nothing when there are no agents.
-func AgentPolicyTable(p design.Palette, props IslandPanelProps) {
+func agentPolicyTable(p design.Palette, props IslandPanelProps) {
 	if len(props.Agents) == 0 {
 		return
 	}
@@ -276,7 +268,7 @@ func AgentPolicyTable(p design.Palette, props IslandPanelProps) {
 		Label("settings-island-agents").
 		Style(style.Width(style.Percent(100)), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).
 		Children(func() {
-			FormBlock(p, locales.SettingsAgentDisplayPolicies(), locales.SettingsConfigurePerAgentIsland(), false, nil)
+			formBlock(p, locales.SettingsAgentDisplayPolicies(), locales.SettingsConfigurePerAgentIsland(), false, nil)
 			myui.Row().
 				Style(
 					style.Width(style.Percent(100)),
@@ -298,7 +290,7 @@ func AgentPolicyTable(p design.Palette, props IslandPanelProps) {
 					})
 				})
 			for i, a := range props.Agents {
-				AgentPolicyRow(p, AgentPolicyRowProps{
+				agentPolicyRow(p, agentPolicyRowProps{
 					Zh:         props.Zh,
 					Agent:      a,
 					Policy:     props.AgentPolicies[a.ID],
@@ -312,18 +304,18 @@ func AgentPolicyTable(p design.Palette, props IslandPanelProps) {
 }
 
 // IslandAgentsPanel renders the dedicated `灵动岛 / 队友策略` sub-pane.
-func IslandAgentsPanel(p design.Palette, props IslandPanelProps) {
+func islandAgentsPanel(p design.Palette, props IslandPanelProps) {
 	myui.Column().
 		Label("settings-island-agents-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			Group(p, tr(props.Zh, "Teammate Priority", "队友优先级"), tr(props.Zh, "Pinned first on notch", "置顶优先居左"), func() {
+			group(p, tr(props.Zh, "Teammate Priority", "队友优先级"), tr(props.Zh, "Pinned first on notch", "置顶优先居左"), func() {
 				if len(props.Agents) == 0 {
-					Row(p, tr(props.Zh, "No teammates", "暂无队友"), "", true, nil)
+					intRow(p, tr(props.Zh, "No teammates", "暂无队友"), "", true, nil)
 					return
 				}
 				for i, a := range props.Agents {
-					AgentPolicyRow(p, AgentPolicyRowProps{
+					agentPolicyRow(p, agentPolicyRowProps{
 						Zh:         props.Zh,
 						Agent:      a,
 						Policy:     props.AgentPolicies[a.ID],
@@ -338,7 +330,7 @@ func IslandAgentsPanel(p design.Palette, props IslandPanelProps) {
 }
 
 // IslandPanel renders the Dynamic Island settings panel with live notch stage and concise <=5-char labels.
-func IslandPanel(p design.Palette, props IslandPanelProps) {
+func islandPanelImpl(p design.Palette, props IslandPanelProps) {
 	triggerMode := props.IslandTriggerMode
 	if triggerMode == "" {
 		triggerMode = "active"
@@ -353,7 +345,7 @@ func IslandPanel(p design.Palette, props IslandPanelProps) {
 		Label("settings-island").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			Group(p, tr(props.Zh, "Dynamic Island", "刘海样式"), tr(props.Zh, "This device only", "仅当前设备"), func() {
+			group(p, tr(props.Zh, "Dynamic Island", "刘海样式"), tr(props.Zh, "This device only", "仅当前设备"), func() {
 				// Top live notch stage (matches approved v3 UX prototype).
 				myui.Column().
 					Style(
@@ -379,13 +371,13 @@ func IslandPanel(p design.Palette, props IslandPanelProps) {
 						caption(p, tr(props.Zh, "Live compact notch preview", "收起态实时预览"), 11.5, 400, p.Faint)
 					})
 
-				Row(p, tr(props.Zh, "Enable Island", "启用灵动岛"), locales.SettingsDisplayActiveAndWaiting(), false, func() {
+				intRow(p, tr(props.Zh, "Enable Island", "启用灵动岛"), locales.SettingsDisplayActiveAndWaiting(), false, func() {
 					if props.IslandEnabled != nil {
 						design.Switch(props.IslandEnabled, tr(props.Zh, "Enable Island", "启用灵动岛"), p).
 							Label("settings-island-enabled")
 					}
 				})
-				Row(p, tr(props.Zh, "Trigger", "出现时机"), tr(props.Zh, "Auto-hide when idle to reduce distraction", "空闲时自动收起，减少视觉打扰"), false, func() {
+				intRow(p, tr(props.Zh, "Trigger", "出现时机"), tr(props.Zh, "Auto-hide when idle to reduce distraction", "空闲时自动收起，减少视觉打扰"), false, func() {
 					triggerOpts := []design.SegmentedOption{
 						{ID: "active", TestLabel: "settings-island-trigger-active", Label: tr(props.Zh, "Active", "活跃时")},
 						{ID: "alerts", TestLabel: "settings-island-trigger-alerts", Label: tr(props.Zh, "Alerts", "仅告警")},
@@ -398,7 +390,7 @@ func IslandPanel(p design.Palette, props IslandPanelProps) {
 						}
 					})
 				})
-				Row(p, tr(props.Zh, "Style", "收起样式"), "", false, func() {
+				intRow(p, tr(props.Zh, "Style", "收起样式"), "", false, func() {
 					styleOpts := []design.SegmentedOption{
 						{ID: "full", TestLabel: "settings-island-style-full", Label: tr(props.Zh, "Avatars", "头像动作")},
 						{ID: "compact", TestLabel: "settings-island-style-compact", Label: tr(props.Zh, "Dots", "计数点")},
@@ -411,14 +403,14 @@ func IslandPanel(p design.Palette, props IslandPanelProps) {
 						}
 					})
 				})
-				Row(p, tr(props.Zh, "Screen Privacy", "录屏脱敏"), locales.SettingsShowOnlyActivityCategories(), !showTable && props.RenderAgentPolicies == nil, func() {
+				intRow(p, tr(props.Zh, "Screen Privacy", "录屏脱敏"), locales.SettingsShowOnlyActivityCategories(), !showTable && props.RenderAgentPolicies == nil, func() {
 					if props.IslandHidePaths != nil {
 						design.Switch(props.IslandHidePaths, tr(props.Zh, "Screen Privacy", "录屏脱敏"), p).
 							Label("settings-island-hide-paths")
 					}
 				})
 				if showTable {
-					AgentPolicyTable(p, props)
+					agentPolicyTable(p, props)
 				}
 				if props.RenderAgentPolicies != nil {
 					props.RenderAgentPolicies()

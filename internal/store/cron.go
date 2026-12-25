@@ -9,12 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// CronRepo provides dual-backend persistence for scheduled cron rows (`cron`).
-type CronRepo struct {
-	db    *Database
-	locks *db.KeyLock[string]
-}
-
 func newCronRepo(d *Database) *CronRepo {
 	return &CronRepo{
 		db:    d,
@@ -227,15 +221,15 @@ func (s *CronRepo) GetWithRevision(ctx context.Context, id string) (*protocol.Cr
 }
 
 func (s *CronRepo) Upsert(ctx context.Context, c *protocol.Cron, issueID *string) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
-		return cronUpsertImpl(ctx, tx, c, issueID)
+	return s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *Tx) error {
+		return cronUpsertImpl(ctx, tx.raw, c, issueID)
 	})
 }
 
 func (s *CronRepo) UpsertChecked(ctx context.Context, c *protocol.Cron, issueID *string, expectedRevision *int64) (int64, error) {
 	var rev int64
-	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
-		r, err := cronUpsertCheckedImpl(ctx, tx, c, issueID, expectedRevision)
+	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *Tx) error {
+		r, err := cronUpsertCheckedImpl(ctx, tx.raw, c, issueID, expectedRevision)
 		if err != nil {
 			return err
 		}
@@ -250,8 +244,8 @@ func (s *CronRepo) MutateCAS(ctx context.Context, id string, mutate func(*protoc
 	unlock := s.locks.Lock(id)
 	defer unlock()
 	var res *protocol.Cron
-	err := s.db.WriteTxRetry(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
-		r, err := cronGetImpl(ctx, tx, id)
+	err := s.db.WriteTxRetry(ctx, protocol.SliceMaskOps, nil, func(tx *Tx) error {
+		r, err := cronGetImpl(ctx, tx.raw, id)
 		if err != nil {
 			return wrapErr("cron.mutate_cas.select", err)
 		}
@@ -265,7 +259,7 @@ func (s *CronRepo) MutateCAS(ctx context.Context, id string, mutate func(*protoc
 		}
 		mutate(&c)
 		rev := r.revision
-		if _, err := cronUpsertCheckedImpl(ctx, tx, &c, optStringPtr(r.issueID), &rev); err != nil {
+		if _, err := cronUpsertCheckedImpl(ctx, tx.raw, &c, optStringPtr(r.issueID), &rev); err != nil {
 			return err
 		}
 		res = &c
@@ -275,7 +269,7 @@ func (s *CronRepo) MutateCAS(ctx context.Context, id string, mutate func(*protoc
 }
 
 func (s *CronRepo) Remove(ctx context.Context, id string) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *db.Tx) error {
-		return wrapErr("delete cron", sqliteQ(tx).CronDelete(ctx, id))
+	return s.db.WriteTx(ctx, protocol.SliceMaskOps, nil, func(tx *Tx) error {
+		return wrapErr("delete cron", sqliteQ(tx.raw).CronDelete(ctx, id))
 	})
 }

@@ -15,14 +15,14 @@ import (
 func TestCachedLayerAlternatingSizes(t *testing.T) {
 	p := &Project{}
 	defer p.Close()
-	cmds := []DrawCmd{{
+	cmds := []drawCmd{{
 		Op: "cachedLayer", LayerKey: "outer", SW: 32, SH: 24,
-		Children: []DrawCmd{{
+		Children: []drawCmd{{
 			Op: "cachedLayer", LayerKey: "inner", SW: 12, SH: 8, DX: 4, DY: 6,
-			Children: []DrawCmd{{
+			Children: []drawCmd{{
 				Op:    "fill",
-				Path:  &PathSpec{Box: &[4]float64{0, 0, 12, 8}},
-				Paint: &PaintSpec{Kind: "color", Color: "#ff0000"},
+				Path:  &pathSpec{Box: &[4]float64{0, 0, 12, 8}},
+				Paint: &paintSpec{Kind: "color", Color: "#ff0000"},
 			}},
 		}},
 	}}
@@ -93,7 +93,7 @@ func TestCachedLayerPixelBudgetAndClose(t *testing.T) {
 	p.Close()
 	// A draw or frame evaluation that began before Close may finish later.
 	p.retainLayerCanvas(key(9), ui.NewCanvas(3840, 2160))
-	p.storeLayerDef("late", []DrawCmd{{Op: "fill"}})
+	p.storeLayerDef("late", []drawCmd{{Op: "fill"}})
 	if p.layerCanvases != nil || p.layerDefs != nil {
 		t.Fatal("late publication repopulated a closed project")
 	}

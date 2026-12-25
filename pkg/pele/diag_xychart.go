@@ -8,10 +8,10 @@ import (
 )
 
 func registerDiag_xychart() {
-	RegisterBuiltin(FuncDiagramSpec{
+	registerBuiltin(funcDiagramSpec{
 		Type:    DiagramXyChart,
 		Section: "xyChart",
-		ParseFn: func(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+		ParseFn: func(src string, ctx *parseContext) (diagramModel, *Error) {
 			return parseXYChartModel(src, ctx)
 		},
 	})
@@ -81,7 +81,7 @@ func xyLeadingQuoted(s string) (title, rest string) {
 	return "", s
 }
 
-func parseXYChartModel(src string, ctx *ParseContext) (DiagramModel, *PeleError) {
+func parseXYChartModel(src string, ctx *parseContext) (diagramModel, *Error) {
 	m := &xyChartModel{title: ctx.Title}
 	started := false
 
@@ -99,16 +99,16 @@ func parseXYChartModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 				}
 				continue
 			}
-			return nil, SyntaxError(DiagramXyChart, src, 0, "Expected xychart header", false, ctx.Origin)
+			return nil, syntaxError(DiagramXyChart, src, 0, "Expected xychart header", false, ctx.Origin)
 		}
 		if strings.HasPrefix(line, "accTitle") {
-			if v := AccTitleValue(line); v != "" {
+			if v := accTitleValue(line); v != "" {
 				m.accTitle = v
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "accDescr") {
-			if v := AccDescrValue(line); v != "" {
+			if v := accDescrValue(line); v != "" {
 				m.accDescr = v
 			}
 			continue
@@ -151,12 +151,12 @@ func parseXYChartModel(src string, ctx *ParseContext) (DiagramModel, *PeleError)
 		}
 	}
 	if !started {
-		return nil, SyntaxError(DiagramXyChart, src, 0, "Expected xychart header", false, ctx.Origin)
+		return nil, syntaxError(DiagramXyChart, src, 0, "Expected xychart header", false, ctx.Origin)
 	}
 	return m, nil
 }
 
-func (m *xyChartModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
+func (m *xyChartModel) Render(ctx *renderContext) (intRendered, *Error) {
 	size := spOptFloat(ctx.Options.FontSize, 13.0)
 	small := size * 0.84
 	pad := spOptFloat(ctx.Options.Padding, 18.0)
@@ -213,24 +213,24 @@ func (m *xyChartModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 		val := yMin + f*(yMax-yMin)
 		gy := yToSVG(val)
 		out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.25" stroke-width="1"/>`,
-			Num(plotX), Num(gy), Num(plotX+plotW), Num(gy), ctx.Theme.Border()))
+			intNum(plotX), intNum(gy), intNum(plotX+plotW), intNum(gy), ctx.Theme.Border()))
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="end" dominant-baseline="central" font-size="%s" fill="%s">%s</text>`,
-			Num(plotX-8), Num(gy), Num(small), ctx.Theme.Muted(), Num(math.Round(val*100)/100)))
+			intNum(plotX-8), intNum(gy), intNum(small), ctx.Theme.Muted(), intNum(math.Round(val*100)/100)))
 	}
 
 	// Axes
 	out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"/>`,
-		Num(plotX), Num(plotY), Num(plotX), Num(plotY+plotH), ctx.Theme.Line()))
+		intNum(plotX), intNum(plotY), intNum(plotX), intNum(plotY+plotH), ctx.Theme.Line()))
 	out.WriteString(fmt.Sprintf(`<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"/>`,
-		Num(plotX), Num(plotY+plotH), Num(plotX+plotW), Num(plotY+plotH), ctx.Theme.Line()))
+		intNum(plotX), intNum(plotY+plotH), intNum(plotX+plotW), intNum(plotY+plotH), ctx.Theme.Line()))
 
 	if m.yTitle != "" {
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s" transform="rotate(-90 %s %s)">%s</text>`,
-			Num(pad+14), Num(plotY+plotH/2.0), Num(small), ctx.Theme.Fg(), Num(pad+14), Num(plotY+plotH/2.0), EscText(m.yTitle)))
+			intNum(pad+14), intNum(plotY+plotH/2.0), intNum(small), ctx.Theme.Fg(), intNum(pad+14), intNum(plotY+plotH/2.0), escText(m.yTitle)))
 	}
 	if m.xTitle != "" {
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" font-weight="600" fill="%s">%s</text>`,
-			Num(plotX+plotW/2.0), Num(plotY+plotH+bottomMargin-8), Num(small), ctx.Theme.Fg(), EscText(m.xTitle)))
+			intNum(plotX+plotW/2.0), intNum(plotY+plotH+bottomMargin-8), intNum(small), ctx.Theme.Fg(), escText(m.xTitle)))
 	}
 
 	// X labels
@@ -240,10 +240,10 @@ func (m *xyChartModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			lbl = m.xCats[i]
 		} else if m.xHasRange && nPts > 1 {
 			v := m.xMin + float64(i)/float64(nPts-1)*(m.xMax-m.xMin)
-			lbl = Num(math.Round(v*100) / 100)
+			lbl = intNum(math.Round(v*100) / 100)
 		}
 		out.WriteString(fmt.Sprintf(`<text x="%s" y="%s" text-anchor="middle" font-size="%s" fill="%s">%s</text>`,
-			Num(xSlotCenter(i)), Num(plotY+plotH+18), Num(small), ctx.Theme.Muted(), EscText(lbl)))
+			intNum(xSlotCenter(i)), intNum(plotY+plotH+18), intNum(small), ctx.Theme.Muted(), escText(lbl)))
 	}
 
 	// Count bar series for grouped bar layout
@@ -272,7 +272,7 @@ func (m *xyChartModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			top := min(vy, baseY)
 			h := max(1.0, math.Abs(baseY-vy))
 			out.WriteString(fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s" rx="2" fill="%s" fill-opacity="0.78"/>`,
-				Num(bx+1), Num(top), Num(max(2.0, bw-2)), Num(h), col))
+				intNum(bx+1), intNum(top), intNum(max(2.0, bw-2)), intNum(h), col))
 		}
 		out.WriteString(`</g>`)
 		barIdx++
@@ -289,19 +289,19 @@ func (m *xyChartModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 			if i == 0 {
 				cmd = "M"
 			}
-			path.WriteString(fmt.Sprintf("%s %s %s ", cmd, Num(xSlotCenter(i)), Num(yToSVG(v))))
+			path.WriteString(fmt.Sprintf("%s %s %s ", cmd, intNum(xSlotCenter(i)), intNum(yToSVG(v))))
 		}
 		out.WriteString(fmt.Sprintf(`<g class="pele-xy-line"><path d="%s" fill="none" stroke="%s" stroke-width="2.4"/>`,
 			strings.TrimSpace(path.String()), col))
 		for i, v := range s.values {
 			out.WriteString(fmt.Sprintf(`<circle cx="%s" cy="%s" r="3.5" fill="%s" stroke="%s" stroke-width="1.5"/>`,
-				Num(xSlotCenter(i)), Num(yToSVG(v)), col, ctx.Theme.Bg()))
+				intNum(xSlotCenter(i)), intNum(yToSVG(v)), col, ctx.Theme.Bg()))
 		}
 		out.WriteString(`</g>`)
 	}
 
 	totalW := plotX + plotW + pad
 	totalH := plotY + plotH + bottomMargin + pad
-	titled := WithTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
-	return ctx.Finish("xychart", titled.Width, titled.Height, size, Accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
+	titled := withTitle(m.title, ctx.Measurer, size*1.15, pad, totalW, totalH, out.String(), ctx.Theme)
+	return ctx.Finish("xychart", titled.Width, titled.Height, size, accessible{AccTitle: m.accTitle, AccDescr: m.accDescr}, titled.Content, nil), nil
 }

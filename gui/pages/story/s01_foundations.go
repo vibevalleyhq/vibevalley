@@ -8,8 +8,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-func stories01Foundations() []StorySpec {
-	return []StorySpec{
+func stories01Foundations() []Spec {
+	return []Spec{
 		{
 			ID: "color", Title: "Color Palette", Group: GroupFoundations, Ring: 0,
 			GoPath: "gui/design.Palette",
@@ -93,7 +93,7 @@ func stories01Foundations() []StorySpec {
 				myui.Row().Style(style.Wrap(true), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 					design.Card(p, func() {
 						myui.Text("Card (MD)").Style(style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-						design.EllipsisText(FixtureSubtitle(d), style.FontSize(11), style.TextColor(p.Muted))
+						design.EllipsisText(fixtureSubtitle(d), style.FontSize(11), style.TextColor(p.Muted))
 					}).Style(style.Width(170))
 					design.FloatingCard(p, func() {
 						myui.Text("FloatingCard").Style(style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
@@ -250,7 +250,7 @@ func stories01Foundations() []StorySpec {
 			Snippet:  "design.ViewHeader(p, \"catalog\", \"Title\", \"Subtitle\", rightFn)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-					design.ViewHeader(p, "catalog", FixtureTitle(d), FixtureSubtitle(d), func() {
+					design.ViewHeader(p, "catalog", FixtureTitle(d), fixtureSubtitle(d), func() {
 						design.ActionButton("Primary", design.ButtonPrimary, p)
 					})
 					design.Toolbar(p, func() {

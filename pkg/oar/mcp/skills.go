@@ -12,7 +12,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 
-	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/x/frontmatter"
 )
 
 // SkillURIScheme is the URI scheme for SEP-2640 Skills over MCP.
@@ -605,7 +605,7 @@ type skillFrontmatterYAML struct {
 // or falls back to the first Markdown heading / paragraph.
 func parseSkillMarkdown(raw string) parsedSkillMeta {
 	var meta parsedSkillMeta
-	header, body, hasFM := core.SplitFrontMatter(raw)
+	header, body, hasFM := frontmatter.Split(raw)
 	if hasFM && strings.TrimSpace(header) != "" {
 		var fm skillFrontmatterYAML
 		if err := yaml.Unmarshal([]byte(header), &fm); err == nil {

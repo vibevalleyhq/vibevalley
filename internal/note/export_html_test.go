@@ -213,16 +213,16 @@ func TestExportAssetsPathSafetyAndAtomicWrite(t *testing.T) {
 	if cover == nil || !strings.HasPrefix(*cover, "data:image/png;base64,") {
 		t.Fatalf("expected cover data URI, got %v", cover)
 	}
-	if uri, ok := NoteAssetDataURI("asset/a.png", assets); !ok || !strings.HasPrefix(uri, "data:image/png;base64,") {
+	if uri, ok := noteAssetDataURI("asset/a.png", assets); !ok || !strings.HasPrefix(uri, "data:image/png;base64,") {
 		t.Fatalf("expected asset/a.png data URI, got %q %v", uri, ok)
 	}
-	if _, ok := NoteAssetDataURI("asset/secret.txt", assets); ok {
+	if _, ok := noteAssetDataURI("asset/secret.txt", assets); ok {
 		t.Fatalf("non-image file should not be loaded as asset")
 	}
-	if _, ok := NoteAssetDataURI("asset/../../etc/passwd.png", assets); ok {
+	if _, ok := noteAssetDataURI("asset/../../etc/passwd.png", assets); ok {
 		t.Fatalf("path traversal should be rejected")
 	}
-	if _, ok := NoteAssetDataURI("/etc/a.png", assets); ok {
+	if _, ok := noteAssetDataURI("/etc/a.png", assets); ok {
 		t.Fatalf("absolute path should be rejected")
 	}
 

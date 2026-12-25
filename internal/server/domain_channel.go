@@ -14,7 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/db"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const localUserParticipant = "user:self"
@@ -33,14 +33,14 @@ type channelDeps struct {
 // channelService owns collaboration channels, threads, messages, reactions, pins,
 // and unread tracking backed by store.ChannelRepo.
 type channelService struct {
-	mu              sync.Mutex
-	chRepo          *store.ChannelRepo
-	userRepo        *store.UserRepo
-	storageRepo     *store.StorageRepo
-	kv              *store.KVRepo
-	machineBindings map[string]string
-	storage         storage.Backend
-	clock           kitcore.Clock
+	mu                  sync.Mutex
+	chRepo              *store.ChannelRepo
+	userRepo            *store.UserRepo
+	storageRepo         *store.StorageRepo
+	kv                  *store.KVRepo
+	machineBindings     map[string]string
+	storage             storage.Backend
+	clock               kitcore.Clock
 	resolveHandle       func(ctx context.Context, raw string) (*store.UserRow, error)
 	onNewMessage        func(ctx context.Context, msg protocol.ChatMessage)
 	onChannelEnvChanged func(ctx context.Context, channelID string)
@@ -247,7 +247,7 @@ func (c *channelService) Create(ctx context.Context, req protocol.ChannelRequest
 	}
 	caller := ActorFrom(ctx)
 	now := c.nowMS()
-	id := kitcore.PrefixedID("ch")
+	id := xid.Prefixed("ch")
 	isPrivate := req.Visibility != nil && *req.Visibility == protocol.ChannelVisibilityPrivate
 	participants := []store.ParticipantRow{{
 		ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
@@ -267,7 +267,7 @@ func (c *channelService) Create(ctx context.Context, req protocol.ChannelRequest
 			})
 		}
 	}
-	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		if err := c.chRepo.CreateChannelInTx(ctx, tx, store.NewChannel{
 			ID:          id,
 			IsDefault:   false,
@@ -338,7 +338,7 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 		dirtyMask = protocol.SliceMaskCollab
 		dirtyStamps = []protocol.DomainStampKind{protocol.StampChannels}
 	}
-	if err := c.chRepo.WriteTx(ctx, dirtyMask, dirtyStamps, func(tx *db.Tx) error {
+	if err := c.chRepo.WriteTx(ctx, dirtyMask, dirtyStamps, func(tx *store.Tx) error {
 		if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 			n := strings.TrimSpace(*req.Name)
 			if err := c.chRepo.RenameChannelInTx(ctx, tx, req.Id, &n); err != nil {
@@ -481,7 +481,7 @@ func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if req.FromName != nil && strings.TrimSpace(*req.FromName) != "" {
 		senderName = strings.TrimSpace(*req.FromName)
 	}
-	msgID := kitcore.PrefixedID("msg")
+	msgID := xid.Prefixed("msg")
 	targets, apiErr := c.mentionTargets(ctx, text)
 	if apiErr != nil {
 		return protocol.ChatMessage{}, apiErr
@@ -493,7 +493,7 @@ func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeForbidden, "cannot send as another user")
 	}
 	var dedupMsg *store.MsgRow
-	if err := c.chRepo.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	if err := c.chRepo.WriteTx(ctx, 0, nil, func(tx *store.Tx) error {
 		var sendKeyPtr *string
 		if req.SendKey != nil {
 			if sk := strings.TrimSpace(*req.SendKey); sk != "" {
@@ -612,7 +612,7 @@ func (c *channelService) MessageUpdate(ctx context.Context, req protocol.Message
 	if apiErr != nil {
 		return protocol.ChatMessage{}, apiErr
 	}
-	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
 		if err := c.chRepo.EditMessageInTx(ctx, tx, req.Id, req.Text, c.nowMS(), rev); err != nil {
 			return err
@@ -637,7 +637,7 @@ func (c *channelService) MessageDelete(ctx context.Context, id string) *protocol
 	if apiErr != nil {
 		return apiErr
 	}
-	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
 		return c.chRepo.DeleteMessageInTx(ctx, tx, id, c.nowMS(), rev)
 	}); err != nil {
@@ -689,7 +689,7 @@ func (c *channelService) Delete(ctx context.Context, id string) *protocol.ApiErr
 	if existing.IsDefault {
 		return protocol.NewApiError(protocol.BizCodeChannelRefused, "cannot delete default channel")
 	}
-	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		return c.chRepo.DeleteChannelInTx(ctx, tx, id)
 	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())

@@ -10,16 +10,6 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// Level classifies why context compaction was triggered.
-type Level uint8
-
-const (
-	LevelManual Level = iota + 1
-	LevelSoft
-	LevelHard
-	LevelOverflow
-)
-
 // Name returns the wire/entry label for level.
 func (l Level) Name() string {
 	switch l {
@@ -38,7 +28,7 @@ func (l Level) Name() string {
 
 // EstimateStrTokens estimates token count for a single UTF-8 string
 // (~4 ASCII bytes/tok, ~1.5 non-ASCII chars/tok).
-func EstimateStrTokens(text string) int {
+func estimateStrTokens(text string) int {
 	asciiBytes := 0
 	nonASCIIChars := 0
 	for _, r := range text {
@@ -52,31 +42,16 @@ func EstimateStrTokens(text string) int {
 }
 
 // EstimateTokens computes CJK-aware token count estimation over durable entries.
-func EstimateTokens(entries []durable.Entry) int {
+func estimateTokens(entries []durable.Entry) int {
 	total := 0
 	for _, entry := range entries {
-		total += 16 + EstimateStrTokens(string(entry.Payload))
+		total += 16 + estimateStrTokens(string(entry.Payload))
 	}
 	return total
 }
 
-// Compactor coordinates soft background, hard foreground, overflow, and manual compaction.
-type Compactor struct {
-	store      *durable.Store
-	summarizer Summarizer
-
-	mu       sync.Mutex
-	active   map[string]struct{}
-	idleCond *sync.Cond
-	tasks    *kitcore.TaskGroup
-
-	SoftTokens int
-	HardTokens int
-	KeepRecent int
-}
-
 // NewCompactor constructs a Compactor with default thresholds (88k soft / 120k hard / keep 4).
-func NewCompactor(store *durable.Store, summarizer Summarizer) *Compactor {
+func newCompactor(store *durable.Store, summarizer intSummarizer) *Compactor {
 	c := &Compactor{
 		store:      store,
 		summarizer: summarizer,
@@ -91,13 +66,13 @@ func NewCompactor(store *durable.Store, summarizer Summarizer) *Compactor {
 }
 
 // Deterministic constructs a Compactor backed by DeterministicSummarizer.
-func Deterministic(store *durable.Store) *Compactor {
-	return NewCompactor(store, DeterministicSummarizer{})
+func deterministic(store *durable.Store) *Compactor {
+	return newCompactor(store, deterministicSummarizer{})
 }
 
 // WithLLM constructs a Compactor backed by LlmSummarizer.
-func WithLLM(store *durable.Store, client ai.ModelClient, model string) *Compactor {
-	return NewCompactor(store, &LlmSummarizer{Client: client, Model: model})
+func withLLM(store *durable.Store, client ai.ModelClient, model string) *Compactor {
+	return newCompactor(store, &llmSummarizer{Client: client, Model: model})
 }
 
 // Compact compacts visible entries in conv up to explicit (or len-keep-1 when nil).
@@ -150,12 +125,12 @@ func (c *Compactor) Compact(ctx context.Context, conv string, level Level, expli
 		}
 	}
 
-	ops := ExtractFileOps(selected)
+	ops := extractFileOps(selected)
 	summary, err := c.summarizer.Summarize(ctx, level, selected, &ops)
 	if err != nil {
 		return nil, err
 	}
-	tokenCount := int64(EstimateStrTokens(summary))
+	tokenCount := int64(estimateStrTokens(summary))
 	opsBytes, err := json.Marshal(ops)
 	if err != nil {
 		return nil, durable.WrapError(durable.ErrJSON, "marshal file ops", err)
@@ -196,7 +171,7 @@ func (c *Compactor) BeforeRequest(ctx context.Context, conv string) error {
 		if err != nil {
 			return err
 		}
-		tokens = EstimateTokens(entries)
+		tokens = estimateTokens(entries)
 		return nil
 	}); err != nil {
 		return err
