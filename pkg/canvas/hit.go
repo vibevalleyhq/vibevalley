@@ -103,152 +103,21 @@ func hitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 
 	// 1. Handles of single selected unlocked element.
 	if len(selection) == 1 {
-		if el := doc.Element(selection[0]); el != nil && !el.Locked {
-			switch k := el.Kind.(type) {
-			case *ArrowElement:
-				if geom, ok := RouteArrow(k.From, k.To, k.Bends, k.Curve, lookup); ok {
-					if geom.Start.DistanceSq(worldPt) <= handleRSq*1.4 {
-						return hitTarget{Kind: hitArrowEndpoint, ID: el.ID, IsStart: true}
-					}
-					if geom.End.DistanceSq(worldPt) <= handleRSq*1.4 {
-						return hitTarget{Kind: hitArrowEndpoint, ID: el.ID, IsStart: false}
-					}
-					for idx, bend := range k.Bends {
-						if bend.DistanceSq(worldPt) <= handleRSq*1.3 {
-							return hitTarget{Kind: hitArrowBend, ID: el.ID, Index: idx}
-						}
-					}
-				}
-			case *TimelineElement:
-				for idx, m := range k.Milestones {
-					var pt Point2
-					if m.Pos != nil {
-						pt = *m.Pos
-					} else {
-						t := float64(idx+1) / float64(len(k.Milestones)+1)
-						if m.T != nil {
-							t = *m.T
-						}
-						pt = SamplePolyline(k.Points, t)
-					}
-					if pt.DistanceSq(worldPt) <= math.Max(handleRSq*2.0, 169.0) {
-						return hitTarget{Kind: hitTimelineMilestone, ID: el.ID, Index: idx}
-					}
-				}
-				for idx, p := range k.Points {
-					if p.DistanceSq(worldPt) <= handleRSq*1.4 {
-						return hitTarget{Kind: hitTimelineControl, ID: el.ID, Index: idx}
-					}
-				}
-			default:
-				if rect, ok := lookup[el.ID]; ok {
-					if !el.IsContainer() {
-						rotPos := RotateHandlePos(rect, el.RotationDeg, rotateOffset)
-						if rotPos.DistanceSq(worldPt) <= handleRSq*1.3 {
-							return hitTarget{Kind: hitRotateHandle, ID: el.ID}
-						}
-					}
-					localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
-					bestFound := false
-					var bestHandle ResizeHandle8
-					bestDSq := math.Inf(1)
-					for _, h := range AllResizeHandles {
-						dSq := h.PositionOn(rect).DistanceSq(localPt)
-						if dSq <= handleRSq && (!bestFound || dSq < bestDSq) {
-							bestFound = true
-							bestHandle = h
-							bestDSq = dSq
-						}
-					}
-					if bestFound {
-						return hitTarget{Kind: hitResizeHandle, ID: el.ID, Handle: bestHandle}
-					}
-				}
-			}
+		if target, ok := hitSelectedHandle(doc, lookup, selection[0], worldPt, handleRSq, rotateOffset); ok {
+			return target
 		}
 	}
 
 	// 2. Connection anchor ports on selected or hovered shapes/cards.
 	if cfg.ShowPorts {
-		cands := make([]ElementID, 0, len(selection)+1)
-		cands = append(cands, selection...)
-		if hovered != nil {
-			cands = append(cands, *hovered)
-		}
-		for _, candID := range cands {
-			el := doc.Element(candID)
-			if el == nil || !CanHostAnchorPort(el.Kind) {
-				continue
-			}
-			rect, ok := lookup[el.ID]
-			if !ok {
-				continue
-			}
-			localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
-			for _, side := range AllAnchorSides {
-				if AnchorPortPos(rect, side, portOffset).DistanceSq(localPt) <= portRSq {
-					return hitTarget{Kind: hitAnchorPort, ID: el.ID, Side: side}
-				}
-			}
+		if target, ok := hitAnchorPorts(doc, lookup, selection, hovered, worldPt, portOffset, portRSq); ok {
+			return target
 		}
 	}
 
 	// 3. Non-container elements in reverse z-order.
-	for i := len(doc.Elements) - 1; i >= 0; i-- {
-		el := &doc.Elements[i]
-		if el.IsContainer() {
-			continue
-		}
-		switch k := el.Kind.(type) {
-		case *ArrowElement:
-			if geom, ok := RouteArrow(k.From, k.To, k.Bends, k.Curve, lookup); ok {
-				tol := math.Max(strokeTol, float64(k.StrokeWidth)*0.5+3.0)
-				if geom.DistanceToPoint(worldPt) <= tol {
-					return hitTarget{Kind: hitElement, ID: el.ID}
-				}
-			}
-		case *PathElement:
-			pts := make([]Point2, len(k.Points))
-			for j, p := range k.Points {
-				pts[j] = p.Point2()
-			}
-			tol := math.Max(strokeTol, float64(k.StrokeWidth)*0.75+2.0)
-			if distanceToPolyline(pts, worldPt) <= tol {
-				return hitTarget{Kind: hitElement, ID: el.ID}
-			}
-		case *TimelineElement:
-			if len(k.Points) >= 2 {
-				for idx, m := range k.Milestones {
-					var pt Point2
-					if m.Pos != nil {
-						pt = *m.Pos
-					} else {
-						t := float64(idx+1) / float64(len(k.Milestones)+1)
-						if m.T != nil {
-							t = *m.T
-						}
-						pt = SamplePolyline(k.Points, t)
-					}
-					if pt.DistanceSq(worldPt) <= 18.0*18.0 {
-						return hitTarget{Kind: hitTimelineMilestone, ID: el.ID, Index: idx}
-					}
-				}
-				dense := make([]Point2, 41)
-				for s := 0; s <= 40; s++ {
-					dense[s] = SamplePolyline(k.Points, float64(s)/40.0)
-				}
-				if distanceToPolyline(dense, worldPt) <= strokeTol+6.0 {
-					return hitTarget{Kind: hitElement, ID: el.ID}
-				}
-			}
-		default:
-			if rect, ok := lookup[el.ID]; ok {
-				localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
-				if rect.ContainsPoint(localPt) {
-					return hitTarget{Kind: hitElement, ID: el.ID}
-				}
-			}
-		}
+	if target, ok := hitBodyElements(doc, lookup, worldPt, strokeTol); ok {
+		return target
 	}
 
 	// 4. Container headers and border edges (hollow interior falls through to Background).
@@ -272,6 +141,147 @@ func hitTest(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, h
 	}
 
 	return hitTarget{Kind: hitBackground}
+}
+
+func hitSelectedHandle(doc *BoardDoc, lookup map[ElementID]Rect2, id ElementID, worldPt Point2, handleRSq, rotateOffset float64) (hitTarget, bool) {
+	el := doc.Element(id)
+	if el == nil || el.Locked {
+		return hitTarget{}, false
+	}
+	switch k := el.Kind.(type) {
+	case *ArrowElement:
+		geom, ok := RouteArrow(k.From, k.To, k.Bends, k.Curve, lookup)
+		if !ok {
+			return hitTarget{}, false
+		}
+		if geom.Start.DistanceSq(worldPt) <= handleRSq*1.4 {
+			return hitTarget{Kind: hitArrowEndpoint, ID: el.ID, IsStart: true}, true
+		}
+		if geom.End.DistanceSq(worldPt) <= handleRSq*1.4 {
+			return hitTarget{Kind: hitArrowEndpoint, ID: el.ID, IsStart: false}, true
+		}
+		for idx, bend := range k.Bends {
+			if bend.DistanceSq(worldPt) <= handleRSq*1.3 {
+				return hitTarget{Kind: hitArrowBend, ID: el.ID, Index: idx}, true
+			}
+		}
+	case *TimelineElement:
+		if idx, ok := hitTimelineMilestoneIdx(k, worldPt, math.Max(handleRSq*2.0, 169.0)); ok {
+			return hitTarget{Kind: hitTimelineMilestone, ID: el.ID, Index: idx}, true
+		}
+		for idx, p := range k.Points {
+			if p.DistanceSq(worldPt) <= handleRSq*1.4 {
+				return hitTarget{Kind: hitTimelineControl, ID: el.ID, Index: idx}, true
+			}
+		}
+	default:
+		rect, ok := lookup[el.ID]
+		if !ok {
+			return hitTarget{}, false
+		}
+		if !el.IsContainer() && RotateHandlePos(rect, el.RotationDeg, rotateOffset).DistanceSq(worldPt) <= handleRSq*1.3 {
+			return hitTarget{Kind: hitRotateHandle, ID: el.ID}, true
+		}
+		localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
+		bestFound, bestDSq := false, math.Inf(1)
+		var bestHandle ResizeHandle8
+		for _, h := range AllResizeHandles {
+			dSq := h.PositionOn(rect).DistanceSq(localPt)
+			if dSq <= handleRSq && (!bestFound || dSq < bestDSq) {
+				bestFound, bestHandle, bestDSq = true, h, dSq
+			}
+		}
+		if bestFound {
+			return hitTarget{Kind: hitResizeHandle, ID: el.ID, Handle: bestHandle}, true
+		}
+	}
+	return hitTarget{}, false
+}
+
+func hitTimelineMilestoneIdx(k *TimelineElement, worldPt Point2, maxDistSq float64) (int, bool) {
+	for idx, m := range k.Milestones {
+		var pt Point2
+		if m.Pos != nil {
+			pt = *m.Pos
+		} else {
+			t := float64(idx+1) / float64(len(k.Milestones)+1)
+			if m.T != nil {
+				t = *m.T
+			}
+			pt = SamplePolyline(k.Points, t)
+		}
+		if pt.DistanceSq(worldPt) <= maxDistSq {
+			return idx, true
+		}
+	}
+	return 0, false
+}
+
+func hitAnchorPorts(doc *BoardDoc, lookup map[ElementID]Rect2, selection []ElementID, hovered *ElementID, worldPt Point2, portOffset, portRSq float64) (hitTarget, bool) {
+	cands := make([]ElementID, 0, len(selection)+1)
+	cands = append(cands, selection...)
+	if hovered != nil {
+		cands = append(cands, *hovered)
+	}
+	for _, candID := range cands {
+		el := doc.Element(candID)
+		if el == nil || !CanHostAnchorPort(el.Kind) {
+			continue
+		}
+		rect, ok := lookup[el.ID]
+		if !ok {
+			continue
+		}
+		localPt := unrotatePoint(worldPt, rect.Center(), el.RotationDeg)
+		for _, side := range AllAnchorSides {
+			if AnchorPortPos(rect, side, portOffset).DistanceSq(localPt) <= portRSq {
+				return hitTarget{Kind: hitAnchorPort, ID: el.ID, Side: side}, true
+			}
+		}
+	}
+	return hitTarget{}, false
+}
+
+func hitBodyElements(doc *BoardDoc, lookup map[ElementID]Rect2, worldPt Point2, strokeTol float64) (hitTarget, bool) {
+	for i := len(doc.Elements) - 1; i >= 0; i-- {
+		el := &doc.Elements[i]
+		if el.IsContainer() {
+			continue
+		}
+		switch k := el.Kind.(type) {
+		case *ArrowElement:
+			if geom, ok := RouteArrow(k.From, k.To, k.Bends, k.Curve, lookup); ok && geom.DistanceToPoint(worldPt) <= math.Max(strokeTol, float64(k.StrokeWidth)*0.5+3.0) {
+				return hitTarget{Kind: hitElement, ID: el.ID}, true
+			}
+		case *PathElement:
+			pts := make([]Point2, len(k.Points))
+			for j, p := range k.Points {
+				pts[j] = p.Point2()
+			}
+			if distanceToPolyline(pts, worldPt) <= math.Max(strokeTol, float64(k.StrokeWidth)*0.75+2.0) {
+				return hitTarget{Kind: hitElement, ID: el.ID}, true
+			}
+		case *TimelineElement:
+			if len(k.Points) < 2 {
+				continue
+			}
+			if idx, ok := hitTimelineMilestoneIdx(k, worldPt, 18.0*18.0); ok {
+				return hitTarget{Kind: hitTimelineMilestone, ID: el.ID, Index: idx}, true
+			}
+			dense := make([]Point2, 41)
+			for s := range 41 {
+				dense[s] = SamplePolyline(k.Points, float64(s)/40.0)
+			}
+			if distanceToPolyline(dense, worldPt) <= strokeTol+6.0 {
+				return hitTarget{Kind: hitElement, ID: el.ID}, true
+			}
+		default:
+			if rect, ok := lookup[el.ID]; ok && rect.ContainsPoint(unrotatePoint(worldPt, rect.Center(), el.RotationDeg)) {
+				return hitTarget{Kind: hitElement, ID: el.ID}, true
+			}
+		}
+	}
+	return hitTarget{}, false
 }
 
 // CanHostAnchorPort reports whether elements of kind expose N/E/S/W anchor ports.

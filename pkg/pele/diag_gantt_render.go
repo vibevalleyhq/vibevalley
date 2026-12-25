@@ -57,66 +57,8 @@ func (m *gnModel) schedule(now time.Time) []gnTask {
 	for range len(tasks) + 2 {
 		changed := false
 		for i := range tasks {
-			t := &tasks[i]
-			if !t.hasStart {
-				if len(t.afterIDs) > 0 {
-					var latest time.Time
-					okAll := true
-					for _, dep := range t.afterIDs {
-						idx, exists := m.byID[dep]
-						if !exists || !tasks[idx].hasEnd {
-							okAll = false
-							break
-						}
-						if tasks[idx].end.After(latest) {
-							latest = tasks[idx].end
-						}
-					}
-					if okAll {
-						t.start = latest
-						t.hasStart = true
-						changed = true
-					}
-				} else if t.prevTaskID != "" {
-					if idx, ok := m.byID[t.prevTaskID]; ok && tasks[idx].hasEnd {
-						t.start = tasks[idx].end
-						t.hasStart = true
-						changed = true
-					}
-				} else {
-					t.start = baseDay
-					t.hasStart = true
-					changed = true
-				}
-			}
-			if t.hasStart && !t.hasEnd {
-				if len(t.untilIDs) > 0 {
-					var earliest time.Time
-					okAll := true
-					for _, dep := range t.untilIDs {
-						idx, exists := m.byID[dep]
-						if !exists || !tasks[idx].hasStart {
-							okAll = false
-							break
-						}
-						if earliest.IsZero() || tasks[idx].start.Before(earliest) {
-							earliest = tasks[idx].start
-						}
-					}
-					if okAll {
-						t.end = earliest
-						t.hasEnd = true
-						changed = true
-					}
-				} else if t.hasDuration {
-					if t.durationDays > 0 && (m.excludeWeekends || len(m.excludes) > 0 || len(m.excludeDays) > 0) {
-						t.end = m.addWorkingDays(t.start, t.durationDays)
-					} else {
-						t.end = t.start.Add(t.duration)
-					}
-					t.hasEnd = true
-					changed = true
-				}
+			if m.resolveTaskStep(tasks, &tasks[i], baseDay) {
+				changed = true
 			}
 		}
 		if !changed {
@@ -137,6 +79,69 @@ func (m *gnModel) schedule(now time.Time) []gnTask {
 		}
 	}
 	return tasks
+}
+
+func (m *gnModel) resolveTaskStep(tasks []gnTask, t *gnTask, baseDay time.Time) bool {
+	changed := false
+	if !t.hasStart {
+		if len(t.afterIDs) > 0 {
+			if latest, ok := m.latestDepEnd(tasks, t.afterIDs); ok {
+				t.start, t.hasStart, changed = latest, true, true
+			}
+		} else if t.prevTaskID != "" {
+			if idx, ok := m.byID[t.prevTaskID]; ok && tasks[idx].hasEnd {
+				t.start, t.hasStart, changed = tasks[idx].end, true, true
+			}
+		} else {
+			t.start, t.hasStart, changed = baseDay, true, true
+		}
+	}
+	if !t.hasStart || t.hasEnd {
+		return changed
+	}
+	if len(t.untilIDs) > 0 {
+		if earliest, ok := m.earliestDepStart(tasks, t.untilIDs); ok {
+			t.end, t.hasEnd, changed = earliest, true, true
+		}
+		return changed
+	}
+	if t.hasDuration {
+		if t.durationDays > 0 && (m.excludeWeekends || len(m.excludes) > 0 || len(m.excludeDays) > 0) {
+			t.end = m.addWorkingDays(t.start, t.durationDays)
+		} else {
+			t.end = t.start.Add(t.duration)
+		}
+		t.hasEnd, changed = true, true
+	}
+	return changed
+}
+
+func (m *gnModel) latestDepEnd(tasks []gnTask, deps []string) (time.Time, bool) {
+	var latest time.Time
+	for _, dep := range deps {
+		idx, exists := m.byID[dep]
+		if !exists || !tasks[idx].hasEnd {
+			return time.Time{}, false
+		}
+		if tasks[idx].end.After(latest) {
+			latest = tasks[idx].end
+		}
+	}
+	return latest, true
+}
+
+func (m *gnModel) earliestDepStart(tasks []gnTask, deps []string) (time.Time, bool) {
+	var earliest time.Time
+	for _, dep := range deps {
+		idx, exists := m.byID[dep]
+		if !exists || !tasks[idx].hasStart {
+			return time.Time{}, false
+		}
+		if earliest.IsZero() || tasks[idx].start.Before(earliest) {
+			earliest = tasks[idx].start
+		}
+	}
+	return earliest, true
 }
 
 func gnPackSectionRows(indices []int, tasks []gnTask, offset int, rowOf []int) int {

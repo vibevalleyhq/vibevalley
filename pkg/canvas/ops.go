@@ -81,31 +81,36 @@ func (h *UndoHistory) Push(entry HistoryEntry) {
 		h.limit = defaultHistoryLimit
 	}
 	h.redo = h.redo[:0]
-	if entry.CoalesceKey != nil && len(h.undo) > 0 {
-		back := &h.undo[len(h.undo)-1]
-		if back.CoalesceKey != nil && *back.CoalesceKey == *entry.CoalesceKey && sameDeltaIDs(back.ElementDeltas, entry.ElementDeltas) {
-			for i := range entry.ElementDeltas {
-				dNew := &entry.ElementDeltas[i]
-				for j := range back.ElementDeltas {
-					if back.ElementDeltas[j].ID == dNew.ID {
-						if dNew.After != nil {
-							cp := dNew.After.Clone()
-							back.ElementDeltas[j].After = &cp
-						} else {
-							back.ElementDeltas[j].After = nil
-						}
-						break
-					}
-				}
-			}
-			return
-		}
+	if entry.CoalesceKey != nil && len(h.undo) > 0 && coalesceHistoryEntry(&h.undo[len(h.undo)-1], entry) {
+		return
 	}
 	if len(h.undo) >= h.limit {
 		copy(h.undo, h.undo[1:])
 		h.undo = h.undo[:len(h.undo)-1]
 	}
 	h.undo = append(h.undo, entry)
+}
+
+func coalesceHistoryEntry(back *HistoryEntry, entry HistoryEntry) bool {
+	if back.CoalesceKey == nil || *back.CoalesceKey != *entry.CoalesceKey || !sameDeltaIDs(back.ElementDeltas, entry.ElementDeltas) {
+		return false
+	}
+	for i := range entry.ElementDeltas {
+		dNew := &entry.ElementDeltas[i]
+		for j := range back.ElementDeltas {
+			if back.ElementDeltas[j].ID != dNew.ID {
+				continue
+			}
+			if dNew.After != nil {
+				cp := dNew.After.Clone()
+				back.ElementDeltas[j].After = &cp
+			} else {
+				back.ElementDeltas[j].After = nil
+			}
+			break
+		}
+	}
+	return true
 }
 
 // PopUndo pops the top undo entry and pushes it onto redo.

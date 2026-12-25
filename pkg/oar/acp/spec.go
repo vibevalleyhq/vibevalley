@@ -313,57 +313,7 @@ func ModelsOf(session json.RawMessage) []core.ModelInfo {
 	sessionEfforts, sessionDefEffort := ExtractEffortConfig(configOpts)
 	var models []core.ModelInfo
 	if opt, ok := configOption(session, "model"); ok {
-		optObj := decodeJSONObj(opt)
-		var rawItems []json.RawMessage
-		if optObj != nil {
-			for _, entry := range decodeJSONArray(optObj["options"]) {
-				eObj := decodeJSONObj(entry)
-				if eObj == nil {
-					continue
-				}
-				if sub := decodeJSONArray(eObj["options"]); sub != nil {
-					rawItems = append(rawItems, sub...)
-				} else {
-					rawItems = append(rawItems, entry)
-				}
-			}
-		}
-		for _, item := range rawItems {
-			val, okVal := strOf(item, "value")
-			if !okVal || strings.TrimSpace(val) == "" {
-				continue
-			}
-			name, hasName := strOf(item, "name")
-			if !hasName || strings.TrimSpace(name) == "" {
-				name = val
-			}
-			mi := core.NewModelInfo(val, name)
-			inEffect := hasCur && val == cur
-			if thinkingRaw, hasThinking := jsonPointer(item, "/_meta/minimax-code~1model/thinking"); hasThinking && !isJSONNull(thinkingRaw) {
-				tObj := decodeJSONObj(thinkingRaw)
-				var ownEfforts []string
-				if tObj != nil {
-					for _, eo := range decodeJSONArray(tObj["effortOptions"]) {
-						if s, okS := decodeJSONString(eo); okS && strings.TrimSpace(s) != "" {
-							ownEfforts = append(ownEfforts, strings.TrimSpace(s))
-						}
-					}
-				}
-				if len(ownEfforts) > 0 {
-					mi.EffortLevels = ownEfforts
-				} else if inEffect && len(sessionEfforts) > 0 {
-					mi.EffortLevels = append([]string(nil), sessionEfforts...)
-				}
-				if def, okDef := strOf(thinkingRaw, "defaultEffort"); okDef && slices.Contains(mi.EffortLevels, def) {
-					d := def
-					mi.DefaultEffort = &d
-				} else if inEffect && sessionDefEffort != nil && slices.Contains(mi.EffortLevels, *sessionDefEffort) {
-					d := *sessionDefEffort
-					mi.DefaultEffort = &d
-				}
-			}
-			models = append(models, mi)
-		}
+		models = modelsFromConfigOption(opt, cur, hasCur, sessionEfforts, sessionDefEffort)
 	} else if availRaw, ok := jsonPointer(session, "/models/availableModels"); ok {
 		for _, m := range decodeJSONArray(availRaw) {
 			id, hasID := strOf(m, "modelId")
@@ -388,6 +338,66 @@ func ModelsOf(session json.RawMessage) []core.ModelInfo {
 		return []core.ModelInfo{}
 	}
 	return models
+}
+
+func modelsFromConfigOption(opt json.RawMessage, cur string, hasCur bool, sessionEfforts []string, sessionDefEffort *string) []core.ModelInfo {
+	optObj := decodeJSONObj(opt)
+	var rawItems []json.RawMessage
+	if optObj != nil {
+		for _, entry := range decodeJSONArray(optObj["options"]) {
+			eObj := decodeJSONObj(entry)
+			if eObj == nil {
+				continue
+			}
+			if sub := decodeJSONArray(eObj["options"]); sub != nil {
+				rawItems = append(rawItems, sub...)
+			} else {
+				rawItems = append(rawItems, entry)
+			}
+		}
+	}
+	var models []core.ModelInfo
+	for _, item := range rawItems {
+		val, okVal := strOf(item, "value")
+		if !okVal || strings.TrimSpace(val) == "" {
+			continue
+		}
+		name, hasName := strOf(item, "name")
+		if !hasName || strings.TrimSpace(name) == "" {
+			name = val
+		}
+		mi := core.NewModelInfo(val, name)
+		applyModelThinkingMeta(&mi, item, hasCur && val == cur, sessionEfforts, sessionDefEffort)
+		models = append(models, mi)
+	}
+	return models
+}
+
+func applyModelThinkingMeta(mi *core.ModelInfo, item json.RawMessage, inEffect bool, sessionEfforts []string, sessionDefEffort *string) {
+	thinkingRaw, hasThinking := jsonPointer(item, "/_meta/minimax-code~1model/thinking")
+	if !hasThinking || isJSONNull(thinkingRaw) {
+		return
+	}
+	var ownEfforts []string
+	if tObj := decodeJSONObj(thinkingRaw); tObj != nil {
+		for _, eo := range decodeJSONArray(tObj["effortOptions"]) {
+			if s, okS := decodeJSONString(eo); okS && strings.TrimSpace(s) != "" {
+				ownEfforts = append(ownEfforts, strings.TrimSpace(s))
+			}
+		}
+	}
+	if len(ownEfforts) > 0 {
+		mi.EffortLevels = ownEfforts
+	} else if inEffect && len(sessionEfforts) > 0 {
+		mi.EffortLevels = append([]string(nil), sessionEfforts...)
+	}
+	if def, okDef := strOf(thinkingRaw, "defaultEffort"); okDef && slices.Contains(mi.EffortLevels, def) {
+		d := def
+		mi.DefaultEffort = &d
+	} else if inEffect && sessionDefEffort != nil && slices.Contains(mi.EffortLevels, *sessionDefEffort) {
+		d := *sessionDefEffort
+		mi.DefaultEffort = &d
+	}
 }
 
 func currentModel(session json.RawMessage) (string, bool) {

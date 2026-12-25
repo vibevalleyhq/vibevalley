@@ -17,7 +17,6 @@ func sortRangeI32(list []int, from, to int, key []int32) {
 
 func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 	n := g.n
-	maxRank := g.maxRank
 	segments := len(g.ef)
 	gap := make([]float64, n)
 	for i := range n {
@@ -42,241 +41,260 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 		}
 	}
 
-	conflict := make([]bool, segments)
-	for r := 1; r <= maxRank; r++ {
+	conflict := detectType1Conflicts(g)
+	ws := newBKWorkspace(g, gap, conflict)
+	results := make([][]float64, 0, 4)
+	for variant := range 4 {
+		results = append(results, ws.runVariant(variant))
+	}
+	return mergeFourPositions(g, results)
+}
+
+func detectType1Conflicts(g *layeredGraph) []bool {
+	conflict := make([]bool, len(g.ef))
+	for r := 1; r <= g.maxRank; r++ {
 		prevLen := int32(g.layerStart[r] - g.layerStart[r-1])
-		s := g.layerStart[r]
-		end := g.layerStart[r+1]
+		s, end := g.layerStart[r], g.layerStart[r+1]
 		k0 := int32(0)
 		scan := s
 		for i := s; i < end; i++ {
 			v := g.order[i]
-			hasInner := false
-			inner := 0
+			hasInner, inner := false, 0
 			if g.kind[v].isDummy() {
-				u := g.ef[g.predE[g.predStart[v]]]
-				if g.kind[u].isDummy() {
-					hasInner = true
-					inner = u
+				if u := g.ef[g.predE[g.predStart[v]]]; g.kind[u].isDummy() {
+					hasInner, inner = true, u
 				}
 			}
 			k1 := prevLen
 			if hasInner {
 				k1 = g.pos[inner]
 			}
-			if hasInner || i+1 == end {
-				for j := scan; j <= i; j++ {
-					w := g.order[j]
-					wDummy := g.kind[w].isDummy()
-					for _, e := range g.predE[g.predStart[w]:g.predStart[w+1]] {
-						up := g.pos[g.ef[e]]
-						if (up < k0 || k1 < up) && !(wDummy && g.kind[g.ef[e]].isDummy()) {
-							conflict[e] = true
-						}
-					}
-				}
-				scan = i + 1
-				k0 = k1
+			if !hasInner && i+1 != end {
+				continue
+			}
+			markSpanConflicts(g, scan, i, k0, k1, conflict)
+			scan, k0 = i+1, k1
+		}
+	}
+	return conflict
+}
+
+func markSpanConflicts(g *layeredGraph, scan, hi int, k0, k1 int32, conflict []bool) {
+	for j := scan; j <= hi; j++ {
+		w := g.order[j]
+		wDummy := g.kind[w].isDummy()
+		for _, e := range g.predE[g.predStart[w]:g.predStart[w+1]] {
+			up := g.pos[g.ef[e]]
+			if (up < k0 || k1 < up) && !(wDummy && g.kind[g.ef[e]].isDummy()) {
+				conflict[e] = true
 			}
 		}
 	}
+}
 
-	results := make([][]float64, 0, 4)
-	root := make([]int, n)
-	align := make([]int, n)
-	shift := make([]float64, n)
-	eFrom := make([]int, n)
-	eTo := make([]int, n)
-	eW := make([]float64, n)
-	indeg := make([]int, n)
-	outStart := make([]int, n+1)
-	outE := make([]int, n)
-	fill := make([]int, n)
-	topo := make([]int, n)
-	x := make([]float64, n)
+type bkWorkspace struct {
+	g        *layeredGraph
+	gap      []float64
+	conflict []bool
+	root     []int
+	align    []int
+	shift    []float64
+	eFrom    []int
+	eTo      []int
+	eW       []float64
+	indeg    []int
+	outStart []int
+	outE     []int
+	fill     []int
+	topo     []int
+	x        []float64
+}
 
-	for variant := range 4 {
-		up := variant < 2
-		right := (variant & 1) == 1
-		var startAdj, listAdj, otherAdj []int
-		var ownDX, otherDX []float64
+func newBKWorkspace(g *layeredGraph, gap []float64, conflict []bool) *bkWorkspace {
+	n := g.n
+	return &bkWorkspace{
+		g: g, gap: gap, conflict: conflict,
+		root: make([]int, n), align: make([]int, n), shift: make([]float64, n),
+		eFrom: make([]int, n), eTo: make([]int, n), eW: make([]float64, n),
+		indeg: make([]int, n), outStart: make([]int, n+1), outE: make([]int, n),
+		fill: make([]int, n), topo: make([]int, n), x: make([]float64, n),
+	}
+}
+
+func (ws *bkWorkspace) runVariant(variant int) []float64 {
+	g := ws.g
+	n := g.n
+	up, right := variant < 2, (variant&1) == 1
+	for i := range n {
+		ws.root[i], ws.align[i], ws.shift[i] = i, i, 0.0
+		ws.indeg[i], ws.outStart[i+1], ws.x[i] = 0, 0, 0.0
+	}
+	ws.outStart[0] = 0
+	ws.alignLayers(up, right)
+	blockEdges := ws.buildCompactionGraph(right)
+	ws.compactBlocks(blockEdges)
+	xs := make([]float64, n)
+	for i := range n {
+		base := ws.x[ws.root[i]]
+		if right {
+			base = -base
+		}
+		xs[i] = base + ws.shift[i]
+	}
+	return xs
+}
+
+func (ws *bkWorkspace) alignLayers(up, right bool) {
+	g := ws.g
+	startAdj, listAdj, otherAdj := g.succStart, g.succE, g.et
+	ownDX, otherDX := g.efd, g.etd
+	if up {
+		startAdj, listAdj, otherAdj = g.predStart, g.predE, g.ef
+		ownDX, otherDX = g.etd, g.efd
+	}
+	for step := 0; step <= g.maxRank; step++ {
+		r := g.maxRank - step
 		if up {
-			startAdj, listAdj, otherAdj, ownDX, otherDX = g.predStart, g.predE, g.ef, g.etd, g.efd
-		} else {
-			startAdj, listAdj, otherAdj, ownDX, otherDX = g.succStart, g.succE, g.et, g.efd, g.etd
+			r = step
 		}
-		for i := range n {
-			root[i] = i
-			align[i] = i
-			shift[i] = 0.0
-			indeg[i] = 0
-			outStart[i+1] = 0
-			x[i] = 0.0
+		adjacentLast := int32(0)
+		if up && r > 0 {
+			adjacentLast = int32(g.layerStart[r]-g.layerStart[r-1]) - 1
+		} else if !up && r < g.maxRank {
+			adjacentLast = int32(g.layerStart[r+2]-g.layerStart[r+1]) - 1
 		}
-		outStart[0] = 0
+		ws.alignOneLayer(r, right, adjacentLast, startAdj, listAdj, otherAdj, ownDX, otherDX)
+	}
+}
 
-		for step := 0; step <= maxRank; step++ {
-			r := maxRank - step
-			if up {
-				r = step
+func (ws *bkWorkspace) alignOneLayer(r int, right bool, adjacentLast int32, startAdj, listAdj, otherAdj []int, ownDX, otherDX []float64) {
+	g := ws.g
+	s, end := g.layerStart[r], g.layerStart[r+1]
+	prevIdx := int32(-1)
+	for offset := range end - s {
+		i := s + offset
+		if right {
+			i = end - 1 - offset
+		}
+		v := g.order[i]
+		from := startAdj[v]
+		d := startAdj[v+1] - from
+		if d == 0 {
+			continue
+		}
+		lo, hi := from+((d-1)>>1), from+(d>>1)
+		for pass := range 2 {
+			if pass == 1 && lo == hi {
+				break
 			}
-			s := g.layerStart[r]
-			end := g.layerStart[r+1]
-			var adjacentLast int32
-			if up {
-				if r > 0 {
-					adjacentLast = int32(g.layerStart[r]-g.layerStart[r-1]) - 1
-				}
-			} else if r < maxRank {
-				adjacentLast = int32(g.layerStart[r+2]-g.layerStart[r+1]) - 1
+			pick := hi
+			if (pass == 0) != right {
+				pick = lo
 			}
-			prevIdx := int32(-1)
-			layerLen := end - s
-			for offset := range layerLen {
-				i := s + offset
-				if right {
-					i = end - 1 - offset
-				}
-				v := g.order[i]
-				from := startAdj[v]
-				d := startAdj[v+1] - from
-				if d == 0 {
-					continue
-				}
-				lo := from + ((d - 1) >> 1)
-				hi := from + (d >> 1)
-				for pass := range 2 {
-					if pass == 1 && lo == hi {
-						break
-					}
-					pick := hi
-					if (pass == 0) != right {
-						pick = lo
-					}
-					e := listAdj[pick]
-					w := otherAdj[e]
-					idx := g.pos[w]
-					if right {
-						idx = adjacentLast - g.pos[w]
-					}
-					if align[v] == v && prevIdx < idx && !conflict[e] {
-						align[w] = v
-						root[v] = root[w]
-						align[v] = root[w]
-						shift[v] = shift[w] + otherDX[e] - ownDX[e]
-						prevIdx = idx
-					}
-				}
+			e := listAdj[pick]
+			w := otherAdj[e]
+			idx := g.pos[w]
+			if right {
+				idx = adjacentLast - g.pos[w]
+			}
+			if ws.align[v] == v && prevIdx < idx && !ws.conflict[e] {
+				ws.align[w], ws.root[v], ws.align[v] = v, ws.root[w], ws.root[w]
+				ws.shift[v] = ws.shift[w] + otherDX[e] - ownDX[e]
+				prevIdx = idx
 			}
 		}
+	}
+}
 
-		blockEdges := 0
-		for r := 0; r <= maxRank; r++ {
-			s := g.layerStart[r]
-			end := g.layerStart[r+1]
-			for i := s + 1; i < end; i++ {
-				a, b := g.order[i-1], g.order[i]
-				if right {
-					a, b = g.order[i], g.order[i-1]
-				}
-				sep := gap[a] + gap[b]
-				eFrom[blockEdges] = root[a]
-				eTo[blockEdges] = root[b]
-				if right {
-					eW[blockEdges] = sep - shift[a] + shift[b]
-				} else {
-					eW[blockEdges] = sep + shift[a] - shift[b]
-				}
-				indeg[root[b]]++
-				outStart[root[a]+1]++
-				blockEdges++
+func (ws *bkWorkspace) buildCompactionGraph(right bool) int {
+	g := ws.g
+	blockEdges := 0
+	for r := 0; r <= g.maxRank; r++ {
+		for i := g.layerStart[r] + 1; i < g.layerStart[r+1]; i++ {
+			a, b := g.order[i-1], g.order[i]
+			if right {
+				a, b = b, a
 			}
+			sep := ws.gap[a] + ws.gap[b]
+			ws.eFrom[blockEdges], ws.eTo[blockEdges] = ws.root[a], ws.root[b]
+			if right {
+				ws.eW[blockEdges] = sep - ws.shift[a] + ws.shift[b]
+			} else {
+				ws.eW[blockEdges] = sep + ws.shift[a] - ws.shift[b]
+			}
+			ws.indeg[ws.root[b]]++
+			ws.outStart[ws.root[a]+1]++
+			blockEdges++
 		}
-		for i := range n {
-			outStart[i+1] += outStart[i]
-		}
-		copy(fill, outStart[:n])
-		for e := 0; e < blockEdges; e++ {
-			u := eFrom[e]
-			outE[fill[u]] = e
-			fill[u]++
-		}
+	}
+	for i := range g.n {
+		ws.outStart[i+1] += ws.outStart[i]
+	}
+	copy(ws.fill, ws.outStart[:g.n])
+	for e := range blockEdges {
+		u := ws.eFrom[e]
+		ws.outE[ws.fill[u]] = e
+		ws.fill[u]++
+	}
+	return blockEdges
+}
 
-		count := 0
-		for i := range n {
-			if root[i] == i && indeg[i] == 0 {
-				topo[count] = i
+func (ws *bkWorkspace) compactBlocks(_ int) {
+	n := ws.g.n
+	count := 0
+	for i := range n {
+		if ws.root[i] == i && ws.indeg[i] == 0 {
+			ws.topo[count] = i
+			count++
+		}
+	}
+	for q := 0; q < count; q++ {
+		v := ws.topo[q]
+		for _, e := range ws.outE[ws.outStart[v]:ws.outStart[v+1]] {
+			w := ws.eTo[e]
+			if ws.x[v]+ws.eW[e] > ws.x[w] {
+				ws.x[w] = ws.x[v] + ws.eW[e]
+			}
+			ws.indeg[w]--
+			if ws.indeg[w] == 0 {
+				ws.topo[count] = w
 				count++
 			}
 		}
-		q := 0
-		for q < count {
-			v := topo[q]
-			q++
-			for _, e := range outE[outStart[v]:outStart[v+1]] {
-				w := eTo[e]
-				if x[v]+eW[e] > x[w] {
-					x[w] = x[v] + eW[e]
-				}
-				indeg[w]--
-				if indeg[w] == 0 {
-					topo[count] = w
-					count++
-				}
-			}
-		}
-		for qi := count - 1; qi >= 0; qi-- {
-			v := topo[qi]
-			minX := math.Inf(1)
-			for _, e := range outE[outStart[v]:outStart[v+1]] {
-				cand := x[eTo[e]] - eW[e]
-				if cand < minX {
-					minX = cand
-				}
-			}
-			if !math.IsInf(minX, 0) && !math.IsNaN(minX) && minX > x[v] {
-				x[v] = minX
-			}
-		}
-		xs := make([]float64, n)
-		for i := range n {
-			base := x[root[i]]
-			if right {
-				base = -base
-			}
-			xs[i] = base + shift[i]
-		}
-		results = append(results, xs)
 	}
+	for qi := count - 1; qi >= 0; qi-- {
+		v := ws.topo[qi]
+		minX := math.Inf(1)
+		for _, e := range ws.outE[ws.outStart[v]:ws.outStart[v+1]] {
+			if cand := ws.x[ws.eTo[e]] - ws.eW[e]; cand < minX {
+				minX = cand
+			}
+		}
+		if !math.IsInf(minX, 0) && !math.IsNaN(minX) && minX > ws.x[v] {
+			ws.x[v] = minX
+		}
+	}
+}
 
+func mergeFourPositions(g *layeredGraph, results [][]float64) []float64 {
+	n := g.n
 	narrowest := 0
 	bestWidth := math.Inf(1)
 	var mins, maxs [4]float64
 	for k := range 4 {
-		lo := math.Inf(1)
-		hi := math.Inf(-1)
+		lo, hi := math.Inf(1), math.Inf(-1)
 		for i := range n {
-			val := results[k][i]
-			half := g.w[i] / 2.0
-			if val-half < lo {
-				lo = val - half
-			}
-			if val+half > hi {
-				hi = val + half
-			}
+			val, half := results[k][i], g.w[i]/2.0
+			lo, hi = min(lo, val-half), max(hi, val+half)
 		}
-		mins[k] = lo
-		maxs[k] = hi
+		mins[k], maxs[k] = lo, hi
 		if hi-lo < bestWidth {
-			bestWidth = hi - lo
-			narrowest = k
+			bestWidth, narrowest = hi-lo, k
 		}
 	}
 	for k := range 4 {
-		var delta float64
-		if (k & 1) == 0 {
-			delta = mins[narrowest] - mins[k]
-		} else {
+		delta := mins[narrowest] - mins[k]
+		if (k & 1) != 0 {
 			delta = maxs[narrowest] - maxs[k]
 		}
 		if delta != 0.0 {
@@ -285,13 +303,9 @@ func position(g *layeredGraph, opt *LayeredOptions) []float64 {
 			}
 		}
 	}
-
 	out := make([]float64, n)
 	for i := range n {
-		a := results[0][i]
-		b := results[1][i]
-		c := results[2][i]
-		d := results[3][i]
+		a, b, c, d := results[0][i], results[1][i], results[2][i], results[3][i]
 		if a > b {
 			a, b = b, a
 		}

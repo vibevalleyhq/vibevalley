@@ -355,71 +355,67 @@ func (p *Projector) Update(update json.RawMessage) []core.EventKind {
 		if terminal && !tool.finished {
 			tool.finished = true
 			okStatus := status == "completed"
-			var output string
-			switch p.flavor {
-			case FlavorAntigravity:
-				if t, hasText := contentText(obj["content"]); hasText {
-					output = normalizeToolText(t, tool.kind)
-				} else if rawOut, hasRaw := obj["rawOutput"]; hasRaw {
-					if norm, ok := normalizeToolOutput(rawOut, tool.kind); ok {
-						output = norm
-					} else {
-						output = status
-					}
-				} else {
-					output = status
-				}
-			default:
-				if t, hasText := contentText(obj["content"]); hasText {
-					output = t
-				} else if rawOut, hasRaw := obj["rawOutput"]; hasRaw && !isJSONNull(rawOut) {
-					if s, ok := decodeJSONString(rawOut); ok {
-						output = s
-					} else if s, ok := strOf(rawOut, "output"); ok {
-						output = s
-					} else {
-						output = string(bytes.TrimSpace(rawOut))
-					}
-				} else {
-					output = status
-				}
-			}
 			out = append(out, core.EventKind{
 				Type:   core.EventToolCallFinished,
 				ID:     id,
 				OK:     okStatus,
-				Output: output,
+				Output: p.extractToolOutput(obj, tool.kind, status),
 			})
 			if okStatus {
-				if len(tool.diffs) > 0 {
-					for _, d := range tool.diffs {
-						change := core.FileModified
-						if d.created {
-							change = core.FileCreated
-						}
-						out = append(out, core.EventKind{
-							Type:   core.EventFileChanged,
-							Path:   d.path,
-							Change: change,
-						})
-					}
-				} else if tool.kind == "edit" || tool.kind == "delete" {
-					change := core.FileModified
-					if tool.kind == "delete" {
-						change = core.FileDeleted
-					}
-					for _, loc := range tool.locations {
-						out = append(out, core.EventKind{
-							Type:   core.EventFileChanged,
-							Path:   loc,
-							Change: change,
-						})
-					}
-				}
+				appendToolFileChanges(&out, tool)
 			}
 		}
 	}
 	return out
+}
+
+func (p *Projector) extractToolOutput(obj map[string]json.RawMessage, kind, status string) string {
+	if t, hasText := contentText(obj["content"]); hasText {
+		if p.flavor == FlavorAntigravity {
+			return normalizeToolText(t, kind)
+		}
+		return t
+	}
+	rawOut, hasRaw := obj["rawOutput"]
+	if !hasRaw || (p.flavor != FlavorAntigravity && isJSONNull(rawOut)) {
+		return status
+	}
+	if p.flavor == FlavorAntigravity {
+		if norm, ok := normalizeToolOutput(rawOut, kind); ok {
+			return norm
+		}
+		return status
+	}
+	if s, ok := decodeJSONString(rawOut); ok {
+		return s
+	}
+	if s, ok := strOf(rawOut, "output"); ok {
+		return s
+	}
+	return string(bytes.TrimSpace(rawOut))
+}
+
+func appendToolFileChanges(out *[]core.EventKind, tool *toolState) {
+	if len(tool.diffs) > 0 {
+		for _, d := range tool.diffs {
+			change := core.FileModified
+			if d.created {
+				change = core.FileCreated
+			}
+			*out = append(*out, core.EventKind{Type: core.EventFileChanged, Path: d.path, Change: change})
+		}
+		return
+	}
+	if tool.kind != "edit" && tool.kind != "delete" {
+		return
+	}
+	change := core.FileModified
+	if tool.kind == "delete" {
+		change = core.FileDeleted
+	}
+	for _, loc := range tool.locations {
+		*out = append(*out, core.EventKind{Type: core.EventFileChanged, Path: loc, Change: change})
+	}
 }
 
 // StopReasonFromReply maps an ACP `session/prompt` result's `stopReason` into an OAR StopReason and optional error message.

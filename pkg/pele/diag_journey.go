@@ -84,35 +84,40 @@ func parseJourneyModel(src string, ctx *parseContext) (diagramModel, *Error) {
 			continue
 		}
 		// Task: `Install CLI: 5: Dev, CI`
-		parts := strings.Split(line, ":")
-		if len(parts) >= 2 {
-			score, err := strconv.Atoi(strings.TrimSpace(parts[1]))
-			if err != nil {
-				score = 3
-			}
-			score = min(5, max(1, score))
-			var actors []string
-			if len(parts) >= 3 {
-				for a := range strings.SplitSeq(parts[2], ",") {
-					if name := strings.TrimSpace(a); name != "" {
-						actors = append(actors, name)
-						if !slices.Contains(m.actors, name) {
-							m.actors = append(m.actors, name)
-						}
-					}
-				}
-			}
-			ensureSec().tasks = append(curSec.tasks, journeyTask{
-				name:   strings.TrimSpace(parts[0]),
-				score:  score,
-				actors: actors,
-			})
+		if task, ok := parseJourneyTask(m, line); ok {
+			ensureSec().tasks = append(curSec.tasks, task)
 		}
 	}
 	if !started {
 		return nil, syntaxError(DiagramJourney, src, 0, "Expected journey header", false, ctx.Origin)
 	}
 	return m, nil
+}
+
+func parseJourneyTask(m *journeyModel, line string) (journeyTask, bool) {
+	parts := strings.Split(line, ":")
+	if len(parts) < 2 {
+		return journeyTask{}, false
+	}
+	score, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err != nil {
+		score = 3
+	}
+	score = min(5, max(1, score))
+	var actors []string
+	if len(parts) >= 3 {
+		for a := range strings.SplitSeq(parts[2], ",") {
+			name := strings.TrimSpace(a)
+			if name == "" {
+				continue
+			}
+			actors = append(actors, name)
+			if !slices.Contains(m.actors, name) {
+				m.actors = append(m.actors, name)
+			}
+		}
+	}
+	return journeyTask{name: strings.TrimSpace(parts[0]), score: score, actors: actors}, true
 }
 
 func (m *journeyModel) Render(ctx *renderContext) (intRendered, *Error) {

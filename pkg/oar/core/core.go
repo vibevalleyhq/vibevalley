@@ -240,24 +240,7 @@ func (c *SessionCore) recordLocked(rec VoyageRecord) {
 	}
 	rec.TraceID = c.state.Trace.EffectiveTraceID(rec.TraceID)
 	if len(rec.AgentPath) == 0 {
-		for _, ev := range rec.Events {
-			obj := decodeJSONObj(ev)
-			if k, ok := getStringField(obj, "kind"); ok && k == "usage" {
-				usageObj := decodeJSONObj(obj["usage"])
-				if usageObj != nil {
-					if tokRaw, exists := usageObj["tokens"]; exists && !isJSONNull(tokRaw) {
-						var tt TokenTotals
-						if json.Unmarshal(tokRaw, &tt) == nil {
-							c.state.Billing.LastUsage = &tt
-						} else {
-							c.state.Billing.LastUsage = nil
-						}
-					} else {
-						c.state.Billing.LastUsage = nil
-					}
-				}
-			}
-		}
+		c.captureLastUsageLocked(rec.Events)
 	}
 	if c.state.Recording.Recorder != nil {
 		if err := c.state.Recording.Recorder.Write(&rec); err != nil {
@@ -272,6 +255,30 @@ func (c *SessionCore) recordLocked(rec VoyageRecord) {
 	}
 	if c.state.Recording.RecordPath == "" {
 		c.state.Recording.pushRetainedRecord(rec)
+	}
+}
+
+func (c *SessionCore) captureLastUsageLocked(events []json.RawMessage) {
+	for _, ev := range events {
+		obj := decodeJSONObj(ev)
+		if k, ok := getStringField(obj, "kind"); !ok || k != "usage" {
+			continue
+		}
+		usageObj := decodeJSONObj(obj["usage"])
+		if usageObj == nil {
+			continue
+		}
+		tokRaw, exists := usageObj["tokens"]
+		if !exists || isJSONNull(tokRaw) {
+			c.state.Billing.LastUsage = nil
+			continue
+		}
+		var tt TokenTotals
+		if json.Unmarshal(tokRaw, &tt) == nil {
+			c.state.Billing.LastUsage = &tt
+		} else {
+			c.state.Billing.LastUsage = nil
+		}
 	}
 }
 

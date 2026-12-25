@@ -97,75 +97,83 @@ func (c *WhiteboardController) HandlePointerUp(input PointerInput) []ControllerE
 			c.emitApplyEffects(res, &effects)
 		}
 	case ModeConnectingArrow:
-		var to ArrowEndpoint
-		if mode.SnapTarget != nil {
-			to = BoundEndpointSide(mode.SnapTarget.ID, mode.SnapTarget.Side)
-		} else {
-			to = FreeEndpoint(mode.CurWorld)
-		}
-		quickAdd := false
-		if mode.From.Bound && mode.From.Side != nil && !to.Bound {
-			if srcRect, ok := c.Lookup[mode.From.ID]; ok {
-				zoom := math.Max(c.Camera.Zoom, 0.1)
-				if to.Point.Distance(AnchorPortPos(srcRect, *mode.From.Side, 14.0/zoom)) < 14.0/zoom {
-					quickAdd = true
-					newW, newH := 184.0, 108.0
-					shape := ShapeCard
-					fill := c.ActiveFill
-					if srcEl := c.Doc.Element(mode.From.ID); srcEl != nil {
-						if sh, ok := srcEl.Kind.(*ShapeElement); ok {
-							newW, newH, shape, fill = sh.W, sh.H, sh.Shape, sh.Fill
-						}
-					}
-					const gap = 76.0
-					var nx, ny float64
-					var targetSide AnchorSide
-					switch *mode.From.Side {
-					case AnchorE:
-						nx, ny, targetSide = srcRect.Right()+gap, srcRect.Center().Y-newH*0.5, AnchorW
-					case AnchorW:
-						nx, ny, targetSide = srcRect.X-gap-newW, srcRect.Center().Y-newH*0.5, AnchorE
-					case AnchorS:
-						nx, ny, targetSide = srcRect.Center().X-newW*0.5, srcRect.Bottom()+gap, AnchorN
-					case AnchorN:
-						nx, ny, targetSide = srcRect.Center().X-newW*0.5, srcRect.Y-gap-newH, AnchorS
-					}
-					nodeID := c.freshID("n")
-					arrowID := c.freshID("a")
-					nodeEl := NewElementRecord(nodeID, &ShapeElement{
-						X: math.Round(nx), Y: math.Round(ny), W: newW, H: newH,
-						Shape: shape, Fill: fill, StrokeStyle: StrokeSolid, Align: TextAlignLeft,
-					})
-					arrowEl := NewElementRecord(arrowID, &ArrowElement{
-						From: mode.From.Clone(), To: BoundEndpointSide(nodeID, targetSide),
-						Curve: ArrowSmooth, Style: StrokeSolid,
-						StartHead: ArrowHeadNone, EndHead: ArrowHeadArrow, StrokeWidth: 1.75,
-					})
-					res := applyCommand(&c.Doc, &c.History, boardCommand{
-						Kind: cmdCreateElements, Elements: []ElementRecord{nodeEl, arrowEl},
-					}, nil, false)
-					c.emitApplyEffects(res, &effects)
-					c.Selection = []ElementID{nodeID}
-					effects = append(effects, ControllerEffect{Kind: EffectSelectionChanged, Selection: []ElementID{nodeID}})
-					if inline, ok := c.buildInlineTarget(nodeID, nil); ok {
-						effects = append(effects, ControllerEffect{Kind: EffectOpenInlineEditor, Inline: inline})
-					}
-				}
-			}
-		}
-		if !quickAdd && !isTinyFreeArrow(mode.From, to) {
-			id := c.freshID("a")
-			el := NewElementRecord(id, &ArrowElement{
-				From: mode.From.Clone(), To: to,
-				Curve: ArrowSmooth, Style: StrokeSolid,
-				StartHead: ArrowHeadNone, EndHead: ArrowHeadArrow, StrokeWidth: 1.75,
-			})
-			res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
-			c.finishCreate(res, &effects)
-		}
+		c.finishConnectArrow(mode, &effects)
 	}
 
 	return effects
+}
+
+func (c *WhiteboardController) finishConnectArrow(mode InteractionMode, effects *[]ControllerEffect) {
+	to := FreeEndpoint(mode.CurWorld)
+	if mode.SnapTarget != nil {
+		to = BoundEndpointSide(mode.SnapTarget.ID, mode.SnapTarget.Side)
+	}
+	if c.tryQuickAddConnectedNode(mode.From, to, effects) {
+		return
+	}
+	if isTinyFreeArrow(mode.From, to) {
+		return
+	}
+	el := NewElementRecord(c.freshID("a"), &ArrowElement{
+		From: mode.From.Clone(), To: to,
+		Curve: ArrowSmooth, Style: StrokeSolid,
+		StartHead: ArrowHeadNone, EndHead: ArrowHeadArrow, StrokeWidth: 1.75,
+	})
+	res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: []ElementRecord{el}}, nil, false)
+	c.finishCreate(res, effects)
+}
+
+func (c *WhiteboardController) tryQuickAddConnectedNode(from, to ArrowEndpoint, effects *[]ControllerEffect) bool {
+	if !from.Bound || from.Side == nil || to.Bound {
+		return false
+	}
+	srcRect, ok := c.Lookup[from.ID]
+	if !ok {
+		return false
+	}
+	zoom := math.Max(c.Camera.Zoom, 0.1)
+	if to.Point.Distance(AnchorPortPos(srcRect, *from.Side, 14.0/zoom)) >= 14.0/zoom {
+		return false
+	}
+	newW, newH, shape, fill := 184.0, 108.0, ShapeCard, c.ActiveFill
+	if srcEl := c.Doc.Element(from.ID); srcEl != nil {
+		if sh, ok := srcEl.Kind.(*ShapeElement); ok {
+			newW, newH, shape, fill = sh.W, sh.H, sh.Shape, sh.Fill
+		}
+	}
+	const gap = 76.0
+	var nx, ny float64
+	var targetSide AnchorSide
+	switch *from.Side {
+	case AnchorE:
+		nx, ny, targetSide = srcRect.Right()+gap, srcRect.Center().Y-newH*0.5, AnchorW
+	case AnchorW:
+		nx, ny, targetSide = srcRect.X-gap-newW, srcRect.Center().Y-newH*0.5, AnchorE
+	case AnchorS:
+		nx, ny, targetSide = srcRect.Center().X-newW*0.5, srcRect.Bottom()+gap, AnchorN
+	case AnchorN:
+		nx, ny, targetSide = srcRect.Center().X-newW*0.5, srcRect.Y-gap-newH, AnchorS
+	}
+	nodeID, arrowID := c.freshID("n"), c.freshID("a")
+	nodeEl := NewElementRecord(nodeID, &ShapeElement{
+		X: math.Round(nx), Y: math.Round(ny), W: newW, H: newH,
+		Shape: shape, Fill: fill, StrokeStyle: StrokeSolid, Align: TextAlignLeft,
+	})
+	arrowEl := NewElementRecord(arrowID, &ArrowElement{
+		From: from.Clone(), To: BoundEndpointSide(nodeID, targetSide),
+		Curve: ArrowSmooth, Style: StrokeSolid,
+		StartHead: ArrowHeadNone, EndHead: ArrowHeadArrow, StrokeWidth: 1.75,
+	})
+	res := applyCommand(&c.Doc, &c.History, boardCommand{
+		Kind: cmdCreateElements, Elements: []ElementRecord{nodeEl, arrowEl},
+	}, nil, false)
+	c.emitApplyEffects(res, effects)
+	c.Selection = []ElementID{nodeID}
+	*effects = append(*effects, ControllerEffect{Kind: EffectSelectionChanged, Selection: []ElementID{nodeID}})
+	if inline, ok := c.buildInlineTarget(nodeID, nil); ok {
+		*effects = append(*effects, ControllerEffect{Kind: EffectOpenInlineEditor, Inline: inline})
+	}
+	return true
 }
 
 // HandleWheel handles trackpad/mouse pan and accel+wheel zoom anchored at screenPos.

@@ -70,63 +70,68 @@ func (e *Engine) phasePrepare(ctx context.Context, tc *durable.TaskContext, cp *
 		return durable.Transition{}, err
 	}
 
-	if estTokens >= comp.SoftTokens {
-		level := LevelSoft
-		if estTokens >= comp.HardTokens {
-			level = LevelHard
-		}
-		cctx := &CompactCtx{
-			Store:           e.store,
-			ConversationID:  conv,
-			Level:           level,
-			EstimatedTokens: estTokens,
-		}
-		cOut, err := runner.RunBeforeCompact(ctx, cctx)
-		if err != nil {
+	if estTokens < comp.SoftTokens {
+		return nextPhaseTransition(cp, intPhaseGenerate)
+	}
+	level := LevelSoft
+	if estTokens >= comp.HardTokens {
+		level = LevelHard
+	}
+	cctx := &CompactCtx{
+		Store:           e.store,
+		ConversationID:  conv,
+		Level:           level,
+		EstimatedTokens: estTokens,
+	}
+	cOut, err := runner.RunBeforeCompact(ctx, cctx)
+	if err != nil {
+		return durable.Transition{}, err
+	}
+	switch cOut.Kind {
+	case HookContinue:
+		if err := comp.BeforeRequest(ctx, conv); err != nil {
 			return durable.Transition{}, err
 		}
-		switch cOut.Kind {
-		case HookContinue:
-			if err := comp.BeforeRequest(ctx, conv); err != nil {
-				return durable.Transition{}, err
-			}
-			var newEntry *durable.Entry
-			if err := e.store.Read(ctx, func(r *durable.Read) error {
-				entries, err := r.VisibleEntries(conv)
-				if err != nil {
-					return err
-				}
-				for _, copyE := range slices.Backward(entries) {
-					if copyE.Kind == "pi.compaction" {
-						if prevCompactionSeq == nil || copyE.Seq != *prevCompactionSeq {
-
-							newEntry = &copyE
-						}
-						break
-					}
-				}
-				return nil
-			}); err != nil {
-				return durable.Transition{}, err
-			}
-			if newEntry != nil {
-				var p compactionEventPayload
-				_ = json.Unmarshal(newEntry.Payload, &p)
-				if p.Level == "" {
-					p.Level = "soft"
-				}
-				e.Emit(conv, tc.Task.ID, Event{
-					Kind:    EventCompacted,
-					Level:   p.Level,
-					Summary: p.Summary,
-				})
-			}
-		case HookPark:
-			return sleepTransition(PhasePrepare, cp, cOut.Signal, cOut.UntilMS)
+		if err := e.emitNewCompactionEvent(ctx, conv, tc.Task.ID, prevCompactionSeq); err != nil {
+			return durable.Transition{}, err
 		}
+	case HookPark:
+		return sleepTransition(PhasePrepare, cp, cOut.Signal, cOut.UntilMS)
 	}
 
 	return nextPhaseTransition(cp, intPhaseGenerate)
+}
+
+func (e *Engine) emitNewCompactionEvent(ctx context.Context, conv, taskID string, prevSeq *int64) error {
+	var newEntry *durable.Entry
+	if err := e.store.Read(ctx, func(r *durable.Read) error {
+		entries, err := r.VisibleEntries(conv)
+		if err != nil {
+			return err
+		}
+		for _, copyE := range slices.Backward(entries) {
+			if copyE.Kind != "pi.compaction" {
+				continue
+			}
+			if prevSeq == nil || copyE.Seq != *prevSeq {
+				newEntry = &copyE
+			}
+			break
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if newEntry == nil {
+		return nil
+	}
+	var p compactionEventPayload
+	_ = json.Unmarshal(newEntry.Payload, &p)
+	if p.Level == "" {
+		p.Level = "soft"
+	}
+	e.Emit(conv, taskID, Event{Kind: EventCompacted, Level: p.Level, Summary: p.Summary})
+	return nil
 }
 
 func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp *checkpoint) (durable.Transition, error) {

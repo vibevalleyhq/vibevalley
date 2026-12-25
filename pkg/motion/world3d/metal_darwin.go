@@ -742,27 +742,37 @@ func (e *s3dMetalEngine) ensureTexture(ts *TexSpec, raster LayerRasterizer) *s3d
 			}
 		}
 	case "image":
-		if ts.ImgSrc != "" {
-			if f, err := os.Open(ts.ImgSrc); err == nil {
-				decoded, _, derr := image.Decode(f)
-				_ = f.Close()
-				if derr == nil && decoded != nil {
-					b := decoded.Bounds()
-					rgba := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-					for y := 0; y < b.Dy(); y++ {
-						for x := 0; x < b.Dx(); x++ {
-							r, g, bl, a := decoded.At(b.Min.X+x, b.Min.Y+y).RGBA()
-							o := y*rgba.Stride + x*4
-							rgba.Pix[o], rgba.Pix[o+1], rgba.Pix[o+2], rgba.Pix[o+3] = byte(r>>8), byte(g>>8), byte(bl>>8), byte(a>>8)
-						}
-					}
-					gt = e.uploadRGBA(rgba, true)
-				}
-			}
+		if rgba := decodeImageRGBA(ts.ImgSrc); rgba != nil {
+			gt = e.uploadRGBA(rgba, true)
 		}
 	}
 	if gt != nil {
 		e.textures[key] = gt
 	}
 	return gt
+}
+
+func decodeImageRGBA(src string) *image.RGBA {
+	if src == "" {
+		return nil
+	}
+	f, err := os.Open(src)
+	if err != nil {
+		return nil
+	}
+	decoded, _, derr := image.Decode(f)
+	_ = f.Close()
+	if derr != nil || decoded == nil {
+		return nil
+	}
+	b := decoded.Bounds()
+	rgba := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	for y := range b.Dy() {
+		for x := range b.Dx() {
+			r, g, bl, a := decoded.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			o := y*rgba.Stride + x*4
+			rgba.Pix[o], rgba.Pix[o+1], rgba.Pix[o+2], rgba.Pix[o+3] = byte(r>>8), byte(g>>8), byte(bl>>8), byte(a>>8)
+		}
+	}
+	return rgba
 }

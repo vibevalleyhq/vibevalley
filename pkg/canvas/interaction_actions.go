@@ -110,43 +110,7 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 			c.emitApplyEffects(res, &effects)
 		}
 	case ActionPaste:
-		if len(c.Clipboard) > 0 {
-			idMap := make(map[ElementID]ElementID, len(c.Clipboard))
-			snapshot := make([]ElementRecord, len(c.Clipboard))
-			for i := range c.Clipboard {
-				snapshot[i] = c.Clipboard[i].Clone()
-				idMap[snapshot[i].ID] = c.freshID("p")
-			}
-			items := make([]ElementRecord, 0, len(snapshot))
-			for _, item := range snapshot {
-				if nid, ok := idMap[item.ID]; ok {
-					item.ID = nid
-				}
-				item.Rev = 0
-				item.Z = 0
-				item.Locked = false
-				item.Translate(32.0, 32.0)
-				if arr, ok := item.Kind.(*ArrowElement); ok {
-					if arr.From.Bound {
-						if mapped, ok := idMap[arr.From.ID]; ok {
-							arr.From.ID = mapped
-						}
-					}
-					if arr.To.Bound {
-						if mapped, ok := idMap[arr.To.ID]; ok {
-							arr.To.ID = mapped
-						}
-					}
-				}
-				items = append(items, item)
-			}
-			c.Clipboard = make([]ElementRecord, len(items))
-			for i := range items {
-				c.Clipboard[i] = items[i].Clone()
-			}
-			res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: items}, nil, false)
-			c.emitApplyEffects(res, &effects)
-		}
+		c.pasteClipboard(&effects)
 	case ActionSelectAll:
 		c.Selection = make([]ElementID, len(c.Doc.Elements))
 		for i := range c.Doc.Elements {
@@ -383,6 +347,51 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 		effects = append(effects, ControllerEffect{Kind: EffectRequestExport, Format: action.ExportFmt})
 	}
 	return effects
+}
+
+func (c *WhiteboardController) pasteClipboard(effects *[]ControllerEffect) {
+	if len(c.Clipboard) == 0 {
+		return
+	}
+	idMap := make(map[ElementID]ElementID, len(c.Clipboard))
+	snapshot := make([]ElementRecord, len(c.Clipboard))
+	for i := range c.Clipboard {
+		snapshot[i] = c.Clipboard[i].Clone()
+		idMap[snapshot[i].ID] = c.freshID("p")
+	}
+	items := make([]ElementRecord, 0, len(snapshot))
+	for _, item := range snapshot {
+		if nid, ok := idMap[item.ID]; ok {
+			item.ID = nid
+		}
+		item.Rev, item.Z, item.Locked = 0, 0, false
+		item.Translate(32.0, 32.0)
+		remapArrowEndpoints(&item, idMap)
+		items = append(items, item)
+	}
+	c.Clipboard = make([]ElementRecord, len(items))
+	for i := range items {
+		c.Clipboard[i] = items[i].Clone()
+	}
+	res := applyCommand(&c.Doc, &c.History, boardCommand{Kind: cmdCreateElements, Elements: items}, nil, false)
+	c.emitApplyEffects(res, effects)
+}
+
+func remapArrowEndpoints(item *ElementRecord, idMap map[ElementID]ElementID) {
+	arr, ok := item.Kind.(*ArrowElement)
+	if !ok {
+		return
+	}
+	if arr.From.Bound {
+		if mapped, ok := idMap[arr.From.ID]; ok {
+			arr.From.ID = mapped
+		}
+	}
+	if arr.To.Bound {
+		if mapped, ok := idMap[arr.To.ID]; ok {
+			arr.To.ID = mapped
+		}
+	}
 }
 
 func (c *WhiteboardController) nudgeSelection(dx, dy float64) []ControllerEffect {

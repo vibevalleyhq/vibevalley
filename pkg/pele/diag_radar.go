@@ -103,21 +103,9 @@ func parseRadarModel(src string, ctx *parseContext) (diagramModel, *Error) {
 				}
 			}
 		case "curve":
-			// `c1["Go"]{90, 95, 88, 92, 85}` (or multiple comma-separated curves on one line)
-			if lb := strings.Index(rest, "{"); lb >= 0 {
-				if rb := strings.LastIndex(rest, "}"); rb > lb {
-					id, lbl := radarParseIDLabel(rest[:lb])
-					var vals []float64
-					for p := range strings.SplitSeq(rest[lb+1:rb], ",") {
-						if _, after, hasCol := strings.Cut(p, ":"); hasCol {
-							p = after
-						}
-						if v, err := strconv.ParseFloat(strings.TrimSpace(p), 64); err == nil {
-							vals = append(vals, v)
-						}
-					}
-					m.curves = append(m.curves, radarCurve{id: id, label: lbl, values: vals})
-				}
+			// `c1["Go"]{90, 95, 88, 92, 85}`
+			if curve, ok := parseRadarCurve(rest); ok {
+				m.curves = append(m.curves, curve)
 			}
 		case "max":
 			if v, err := strconv.ParseFloat(rest, 64); err == nil {
@@ -141,6 +129,28 @@ func parseRadarModel(src string, ctx *parseContext) (diagramModel, *Error) {
 		return nil, syntaxError(DiagramRadar, src, 0, "Expected radar header", false, ctx.Origin)
 	}
 	return m, nil
+}
+
+func parseRadarCurve(rest string) (radarCurve, bool) {
+	lb := strings.Index(rest, "{")
+	if lb < 0 {
+		return radarCurve{}, false
+	}
+	rb := strings.LastIndex(rest, "}")
+	if rb <= lb {
+		return radarCurve{}, false
+	}
+	id, lbl := radarParseIDLabel(rest[:lb])
+	var vals []float64
+	for p := range strings.SplitSeq(rest[lb+1:rb], ",") {
+		if _, after, hasCol := strings.Cut(p, ":"); hasCol {
+			p = after
+		}
+		if v, err := strconv.ParseFloat(strings.TrimSpace(p), 64); err == nil {
+			vals = append(vals, v)
+		}
+	}
+	return radarCurve{id: id, label: lbl, values: vals}, true
 }
 
 func (m *radarModel) Render(ctx *renderContext) (intRendered, *Error) {
