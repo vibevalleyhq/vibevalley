@@ -9,12 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// CronRepo provides dual-backend persistence for scheduled cron rows (`cron`).
-type CronRepo struct {
-	db    *Database
-	locks *db.KeyLock[string]
-}
-
 func newCronRepo(d *Database) *CronRepo {
 	return &CronRepo{
 		db:    d,

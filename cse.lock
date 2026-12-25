@@ -11,9 +11,7 @@
   },
   "ratchets": {
     "deep_non_facade_exports": {
-      "gui/engine": 67,
       "gui/host/island": 107,
-      "gui/host/platform": 83,
       "gui/pages/board": 50,
       "gui/pages/projects": 96,
       "gui/pages/settings": 85,
@@ -21,15 +19,10 @@
       "internal/env": 122,
       "internal/media": 446,
       "internal/note": 391,
-      "internal/store": 112,
       "pkg/agent": 323,
       "pkg/canvas": 558,
       "pkg/chart": 190,
-      "pkg/crdt": 101,
-      "pkg/genui": 105,
-      "pkg/markdown": 112,
-      "pkg/oar": 247,
-      "pkg/shiki": 76
+      "pkg/oar": 247
     },
     "doc_bytes": {
       "docs/reference/capabilities.md": 36420,
@@ -286,7 +279,7 @@
       "pkg/genui/expr_builtins.go:genuiEvalEnv.CallBuiltin": 75,
       "pkg/genui/expr_compile.go:exprCompiler.preprocess": 43,
       "pkg/genui/expr_patch.go:genuiPatcher.Visit": 42,
-      "pkg/genui/runtime.go:GenUiRuntime.resolveNode": 42,
+      "pkg/genui/runtime.go:Runtime.resolveNode": 42,
       "pkg/js/instrument.go:instrumenter.visitExpr": 40,
       "pkg/js/instrument.go:instrumenter.visitStmt": 30,
       "pkg/motion/cg_raster_darwin.go:cgParseSVGPath": 64,
@@ -477,9 +470,7 @@
       "pkg/canvas": 4,
       "pkg/canvas/paint": 7,
       "pkg/chart": 10,
-      "pkg/crdt": 1,
       "pkg/db": 4,
-      "pkg/genui": 8,
       "pkg/oar": 39,
       "pkg/oar/acp": 8,
       "pkg/oar/core": 9,

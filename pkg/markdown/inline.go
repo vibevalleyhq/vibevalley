@@ -9,19 +9,6 @@ import (
 	"unicode/utf8"
 )
 
-// InlineMarkKind identifies a styling or link mark applied to an InlineSpan.
-// Enum order defines canonical mark nesting from outermost to innermost:
-// Link -> Bold -> Strike -> Italic -> Code.
-type InlineMarkKind uint8
-
-const (
-	MarkLink InlineMarkKind = iota
-	MarkBold
-	MarkStrike
-	MarkItalic
-	MarkCode
-)
-
 // String returns the camelCase wire name of the mark kind.
 func (k InlineMarkKind) String() string {
 	switch k {
@@ -40,26 +27,20 @@ func (k InlineMarkKind) String() string {
 	}
 }
 
-// InlineMark is a single formatting or link annotation on an InlineSpan.
-type InlineMark struct {
-	Kind InlineMarkKind
-	Href string
-}
-
 // LinkMark constructs a Link InlineMark targeting href.
-func LinkMark(href string) InlineMark { return InlineMark{Kind: MarkLink, Href: href} }
+func linkMark(href string) InlineMark { return InlineMark{Kind: MarkLink, Href: href} }
 
 // BoldMark returns the Bold InlineMark.
-func BoldMark() InlineMark { return InlineMark{Kind: MarkBold} }
+func boldMark() InlineMark { return InlineMark{Kind: MarkBold} }
 
 // StrikeMark returns the Strike InlineMark.
-func StrikeMark() InlineMark { return InlineMark{Kind: MarkStrike} }
+func strikeMark() InlineMark { return InlineMark{Kind: MarkStrike} }
 
 // ItalicMark returns the Italic InlineMark.
-func ItalicMark() InlineMark { return InlineMark{Kind: MarkItalic} }
+func italicMark() InlineMark { return InlineMark{Kind: MarkItalic} }
 
 // CodeMark returns the Code InlineMark.
-func CodeMark() InlineMark { return InlineMark{Kind: MarkCode} }
+func codeMark() InlineMark { return InlineMark{Kind: MarkCode} }
 
 type inlineMarkWire struct {
 	Type string `json:"type"`
@@ -97,17 +78,6 @@ func (m *InlineMark) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
-
-// InlineRefKind identifies the entity referenced by an inline wikilink or #123 issue mention.
-type InlineRefKind uint8
-
-const (
-	RefNote InlineRefKind = iota
-	RefIssue
-	RefIssueNumber
-	RefChannel
-	RefProject
-)
 
 // String returns the camelCase wire name of the ref kind.
 func (k InlineRefKind) String() string {
@@ -155,16 +125,6 @@ func (k *InlineRefKind) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// InlineRef is the structured payload for a wikilink ([[note:...]], ![[issue:...]], [[#42]],
-// [[channel:...]], [[project:...]]) or standalone #123 issue token.
-type InlineRef struct {
-	Kind  InlineRefKind `json:"kind"`
-	ID    string        `json:"id"`
-	Label string        `json:"label"`
-	Embed bool          `json:"embed,omitempty"`
-	Raw   string        `json:"raw"`
-}
-
 // ToMarkdown formats the canonical Markdown representation of this reference.
 func (r InlineRef) ToMarkdown() string {
 	if r.Raw != "" {
@@ -201,17 +161,6 @@ func (r InlineRef) ToMarkdown() string {
 	return fmt.Sprintf("%s[[%s:%s]]", prefix, kindStr, r.ID)
 }
 
-// InlineSpanKind identifies the variant of an InlineSpan.
-type InlineSpanKind uint8
-
-const (
-	SpanText InlineSpanKind = iota
-	SpanRef
-	SpanHardBreak
-	SpanMath
-	SpanImage
-)
-
 // String returns the camelCase wire name of the span kind.
 func (k InlineSpanKind) String() string {
 	switch k {
@@ -228,17 +177,6 @@ func (k InlineSpanKind) String() string {
 	default:
 		return "unknown"
 	}
-}
-
-// InlineSpan is one atomic span produced by ParseInlineSpans.
-type InlineSpan struct {
-	Kind    InlineSpanKind
-	Text    string
-	Marks   []InlineMark
-	Target  *InlineRef
-	Display bool   // Used by SpanMath (true for $$...$$).
-	URL     string // Used by SpanImage.
-	Alt     string // Used by SpanImage.
 }
 
 type inlineSpanWire struct {
@@ -304,7 +242,7 @@ func (s *InlineSpan) UnmarshalJSON(data []byte) error {
 // (including formatted labels and balanced URL parentheses), wikilinks ([[note:...]],
 // ![[issue:...]], [[#42]], [[channel:...]], [[project:...]]), standalone #123 issue references,
 // backslash escapes, and \n hard breaks.
-func ParseInlineSpans(input string) []InlineSpan {
+func parseInlineSpansImpl(input string) []InlineSpan {
 	if input == "" {
 		return nil
 	}
@@ -327,7 +265,7 @@ func ParseInlineSpans(input string) []InlineSpan {
 }
 
 // SpansPlainText extracts the rendered plain-text string from structured spans.
-func SpansPlainText(spans []InlineSpan) string {
+func spansPlainText(spans []InlineSpan) string {
 	var out strings.Builder
 	for _, span := range spans {
 		switch span.Kind {
@@ -347,7 +285,7 @@ func SpansPlainText(spans []InlineSpan) string {
 }
 
 // SpansToMarkdown serializes structured spans back to canonical inline Markdown.
-func SpansToMarkdown(spans []InlineSpan) string {
+func spansToMarkdown(spans []InlineSpan) string {
 	if len(spans) == 0 {
 		return ""
 	}

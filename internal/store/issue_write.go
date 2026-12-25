@@ -58,8 +58,8 @@ func ensureIssueBodyNotesImpl(ctx context.Context, exec db.Executor, issues []*p
 	}
 	q := sqliteQ(exec)
 	existingSeq := make(map[string]int64, len(noteIDs))
-	for start := 0; start < len(noteIDs); start += MaxSQLBindParams {
-		chunk := noteIDs[start:min(start+MaxSQLBindParams, len(noteIDs))]
+	for start := 0; start < len(noteIDs); start += maxSQLBindParams {
+		chunk := noteIDs[start:min(start+maxSQLBindParams, len(noteIDs))]
 		rows, err := q.IssueListNoteSeqByIDs(ctx, chunk)
 		if err != nil {
 			return wrapErr("issue.ensure_body_notes.select", err)

@@ -8,18 +8,6 @@ import (
 	"strings"
 )
 
-// PeerID uniquely identifies a replica in the collaborative document.
-type PeerID uint64
-
-// Counter is a per-peer monotonically increasing operation counter.
-type Counter uint32
-
-// OpID uniquely identifies a single operation (or character in an RLE span).
-type OpID struct {
-	Peer    PeerID
-	Counter Counter
-}
-
 // Compare defines a strict total order on OpIDs: Peer ascending, then Counter ascending.
 func (id OpID) Compare(other OpID) int {
 	if id.Peer < other.Peer {
@@ -42,13 +30,13 @@ func (id OpID) String() string {
 }
 
 // LamportStamp is a globally unique total-order timestamp for LWW and MoveTree ops.
-type LamportStamp struct {
+type lamportStamp struct {
 	Lamport uint64
 	ID      OpID
 }
 
 // Compare defines a strict total order: Lamport ascending, then Peer, then Counter.
-func (s LamportStamp) Compare(other LamportStamp) int {
+func (s lamportStamp) Compare(other lamportStamp) int {
 	if s.Lamport < other.Lamport {
 		return -1
 	}
@@ -58,15 +46,8 @@ func (s LamportStamp) Compare(other LamportStamp) int {
 	return s.ID.Compare(other.ID)
 }
 
-// VersionVector maps each PeerID to the exclusive upper bound counter (i.e.
-// counters [0, vv[peer]) have been observed). Stored compactly and serialized
-// with delta/RLE varint encoding.
-type VersionVector struct {
-	entries map[PeerID]Counter
-}
-
 // NewVersionVector returns an empty VersionVector.
-func NewVersionVector() VersionVector {
+func newVersionVectorImpl() VersionVector {
 	return VersionVector{entries: make(map[PeerID]Counter)}
 }
 
@@ -205,18 +186,18 @@ func (vv VersionVector) Encode() []byte {
 }
 
 // DecodeVersionVector decodes bytes produced by VersionVector.Encode.
-func DecodeVersionVector(data []byte) (VersionVector, error) {
+func decodeVersionVector(data []byte) (VersionVector, error) {
 	if len(data) < 3 || data[0] != 'V' || data[1] != '1' {
-		return VersionVector{}, newErr(ErrEncoding, "invalid version vector header")
+		return VersionVector{}, newErr(errEncoding, "invalid version vector header")
 	}
 	pos := 2
 	total, n := binary.Uvarint(data[pos:])
 	if n <= 0 {
-		return VersionVector{}, newErr(ErrEncoding, "invalid version vector count")
+		return VersionVector{}, newErr(errEncoding, "invalid version vector count")
 	}
 	pos += n
 	if total > 1_000_000 {
-		return VersionVector{}, newErr(ErrEncoding, "version vector peer count too large")
+		return VersionVector{}, newErr(errEncoding, "version vector peer count too large")
 	}
 	vv := VersionVector{entries: make(map[PeerID]Counter, total)}
 	var prevPeer uint64
@@ -224,23 +205,23 @@ func DecodeVersionVector(data []byte) (VersionVector, error) {
 	for decoded < total {
 		tag, n := binary.Uvarint(data[pos:])
 		if n <= 0 {
-			return VersionVector{}, newErr(ErrEncoding, "truncated version vector tag")
+			return VersionVector{}, newErr(errEncoding, "truncated version vector tag")
 		}
 		pos += n
 		if tag&1 == 1 {
 			runLen := tag >> 1
 			if runLen == 0 || decoded+runLen > total {
-				return VersionVector{}, newErr(ErrEncoding, "invalid version vector RLE run length")
+				return VersionVector{}, newErr(errEncoding, "invalid version vector RLE run length")
 			}
 			c, n := binary.Uvarint(data[pos:])
 			if n <= 0 {
-				return VersionVector{}, newErr(ErrEncoding, "truncated version vector RLE counter")
+				return VersionVector{}, newErr(errEncoding, "truncated version vector RLE counter")
 			}
 			pos += n
 			for range runLen {
 				delta, n := binary.Uvarint(data[pos:])
 				if n <= 0 {
-					return VersionVector{}, newErr(ErrEncoding, "truncated version vector peer delta")
+					return VersionVector{}, newErr(errEncoding, "truncated version vector peer delta")
 				}
 				pos += n
 				prevPeer += delta
@@ -250,12 +231,12 @@ func DecodeVersionVector(data []byte) (VersionVector, error) {
 		} else {
 			delta, n := binary.Uvarint(data[pos:])
 			if n <= 0 {
-				return VersionVector{}, newErr(ErrEncoding, "truncated version vector peer")
+				return VersionVector{}, newErr(errEncoding, "truncated version vector peer")
 			}
 			pos += n
 			c, n := binary.Uvarint(data[pos:])
 			if n <= 0 {
-				return VersionVector{}, newErr(ErrEncoding, "truncated version vector counter")
+				return VersionVector{}, newErr(errEncoding, "truncated version vector counter")
 			}
 			pos += n
 			prevPeer += delta
@@ -264,33 +245,27 @@ func DecodeVersionVector(data []byte) (VersionVector, error) {
 		}
 	}
 	if pos != len(data) {
-		return VersionVector{}, newErr(ErrEncoding, "trailing bytes in version vector")
+		return VersionVector{}, newErr(errEncoding, "trailing bytes in version vector")
 	}
 	return vv, nil
 }
 
 // EncodeVersionVector encodes vv into standard base64 for wire/SQLite transport.
-func EncodeVersionVector(vv VersionVector) string {
+func encodeVersionVectorImpl(vv VersionVector) string {
 	return base64.StdEncoding.EncodeToString(vv.Encode())
 }
 
 // DecodeVersionVectorBase64 decodes base64-encoded VersionVector.
-func DecodeVersionVectorBase64(encoded string) (VersionVector, error) {
+func decodeVersionVectorBase64Impl(encoded string) (VersionVector, error) {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 	if err != nil {
-		return VersionVector{}, newErr(ErrEncoding, "decode version vector base64: %v", err)
+		return VersionVector{}, newErr(errEncoding, "decode version vector base64: %v", err)
 	}
-	return DecodeVersionVector(raw)
-}
-
-// Frontiers represents the minimal set of causal tip OpIDs identifying a point
-// in document history, canonically sorted by OpID.
-type Frontiers struct {
-	ids []OpID
+	return decodeVersionVector(raw)
 }
 
 // NewFrontiers creates a canonically sorted, deduplicated Frontiers.
-func NewFrontiers(ids ...OpID) Frontiers {
+func newFrontiers(ids ...OpID) Frontiers {
 	if len(ids) == 0 {
 		return Frontiers{}
 	}
@@ -342,64 +317,53 @@ func (f Frontiers) Encode() []byte {
 }
 
 // DecodeFrontiers decodes bytes produced by Frontiers.Encode.
-func DecodeFrontiers(data []byte) (Frontiers, error) {
+func decodeFrontiers(data []byte) (Frontiers, error) {
 	if len(data) < 3 || data[0] != 'F' || data[1] != '1' {
-		return Frontiers{}, newErr(ErrEncoding, "invalid frontiers header")
+		return Frontiers{}, newErr(errEncoding, "invalid frontiers header")
 	}
 	pos := 2
 	count, n := binary.Uvarint(data[pos:])
 	if n <= 0 {
-		return Frontiers{}, newErr(ErrEncoding, "invalid frontiers count")
+		return Frontiers{}, newErr(errEncoding, "invalid frontiers count")
 	}
 	pos += n
 	if count > 100_000 {
-		return Frontiers{}, newErr(ErrEncoding, "frontiers count too large")
+		return Frontiers{}, newErr(errEncoding, "frontiers count too large")
 	}
 	ids := make([]OpID, 0, count)
 	var prevPeer uint64
 	for range count {
 		delta, n := binary.Uvarint(data[pos:])
 		if n <= 0 {
-			return Frontiers{}, newErr(ErrEncoding, "truncated frontier peer")
+			return Frontiers{}, newErr(errEncoding, "truncated frontier peer")
 		}
 		pos += n
 		c, n := binary.Uvarint(data[pos:])
 		if n <= 0 {
-			return Frontiers{}, newErr(ErrEncoding, "truncated frontier counter")
+			return Frontiers{}, newErr(errEncoding, "truncated frontier counter")
 		}
 		pos += n
 		prevPeer += delta
 		ids = append(ids, OpID{Peer: PeerID(prevPeer), Counter: Counter(c)})
 	}
 	if pos != len(data) {
-		return Frontiers{}, newErr(ErrEncoding, "trailing bytes in frontiers")
+		return Frontiers{}, newErr(errEncoding, "trailing bytes in frontiers")
 	}
-	return NewFrontiers(ids...), nil
+	return newFrontiers(ids...), nil
 }
 
 // EncodeFrontiers encodes Frontiers into standard base64 for wire/SQLite transport.
-func EncodeFrontiers(f Frontiers) string {
+func encodeFrontiersImpl(f Frontiers) string {
 	return base64.StdEncoding.EncodeToString(f.Encode())
 }
 
 // DecodeFrontiersBase64 decodes base64-encoded Frontiers.
-func DecodeFrontiersBase64(encoded string) (Frontiers, error) {
+func decodeFrontiersBase64Impl(encoded string) (Frontiers, error) {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 	if err != nil {
-		return Frontiers{}, newErr(ErrEncoding, "decode frontiers base64: %v", err)
+		return Frontiers{}, newErr(errEncoding, "decode frontiers base64: %v", err)
 	}
-	return DecodeFrontiers(raw)
-}
-
-// CommitMeta stores persisted attribution metadata for each commit batch.
-type CommitMeta struct {
-	Author    string  `json:"author"`
-	Agent     *string `json:"agent,omitempty"`
-	SessionID *string `json:"sessionId,omitempty"`
-	Turn      *uint32 `json:"turn,omitempty"`
-	Origin    string  `json:"origin"`
-	Summary   *string `json:"summary,omitempty"`
-	At        int64   `json:"at"`
+	return decodeFrontiers(raw)
 }
 
 // Clone returns a deep copy of CommitMeta.
@@ -425,7 +389,7 @@ func (m CommitMeta) Clone() CommitMeta {
 }
 
 // UserCommitMeta creates CommitMeta for a human edit ("user").
-func UserCommitMeta(author string, summary *string, at int64) CommitMeta {
+func userCommitMeta(author string, summary *string, at int64) CommitMeta {
 	return CommitMeta{
 		Author:  author,
 		Origin:  "user",
@@ -435,7 +399,7 @@ func UserCommitMeta(author string, summary *string, at int64) CommitMeta {
 }
 
 // SessionCommitMeta creates CommitMeta for an agent turn ("session:<sid>:turn:<n>").
-func SessionCommitMeta(author, agent, sessionID string, turn uint32, summary *string, at int64) CommitMeta {
+func sessionCommitMeta(author, agent, sessionID string, turn uint32, summary *string, at int64) CommitMeta {
 	a := agent
 	s := sessionID
 	t := turn
@@ -451,29 +415,11 @@ func SessionCommitMeta(author, agent, sessionID string, turn uint32, summary *st
 }
 
 // UndoCommitMeta creates CommitMeta for a selective origin undo ("undo:<targetOrigin>").
-func UndoCommitMeta(author, targetOrigin string, summary *string, at int64) CommitMeta {
+func undoCommitMeta(author, targetOrigin string, summary *string, at int64) CommitMeta {
 	return CommitMeta{
 		Author:  author,
 		Origin:  "undo:" + targetOrigin,
 		Summary: summary,
 		At:      at,
 	}
-}
-
-// HistoryEntry describes one commit in the document's causal history.
-type HistoryEntry struct {
-	ID              OpID
-	Lamport         uint64
-	Timestamp       int64
-	BeforeFrontiers Frontiers
-	AfterFrontiers  Frontiers
-	Meta            *CommitMeta
-}
-
-// SyncExport is the result of ExportSyncSince.
-type SyncExport struct {
-	Bytes         []byte
-	IsSnapshot    bool
-	VersionVector VersionVector
-	Frontiers     Frontiers
 }

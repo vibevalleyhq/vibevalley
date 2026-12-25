@@ -10,15 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// DefaultConnectorOutboxLeaseMs is the default crash-recovery lease duration for claimed connector_outbox rows.
-const DefaultConnectorOutboxLeaseMs = DefaultOutboxLeaseMs
-
-// ConnectorRepo provides dual-backend persistence for external chat connectors:
-// accounts (`connector_account`), inbound messages (`connector_inbound`), and outgoing queue (`connector_outbox`).
-type ConnectorRepo struct {
-	db *Database
-}
-
 func newConnectorRepo(d *Database) *ConnectorRepo {
 	return &ConnectorRepo{db: d}
 }

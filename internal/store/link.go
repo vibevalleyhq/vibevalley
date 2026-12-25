@@ -81,8 +81,8 @@ func resolveIssueNumbersMap(ctx context.Context, exec db.Executor, ids []string)
 		return out, nil
 	}
 	q := sqliteQ(exec)
-	for start := 0; start < len(nums); start += MaxSQLBindParams {
-		chunk := nums[start:min(start+MaxSQLBindParams, len(nums))]
+	for start := 0; start < len(nums); start += maxSQLBindParams {
+		chunk := nums[start:min(start+maxSQLBindParams, len(nums))]
 		rows, err := q.LinkResolveIssueNumbers(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("entity_link.resolve_issue_nums", err)
@@ -210,11 +210,6 @@ func replaceIssueRelationsConn(ctx context.Context, exec db.Executor, issueID st
 		}
 	}
 	return nil
-}
-
-// EntityLinkRepo provides unified single-direction cross-system association persistence (`entity_link`).
-type EntityLinkRepo struct {
-	db *Database
 }
 
 func newEntityLinkRepo(d *Database) *EntityLinkRepo {

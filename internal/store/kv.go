@@ -8,11 +8,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// KVRepo provides namespaced JSON key-value persistence backed by the domain_kv table.
-type KVRepo struct {
-	db *Database
-}
-
 func newKVRepo(d *Database) *KVRepo {
 	return &KVRepo{db: d}
 }

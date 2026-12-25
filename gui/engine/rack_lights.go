@@ -8,7 +8,7 @@ import (
 // The three status lamps sit in the existing recesses on the front of
 // each rack. Only an attached, active helper drives the moving light.
 func (s *Surface) submitRackLights(w *World, ox, oy float32, mood render.Mood) {
-	var busy [MaxPlots]bool
+	var busy [maxPlots]bool
 	for i := range w.Helpers {
 		h := &w.Helpers[i]
 		if h.HomePlot >= 0 && h.HomePlot < len(busy) && h.State != HelperStateResting && h.State != HelperStateIdle {

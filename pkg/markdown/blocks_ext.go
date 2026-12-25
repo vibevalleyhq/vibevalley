@@ -10,34 +10,6 @@ import (
 
 const maxContainerDepth = 16
 
-// AlertKind identifies a GitHub-style blockquote alert (`> [!NOTE]`, etc.).
-type AlertKind string
-
-const (
-	AlertNote      AlertKind = "note"
-	AlertTip       AlertKind = "tip"
-	AlertImportant AlertKind = "important"
-	AlertWarning   AlertKind = "warning"
-	AlertCaution   AlertKind = "caution"
-)
-
-// KpiItem is one metric entry parsed from a ```kpi fenced block.
-type KpiItem struct {
-	Label string `json:"label"`
-	Value string `json:"value"`
-	Delta string `json:"delta,omitempty"`
-	Tone  string `json:"tone,omitempty"`
-}
-
-// CalloutFence is a decoded ```callout fenced block.
-type CalloutFence struct {
-	Tone  string `json:"tone,omitempty"`
-	Title string `json:"title,omitempty"`
-	Text  string `json:"text,omitempty"`
-	Body  string `json:"body,omitempty"`
-	Msg   string `json:"message,omitempty"`
-}
-
 // EffectiveText returns the first non-empty body field on CalloutFence.
 func (c CalloutFence) EffectiveText() string {
 	if strings.TrimSpace(c.Text) != "" {
@@ -51,7 +23,7 @@ func (c CalloutFence) EffectiveText() string {
 
 // ParseKpiFence decodes a ```kpi fenced block (JSON object `{items:[...]}`, JSON array,
 // or concise `Label: Value` lines).
-func ParseKpiFence(raw string) ([]KpiItem, bool) {
+func parseKpiFenceImpl(raw string) ([]KpiItem, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return nil, false
@@ -90,7 +62,7 @@ func ParseKpiFence(raw string) ([]KpiItem, bool) {
 }
 
 // ParseCalloutFence decodes a ```callout fenced block (JSON object or plain prose).
-func ParseCalloutFence(raw string) (CalloutFence, bool) {
+func parseCalloutFenceImpl(raw string) (CalloutFence, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return CalloutFence{}, false
@@ -107,7 +79,7 @@ func ParseCalloutFence(raw string) (CalloutFence, bool) {
 // ExtractAlert detects a GitHub-style blockquote alert (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`,
 // `[!WARNING]`, `[!CAUTION]`) at the start of a blockquote's children and returns the alert kind
 // along with the remaining body blocks.
-func ExtractAlert(children []Block) (AlertKind, []Block, bool) {
+func extractAlertImpl(children []Block) (AlertKind, []Block, bool) {
 	if len(children) == 0 || children[0].Kind != BlockParagraph || len(children[0].Inlines) == 0 {
 		return "", nil, false
 	}
@@ -171,7 +143,7 @@ func stripAlertPrefixFromInlines(inlines []Inline, prefix string) []Inline {
 
 // SplitStandaloneImages splits standalone `![alt](src)` lines out of BlockParagraph nodes
 // (even when not separated by blank lines), while keeping `![[note:...]]` wikilink embeds in prose.
-func SplitStandaloneImages(blocks []Block) []Block {
+func splitStandaloneImagesImpl(blocks []Block) []Block {
 	if len(blocks) == 0 {
 		return blocks
 	}
@@ -305,7 +277,7 @@ func singleStandaloneImageLine(inlines []Inline) (Inline, bool) {
 
 // --- Pre-segmentation for <details> and ::: columns ---
 
-func (p *Parser) parseBlocksWithContainers(src []byte, depth int) []Block {
+func (p *intParser) parseBlocksWithContainers(src []byte, depth int) []Block {
 	if depth >= maxContainerDepth {
 		return p.parseGoldmarkChunk(src)
 	}
@@ -383,7 +355,7 @@ func isDetailsOpenTag(afterDetails string) bool {
 	return c == '>' || c == ' ' || c == '\t'
 }
 
-func (p *Parser) parseDetailsContainer(lines []string, start int, afterDetails string, depth int) (Block, int) {
+func (p *intParser) parseDetailsContainer(lines []string, start int, afterDetails string, depth int) (Block, int) {
 	open := false
 	restTag := strings.TrimLeftFunc(afterDetails, unicode.IsSpace)
 	if strings.HasPrefix(restTag, "open") {
@@ -468,7 +440,7 @@ func extractInlineSummary(t string) (string, bool) {
 	return strings.TrimSpace(inner), true
 }
 
-func (p *Parser) parseColumnsContainer(lines []string, start int, depth int) (Block, int) {
+func (p *intParser) parseColumnsContainer(lines []string, start int, depth int) (Block, int) {
 	i := start + 1
 	var columns []ColumnDef
 	for i < len(lines) {
@@ -586,7 +558,7 @@ func matchFenceLine(trimmed string) (byte, int, bool) {
 
 // escapePipesInTableCodeSpans escapes unescaped `|` as `\|` inside matched backtick spans
 // on lines that contain `|` outside fenced code blocks, so Goldmark's GFM table parser keeps
-// `` | `a | b` | `` in a single cell.
+// “ | `a | b` | “ in a single cell.
 func escapePipesInTableCodeSpans(src []byte) []byte {
 	if !bytes.ContainsRune(src, '|') || !bytes.ContainsRune(src, '`') {
 		return src

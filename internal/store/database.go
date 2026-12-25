@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -27,23 +26,6 @@ const (
 	sqliteOptimizeInterval = 4 * time.Hour
 	migrationBackupsKeep   = 5
 )
-
-// Database is the single shared SQLite database handle:
-//   - Physically separated writePool (MaxOpenConns=1, _txlock=immediate, WAL)
-//     and readPool (query_only=ON, max=6).
-//   - Mechanism tables (`seq_counter`, `outbox_item`) run on kit/db SeqAllocator and SqlOutbox.
-//   - Durable execution tables (6 `durable_*` tables) are owned by pkg/agent/durable on the shared pool.
-type Database struct {
-	config        db.DatabaseConfig
-	pool          *db.SqlPool
-	seq           *db.SeqAllocator
-	outbox        *db.SqlOutbox
-	tasks         *core.TaskGroup
-	onDomainDirty atomic.Pointer[func(protocol.SliceMask, []protocol.DomainStampKind)]
-	txDirtyMu     sync.Mutex
-	txDirty       map[*db.Tx]*txDirtyAcc
-	closeOnce     sync.Once
-}
 
 type txDirtyAcc struct {
 	mask   protocol.SliceMask
@@ -172,17 +154,17 @@ func runMigrationsAndVerify(ctx context.Context, pool *db.SqlPool, dbPath string
 
 // Open opens `<home>/server.db` with split SQLite read/write pools, runs all migrations,
 // and verifies all 38 tables at column level.
-func Open(ctx context.Context, home string) (*Database, error) {
+func openImpl(ctx context.Context, home string) (*Database, error) {
 	return OpenAt(ctx, filepath.Join(home, "server.db"))
 }
 
 // OpenAt opens a SQLite database at path with split read/write pools, runs migrations, and verifies schema.
-func OpenAt(ctx context.Context, path string) (*Database, error) {
+func openAtImpl(ctx context.Context, path string) (*Database, error) {
 	return openConfig(ctx, db.SQLiteDatabaseConfig(path))
 }
 
 // OpenURL opens a SQLite database from a URL (`sqlite:...`).
-func OpenURL(ctx context.Context, rawURL string) (*Database, error) {
+func openURL(ctx context.Context, rawURL string) (*Database, error) {
 	cfg, err := db.ParseDatabaseURL(rawURL)
 	if err != nil {
 		return nil, wrapErr("parse database url", err)
@@ -258,12 +240,6 @@ func loadTestTemplateBytes() []byte {
 		}
 	})
 	return testTemplateBytes
-}
-
-// Tx is an opaque write-transaction handle owned by internal/store.
-// Callers never depend on pkg/db or database/sql directly.
-type Tx struct {
-	raw *db.Tx
 }
 
 // OnCommit registers fn to run strictly after the enclosing transaction commits.
@@ -431,8 +407,8 @@ func (d *Database) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps 
 // mask and deduplicated stamps via OnDomainDirty strictly once after the winning attempt commits.
 func (d *Database) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *Tx) error) error {
 	_, _, err := db.RunTxRetry(ctx, d.pool, db.TxOptions{
-		MaxAttempts: DefaultCASAttempts,
-		IsRetryable: IsRevisionConflict,
+		MaxAttempts: defaultCASAttempts,
+		IsRetryable: isRevisionConflict,
 	}, func(tx *db.Tx) (struct{}, error) {
 		return struct{}{}, d.runTrackedWriteTx(tx, mask, stamps, fn)
 	})

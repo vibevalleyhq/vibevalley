@@ -11,12 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// ChannelRepo provides SQLite persistence for channels, threads, direct messages,
-// unified room participants/cursors, messages, mentions, and deliveries.
-type ChannelRepo struct {
-	db *Database
-}
-
 func newChannelRepo(d *Database) *ChannelRepo {
 	return &ChannelRepo{db: d}
 }
@@ -136,13 +130,6 @@ func (s *ChannelRepo) CreateThreadInTx(ctx context.Context, tx *Tx, thread NewTh
 	}
 	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
 	return nil
-}
-
-// ChannelWithReadRow includes a participant's read cursor and the latest undeleted message preview.
-type ChannelWithReadRow struct {
-	ChannelRow
-	ReadNumber *int64
-	Last       *protocol.ChannelLast
 }
 
 func (s *ChannelRepo) AllChannels(ctx context.Context) ([]ChannelRow, error) {

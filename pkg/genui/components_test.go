@@ -217,7 +217,7 @@ func TestComponentFormulaPrefixToleranceAndSliderUnit(t *testing.T) {
 
 func TestInteractivePromptMatchesCatalogAndCompiles(t *testing.T) {
 	prompt := InteractivePrompt()
-	for _, spec := range ComponentCatalog() {
+	for _, spec := range intComponentCatalog() {
 		if !strings.Contains(prompt, spec.Tag) {
 			t.Fatalf("InteractivePrompt() missing catalog tag %q", spec.Tag)
 		}

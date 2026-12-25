@@ -21,7 +21,7 @@ func iabs(v int) int {
 // FindPath computes a shortest 4-directional path on a size x size grid using A*,
 // respecting blocked water canal tiles and building footprints while routing across
 // the Stone Arch Bridge. Uses zero-allocation stack buffers for grids up to 16x16.
-func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]int {
+func findPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]int {
 	return pathTo(size, walkable, sx, sz, gx, gz, false)
 }
 

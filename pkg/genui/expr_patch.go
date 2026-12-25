@@ -10,10 +10,10 @@ import (
 )
 
 type genuiPatcher struct {
-	limits EvalLimits
+	limits evalLimits
 	bound  []string
 	keys   map[string]struct{}
-	gerr   *GenUiError
+	gerr   *Error
 }
 
 func guCall(name string, args ...ast.Node) ast.Node {
@@ -31,7 +31,7 @@ func (p *genuiPatcher) checkArity(name string, got, minA, maxA int) bool {
 		} else if minA != maxA {
 			exp = fmt.Sprintf("%d..%d", minA, maxA)
 		}
-		p.gerr = &GenUiError{Code: ErrCodeArityMismatch, Function: name, Expected: exp, ActualN: got}
+		p.gerr = &Error{Code: ErrCodeArityMismatch, Function: name, Expected: exp, ActualN: got}
 		return false
 	}
 	return true
@@ -66,20 +66,20 @@ func (p *genuiPatcher) Visit(node *ast.Node) {
 		ast.Patch(node, guCall("Var", &ast.StringNode{Value: name}))
 	case *ast.ArrayNode:
 		if len(x.Nodes) > p.limits.MaxCollectionLen {
-			p.gerr = &GenUiError{Code: ErrCodeCollectionLimitExceeded, Limit: p.limits.MaxCollectionLen}
+			p.gerr = &Error{Code: ErrCodeCollectionLimitExceeded, Limit: p.limits.MaxCollectionLen}
 			return
 		}
 		ast.Patch(node, guCall("MakeList", x.Nodes...))
 	case *ast.MapNode:
 		if len(x.Pairs) > p.limits.MaxCollectionLen {
-			p.gerr = &GenUiError{Code: ErrCodeCollectionLimitExceeded, Limit: p.limits.MaxCollectionLen}
+			p.gerr = &Error{Code: ErrCodeCollectionLimitExceeded, Limit: p.limits.MaxCollectionLen}
 			return
 		}
 		args := make([]ast.Node, 0, len(x.Pairs)*2)
 		for _, pair := range x.Pairs {
 			pn, ok := pair.(*ast.PairNode)
 			if !ok {
-				p.gerr = &GenUiError{Code: ErrCodeExprParse, Message: "invalid record entry"}
+				p.gerr = &Error{Code: ErrCodeExprParse, Message: "invalid record entry"}
 				return
 			}
 			args = append(args, pn.Key, pn.Value)
@@ -96,7 +96,7 @@ func (p *genuiPatcher) Visit(node *ast.Node) {
 		case "!":
 			ast.Patch(node, guCall("Not", x.Node))
 		default:
-			p.gerr = &GenUiError{Code: ErrCodeExprParse, Message: "unsupported unary operator " + x.Operator}
+			p.gerr = &Error{Code: ErrCodeExprParse, Message: "unsupported unary operator " + x.Operator}
 		}
 	case *ast.ConditionalNode:
 		ast.Patch(node, &ast.ConditionalNode{
@@ -137,18 +137,18 @@ func (p *genuiPatcher) Visit(node *ast.Node) {
 				Right:    guCall("Truthy", x.Right),
 			}))
 		default:
-			p.gerr = &GenUiError{Code: ErrCodeExprParse, Message: "unsupported binary operator " + x.Operator}
+			p.gerr = &Error{Code: ErrCodeExprParse, Message: "unsupported binary operator " + x.Operator}
 		}
 	case *ast.CallNode:
 		ident, ok := x.Callee.(*ast.IdentifierNode)
 		if !ok || !strings.HasPrefix(ident.Value, "__fn_") {
-			p.gerr = &GenUiError{Code: ErrCodeExprParse, Message: "unsupported call target"}
+			p.gerr = &Error{Code: ErrCodeExprParse, Message: "unsupported call target"}
 			return
 		}
 		fnName := strings.TrimPrefix(ident.Value, "__fn_")
 		p.patchCall(node, fnName, x.Arguments)
 	default:
-		p.gerr = &GenUiError{Code: ErrCodeExprParse, Message: "unsupported expression syntax"}
+		p.gerr = &Error{Code: ErrCodeExprParse, Message: "unsupported expression syntax"}
 	}
 }
 
@@ -215,6 +215,6 @@ func (p *genuiPatcher) patchCall(node *ast.Node, fnName string, args []ast.Node)
 	case "concat":
 		ast.Patch(node, guCall("CallBuiltin", append([]ast.Node{&ast.StringNode{Value: fnName}}, args...)...))
 	default:
-		p.gerr = &GenUiError{Code: ErrCodeUnknownFunction, Name: fnName}
+		p.gerr = &Error{Code: ErrCodeUnknownFunction, Name: fnName}
 	}
 }

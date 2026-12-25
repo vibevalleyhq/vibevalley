@@ -16,7 +16,7 @@ func TestHealPartialJSONProgressivelyRecoversKPIAndChartPrefixes(t *testing.T) {
 	}
 
 	kpi := `{"items":[{"label":"Latency","value":"12ms","tone":"leaf"},{"label":"Cache","val`
-	repaired, ok := HealPartialJSON(kpi)
+	repaired, ok := healPartialJSON(kpi)
 	if !ok {
 		t.Fatalf("expected healed kpi json")
 	}
@@ -40,7 +40,7 @@ func TestHealPartialJSONProgressivelyRecoversKPIAndChartPrefixes(t *testing.T) {
 	}
 
 	chart := `{"type":"bar","title":"Cost","labels":["Parse","Code"],"series":[{"name":"Before","data":[1800, 24`
-	repairedChart, ok := ClosePartialJSON(chart)
+	repairedChart, ok := closePartialJSON(chart)
 	if !ok {
 		t.Fatalf("expected healed chart json")
 	}
@@ -77,7 +77,7 @@ func TestHealPartialJSONEdgeCases(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := HealPartialJSON(tc.input)
+			got, ok := healPartialJSON(tc.input)
 			if ok != tc.want {
 				t.Fatalf("HealPartialJSON(%q): ok=%v want=%v (got=%q)", tc.input, ok, tc.want, got)
 			}

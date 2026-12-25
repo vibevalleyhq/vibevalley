@@ -10,12 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// SessionEventBatch pairs a session ID with events to batch-upsert atomically.
-type SessionEventBatch struct {
-	SessionID string
-	Events    []protocol.SessionEvent
-}
-
 // AppendTurn checks the durable user event before allocating a sequence or
 // preparing a reply. The write transaction serializes senders across clients.
 // A nil session and nil error means this send was already accepted.
@@ -369,7 +363,7 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 
 		remaining := limit
 		bySession := make(map[string][]int64)
-		chunkSize := MaxSQLBindParams - 1
+		chunkSize := maxSQLBindParams - 1
 		for start := 0; start < len(expiredIDs) && remaining > 0; start += chunkSize {
 			chunk := expiredIDs[start:min(start+chunkSize, len(expiredIDs))]
 			rows, err := q.SessionListEventKeysForSessions(ctx, sqlitegen.SessionListEventKeysForSessionsParams{

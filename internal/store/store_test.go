@@ -230,7 +230,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 		t.Fatalf("PutChecked = (%d, %v), want 2", rev2, err)
 	}
 	iss.Title = "Stale write"
-	if _, err := svc.Issue.PutChecked(ctx, &iss, rev1); !IsRevisionConflict(err) {
+	if _, err := svc.Issue.PutChecked(ctx, &iss, rev1); !isRevisionConflict(err) {
 		t.Fatalf("expected revision conflict, got %v", err)
 	}
 	stored, curRev, err := svc.Issue.GetWithRevision(ctx, "iss-rev-1")
@@ -260,7 +260,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 		t.Fatalf("Cron.UpsertChecked update = (%d, %v), want 2", crev2, err)
 	}
 	cron.Enabled = true
-	if _, err := svc.Cron.UpsertChecked(ctx, &cron, nil, &crev1); !IsRevisionConflict(err) {
+	if _, err := svc.Cron.UpsertChecked(ctx, &cron, nil, &crev1); !isRevisionConflict(err) {
 		t.Fatalf("expected cron revision conflict, got %v", err)
 	}
 	updatedCron, err := svc.Cron.MutateCAS(ctx, "cron-rev-1", func(c *protocol.Cron) { c.Pending = true })
@@ -287,7 +287,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 		tx.OnCommit(func() { hookLog = append(hookLog, fmt.Sprintf("attempt-%d-a", attempts)) })
 		tx.OnCommit(func() { hookLog = append(hookLog, fmt.Sprintf("attempt-%d-b", attempts)) })
 		if attempts == 1 {
-			return &DbError{Kind: DbErrRevisionConflict, ConflictEntity: "test", ConflictID: "1", ExpectedRev: 1}
+			return &dbError{Kind: dbErrRevisionConflict, ConflictEntity: "test", ConflictID: "1", ExpectedRev: 1}
 		}
 		return nil
 	})
@@ -541,7 +541,7 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 		NoteID:    "n-root",
 		TreeOrder: &NoteTreeOrderUpdate{ParentID: strPtr("n-child"), SortOrder: 1},
 		At:        200,
-	}); !IsRefused(err) {
+	}); !isRefused(err) {
 		t.Fatalf("expected cycle refusal, got %v", err)
 	}
 	// Deleting n-root must re-parent n-child to nil.

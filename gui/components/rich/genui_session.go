@@ -7,7 +7,7 @@ import (
 	kit "vibevalley.dev/vibevalley/pkg/genui"
 )
 
-// Session holds incremental ui-component stream state, reactive GenUiRuntime,
+// Session holds incremental ui-component stream state, reactive Runtime,
 // resolved snapshot cache, and persistent per-binding UI signals so live dragging
 // and keyboard focus survive both state edits and streaming chunk arrivals.
 type Session struct {
@@ -15,7 +15,7 @@ type Session struct {
 	lastSpec      string
 	lastStreaming bool
 	interrupted   bool
-	runtime       *kit.GenUiRuntime
+	runtime       *kit.Runtime
 	errMsg        string
 	cachedDocGen  uint64
 	cachedRev     uint64
@@ -92,8 +92,8 @@ func (s *Session) syncControlSignal(key string, val kit.StateValue) {
 	}
 }
 
-// Runtime returns the underlying pkg/genui.GenUiRuntime.
-func (s *Session) Runtime() *kit.GenUiRuntime {
+// Runtime returns the underlying pkg/genui.Runtime.
+func (s *Session) Runtime() *kit.Runtime {
 	return s.runtime
 }
 

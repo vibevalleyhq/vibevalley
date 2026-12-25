@@ -15,31 +15,6 @@ import (
 
 var surfaceTagTextStyle = style.Of(style.FontSize(11))
 
-// Surface binds a 3D Low-Poly render.Renderer, IsoCamera, and input.Picker to a MyGo UI element.
-// It replaces the legacy CPU pixel-buffer CanvasSurface with direct hardware-accelerated
-// Low-Poly vector face rendering via mygo/ui.Painter.
-type Surface struct {
-	Camera   *math3d.IsoCamera
-	Renderer *render.Renderer
-	Picker   *input.Picker
-	Lib      *mesh.Library
-
-	lastTick   time.Time
-	lastBounds myui.Rect
-	*courtyardMeshes
-	valley      *valleyMeshes
-	rotor       *mesh.Mesh
-	cropWind    *mesh.CropWind
-	baseCanvas  *myui.Canvas
-	lastBaseKey surfaceBaseKey
-	baseValid   bool
-	baseDrawn   time.Time
-	fullCanvas  *myui.Canvas
-	lastFullKey surfaceFullKey
-	fullValid   bool
-	fullDrawn   time.Time
-}
-
 // Views share the immutable templates. Only the turning wheel needs
 // a separate writable vertex buffer in each surface.
 type courtyardMeshes struct {
@@ -65,7 +40,7 @@ var sharedCourtyard = sync.OnceValue(func() *courtyardMeshes {
 })
 
 // NewSurface allocates a reusable 3D Low-Poly GPU surface.
-func NewSurface() *Surface {
+func newSurfaceImpl() *Surface {
 	models := sharedCourtyard()
 	return &Surface{
 		courtyardMeshes: models,
@@ -73,7 +48,7 @@ func NewSurface() *Surface {
 		cropWind:        new(mesh.CropWind),
 		Camera:          math3d.NewIsoCamera(float32(30 * math.Pi / 180)),
 		Renderer:        render.NewRenderer(),
-		Picker:          input.NewPicker(WorldSize, CanalMinX, CanalMaxX, 0, WorldSize),
+		Picker:          input.NewPicker(worldSize, canalMinX, canalMaxX, 0, worldSize),
 		Lib:             mesh.DefaultLibrary(),
 	}
 }
@@ -323,7 +298,7 @@ func (d Decoration) inForeground(w *World) bool {
 			}
 		}
 	}
-	return d.floating() || d.isLantern() && d.X > CanalMinX-1.6 && d.X < CanalMaxX+1.6
+	return d.floating() || d.isLantern() && d.X > canalMinX-1.6 && d.X < canalMaxX+1.6
 }
 
 func (s *Surface) submitForeground(world *World, ox, oy float32, mood render.Mood) {

@@ -9,11 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// RemoteRepo provides dual-backend persistence for paired remote device tokens (`remote_device`).
-type RemoteRepo struct {
-	db *Database
-}
-
 func newRemoteRepo(d *Database) *RemoteRepo {
 	return &RemoteRepo{db: d}
 }

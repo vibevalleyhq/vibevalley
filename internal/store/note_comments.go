@@ -9,29 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// NoteCommentRow is one persisted inline comment root or reply row in `note_comment`.
-type NoteCommentRow struct {
-	ID          string
-	NoteID      string
-	ParentID    *string
-	BlockID     string
-	Quote       string
-	CursorStart *string
-	CursorEnd   *string
-	StartOffset uint32
-	EndOffset   uint32
-	AuthorID    string
-	AuthorName  string
-	AuthorKind  protocol.ActorRefKind
-	Body        string
-	Mentions    []protocol.ActorRef
-	Status      protocol.NoteCommentStatus
-	CreatedAt   int64
-	UpdatedAt   int64
-	ResolvedAt  *int64
-	ResolvedBy  *string
-}
-
 func noteCommentRowFromSQLite(r sqlitegen.NoteComment) (NoteCommentRow, error) {
 	var mentions []protocol.ActorRef
 	if r.MentionsJson != "" && r.MentionsJson != "[]" {

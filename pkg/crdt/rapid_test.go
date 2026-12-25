@@ -11,7 +11,7 @@ import (
 
 func TestRapidOrderKeyBetween(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		keys := []string{InitialOrderKey()}
+		keys := []string{initialOrderKey()}
 		steps := rapid.IntRange(1, 60).Draw(t, "steps")
 		for i := range steps {
 			pos := rapid.IntRange(0, len(keys)).Draw(t, fmt.Sprintf("pos_%d", i))
@@ -22,11 +22,11 @@ func TestRapidOrderKeyBetween(t *testing.T) {
 			if pos < len(keys) {
 				right = keys[pos]
 			}
-			mid, err := OrderKeyBetween(left, right)
+			mid, err := orderKeyBetween(left, right)
 			if err != nil {
 				t.Fatalf("OrderKeyBetween(%q, %q) failed: %v", left, right, err)
 			}
-			if !IsValidOrderKey(mid) {
+			if !isValidOrderKey(mid) {
 				t.Fatalf("invalid order key %q", mid)
 			}
 			if left != "" && !(left < mid) {
@@ -36,7 +36,7 @@ func TestRapidOrderKeyBetween(t *testing.T) {
 				t.Fatalf("expected mid %q < right %q", mid, right)
 			}
 			// Determinism: calling again yields exact same key (jitter-free).
-			mid2, err := OrderKeyBetween(left, right)
+			mid2, err := orderKeyBetween(left, right)
 			if err != nil || mid2 != mid {
 				t.Fatalf("non-deterministic order key: %q vs %q (err=%v)", mid, mid2, err)
 			}
@@ -71,7 +71,7 @@ func TestRapidVersionVectorAndFrontiersCodec(t *testing.T) {
 				Counter: Counter(rapid.Uint32Range(0, 500).Draw(t, "fctr")),
 			}
 		}
-		f := NewFrontiers(ids...)
+		f := newFrontiers(ids...)
 		fEnc := EncodeFrontiers(f)
 		fDec, err := DecodeFrontiersBase64(fEnc)
 		if err != nil {
@@ -90,8 +90,8 @@ func TestRapidFugueMaxNonInterleaving(t *testing.T) {
 		backward1 := rapid.Bool().Draw(t, "backward1")
 		backward2 := rapid.Bool().Draw(t, "backward2")
 
-		p1, _ := NewDocWithPeer(1)
-		p2, _ := NewDocWithPeer(2)
+		p1, _ := intNewDocWithPeer(1)
+		p2, _ := intNewDocWithPeer(2)
 
 		// Type char-by-char forward or backward concurrently at index 0.
 		r1 := []rune(s1)
@@ -101,7 +101,7 @@ func TestRapidFugueMaxNonInterleaving(t *testing.T) {
 			} else {
 				_ = p1.TextInsert("doc", i, string(r1[i]))
 			}
-			_, _ = p1.Commit(UserCommitMeta("p1", nil, int64(i+1)))
+			_, _ = p1.Commit(userCommitMeta("p1", nil, int64(i+1)))
 		}
 		r2 := []rune(s2)
 		for i := range r2 {
@@ -110,7 +110,7 @@ func TestRapidFugueMaxNonInterleaving(t *testing.T) {
 			} else {
 				_ = p2.TextInsert("doc", i, string(r2[i]))
 			}
-			_, _ = p2.Commit(UserCommitMeta("p2", nil, int64(i+1)))
+			_, _ = p2.Commit(userCommitMeta("p2", nil, int64(i+1)))
 		}
 
 		b1, _ := p1.ExportSnapshot()
@@ -149,7 +149,7 @@ type crdtClusterMachine struct {
 }
 
 func (m *crdtClusterMachine) init(t *rapid.T) {
-	base, err := NewDocWithPeer(1)
+	base, err := intNewDocWithPeer(1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,12 +158,12 @@ func (m *crdtClusterMachine) init(t *rapid.T) {
 	_, _ = base.UpsertBlock("n2", new("n0"), nil, "paragraph", "Alpha", nil)
 	_, _ = base.UpsertBlock("n3", new("n0"), nil, "paragraph", "Beta", nil)
 	_ = base.EntryPatchJSON("elements/e1", MapValue(map[string]Value{
-		"x":     IntValue(0),
-		"y":     IntValue(0),
+		"x":     intValue(0),
+		"y":     intValue(0),
 		"color": StringValue("gray"),
 		"style": MapValue(map[string]Value{"fill": StringValue("#fff")}),
 	}))
-	_, _ = base.Commit(UserCommitMeta("seed", nil, 100))
+	_, _ = base.Commit(userCommitMeta("seed", nil, 100))
 
 	seed, err := base.ExportSnapshot()
 	if err != nil {
@@ -172,7 +172,7 @@ func (m *crdtClusterMachine) init(t *rapid.T) {
 
 	m.peers = make([]*Doc, 3)
 	for i := range m.peers {
-		m.peers[i], err = DocFromSnapshotWithPeer(seed, PeerID(100+i))
+		m.peers[i], err = docFromSnapshotWithPeer(seed, PeerID(100+i))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,11 +187,11 @@ func (m *crdtClusterMachine) drawOrigin(t *rapid.T) CommitMeta {
 	origin := rapid.SampledFrom(m.origins).Draw(t, "origin")
 	switch origin {
 	case "user":
-		return UserCommitMeta("human", nil, m.ts)
+		return userCommitMeta("human", nil, m.ts)
 	case "session:A:turn:1":
-		return SessionCommitMeta("agent-a", "codex", "A", 1, nil, m.ts)
+		return sessionCommitMeta("agent-a", "codex", "A", 1, nil, m.ts)
 	default:
-		return SessionCommitMeta("agent-b", "claude", "B", 1, nil, m.ts)
+		return sessionCommitMeta("agent-b", "claude", "B", 1, nil, m.ts)
 	}
 }
 
@@ -272,7 +272,7 @@ func (m *crdtClusterMachine) TreeMove(t *rapid.T) {
 	err := p.TreeMove(child, parent, idx)
 	if err != nil {
 		// Cycle rejection or missing node (if concurrently deleted) is expected and valid.
-		if !IsKind(err, ErrCycle) && !IsKind(err, ErrNotFound) {
+		if !isKind(err, errCycle) && !isKind(err, errNotFound) {
 			t.Fatalf("unexpected TreeMove error: %v", err)
 		}
 		return
@@ -293,7 +293,7 @@ func (m *crdtClusterMachine) TreeCreateNode(t *rapid.T) {
 	m.nodeSeq++
 	newID := fmt.Sprintf("dyn_%d", m.nodeSeq)
 	if _, err := p.UpsertBlock(newID, new("n0"), nil, "paragraph", "new", nil); err != nil {
-		if IsKind(err, ErrNotFound) {
+		if isKind(err, errNotFound) {
 			return
 		}
 		t.Fatal(err)
@@ -315,7 +315,7 @@ func (m *crdtClusterMachine) MapPatch(t *rapid.T) {
 	switch field {
 	case "x", "y":
 		v := rapid.Int64Range(-100, 100).Draw(t, "num")
-		patch = MapValue(map[string]Value{field: IntValue(v)})
+		patch = MapValue(map[string]Value{field: intValue(v)})
 	case "color":
 		c := rapid.SampledFrom([]string{"red", "blue", "green", "gray"}).Draw(t, "color")
 		patch = MapValue(map[string]Value{"color": StringValue(c)})
@@ -350,7 +350,7 @@ func (m *crdtClusterMachine) SelectiveUndoOrigin(t *rapid.T) {
 	beforeVV := p.VersionVector()
 	targetOrigin := rapid.SampledFrom([]string{"session:A:turn:1", "session:B:turn:1"}).Draw(t, "undoOrigin")
 	m.ts += 10
-	reverted, err := p.UndoOrigin(targetOrigin, UndoCommitMeta("human", targetOrigin, nil, m.ts))
+	reverted, err := p.UndoOrigin(targetOrigin, undoCommitMeta("human", targetOrigin, nil, m.ts))
 	if err != nil {
 		t.Fatalf("UndoOrigin: %v", err)
 	}
@@ -369,7 +369,7 @@ func (m *crdtClusterMachine) Check(t *rapid.T) {
 				t.Fatalf("peer %d duplicate/cycled tree node %s", i, n.TreeID)
 			}
 			seen[n.TreeID] = true
-			if n.OrderKey == "" || !IsValidOrderKey(n.OrderKey) {
+			if n.OrderKey == "" || !isValidOrderKey(n.OrderKey) {
 				t.Fatalf("peer %d invalid order key %q on node %s", i, n.OrderKey, n.ID)
 			}
 		}
@@ -412,7 +412,7 @@ func (m *crdtClusterMachine) VerifyFullConvergence(t *rapid.T) {
 	var canonical *DocSnapshot
 	var canonicalVV VersionVector
 	for idx, perm := range perms {
-		replica, err := NewDocWithPeer(PeerID(9000 + idx))
+		replica, err := intNewDocWithPeer(PeerID(9000 + idx))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -465,14 +465,14 @@ func TestRapidCRDTStateMachineSEC(t *testing.T) {
 
 func TestRapidSelectiveUndoPreservesHumanEdits(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		doc, _ := NewDocWithPeer(1)
+		doc, _ := intNewDocWithPeer(1)
 		baseText := rapid.StringMatching(`[a-z]{4,12}`).Draw(t, "base")
 		_ = doc.TextInsert("t", 0, baseText)
 		_ = doc.EntryPatchJSON("m", MapValue(map[string]Value{
 			"humanKey": StringValue("h0"),
 			"agentKey": StringValue("a0"),
 		}))
-		_, _ = doc.Commit(UserCommitMeta("human", nil, 100))
+		_, _ = doc.Commit(userCommitMeta("human", nil, 100))
 
 		// Interleave agent and human edits.
 		agentTok1 := rapid.StringMatching(`[A-Z]{2,5}`).Draw(t, "a1")
@@ -483,26 +483,26 @@ func TestRapidSelectiveUndoPreservesHumanEdits(t *testing.T) {
 		// Agent inserts in middle.
 		_ = doc.TextInsert("t", len([]rune(baseText))/2, agentTok1)
 		_ = doc.EntryPatchJSON("m", MapValue(map[string]Value{"agentKey": StringValue("a1")}))
-		_, _ = doc.Commit(SessionCommitMeta("agent", "codex", "s1", 1, nil, 200))
+		_, _ = doc.Commit(sessionCommitMeta("agent", "codex", "s1", 1, nil, 200))
 
 		// Human prepends & updates humanKey.
 		_ = doc.TextInsert("t", 0, humanPrefix)
 		_ = doc.EntryPatchJSON("m", MapValue(map[string]Value{"humanKey": StringValue("h1")}))
-		_, _ = doc.Commit(UserCommitMeta("human", nil, 300))
+		_, _ = doc.Commit(userCommitMeta("human", nil, 300))
 
 		// Agent inserts again & updates agentKey again.
 		cur, _ := doc.TextGet("t")
 		_ = doc.TextInsert("t", len([]rune(cur)), agentTok2)
 		_ = doc.EntryPatchJSON("m", MapValue(map[string]Value{"agentKey": StringValue("a2")}))
-		_, _ = doc.Commit(SessionCommitMeta("agent", "codex", "s1", 1, nil, 400))
+		_, _ = doc.Commit(sessionCommitMeta("agent", "codex", "s1", 1, nil, 400))
 
 		// Human appends humanSuffix.
 		cur, _ = doc.TextGet("t")
 		_ = doc.TextInsert("t", len([]rune(cur)), humanSuffix)
-		_, _ = doc.Commit(UserCommitMeta("human", nil, 500))
+		_, _ = doc.Commit(userCommitMeta("human", nil, 500))
 
 		// Undo ONLY session:s1:turn:1.
-		reverted, err := doc.UndoOrigin("session:s1:turn:1", UndoCommitMeta("human", "session:s1:turn:1", nil, 600))
+		reverted, err := doc.UndoOrigin("session:s1:turn:1", undoCommitMeta("human", "session:s1:turn:1", nil, 600))
 		if err != nil {
 			t.Fatal(err)
 		}

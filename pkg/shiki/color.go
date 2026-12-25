@@ -7,21 +7,13 @@ import (
 	"github.com/alecthomas/chroma/v2"
 )
 
-// RGBA is an 8-bit sRGB color with alpha matching v/shiki::Rgba.
-type RGBA struct {
-	R uint8 `json:"r"`
-	G uint8 `json:"g"`
-	B uint8 `json:"b"`
-	A uint8 `json:"a"`
-}
-
 // RGB constructs an opaque RGBA color.
-func RGB(r, g, b uint8) RGBA {
+func rgb(r, g, b uint8) RGBA {
 	return RGBA{R: r, G: g, B: b, A: 255}
 }
 
 // ParseHex parses a CSS hex color string (#rgb, #rgba, #rrggbb, #rrggbbaa).
-func ParseHex(hex string) (RGBA, bool) {
+func parseHex(hex string) (RGBA, bool) {
 	if !strings.HasPrefix(hex, "#") {
 		return RGBA{}, false
 	}
@@ -67,8 +59,8 @@ func ParseHex(hex string) (RGBA, bool) {
 }
 
 // IsValidHexColor validates #rgb, #rgba, #rrggbb, and #rrggbbaa hex colors.
-func IsValidHexColor(hex string) bool {
-	_, ok := ParseHex(hex)
+func isValidHexColor(hex string) bool {
+	_, ok := parseHex(hex)
 	return ok
 }
 
@@ -113,17 +105,6 @@ func parseHexByte(hi, lo byte) (uint8, bool) {
 	}
 	return (h << 4) | l, true
 }
-
-// FontStyle is a bitmask matching v/shiki's FontStyle (Bold / Italic / Underline / Strikethrough).
-type FontStyle uint8
-
-const (
-	FontNone          FontStyle = 0
-	FontItalic        FontStyle = 1 << 0
-	FontBold          FontStyle = 1 << 1
-	FontUnderline     FontStyle = 1 << 2
-	FontStrikethrough FontStyle = 1 << 3
-)
 
 // Has reports whether all flags in other are set on f.
 func (f FontStyle) Has(other FontStyle) bool { return (f & other) == other }
@@ -174,36 +155,6 @@ func fontStyleFromChroma(entry chroma.StyleEntry) FontStyle {
 	}
 	return fs
 }
-
-// TokenType classifies a syntax token into VibeValley's semantic token vocabulary.
-type TokenType uint8
-
-const (
-	TokenPlain TokenType = iota
-	TokenComment
-	TokenKeyword
-	TokenOperator
-	TokenPunctuation
-	TokenString
-	TokenEscape
-	TokenRegex
-	TokenNumber
-	TokenConstant
-	TokenFunction
-	TokenTypeName
-	TokenTag
-	TokenAttribute
-	TokenVariable
-	TokenLanguageVar
-	TokenMarkupHeading
-	TokenMarkupBold
-	TokenMarkupItalic
-	TokenMarkupCode
-	TokenDiffInserted
-	TokenDiffDeleted
-	TokenDiffChanged
-	TokenError
-)
 
 // String returns the semantic name of the TokenType.
 func (t TokenType) String() string {

@@ -10,11 +10,11 @@ import (
 
 // macOS os_log_type_t constants matching <os/log.h>.
 const (
-	OsLogTypeDefault uint8 = 0x00
-	OsLogTypeInfo    uint8 = 0x01
-	OsLogTypeDebug   uint8 = 0x02
-	OsLogTypeError   uint8 = 0x10
-	OsLogTypeFault   uint8 = 0x11
+	osLogTypeDefault uint8 = 0x00
+	osLogTypeInfo    uint8 = 0x01
+	osLogTypeDebug   uint8 = 0x02
+	osLogTypeError   uint8 = 0x10
+	osLogTypeFault   uint8 = 0x11
 )
 
 var (
@@ -48,29 +48,29 @@ func initOSLog() {
 }
 
 // OSLogHandle wraps an immortal macOS `os_log_t` handle acquired via purego (zero CGO).
-type OSLogHandle struct {
+type osLogHandle struct {
 	handle    uintptr
 	subsystem string
 	category  string
 }
 
 // NewOSLog creates a macOS unified logging handle for subsystem/category via os_log_create.
-func NewOSLog(subsystem, category string) OSLogHandle {
+func newOSLog(subsystem, category string) osLogHandle {
 	initOSLog()
 	if !osLogReady {
-		return OSLogHandle{subsystem: subsystem, category: category}
+		return osLogHandle{subsystem: subsystem, category: category}
 	}
 	h := osLogCreateFn(subsystem, category)
-	return OSLogHandle{handle: h, subsystem: subsystem, category: category}
+	return osLogHandle{handle: h, subsystem: subsystem, category: category}
 }
 
 // Valid reports whether the underlying os_log_t handle was created successfully.
-func (h OSLogHandle) Valid() bool {
+func (h osLogHandle) Valid() bool {
 	return h.handle != 0
 }
 
 // Enabled reports whether os_log_type_enabled is active for the given logType.
-func (h OSLogHandle) Enabled(logType uint8) bool {
+func (h osLogHandle) Enabled(logType uint8) bool {
 	if h.handle == 0 || osLogEnableFn == nil {
 		return false
 	}
@@ -78,7 +78,7 @@ func (h OSLogHandle) Enabled(logType uint8) bool {
 }
 
 // Subsystem returns the unified logging subsystem name.
-func (h OSLogHandle) Subsystem() string { return h.subsystem }
+func (h osLogHandle) Subsystem() string { return h.subsystem }
 
 // Category returns the unified logging category name.
-func (h OSLogHandle) Category() string { return h.category }
+func (h osLogHandle) Category() string { return h.category }

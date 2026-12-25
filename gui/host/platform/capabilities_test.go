@@ -29,7 +29,7 @@ import (
 )
 
 func TestExternalEditorDetectionAndCommandBuilding(t *testing.T) {
-	editors := DetectEditors()
+	editors := detectEditors()
 	if len(editors) == 0 {
 		t.Fatalf("expected at least 1 detected editor/file-manager")
 	}
@@ -53,7 +53,7 @@ func TestExternalEditorDetectionAndCommandBuilding(t *testing.T) {
 	if goArgs := buildCLIOpenArgs("goland", "/tmp/a.go", 7); len(goArgs) != 3 || goArgs[0] != "--line" || goArgs[1] != "7" {
 		t.Fatalf("unexpected goland args: %+v", goArgs)
 	}
-	if _, _, err := BuildEditorCommand("vscode", "", 0); err == nil {
+	if _, _, err := buildEditorCommand("vscode", "", 0); err == nil {
 		t.Fatalf("expected error on empty target path")
 	}
 	if err := OpenExternalURL("javascript:alert(1)"); err == nil {
@@ -64,7 +64,7 @@ func TestExternalEditorDetectionAndCommandBuilding(t *testing.T) {
 func TestDesktopLoggerAndOSLog(t *testing.T) {
 	logDir := t.TempDir()
 	var console bytes.Buffer
-	dl, err := NewDesktopLogger(DesktopLogConfig{
+	dl, err := newDesktopLogger(desktopLogConfig{
 		LogDir:      logDir,
 		FileName:    "desktop.log",
 		Subsystem:   "dev.vibevalley.test",
@@ -99,12 +99,12 @@ func TestDesktopLoggerAndOSLog(t *testing.T) {
 		if !dl.OSLog.Valid() {
 			t.Fatalf("expected valid macOS os_log_t handle")
 		}
-		_ = dl.OSLog.Enabled(OsLogTypeInfo)
+		_ = dl.OSLog.Enabled(osLogTypeInfo)
 	}
 }
 
 func TestCurrentProcessMemoryAndPerfTrace(t *testing.T) {
-	mem := CurrentProcessMemory()
+	mem := currentProcessMemory()
 	if mem.RSSBytes == 0 || mem.PhysFootprintBytes == 0 {
 		t.Fatalf("expected non-zero RSS and phys_footprint: %+v", mem)
 	}
@@ -112,7 +112,7 @@ func TestCurrentProcessMemoryAndPerfTrace(t *testing.T) {
 		t.Fatalf("expected peak footprint >= current footprint: %+v", mem)
 	}
 
-	pt := NewPerfTrace(16, 40*time.Millisecond)
+	pt := newPerfTrace(16, 40*time.Millisecond)
 	pt.RecordFrame(8*time.Millisecond, "/board", "")
 	pt.RecordFrame(12*time.Millisecond, "/board", "")
 	pt.RecordFrame(65*time.Millisecond, "/notes", "note.doc.applyOps")
@@ -224,7 +224,7 @@ func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
 
 func TestAppletInstallerICNSAndBridgeProtocol(t *testing.T) {
 	pngBytes := assets.BrandAppIconPNG("dev")
-	icns, err := EncodeICNS(pngBytes)
+	icns, err := encodeICNS(pngBytes)
 	if err != nil {
 		t.Fatalf("EncodeICNS failed: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestAppletInstallerICNSAndBridgeProtocol(t *testing.T) {
 	}
 
 	appsDir := t.TempDir()
-	installed, err := InstallApplet(AppletInstallSpec{
+	installed, err := installApplet(appletInstallSpec{
 		NoteID:   "note_architecture_01",
 		AppName:  "Architecture Doc",
 		AppsDir:  appsDir,
@@ -246,10 +246,10 @@ func TestAppletInstallerICNSAndBridgeProtocol(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InstallApplet failed: %v", err)
 	}
-	if err := VerifyAppletBundle(installed.BundlePath); err != nil {
+	if err := verifyAppletBundle(installed.BundlePath); err != nil {
 		t.Fatalf("VerifyAppletBundle failed: %v", err)
 	}
-	if err := UninstallApplet(installed.BundlePath); err != nil {
+	if err := uninstallApplet(installed.BundlePath); err != nil {
 		t.Fatalf("UninstallApplet failed: %v", err)
 	}
 	if _, err := os.Stat(installed.BundlePath); !os.IsNotExist(err) {
@@ -263,7 +263,7 @@ func TestAppletInstallerICNSAndBridgeProtocol(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 
-	bridge := NewAppletBridge(sockDir, nil)
+	bridge := newAppletBridge(sockDir, nil)
 	if err := bridge.Start(context.Background()); err != nil {
 		t.Fatalf("AppletBridge.Start failed: %v", err)
 	}
@@ -277,21 +277,21 @@ func TestAppletInstallerICNSAndBridgeProtocol(t *testing.T) {
 
 	enc := json.NewEncoder(conn)
 	rd := bufio.NewReader(conn)
-	if err := enc.Encode(AppletMessage{Type: "attach", NoteID: "n1", Width: 800, Height: 600, Scale: 2}); err != nil {
+	if err := enc.Encode(appletMessage{Type: "attach", NoteID: "n1", Width: 800, Height: 600, Scale: 2}); err != nil {
 		t.Fatal(err)
 	}
 	line, err := rd.ReadBytes('\n')
 	if err != nil {
 		t.Fatal(err)
 	}
-	var reply AppletMessage
+	var reply appletMessage
 	if err := json.Unmarshal(line, &reply); err != nil || reply.Type != "attached" || reply.ContextID == 0 {
 		t.Fatalf("unexpected attach reply: %+v err=%v", reply, err)
 	}
 	if layers := bridge.RemoteLayers(); len(layers) != 1 || layers[0].Kind != "CALayerHost" {
 		t.Fatalf("expected 1 CALayerHost remote layer, got %+v", layers)
 	}
-	_ = enc.Encode(AppletMessage{Type: "detach", NoteID: "n1"})
+	_ = enc.Encode(appletMessage{Type: "detach", NoteID: "n1"})
 	_, _ = rd.ReadBytes('\n')
 	if layers := bridge.RemoteLayers(); len(layers) != 0 {
 		t.Fatalf("expected 0 remote layers after detach, got %+v", layers)
@@ -299,7 +299,7 @@ func TestAppletInstallerICNSAndBridgeProtocol(t *testing.T) {
 }
 
 func TestAudioDevicesPreviewAndSystemObserver(t *testing.T) {
-	devs := EnumerateAudioDevices(context.Background())
+	devs := enumerateAudioDevices(context.Background())
 	if len(devs) == 0 {
 		t.Fatalf("expected at least 1 audio device")
 	}
@@ -308,7 +308,7 @@ func TestAudioDevicesPreviewAndSystemObserver(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeWavF32 failed: %v", err)
 	}
-	player := NewAudioPreviewPlayer()
+	player := newAudioPreviewPlayer()
 	samples, rate, err := player.PlayBytes("clip-1", wav)
 	if err != nil || samples != 6 || rate != 16000 {
 		t.Fatalf("PlayBytes failed: samples=%d rate=%d err=%v", samples, rate, err)
@@ -322,7 +322,7 @@ func TestAudioDevicesPreviewAndSystemObserver(t *testing.T) {
 	}
 
 	// AudioCaptureSession: ring ingestion, live RMS metering, and WAV export.
-	capSess := NewAudioCaptureSession("default-input")
+	capSess := newAudioCaptureSession("default-input")
 	if err := capSess.StartCapture(); err != nil {
 		t.Fatalf("StartCapture failed: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestAudioDevicesPreviewAndSystemObserver(t *testing.T) {
 		t.Fatalf("expected attached remote layer 7, got %+v", ls)
 	}
 
-	obs := NewSystemObserver()
+	obs := newSystemObserver()
 	obs.Start()
 	var gotDark bool
 	var slept, woke bool
@@ -393,7 +393,7 @@ func TestClipboardImageCopyAndPasteResolution(t *testing.T) {
 	if err := os.WriteFile(tmpImg, pngBytes, 0o600); err != nil {
 		t.Fatalf("write temp image: %v", err)
 	}
-	SetHeadlessClipboardFiles([]string{tmpImg})
+	setHeadlessClipboardFiles([]string{tmpImg})
 	filePasted := ClipboardReadPastedImages("shot.png")
 	if len(filePasted) != 1 || filePasted[0].Name != "shot.png" || !bytes.Equal(filePasted[0].Data, pngBytes) {
 		t.Fatalf("expected Finder-copied image to resolve, got %+v", filePasted)

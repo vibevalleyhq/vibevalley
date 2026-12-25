@@ -9,24 +9,24 @@ import (
 )
 
 // Side controls how a persistent Cursor attaches to its target character.
-type Side int8
+type intSide int8
 
 const (
-	SideLeft   Side = -1
-	SideMiddle Side = 0
-	SideRight  Side = 1
+	sideLeft   intSide = -1
+	sideMiddle intSide = 0
+	sideRight  intSide = 1
 )
 
 // Cursor is a persistent, CRDT-anchored position inside a TextCRDT container.
-type Cursor struct {
+type cursor struct {
 	TextKey string
 	HasID   bool
 	ID      OpID
-	Side    Side
+	Side    intSide
 }
 
 // Encode serializes a Cursor to compact binary bytes.
-func (c Cursor) Encode() []byte {
+func (c cursor) Encode() []byte {
 	keyBytes := []byte(c.TextKey)
 	out := make([]byte, 0, 4+len(keyBytes)+16)
 	out = append(out, 'C', '1')
@@ -45,81 +45,66 @@ func (c Cursor) Encode() []byte {
 }
 
 // DecodeCursor decodes bytes produced by Cursor.Encode.
-func DecodeCursor(data []byte) (Cursor, error) {
+func decodeCursor(data []byte) (cursor, error) {
 	if len(data) < 5 || data[0] != 'C' || data[1] != '1' {
-		return Cursor{}, newErr(ErrCursor, "invalid cursor header")
+		return cursor{}, newErr(errCursor, "invalid cursor header")
 	}
 	pos := 2
 	klen, n := binary.Uvarint(data[pos:])
 	if n <= 0 || pos+n+int(klen)+2 > len(data) {
-		return Cursor{}, newErr(ErrCursor, "truncated cursor key")
+		return cursor{}, newErr(errCursor, "truncated cursor key")
 	}
 	pos += n
 	key := string(data[pos : pos+int(klen)])
 	pos += int(klen)
 	flags := data[pos]
-	side := Side(int8(data[pos+1]))
+	side := intSide(int8(data[pos+1]))
 	pos += 2
-	if side != SideLeft && side != SideMiddle && side != SideRight {
-		return Cursor{}, newErr(ErrCursor, "invalid cursor side %d", side)
+	if side != sideLeft && side != sideMiddle && side != sideRight {
+		return cursor{}, newErr(errCursor, "invalid cursor side %d", side)
 	}
-	cur := Cursor{TextKey: key, HasID: flags&1 != 0, Side: side}
+	cur := cursor{TextKey: key, HasID: flags&1 != 0, Side: side}
 	if cur.HasID {
 		peer, n := binary.Uvarint(data[pos:])
 		if n <= 0 {
-			return Cursor{}, newErr(ErrCursor, "truncated cursor peer")
+			return cursor{}, newErr(errCursor, "truncated cursor peer")
 		}
 		pos += n
 		ctr, n := binary.Uvarint(data[pos:])
 		if n <= 0 {
-			return Cursor{}, newErr(ErrCursor, "truncated cursor counter")
+			return cursor{}, newErr(errCursor, "truncated cursor counter")
 		}
 		pos += n
 		cur.ID = OpID{Peer: PeerID(peer), Counter: Counter(ctr)}
 	}
 	if pos != len(data) {
-		return Cursor{}, newErr(ErrCursor, "trailing bytes in cursor")
+		return cursor{}, newErr(errCursor, "trailing bytes in cursor")
 	}
 	return cur, nil
 }
 
 // EncodeBase64 encodes Cursor as standard base64.
-func (c Cursor) EncodeBase64() string {
+func (c cursor) EncodeBase64() string {
 	return base64.StdEncoding.EncodeToString(c.Encode())
 }
 
 // DecodeCursorBase64 decodes a base64-encoded Cursor.
-func DecodeCursorBase64(encoded string) (Cursor, error) {
+func decodeCursorBase64(encoded string) (cursor, error) {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 	if err != nil {
-		return Cursor{}, newErr(ErrCursor, "decode cursor base64: %v", err)
+		return cursor{}, newErr(errCursor, "decode cursor base64: %v", err)
 	}
-	return DecodeCursor(raw)
+	return decodeCursor(raw)
 }
 
 // CursorPos is the resolved visible Unicode rune position of a Cursor.
-type CursorPos struct {
+type cursorPos struct {
 	Pos    int
-	Update *Cursor
-}
-
-// TextRangeAnchor holds base64-encoded persistent start/end Cursors on a text key.
-type TextRangeAnchor struct {
-	TextKey     string `json:"textKey"`
-	StartCursor string `json:"startCursor"`
-	EndCursor   string `json:"endCursor"`
-}
-
-// ResolvedRange holds resolved Unicode rune offsets [Start, End) and refreshed cursors.
-type ResolvedRange struct {
-	Start       int    `json:"start"`
-	End         int    `json:"end"`
-	StartCursor string `json:"startCursor"`
-	EndCursor   string `json:"endCursor"`
+	Update *cursor
 }
 
 // SuggestionSpan represents a suggestion over a text container for coalescing.
-type SuggestionSpan struct {
+type suggestionSpan struct {
 	ID          string  `json:"id"`
 	Origin      string  `json:"origin"`
 	TextKey     string  `json:"textKey"`
@@ -133,9 +118,9 @@ type SuggestionSpan struct {
 // CoalesceSuggestions folds adjacent or overlapping suggestions from the same
 // (Origin, TextKey) into a single suggestion while leaving disjoint ranges and
 // other origins intact, preserving original appearance order.
-func CoalesceSuggestions(items []SuggestionSpan) []SuggestionSpan {
+func coalesceSuggestions(items []suggestionSpan) []suggestionSpan {
 	if len(items) <= 1 {
-		return append([]SuggestionSpan(nil), items...)
+		return append([]suggestionSpan(nil), items...)
 	}
 	type groupKey struct {
 		origin  string
@@ -143,7 +128,7 @@ func CoalesceSuggestions(items []SuggestionSpan) []SuggestionSpan {
 	}
 	type indexedSpan struct {
 		order int
-		span  SuggestionSpan
+		span  suggestionSpan
 	}
 	groups := make(map[groupKey][]indexedSpan)
 	groupKeys := make([]groupKey, 0)
@@ -190,7 +175,7 @@ func CoalesceSuggestions(items []SuggestionSpan) []SuggestionSpan {
 	slices.SortFunc(merged, func(a, b indexedSpan) int {
 		return cmp.Compare(a.order, b.order)
 	})
-	out := make([]SuggestionSpan, len(merged))
+	out := make([]suggestionSpan, len(merged))
 	for i, m := range merged {
 		out[i] = m.span
 	}
@@ -198,15 +183,15 @@ func CoalesceSuggestions(items []SuggestionSpan) []SuggestionSpan {
 }
 
 // GetCursor anchors a persistent Cursor at visible rune offset pos with side.
-func (t *TextCRDT) GetCursor(key string, pos int, side Side) Cursor {
+func (t *textCRDT) GetCursor(key string, pos int, side intSide) cursor {
 	if pos < 0 {
 		pos = 0
 	}
 	if pos >= t.visLen || t.visLen == 0 {
-		if side == SideLeft && pos == 0 && t.visLen == 0 {
-			return Cursor{TextKey: key, HasID: false, Side: SideLeft}
+		if side == sideLeft && pos == 0 && t.visLen == 0 {
+			return cursor{TextKey: key, HasID: false, Side: sideLeft}
 		}
-		return Cursor{TextKey: key, HasID: false, Side: SideRight}
+		return cursor{TextKey: key, HasID: false, Side: sideRight}
 	}
 	var target OpID
 	found := false
@@ -225,22 +210,22 @@ func (t *TextCRDT) GetCursor(key string, pos int, side Side) Cursor {
 		return true
 	})
 	if !found {
-		return Cursor{TextKey: key, HasID: false, Side: SideRight}
+		return cursor{TextKey: key, HasID: false, Side: sideRight}
 	}
-	return Cursor{TextKey: key, HasID: true, ID: target, Side: side}
+	return cursor{TextKey: key, HasID: true, ID: target, Side: side}
 }
 
 // ResolveCursor resolves a persistent Cursor to its current visible rune index.
-func (t *TextCRDT) ResolveCursor(c Cursor) (CursorPos, error) {
+func (t *textCRDT) ResolveCursor(c cursor) (cursorPos, error) {
 	if !c.HasID {
-		if c.Side == SideLeft {
-			return CursorPos{Pos: 0}, nil
+		if c.Side == sideLeft {
+			return cursorPos{Pos: 0}, nil
 		}
-		return CursorPos{Pos: t.visLen}, nil
+		return cursorPos{Pos: t.visLen}, nil
 	}
 	targetSpan, targetOff := t.lookupSpan(c.ID)
 	if targetSpan == nil {
-		return CursorPos{}, newErr(ErrCursor, "cursor target %s not found in text %q", c.ID.String(), c.TextKey)
+		return cursorPos{}, newErr(errCursor, "cursor target %s not found in text %q", c.ID.String(), c.TextKey)
 	}
 
 	visBefore := 0
@@ -259,14 +244,14 @@ func (t *TextCRDT) ResolveCursor(c Cursor) (CursorPos, error) {
 		return true
 	})
 	if !found {
-		return CursorPos{}, newErr(ErrCursor, "cursor target %s unreachable in text %q", c.ID.String(), c.TextKey)
+		return cursorPos{}, newErr(errCursor, "cursor target %s unreachable in text %q", c.ID.String(), c.TextKey)
 	}
 	if !targetSpan.deleted {
-		return CursorPos{Pos: visBefore, Update: nil}, nil
+		return cursorPos{Pos: visBefore, Update: nil}, nil
 	}
 	// Character was deleted: re-anchor cursor to current visible position.
 	updated := t.GetCursor(c.TextKey, visBefore, c.Side)
-	return CursorPos{Pos: visBefore, Update: &updated}, nil
+	return cursorPos{Pos: visBefore, Update: &updated}, nil
 }
 
 // computeMinimalRuneDiff computes a compact splice (start, delLen, insert)

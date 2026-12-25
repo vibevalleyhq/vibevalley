@@ -47,19 +47,19 @@ func buildWaterfront() *mesh.Mesh {
 			t := float32(i) * .5
 			d := .065 + .029*float32(i*7%5)
 			rock := c(0x8c9a92).Mul(.9 + .044*float32(i%4))
-			box(t, -.18, WorldSize-.01, t+.498, .008, WorldSize+d, rock, rock.Mul(.7))
+			box(t, -.18, worldSize-.01, t+.498, .008, worldSize+d, rock, rock.Mul(.7))
 			if i%6 == 0 || i%7 == 3 {
-				box(t, -.166, WorldSize+d, t+.56, -.09, WorldSize+d+.15, c(0x87aa4d), c(0x698150))
+				box(t, -.166, worldSize+d, t+.56, -.09, worldSize+d+.15, c(0x87aa4d), c(0x698150))
 			}
 		}
 		start := 2.5 + float32(side*4)
 		for j := range 18 {
 			x := start + float32(j)*.17
 			col := c(0xbe804a).Mul(.94 + .04*float32(j%4))
-			box(x, .005, WorldSize-.04, x+.162, .086, WorldSize+1.16, col, c(0x804127))
+			box(x, .005, worldSize-.04, x+.162, .086, worldSize+1.16, col, c(0x804127))
 		}
 		for _, d := range []float32{.12, 1.46, 2.94} {
-			for _, z := range []float32{WorldSize + .12, WorldSize + 1.07} {
+			for _, z := range []float32{worldSize + .12, worldSize + 1.07} {
 				x := start + d
 				box(x-.064, -.16, z-.064, x+.064, .33, z+.064, c(0xbf9564), c(0x6c4732))
 				box(x-.075, .22, z-.075, x+.075, .288, z+.075, c(0xe6bf83), c(0xc8a170))
@@ -67,7 +67,7 @@ func buildWaterfront() *mesh.Mesh {
 		}
 		// Mooring crates and a pair of tied shipping bales.
 		for j := range 3 {
-			x, z := start+.33+.51*float32(j%2), WorldSize+.23+.4*float32(j/2)
+			x, z := start+.33+.51*float32(j%2), worldSize+.23+.4*float32(j/2)
 			box(x, .09, z, x+.44, .42, z+.335, c(0xe4b362), c(0xb77638))
 			for _, dx := range []float32{.07, .32} {
 				box(x+dx, .09, z-.008, x+dx+.048, .434, z+.347, c(0x87613d), c(0x855a35))
@@ -81,7 +81,7 @@ func buildWaterfront() *mesh.Mesh {
 			for k := range 13 {
 				a := float64(k) * 2.4
 				x := t + float32(math.Cos(a))*.073*float32(k)
-				z := WorldSize + .45 + .056*float32(k) + float32(math.Sin(a))*.33
+				z := worldSize + .45 + .056*float32(k) + float32(math.Sin(a))*.33
 				o := pt(x, -.136, z)
 				r := .085 + float32(k%4)*.043
 				pad := c(0x6f9f40).Mix(c(0xbdd769), float32(k%5)*.16)
@@ -96,7 +96,7 @@ func buildWaterfront() *mesh.Mesh {
 			}
 			for j := range 9 {
 				x := t + .066*float32(j) - .24
-				z := WorldSize + .28 + .06*float32(j%3)
+				z := worldSize + .28 + .06*float32(j%3)
 				m.AddTriEx(pt(x, -.14, z), pt(x+.075, -.14, z), pt(x+.064*float32(j%5-2), .12+.11*float32(j%4), z+.08), c(0x80a855), 1, 0, true)
 			}
 		}

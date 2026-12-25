@@ -64,13 +64,13 @@ func (s *Surface) paintGroundDetail(p *myui.Painter, w *World, ox, oy float32) {
 		if s.Camera.TileScale*s.Camera.Zoom >= groundTexels*.75 {
 			grain := groundGrain()
 			tint := style.RGBA(255, 255, 255, 1-.43*mood.NightGlow)
-			for z := 0; z < WorldSize; z += 4 {
-				for x := 0; x < WorldSize; x += 4 {
+			for z := 0; z < worldSize; z += 4 {
+				for x := 0; x < worldSize; x += 4 {
 					left, right := x, x+4
-					if x < CanalMinX {
-						right = min(right, CanalMinX)
+					if x < canalMinX {
+						right = min(right, canalMinX)
 					} else {
-						left = max(left, CanalMaxX)
+						left = max(left, canalMaxX)
 					}
 					dst := myui.Rect{X: float32(left * groundTexels), Y: float32(z * groundTexels), W: float32((right - left) * groundTexels), H: 4 * groundTexels}
 					p.ImageRegion(grain, myui.Rect{W: dst.W, H: dst.H}, dst, myui.ImageOptions{Tint: tint, FlipX: x%8 != 0, FlipY: z%8 != 0})

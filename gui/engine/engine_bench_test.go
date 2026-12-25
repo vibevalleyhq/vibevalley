@@ -129,6 +129,6 @@ func BenchmarkEngineFindPath16x16(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = FindPath(w.Size, w.IsWalkable, 3, 5, 12, 5)
+		_ = findPath(w.Size, w.IsWalkable, 3, 5, 12, 5)
 	}
 }

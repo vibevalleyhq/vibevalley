@@ -86,7 +86,7 @@ func (c *IsoCamera) ScreenToWorld(sx, sy, offsetX, offsetY, planeY float32) (wx,
 	// u = dx - dz, v = dx + dz
 	u := (sx - offsetX - c.PanX) / (c.CosP * s)
 	dy := planeY - c.Target.Y
-	v := ((sy - offsetY - c.PanY)/s + dy) / c.SinP
+	v := ((sy-offsetY-c.PanY)/s + dy) / c.SinP
 
 	dx := 0.5 * (u + v)
 	dz := 0.5 * (v - u)

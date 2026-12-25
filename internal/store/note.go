@@ -12,13 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// NoteRepo provides dual-backend persistence for all 5 note tables
-// (`note`, `note_version`, `note_change`, `note_suggestion`, `note_collab`).
-type NoteRepo struct {
-	db    *Database
-	locks *db.KeyLock[string]
-}
-
 func newNoteRepo(d *Database) *NoteRepo {
 	return &NoteRepo{db: d, locks: db.NewKeyLock[string]()}
 }

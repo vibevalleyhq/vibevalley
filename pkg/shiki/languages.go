@@ -8,19 +8,19 @@ import (
 )
 
 // LineSlice represents one line extracted from source code along with its starting byte offset.
-type LineSlice struct {
+type lineSlice struct {
 	Text   string
 	Offset int
 }
 
 // SplitLines splits code into LineSlice items handling \r\n, \n, and \r identically to v/shiki::split_lines.
-func SplitLines(code string) []LineSlice {
-	var lines []LineSlice
+func splitLines(code string) []lineSlice {
+	var lines []lineSlice
 	start := 0
 	for i := 0; i < len(code); {
 		switch code[i] {
 		case '\r':
-			lines = append(lines, LineSlice{Text: code[start:i], Offset: start})
+			lines = append(lines, lineSlice{Text: code[start:i], Offset: start})
 			if i+1 < len(code) && code[i+1] == '\n' {
 				i += 2
 			} else {
@@ -28,19 +28,19 @@ func SplitLines(code string) []LineSlice {
 			}
 			start = i
 		case '\n':
-			lines = append(lines, LineSlice{Text: code[start:i], Offset: start})
+			lines = append(lines, lineSlice{Text: code[start:i], Offset: start})
 			i++
 			start = i
 		default:
 			i++
 		}
 	}
-	lines = append(lines, LineSlice{Text: code[start:], Offset: start})
+	lines = append(lines, lineSlice{Text: code[start:], Offset: start})
 	return lines
 }
 
 // IsPlainLang reports whether lang selects plain unhighlighted text (matching v/shiki::is_plain_lang).
-func IsPlainLang(lang string) bool {
+func isPlainLangImpl(lang string) bool {
 	switch strings.ToLower(strings.TrimSpace(lang)) {
 	case "", "text", "txt", "plain", "plaintext":
 		return true

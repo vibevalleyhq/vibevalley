@@ -10,58 +10,30 @@ import (
 	"strings"
 )
 
-// ValueKind discriminates the six GenUI StateValue variants.
-type ValueKind uint8
-
-const (
-	ValueNull ValueKind = iota
-	ValueBool
-	ValueNumber
-	ValueText
-	ValueList
-	ValueRecord
-)
-
-// RecordEntry is an ordered key-value pair inside a StateValue record.
-type RecordEntry struct {
-	Key   string
-	Value StateValue
-}
-
-// StateValue is the dynamically-typed runtime value used by GenUI state and expressions.
-type StateValue struct {
-	Kind   ValueKind
-	Bool   bool
-	Number float64
-	Text   string
-	List   []StateValue
-	Record []RecordEntry
-}
-
 // NullValue constructs a null StateValue.
-func NullValue() StateValue { return StateValue{Kind: ValueNull} }
+func nullValue() StateValue { return StateValue{Kind: ValueNull} }
 
 // BoolValue constructs a boolean StateValue.
-func BoolValue(v bool) StateValue { return StateValue{Kind: ValueBool, Bool: v} }
+func boolValueImpl(v bool) StateValue { return StateValue{Kind: ValueBool, Bool: v} }
 
 // NumberValue constructs a finite numeric StateValue, rejecting NaN and Inf.
-func NumberValue(v float64) (StateValue, *GenUiError) {
+func numberValue(v float64) (StateValue, *Error) {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return StateValue{}, &GenUiError{Code: ErrCodeNonFiniteResult, Context: "state number"}
+		return StateValue{}, &Error{Code: ErrCodeNonFiniteResult, Context: "state number"}
 	}
 	return StateValue{Kind: ValueNumber, Number: normalizeZero(v)}, nil
 }
 
 // MustNumberValue constructs a numeric StateValue normalizing -0 to 0.
-func MustNumberValue(v float64) StateValue {
+func mustNumberValueImpl(v float64) StateValue {
 	return StateValue{Kind: ValueNumber, Number: normalizeZero(v)}
 }
 
 // TextValue constructs a text StateValue.
-func TextValue(s string) StateValue { return StateValue{Kind: ValueText, Text: s} }
+func textValueImpl(s string) StateValue { return StateValue{Kind: ValueText, Text: s} }
 
 // ListValue constructs a list StateValue.
-func ListValue(items []StateValue) StateValue {
+func listValue(items []StateValue) StateValue {
 	if items == nil {
 		items = []StateValue{}
 	}
@@ -69,7 +41,7 @@ func ListValue(items []StateValue) StateValue {
 }
 
 // RecordValue constructs an ordered record StateValue.
-func RecordValue(entries []RecordEntry) StateValue {
+func recordValue(entries []RecordEntry) StateValue {
 	if entries == nil {
 		entries = []RecordEntry{}
 	}
@@ -321,7 +293,7 @@ func decodeStateValue(dec *json.Decoder) (StateValue, error) {
 func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, error) {
 	switch t := tok.(type) {
 	case nil:
-		return NullValue(), nil
+		return nullValue(), nil
 	case bool:
 		return BoolValue(t), nil
 	case json.Number:
@@ -350,7 +322,7 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 			if end != json.Delim(']') {
 				return StateValue{}, fmt.Errorf("expected closing ']'")
 			}
-			return ListValue(items), nil
+			return listValue(items), nil
 		case '{':
 			entries := make([]RecordEntry, 0)
 			for dec.More() {
@@ -375,7 +347,7 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 			if end != json.Delim('}') {
 				return StateValue{}, fmt.Errorf("expected closing '}'")
 			}
-			return RecordValue(entries), nil
+			return recordValue(entries), nil
 		default:
 			return StateValue{}, fmt.Errorf("unexpected delimiter %q", t)
 		}
@@ -384,18 +356,13 @@ func decodeStateValueFromToken(dec *json.Decoder, tok json.Token) (StateValue, e
 	}
 }
 
-// StateStore holds the reactive key-value state table of a GenUI document.
-type StateStore struct {
-	values map[string]StateValue
-}
-
 // NewStateStore creates an empty StateStore.
-func NewStateStore() *StateStore {
+func newStateStore() *StateStore {
 	return &StateStore{values: make(map[string]StateValue)}
 }
 
 // StateStoreFromMap initializes a StateStore from an existing map.
-func StateStoreFromMap(m map[string]StateValue) *StateStore {
+func stateStoreFromMap(m map[string]StateValue) *StateStore {
 	cp := make(map[string]StateValue, len(m))
 	for k, v := range m {
 		cp[k] = v.Clone()
@@ -457,27 +424,13 @@ func (s *StateStore) Len() int {
 // Clone returns a deep copy of the StateStore.
 func (s *StateStore) Clone() *StateStore {
 	if s == nil {
-		return NewStateStore()
+		return newStateStore()
 	}
-	return StateStoreFromMap(s.values)
+	return stateStoreFromMap(s.values)
 }
 
-// FormatKind enumerates supported GenUI display formatting modes.
-type FormatKind string
-
-const (
-	FormatKindNumber        FormatKind = "number"
-	FormatKindInteger       FormatKind = "integer"
-	FormatKindCurrency      FormatKind = "currency"
-	FormatKindPercent       FormatKind = "percent"
-	FormatKindPercentPoints FormatKind = "percent_points"
-	FormatKindCompact       FormatKind = "compact"
-	FormatKindDecimal       FormatKind = "decimal"
-	FormatKindDuration      FormatKind = "duration"
-)
-
 // ParseFormatKind parses a format kind string including short aliases.
-func ParseFormatKind(name string) (FormatKind, *GenUiError) {
+func parseFormatKind(name string) (FormatKind, *Error) {
 	switch name {
 	case "number":
 		return FormatKindNumber, nil
@@ -496,24 +449,24 @@ func ParseFormatKind(name string) (FormatKind, *GenUiError) {
 	case "duration":
 		return FormatKindDuration, nil
 	default:
-		return "", &GenUiError{Code: ErrCodeUnknownFormat, Kind: name}
+		return "", &Error{Code: ErrCodeUnknownFormat, Kind: name}
 	}
 }
 
 // FormatValue formats a StateValue according to kind and optional decimal precision (0..8).
-func FormatValue(value StateValue, kind FormatKind, precision *uint8) (string, *GenUiError) {
+func formatValue(value StateValue, kind FormatKind, precision *uint8) (string, *Error) {
 	switch value.Kind {
 	case ValueNumber:
 		if math.IsNaN(value.Number) || math.IsInf(value.Number, 0) {
-			return "", &GenUiError{Code: ErrCodeNonFiniteResult, Context: "format"}
+			return "", &Error{Code: ErrCodeNonFiniteResult, Context: "format"}
 		}
-		return FormatNumber(normalizeZero(value.Number), kind, precision), nil
+		return formatNumber(normalizeZero(value.Number), kind, precision), nil
 	case ValueNull:
 		return "—", nil
 	case ValueText:
 		return value.Text, nil
 	default:
-		return "", &GenUiError{
+		return "", &Error{
 			Code:     ErrCodeTypeMismatch,
 			Context:  "format",
 			Expected: "number",
@@ -523,7 +476,7 @@ func FormatValue(value StateValue, kind FormatKind, precision *uint8) (string, *
 }
 
 // FormatNumber formats a finite float64 according to kind and optional decimal precision.
-func FormatNumber(value float64, kind FormatKind, precision *uint8) string {
+func formatNumber(value float64, kind FormatKind, precision *uint8) string {
 	var clamped *int
 	if precision != nil {
 		p := min(int(*precision), 8)

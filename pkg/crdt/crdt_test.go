@@ -7,7 +7,7 @@ import (
 
 func mustJSON(t *testing.T, raw string) Value {
 	t.Helper()
-	v, err := DecodeJSON([]byte(raw))
+	v, err := decodeJSON([]byte(raw))
 	if err != nil {
 		t.Fatalf("DecodeJSON(%s): %v", raw, err)
 	}
@@ -15,7 +15,7 @@ func mustJSON(t *testing.T, raw string) Value {
 }
 
 func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T) {
-	base, err := NewDocWithPeer(1)
+	base, err := intNewDocWithPeer(1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if err := base.EntryPatchJSON("elements/card-1", mustJSON(t, `{"id":"card-1","type":"shape","x":100,"y":200,"style":{"fill":"#ffffff","stroke":"#111111"}}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := base.Commit(UserCommitMeta("human", new("seed"), 1000)); err != nil {
+	if _, err := base.Commit(userCommitMeta("human", new("seed"), 1000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -39,15 +39,15 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	human, err := DocFromSnapshotWithPeer(seed, 10)
+	human, err := docFromSnapshotWithPeer(seed, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionA, err := DocFromSnapshotWithPeer(seed, 20)
+	sessionA, err := docFromSnapshotWithPeer(seed, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionB, err := DocFromSnapshotWithPeer(seed, 30)
+	sessionB, err := docFromSnapshotWithPeer(seed, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if _, err := human.UpsertBlock("blk-human", new("root-a"), new(0), "paragraph", "Human note", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := human.Commit(UserCommitMeta("human", new("human edit"), 2000)); err != nil {
+	if _, err := human.Commit(userCommitMeta("human", new("human edit"), 2000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -76,7 +76,7 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if err := sessionA.TreeMove("blk-2", new("blk-1"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessionA.Commit(SessionCommitMeta("agent-a", "codex", "sess-a", 1, new("session A"), 2100)); err != nil {
+	if _, err := sessionA.Commit(sessionCommitMeta("agent-a", "codex", "sess-a", 1, new("session A"), 2100)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -90,7 +90,7 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 	if err := sessionB.TreeMove("blk-1", new("blk-2"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sessionB.Commit(SessionCommitMeta("agent-b", "antigravity", "sess-b", 1, new("session B"), 2200)); err != nil {
+	if _, err := sessionB.Commit(sessionCommitMeta("agent-b", "antigravity", "sess-b", 1, new("session B"), 2200)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -160,11 +160,11 @@ func TestConcurrentTwoSessionsAndHumanConvergeAcrossTextMapAndTree(t *testing.T)
 }
 
 func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
-	doc, _ := NewDocWithPeer(1)
+	doc, _ := intNewDocWithPeer(1)
 	if err := doc.TextInsert("p1", 0, "The quick brown fox jumps over the lazy dog."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Commit(UserCommitMeta("human", new("draft"), 1000)); err != nil {
+	if _, err := doc.Commit(userCommitMeta("human", new("draft"), 1000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -188,7 +188,7 @@ func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
 	if err := doc.TextInsert("p1", len([]rune(curText)), " Always!"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Commit(UserCommitMeta("human", new("revise"), 2000)); err != nil {
+	if _, err := doc.Commit(userCommitMeta("human", new("revise"), 2000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -214,7 +214,7 @@ func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
 	if _, err := doc.ApplyAnchoredReplacement(anchorMid, "golden wolf"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Commit(SessionCommitMeta("agent", "claude", "s1", 1, new("accept"), 3000)); err != nil {
+	if _, err := doc.Commit(sessionCommitMeta("agent", "claude", "s1", 1, new("accept"), 3000)); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := doc.TextGet("p1")
@@ -223,7 +223,7 @@ func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
 		t.Fatalf("after replacement = %q, want %q", got, want)
 	}
 
-	collapsed := CoalesceSuggestions([]SuggestionSpan{
+	collapsed := coalesceSuggestions([]suggestionSpan{
 		{ID: "sug-1", Origin: "session:s1:turn:1", TextKey: "p1", Start: 0, End: 5, Replacement: "Hello", CursorStart: new("c0"), CursorEnd: new("c5")},
 		{ID: "sug-other", Origin: "session:s2:turn:1", TextKey: "p1", Start: 0, End: 5, Replacement: "Other", CursorStart: new("o0"), CursorEnd: new("o5")},
 		{ID: "sug-2", Origin: "session:s1:turn:1", TextKey: "p1", Start: 5, End: 11, Replacement: " world", CursorStart: new("c5"), CursorEnd: new("c11")},
@@ -244,11 +244,11 @@ func TestPersistentCursorAndCoalesceSuggestions(t *testing.T) {
 }
 
 func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
-	doc, _ := NewDocWithPeer(1)
+	doc, _ := intNewDocWithPeer(1)
 	if err := doc.TextUpdateDiff("body", "<h1>v1</h1>"); err != nil {
 		t.Fatal(err)
 	}
-	f1, err := doc.Commit(UserCommitMeta("alice", new("initial"), 1000))
+	f1, err := doc.Commit(userCommitMeta("alice", new("initial"), 1000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
 	if err := doc.TextUpdateDiff("body", "<h1>v2</h1><p>draft</p>"); err != nil {
 		t.Fatal(err)
 	}
-	f2, err := doc.Commit(SessionCommitMeta("coder", "antigravity", "s1", 1, new("add draft"), 2000))
+	f2, err := doc.Commit(sessionCommitMeta("coder", "antigravity", "s1", 1, new("add draft"), 2000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
 	if err := doc.TextUpdateDiff("body", "<h1>v3</h1><p>final</p>"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := doc.Commit(UserCommitMeta("alice", new("finalize"), 3000)); err != nil {
+	if _, err := doc.Commit(userCommitMeta("alice", new("finalize"), 3000)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -331,7 +331,7 @@ func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
 		t.Fatalf("shallow snapshot mismatch:\ngot=%+v\nwant=%+v", compacted.ProjectSnapshot(), fullBefore)
 	}
 
-	if _, err := doc.RestoreTo(f1, UserCommitMeta("alice", new("restore v1"), 4000)); err != nil {
+	if _, err := doc.RestoreTo(f1, userCommitMeta("alice", new("restore v1"), 4000)); err != nil {
 		t.Fatal(err)
 	}
 	if cur, _ := doc.TextGet("body"); cur != "<h1>v1</h1>" {
@@ -344,34 +344,34 @@ func TestTimeTravelCheckoutForkRestoreAndShallowCompaction(t *testing.T) {
 }
 
 func TestSelectiveUndoOriginAcrossInterleavedHistory(t *testing.T) {
-	doc, _ := NewDocWithPeer(1)
+	doc, _ := intNewDocWithPeer(1)
 
 	_ = doc.TextInsert("doc", 0, "Hello world")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"x":10,"y":20,"color":"gray"}`))
-	_, _ = doc.Commit(UserCommitMeta("human", new("base"), 1000))
+	_, _ = doc.Commit(userCommitMeta("human", new("base"), 1000))
 
 	_ = doc.TextInsert("doc", 5, " brave")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"color":"red"}`))
-	_, _ = doc.Commit(SessionCommitMeta("agent-a", "codex", "A", 1, new("turn 1a"), 2000))
+	_, _ = doc.Commit(sessionCommitMeta("agent-a", "codex", "A", 1, new("turn 1a"), 2000))
 
 	_ = doc.TextInsert("doc", 0, "Hi, ")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"x":100}`))
-	_, _ = doc.Commit(UserCommitMeta("human", new("human prefix"), 3000))
+	_, _ = doc.Commit(userCommitMeta("human", new("human prefix"), 3000))
 
 	_ = doc.TextInsert("doc", 15, " new")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"color":"crimson"}`))
-	_, _ = doc.Commit(SessionCommitMeta("agent-a", "codex", "A", 1, new("turn 1b"), 4000))
+	_, _ = doc.Commit(sessionCommitMeta("agent-a", "codex", "A", 1, new("turn 1b"), 4000))
 
 	curText, _ := doc.TextGet("doc")
 	_ = doc.TextInsert("doc", len([]rune(curText)), "!")
 	_ = doc.EntryPatchJSON("elements/n1", mustJSON(t, `{"y":200}`))
-	_, _ = doc.Commit(SessionCommitMeta("agent-b", "antigravity", "B", 1, new("session B"), 5000))
+	_, _ = doc.Commit(sessionCommitMeta("agent-b", "antigravity", "B", 1, new("session B"), 5000))
 
 	if txt, _ := doc.TextGet("doc"); txt != "Hi, Hello brave new world!" {
 		t.Fatalf("pre-undo text = %q", txt)
 	}
 
-	reverted, err := doc.UndoOrigin("session:A:turn:1", UndoCommitMeta("human", "session:A:turn:1", new("undo A turn 1"), 6000))
+	reverted, err := doc.UndoOrigin("session:A:turn:1", undoCommitMeta("human", "session:A:turn:1", new("undo A turn 1"), 6000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func TestSelectiveUndoOriginAcrossInterleavedHistory(t *testing.T) {
 	}
 
 	// Second undo is idempotent no-op.
-	revertedAgain, err := doc.UndoOrigin("session:A:turn:1", UndoCommitMeta("human", "session:A:turn:1", new("undo again"), 7000))
+	revertedAgain, err := doc.UndoOrigin("session:A:turn:1", undoCommitMeta("human", "session:A:turn:1", new("undo again"), 7000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,16 +401,16 @@ func TestSelectiveUndoOriginAcrossInterleavedHistory(t *testing.T) {
 }
 
 func TestVersionVectorIncrementalSyncAndShallowFallback(t *testing.T) {
-	server, _ := NewDocWithPeer(1)
+	server, _ := intNewDocWithPeer(1)
 	_ = server.EntryPutText("structure/index.md", "text/markdown", "Line 1\nLine 2\n")
 	_ = server.EntryPatchJSON("elements/n1", mustJSON(t, `{"id":"n1","x":10,"y":20}`))
-	_, _ = server.Commit(UserCommitMeta("user", new("seed"), 1000))
+	_, _ = server.Commit(userCommitMeta("user", new("seed"), 1000))
 
 	cold, err := server.ExportSyncSince(nil)
 	if err != nil || !cold.IsSnapshot {
 		t.Fatalf("cold sync failed: err=%v snap=%v", err, cold.IsSnapshot)
 	}
-	client, err := DocFromSnapshotWithPeer(cold.Bytes, 2)
+	client, err := docFromSnapshotWithPeer(cold.Bytes, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,11 +421,11 @@ func TestVersionVectorIncrementalSyncAndShallowFallback(t *testing.T) {
 
 	_ = server.TextInsert("structure/index.md", 0, "[Server] ")
 	_ = server.EntryPatchJSON("elements/n1", mustJSON(t, `{"x":42}`))
-	_, _ = server.Commit(SessionCommitMeta("agent", "codex", "s1", 1, new("server"), 2000))
+	_, _ = server.Commit(sessionCommitMeta("agent", "codex", "s1", 1, new("server"), 2000))
 
 	_ = client.TextInsert("structure/index.md", 14, " [Client]")
 	_ = client.EntryPatchJSON("elements/n1", mustJSON(t, `{"y":99}`))
-	_, _ = client.Commit(UserCommitMeta("user", new("client"), 2100))
+	_, _ = client.Commit(userCommitMeta("user", new("client"), 2100))
 
 	sDelta, err := server.ExportSyncSince(&baseVV)
 	if err != nil || sDelta.IsSnapshot {
@@ -462,12 +462,12 @@ func TestVersionVectorIncrementalSyncAndShallowFallback(t *testing.T) {
 
 	// Shallow compaction fallback.
 	_ = server.TextInsert("structure/index.md", 0, "v3 ")
-	_, _ = server.Commit(UserCommitMeta("user", new("extra"), 3000))
+	_, _ = server.Commit(userCommitMeta("user", new("extra"), 3000))
 	shallowBytes, err := server.CompactShallowSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	shallowSrv, err := DocFromSnapshotWithPeer(shallowBytes, 3)
+	shallowSrv, err := docFromSnapshotWithPeer(shallowBytes, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestVersionVectorIncrementalSyncAndShallowFallback(t *testing.T) {
 	if err != nil || !fallback.IsSnapshot {
 		t.Fatalf("expected snapshot fallback: err=%v snap=%v", err, fallback.IsSnapshot)
 	}
-	lateClient, err := DocFromSnapshotWithPeer(fallback.Bytes, 4)
+	lateClient, err := docFromSnapshotWithPeer(fallback.Bytes, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,29 +484,29 @@ func TestVersionVectorIncrementalSyncAndShallowFallback(t *testing.T) {
 	}
 }
 
-func TestUndoManagerOriginIsolation(t *testing.T) {
-	base, _ := NewDocWithPeer(1)
+func TestUndoHistoryOriginIsolation(t *testing.T) {
+	base, _ := intNewDocWithPeer(1)
 	_ = base.TextInsert("b1", 0, "Hello world")
-	_, _ = base.Commit(UserCommitMeta("seed", nil, 1000))
+	_, _ = base.Commit(userCommitMeta("seed", nil, 1000))
 	seed, _ := base.ExportSnapshot()
 
-	humanA, _ := DocFromSnapshotWithPeer(seed, 101)
-	humanB, _ := DocFromSnapshotWithPeer(seed, 102)
-	agent, _ := DocFromSnapshotWithPeer(seed, 103)
+	humanA, _ := docFromSnapshotWithPeer(seed, 101)
+	humanB, _ := docFromSnapshotWithPeer(seed, 102)
+	agent, _ := docFromSnapshotWithPeer(seed, 103)
 
-	undoA := humanA.NewUndoManager([]string{"agent:", "session:"})
+	undoA := humanA.NewUndoHistory([]string{"agent:", "session:"})
 
 	_ = humanA.TextInsert("b1", 0, "[A] ")
-	_, _ = humanA.Commit(UserCommitMeta("human-a", nil, 2000))
+	_, _ = humanA.Commit(userCommitMeta("human-a", nil, 2000))
 	if !undoA.CanUndo() {
 		t.Fatal("expected CanUndo")
 	}
 
 	_ = humanB.TextInsert("b1", 5, " brave")
-	_, _ = humanB.Commit(UserCommitMeta("human-b", nil, 2100))
+	_, _ = humanB.Commit(userCommitMeta("human-b", nil, 2100))
 
 	_ = agent.TextInsert("b1", 11, "!")
-	_, _ = agent.Commit(SessionCommitMeta("coder", "codex", "s1", 1, nil, 2200))
+	_, _ = agent.Commit(sessionCommitMeta("coder", "codex", "s1", 1, nil, 2200))
 
 	bA, _ := humanA.ExportSnapshot()
 	bB, _ := humanB.ExportSnapshot()
@@ -544,59 +544,59 @@ func TestShallowSnapshotPreservesDeepRightOriginOrderAndParentClear(t *testing.T
 	// Regression test for FugueMax shallow snapshot divergence when two right-children
 	// of the same parent have rightOrigins deeper in the tree (BFS order previously
 	// inserted them before their rightOrigins existed, swapping sibling order).
-	base, err := NewDocWithPeer(1)
+	base, err := intNewDocWithPeer(1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = base.TextInsert("t", 0, "123")
-	_, _ = base.Commit(UserCommitMeta("seed", nil, 100))
+	_, _ = base.Commit(userCommitMeta("seed", nil, 100))
 	seed, err := base.ExportSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	p0, _ := DocFromSnapshotWithPeer(seed, 100)
-	p1, _ := DocFromSnapshotWithPeer(seed, 101)
+	p0, _ := docFromSnapshotWithPeer(seed, 100)
+	p1, _ := docFromSnapshotWithPeer(seed, 101)
 
 	// p1 inserts "a" at 0 and replicates to p0.
 	_ = p1.TextInsert("t", 0, "a")
-	_, _ = p1.Commit(UserCommitMeta("p1", nil, 200))
+	_, _ = p1.Commit(userCommitMeta("p1", nil, 200))
 	u1, _ := p1.ExportSnapshot()
 	_ = p0.ImportBytes(u1)
 
 	// p1 inserts "你好" after "a" (child of "1", left side -> deeper in tree),
 	// then inserts " " between "a" and "你好" (parent="a", rightOrigin="你好").
 	_ = p1.TextInsert("t", 1, "你好")
-	_, _ = p1.Commit(UserCommitMeta("p1", nil, 300))
+	_, _ = p1.Commit(userCommitMeta("p1", nil, 300))
 	_ = p1.TextInsert("t", 1, " ")
-	_, _ = p1.Commit(UserCommitMeta("p1", nil, 400))
+	_, _ = p1.Commit(userCommitMeta("p1", nil, 400))
 
 	// Concurrently, p0 (which has NOT seen "你好") inserts "🚀" after "a"
 	// (parent="a", rightOrigin="1").
 	_ = p0.TextInsert("t", 1, "🚀")
-	_, _ = p0.Commit(UserCommitMeta("p0", nil, 450))
+	_, _ = p0.Commit(userCommitMeta("p0", nil, 450))
 
 	// Also exercise LWWMap parentClear preserved across EnsureMap after Delete.
 	_ = p0.EntryPatchJSON("e1", MapValue(map[string]Value{
 		"style": MapValue(map[string]Value{"fill": StringValue("#111")}),
 	}))
-	_, _ = p0.Commit(UserCommitMeta("p0", nil, 500))
-	p0.maps.Apply(MapOp{
-		Stamp: LamportStamp{Lamport: 900, ID: OpID{Peer: 100, Counter: 900}},
+	_, _ = p0.Commit(userCommitMeta("p0", nil, 500))
+	p0.maps.Apply(intMapOp{
+		Stamp: lamportStamp{Lamport: 900, ID: OpID{Peer: 100, Counter: 900}},
 		Path:  []string{"entries", "e1"},
 		Key:   "style",
-		Kind:  MapOpDelete,
+		Kind:  mapOpDelete,
 	})
-	p0.maps.Apply(MapOp{
-		Stamp: LamportStamp{Lamport: 901, ID: OpID{Peer: 100, Counter: 901}},
+	p0.maps.Apply(intMapOp{
+		Stamp: lamportStamp{Lamport: 901, ID: OpID{Peer: 100, Counter: 901}},
 		Path:  []string{"entries", "e1"},
 		Key:   "style",
-		Kind:  MapOpEnsureMap,
+		Kind:  mapOpEnsureMap,
 	})
 
 	snap0, _ := p0.ExportSnapshot()
 	snap1, _ := p1.ExportSnapshot()
-	merged, _ := NewDocWithPeer(200)
+	merged, _ := intNewDocWithPeer(200)
 	if err := merged.ImportBytes(snap0); err != nil {
 		t.Fatal(err)
 	}
@@ -609,7 +609,7 @@ func TestShallowSnapshotPreservesDeepRightOriginOrderAndParentClear(t *testing.T
 	if err != nil {
 		t.Fatalf("CompactShallowSnapshot: %v", err)
 	}
-	compacted, err := DocFromSnapshotWithPeer(shallowBytes, 201)
+	compacted, err := docFromSnapshotWithPeer(shallowBytes, 201)
 	if err != nil {
 		t.Fatalf("DocFromSnapshot(shallow): %v", err)
 	}

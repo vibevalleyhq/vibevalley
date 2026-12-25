@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"slices"
 	"sort"
-	"sync"
 )
 
 const (
@@ -16,57 +15,57 @@ const (
 )
 
 // OpKind identifies the concrete operation type inside an OpLog Change.
-type OpKind uint8
+type opKind uint8
 
 const (
-	OpTextInsert OpKind = 1
-	OpTextDelete OpKind = 2
-	OpTreeMove   OpKind = 3
-	OpMap        OpKind = 4
+	opTextInsert opKind = 1
+	opTextDelete opKind = 2
+	opTreeMove   opKind = 3
+	opMap        opKind = 4
 )
 
 // Op is one atomic operation stored in a Change.
-type Op struct {
-	Kind       OpKind
+type intOp struct {
+	Kind       opKind
 	ID         OpID
 	Lamport    uint64
 	Len        uint32 // 1 for non-text ops; len(Runes) for OpTextInsert; 1 for OpTextDelete
-	TextInsert *TextInsertOp
-	TextDelete *TextDeleteOp
-	TreeMove   *TreeMoveOp
-	MapOp      *MapOp
+	TextInsert *textInsertOp
+	TextDelete *textDeleteOp
+	TreeMove   *treeMoveOp
+	MapOp      *intMapOp
 }
 
 // Change is an immutable committed batch of operations authored by one PeerID.
-type Change struct {
+type intChange struct {
 	ID        OpID   // start OpID (Peer, startCounter)
 	Lamport   uint64 // start Lamport
 	Len       uint32 // total counter span consumed by Ops
 	Timestamp int64
 	Deps      Frontiers
 	Meta      *CommitMeta
-	Ops       []Op
+	Ops       []intOp
 }
 
-func (c *Change) endID() OpID {
+func (c *intChange) endID() OpID {
 	if c.Len == 0 {
 		return c.ID
 	}
 	return OpID{Peer: c.ID.Peer, Counter: c.ID.Counter + Counter(c.Len-1)}
 }
 
-func (c *Change) endCounter() Counter {
+func (c *intChange) endCounter() Counter {
 	return c.ID.Counter + Counter(c.Len)
 }
 
-func (c *Change) clone() *Change {
-	cp := &Change{
+func (c *intChange) clone() *intChange {
+	cp := &intChange{
 		ID:        c.ID,
 		Lamport:   c.Lamport,
 		Len:       c.Len,
 		Timestamp: c.Timestamp,
 		Deps:      c.Deps.Clone(),
-		Ops:       make([]Op, len(c.Ops)),
+		Ops:       make([]intOp, len(c.Ops)),
 	}
 	if c.Meta != nil {
 		m := c.Meta.Clone()
@@ -78,7 +77,7 @@ func (c *Change) clone() *Change {
 	return cp
 }
 
-func cloneOp(op Op) Op {
+func cloneOp(op intOp) intOp {
 	cp := op
 	if op.TextInsert != nil {
 		ti := *op.TextInsert
@@ -107,7 +106,7 @@ type shallowState struct {
 	lamport   uint64
 	texts     map[string][]shallowTextSpan
 	treeNodes []shallowTreeNode
-	mapOps    []MapOp
+	mapOps    []intMapOp
 }
 
 func (st *shallowState) clone() *shallowState {
@@ -120,7 +119,7 @@ func (st *shallowState) clone() *shallowState {
 		lamport:   st.lamport,
 		texts:     make(map[string][]shallowTextSpan, len(st.texts)),
 		treeNodes: append([]shallowTreeNode(nil), st.treeNodes...),
-		mapOps:    make([]MapOp, len(st.mapOps)),
+		mapOps:    make([]intMapOp, len(st.mapOps)),
 	}
 	for k, spans := range st.texts {
 		spCopy := make([]shallowTextSpan, len(spans))
@@ -136,47 +135,6 @@ func (st *shallowState) clone() *shallowState {
 	return cp
 }
 
-// Doc is a pure-Go, thread-safe 4-container collaborative CRDT document:
-//   - "texts": FugueMax sequence CRDT per key + persistent Cursor anchors
-//   - "tree": Kleppmann (2021) cycle-free movable tree + base62 fractional indexing
-//   - "entries" & "entry_meta": nested LWW-Element-Map
-//   - Causal OpLog with CommitMeta, historical checkout, shallow compaction, and
-//     selective UndoOrigin.
-type Doc struct {
-	mu sync.RWMutex
-
-	peerID      PeerID
-	nextCounter Counter
-	lamport     uint64
-
-	vv        VersionVector
-	frontiers Frontiers
-
-	// OpLog indexed by peer (sorted ascending by ID.Counter).
-	changesByPeer map[PeerID][]*Change
-	allChanges    []*Change
-	// Out-of-order remote changes buffered until causal dependencies arrive.
-	pendingRemote []*Change
-
-	// Uncommitted local operations accumulated since last Commit.
-	pendingOps      []Op
-	pendingStartCtr Counter
-	pendingStartLam uint64
-	pendingDeps     Frontiers
-	hasPending      bool
-
-	// Shallow compacted baseline (nil for full-history docs).
-	shallow *shallowState
-
-	// Materialized containers.
-	texts map[string]*TextCRDT
-	tree  *MoveTree
-	maps  *LWWMapStore
-
-	// Attached local UndoManagers notified on local Commit.
-	undoManagers []*UndoManager
-}
-
 func randomPeerID() PeerID {
 	var buf [8]byte
 	if _, err := rand.Read(buf[:]); err == nil {
@@ -189,12 +147,12 @@ func randomPeerID() PeerID {
 }
 
 // NewDoc creates a new empty Doc with a random non-zero PeerID.
-func NewDoc() *Doc {
+func newDocImpl() *Doc {
 	return newDocWithPeer(randomPeerID())
 }
 
 // NewDocWithPeer creates a new empty Doc with the given PeerID.
-func NewDocWithPeer(peerID PeerID) (*Doc, error) {
+func intNewDocWithPeer(peerID PeerID) (*Doc, error) {
 	return newDocWithPeer(peerID), nil
 }
 
@@ -202,20 +160,20 @@ func newDocWithPeer(peerID PeerID) *Doc {
 	return &Doc{
 		peerID:        peerID,
 		vv:            NewVersionVector(),
-		changesByPeer: make(map[PeerID][]*Change),
-		texts:         make(map[string]*TextCRDT),
-		tree:          NewMoveTree(),
-		maps:          NewLWWMapStore(),
+		changesByPeer: make(map[PeerID][]*intChange),
+		texts:         make(map[string]*textCRDT),
+		tree:          newMoveTree(),
+		maps:          newLWWMapStore(),
 	}
 }
 
 // DocFromSnapshot creates a Doc initialized from exported binary snapshot or update bytes.
-func DocFromSnapshot(bytes []byte) (*Doc, error) {
-	return DocFromSnapshotWithPeer(bytes, randomPeerID())
+func docFromSnapshotImpl(bytes []byte) (*Doc, error) {
+	return docFromSnapshotWithPeer(bytes, randomPeerID())
 }
 
 // DocFromSnapshotWithPeer creates a Doc with peerID initialized from snapshot/update bytes.
-func DocFromSnapshotWithPeer(bytes []byte, peerID PeerID) (*Doc, error) {
+func docFromSnapshotWithPeer(bytes []byte, peerID PeerID) (*Doc, error) {
 	d := newDocWithPeer(peerID)
 	if len(bytes) > 0 {
 		if err := d.ImportBytes(bytes); err != nil {
@@ -263,7 +221,7 @@ func (d *Doc) allocOp(length uint32) (OpID, uint64) {
 	return id, lam
 }
 
-func (d *Doc) recordLocalOp(op Op) {
+func (d *Doc) recordLocalOp(op intOp) {
 	d.pendingOps = append(d.pendingOps, op)
 }
 
@@ -282,7 +240,7 @@ func (d *Doc) commitLocked(meta CommitMeta) Frontiers {
 	}
 	totalLen := uint32(d.nextCounter - d.pendingStartCtr)
 	mCopy := meta.Clone()
-	ch := &Change{
+	ch := &intChange{
 		ID:        OpID{Peer: d.peerID, Counter: d.pendingStartCtr},
 		Lamport:   d.pendingStartLam,
 		Len:       totalLen,
@@ -309,9 +267,9 @@ func normalizeTimestamp(at int64) int64 {
 	return at
 }
 
-func (d *Doc) appendChangeLocked(ch *Change) {
+func (d *Doc) appendChangeLocked(ch *intChange) {
 	list := d.changesByPeer[ch.ID.Peer]
-	idx, _ := slices.BinarySearchFunc(list, ch.ID.Counter, func(elem *Change, target Counter) int {
+	idx, _ := slices.BinarySearchFunc(list, ch.ID.Counter, func(elem *intChange, target Counter) int {
 		if elem.ID.Counter < target {
 			return -1
 		}
@@ -346,13 +304,13 @@ func (d *Doc) appendChangeLocked(ch *Change) {
 	if ch.Len > 0 {
 		nextTips = append(nextTips, ch.endID())
 	}
-	d.frontiers = NewFrontiers(nextTips...)
+	d.frontiers = newFrontiers(nextTips...)
 }
 
-func (d *Doc) ensureTextLocked(key string) *TextCRDT {
+func (d *Doc) ensureTextLocked(key string) *textCRDT {
 	t := d.texts[key]
 	if t == nil {
-		t = NewTextCRDT()
+		t = newTextCRDT()
 		d.texts[key] = t
 	}
 	return t
@@ -368,14 +326,14 @@ func (d *Doc) touchTextAliveLocked(key string) {
 		return
 	}
 	id, lam := d.allocOp(1)
-	mo := MapOp{
-		Stamp: LamportStamp{Lamport: lam, ID: id},
+	mo := intMapOp{
+		Stamp: lamportStamp{Lamport: lam, ID: id},
 		Path:  []string{textsIndexRoot},
 		Key:   key,
-		Kind:  MapOpEnsureMap,
+		Kind:  mapOpEnsureMap,
 	}
 	d.maps.Apply(mo)
-	d.recordLocalOp(Op{Kind: OpMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
+	d.recordLocalOp(intOp{Kind: opMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
 }
 
 // ---- Text operations -------------------------------------------------------
@@ -414,8 +372,8 @@ func (d *Doc) textInsertLocked(key string, pos int, text string) error {
 		return nil
 	}
 	t.ApplyInsert(op)
-	d.recordLocalOp(Op{
-		Kind:       OpTextInsert,
+	d.recordLocalOp(intOp{
+		Kind:       opTextInsert,
 		ID:         id,
 		Lamport:    lam,
 		Len:        uint32(len(runes)),
@@ -439,8 +397,8 @@ func (d *Doc) textDeleteLocked(key string, pos, length int) error {
 		opCopy := delOp
 		t.ApplyDelete(opCopy)
 		id, lam := d.allocOp(1)
-		d.recordLocalOp(Op{
-			Kind:       OpTextDelete,
+		d.recordLocalOp(intOp{
+			Kind:       opTextDelete,
 			ID:         id,
 			Lamport:    lam,
 			Len:        1,
@@ -505,14 +463,14 @@ func (d *Doc) textContainerDeleteLocked(key string) error {
 		return nil
 	}
 	id, lam := d.allocOp(1)
-	mo := MapOp{
-		Stamp: LamportStamp{Lamport: lam, ID: id},
+	mo := intMapOp{
+		Stamp: lamportStamp{Lamport: lam, ID: id},
 		Path:  []string{textsIndexRoot},
 		Key:   key,
-		Kind:  MapOpDelete,
+		Kind:  mapOpDelete,
 	}
 	d.maps.Apply(mo)
-	d.recordLocalOp(Op{Kind: OpMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
+	d.recordLocalOp(intOp{Kind: opMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
 	return nil
 }
 
@@ -528,19 +486,19 @@ func (d *Doc) AnchorTextRange(textKey string, start, end int) (TextRangeAnchor, 
 	cs := min(max(start, 0), length)
 	ce := min(max(end, cs), length)
 
-	startSide := SideMiddle
+	startSide := sideMiddle
 	if cs >= length {
-		startSide = SideRight
+		startSide = sideRight
 	}
 	startCur := t.GetCursor(textKey, cs, startSide)
 
-	var endCur Cursor
+	var endCur cursor
 	if ce > cs && ce == length {
-		endCur = t.GetCursor(textKey, ce-1, SideRight)
+		endCur = t.GetCursor(textKey, ce-1, sideRight)
 	} else {
-		endSide := SideLeft
+		endSide := sideLeft
 		if ce >= length {
-			endSide = SideRight
+			endSide = sideRight
 		}
 		endCur = t.GetCursor(textKey, ce, endSide)
 	}
@@ -560,17 +518,17 @@ func (d *Doc) ResolveTextRange(anchor TextRangeAnchor) (ResolvedRange, error) {
 }
 
 func (d *Doc) resolveTextRangeLocked(anchor TextRangeAnchor) (ResolvedRange, error) {
-	startCur, err := DecodeCursorBase64(anchor.StartCursor)
+	startCur, err := decodeCursorBase64(anchor.StartCursor)
 	if err != nil {
 		return ResolvedRange{}, err
 	}
-	endCur, err := DecodeCursorBase64(anchor.EndCursor)
+	endCur, err := decodeCursorBase64(anchor.EndCursor)
 	if err != nil {
 		return ResolvedRange{}, err
 	}
 	t := d.texts[anchor.TextKey]
 	if t == nil {
-		t = NewTextCRDT()
+		t = newTextCRDT()
 	}
 	startRes, err := t.ResolveCursor(startCur)
 	if err != nil {
@@ -583,7 +541,7 @@ func (d *Doc) resolveTextRangeLocked(anchor TextRangeAnchor) (ResolvedRange, err
 	length := t.LenUnicode()
 	start := min(startRes.Pos, length)
 	rawEnd := endRes.Pos
-	if endCur.HasID && endCur.Side == SideRight && endRes.Update == nil {
+	if endCur.HasID && endCur.Side == sideRight && endRes.Update == nil {
 		rawEnd++
 	}
 	end := min(max(rawEnd, start), length)
@@ -636,7 +594,7 @@ func (d *Doc) applyShallowStateLocked(st *shallowState) {
 		d.frontiers = st.frontiers.Clone()
 	} else if !st.frontiers.IsEmpty() {
 		combined := append(d.frontiers.IDs(), st.frontiers.IDs()...)
-		d.frontiers = NewFrontiers(combined...)
+		d.frontiers = newFrontiers(combined...)
 	}
 	// Integrate shallow texts, tree nodes, and map ops idempotently.
 	textKeys := make([]string, 0, len(st.texts))
@@ -654,7 +612,7 @@ func (d *Doc) applyShallowStateLocked(st *shallowState) {
 	}
 }
 
-func (d *Doc) canIntegrateChangeLocked(ch *Change) bool {
+func (d *Doc) canIntegrateChangeLocked(ch *intChange) bool {
 	// Previous counter from same peer must already be integrated (unless shallow covers it).
 	if ch.ID.Counter > 0 && d.vv.Get(ch.ID.Peer) < ch.ID.Counter {
 		return false
@@ -667,7 +625,7 @@ func (d *Doc) canIntegrateChangeLocked(ch *Change) bool {
 	return true
 }
 
-func (d *Doc) integrateChangeLocked(ch *Change) bool {
+func (d *Doc) integrateChangeLocked(ch *intChange) bool {
 	if ch.Len == 0 {
 		return false
 	}
@@ -678,7 +636,7 @@ func (d *Doc) integrateChangeLocked(ch *Change) bool {
 	// Trim any already-integrated prefix if partial overlap occurred.
 	if ch.ID.Counter < curPeerCtr {
 		// Rare case: filter ops >= curPeerCtr.
-		var remaining []Op
+		var remaining []intOp
 		for _, op := range ch.Ops {
 			if op.ID.Counter+Counter(op.Len) <= curPeerCtr {
 				continue
@@ -696,17 +654,17 @@ func (d *Doc) integrateChangeLocked(ch *Change) bool {
 
 	for _, op := range ch.Ops {
 		switch op.Kind {
-		case OpTextInsert:
+		case opTextInsert:
 			ti := op.TextInsert
 			t := d.ensureTextLocked(ti.Key)
 			t.ApplyInsert(*ti)
-		case OpTextDelete:
+		case opTextDelete:
 			td := op.TextDelete
 			t := d.ensureTextLocked(td.Key)
 			t.ApplyDelete(*td)
-		case OpTreeMove:
+		case opTreeMove:
 			d.tree.Apply(*op.TreeMove)
-		case OpMap:
+		case opMap:
 			d.maps.Apply(*op.MapOp)
 		}
 	}

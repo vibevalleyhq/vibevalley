@@ -10,11 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// MemoryRepo provides dual-backend persistence for agent memory rows (`memory`).
-type MemoryRepo struct {
-	db *Database
-}
-
 func newMemoryRepo(d *Database) *MemoryRepo {
 	return &MemoryRepo{db: d}
 }
@@ -163,7 +158,7 @@ func markReplacedByImpl(ctx context.Context, exec db.Executor, ids []string, rep
 		return 0, nil
 	}
 	var affected int64
-	chunkSize := MaxSQLBindParams - 4
+	chunkSize := maxSQLBindParams - 4
 	rb := sql.NullString{String: replacedBy, Valid: true}
 	for start := 0; start < len(ids); start += chunkSize {
 		end := min(start+chunkSize, len(ids))
@@ -271,7 +266,7 @@ func (s *MemoryRepo) RecordRecalled(ctx context.Context, ids []string, at int64)
 		return 0, nil
 	}
 	var affected int64
-	chunkSize := MaxSQLBindParams - 4
+	chunkSize := maxSQLBindParams - 4
 	recAt := sql.NullInt64{Int64: at, Valid: true}
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		for start := 0; start < len(ids); start += chunkSize {

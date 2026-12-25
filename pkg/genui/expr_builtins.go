@@ -11,7 +11,7 @@ import (
 
 func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue, error) {
 	if err := e.step(); err != nil {
-		return NullValue(), err
+		return nullValue(), err
 	}
 	switch name {
 	case "min", "max", "sum", "avg":
@@ -23,7 +23,7 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 			if name == "sum" || name == "avg" {
 				return MustNumberValue(0), nil
 			}
-			return NullValue(), nil
+			return nullValue(), nil
 		}
 		switch name {
 		case "min":
@@ -57,7 +57,7 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 			return e.fail(ghi)
 		}
 		if lo > hi {
-			return e.fail(&GenUiError{Code: ErrCodeInvalidRange, Message: "clamp min > max"})
+			return e.fail(&Error{Code: ErrCodeInvalidRange, Message: "clamp min > max"})
 		}
 		return e.checkedNumber(min(max(x, lo), hi))
 	case "abs":
@@ -90,7 +90,7 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 				return e.fail(gd)
 			}
 			if math.Trunc(d) != d || d < 0 || d > 12 {
-				return e.fail(&GenUiError{Code: ErrCodeInvalidRange, Message: "round digits must be 0..12"})
+				return e.fail(&Error{Code: ErrCodeInvalidRange, Message: "round digits must be 0..12"})
 			}
 			digits = int(d)
 		}
@@ -112,7 +112,7 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 			return e.fail(g)
 		}
 		if n < 0 {
-			return e.fail(&GenUiError{Code: ErrCodeNonFiniteResult})
+			return e.fail(&Error{Code: ErrCodeNonFiniteResult})
 		}
 		return e.checkedNumber(math.Sqrt(n))
 	case "ln":
@@ -121,7 +121,7 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 			return e.fail(g)
 		}
 		if n <= 0 {
-			return e.fail(&GenUiError{Code: ErrCodeNonFiniteResult})
+			return e.fail(&Error{Code: ErrCodeNonFiniteResult})
 		}
 		return e.checkedNumber(math.Log(n))
 	case "log10":
@@ -130,7 +130,7 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 			return e.fail(g)
 		}
 		if n <= 0 {
-			return e.fail(&GenUiError{Code: ErrCodeNonFiniteResult})
+			return e.fail(&Error{Code: ErrCodeNonFiniteResult})
 		}
 		return e.checkedNumber(math.Log10(n))
 	case "len":
@@ -142,7 +142,7 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 		case ValueRecord:
 			return MustNumberValue(float64(len(args[0].Record))), nil
 		default:
-			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "len", Expected: "list, text, or record", Actual: args[0].TypeName()})
+			return e.fail(&Error{Code: ErrCodeTypeMismatch, Context: "len", Expected: "list, text, or record", Actual: args[0].TypeName()})
 		}
 	case "range":
 		return e.evalRange(args)
@@ -152,7 +152,7 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 		switch args[0].Kind {
 		case ValueText:
 			if args[1].Kind != ValueText {
-				return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text", Actual: args[1].TypeName()})
+				return e.fail(&Error{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text", Actual: args[1].TypeName()})
 			}
 			return BoolValue(strings.Contains(args[0].Text, args[1].Text)), nil
 		case ValueList:
@@ -164,16 +164,16 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 			return BoolValue(false), nil
 		case ValueRecord:
 			if args[1].Kind != ValueText {
-				return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text", Actual: args[1].TypeName()})
+				return e.fail(&Error{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text", Actual: args[1].TypeName()})
 			}
 			_, ok := args[0].GetField(args[1].Text)
 			return BoolValue(ok), nil
 		default:
-			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text, list, or record", Actual: args[0].TypeName()})
+			return e.fail(&Error{Code: ErrCodeTypeMismatch, Context: "contains", Expected: "text, list, or record", Actual: args[0].TypeName()})
 		}
 	case "lower", "upper", "trim":
 		if args[0].Kind != ValueText {
-			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: name, Expected: "text", Actual: args[0].TypeName()})
+			return e.fail(&Error{Code: ErrCodeTypeMismatch, Context: name, Expected: "text", Actual: args[0].TypeName()})
 		}
 		switch name {
 		case "lower":
@@ -196,16 +196,16 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 					out = append(out, a.Clone())
 				}
 				if len(out) > e.limits.MaxCollectionLen {
-					return e.fail(&GenUiError{Code: ErrCodeCollectionLimitExceeded, Limit: e.limits.MaxCollectionLen})
+					return e.fail(&Error{Code: ErrCodeCollectionLimitExceeded, Limit: e.limits.MaxCollectionLen})
 				}
 			}
-			return ListValue(out), nil
+			return listValue(out), nil
 		}
 		var sb strings.Builder
 		for _, a := range args {
 			sb.WriteString(a.ToDisplayString())
 			if sb.Len() > e.limits.MaxStringLen {
-				return e.fail(&GenUiError{Code: ErrCodeStringLimitExceeded, Limit: e.limits.MaxStringLen})
+				return e.fail(&Error{Code: ErrCodeStringLimitExceeded, Limit: e.limits.MaxStringLen})
 			}
 		}
 		return TextValue(sb.String()), nil
@@ -223,20 +223,20 @@ func (e *genuiEvalEnv) CallBuiltin(name string, args ...StateValue) (StateValue,
 		case ValueText:
 			n, err := strconv.ParseFloat(strings.TrimSpace(args[0].Text), 64)
 			if err != nil {
-				return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "num", Expected: "numeric text", Actual: args[0].Text})
+				return e.fail(&Error{Code: ErrCodeTypeMismatch, Context: "num", Expected: "numeric text", Actual: args[0].Text})
 			}
 			return e.checkedNumber(n)
 		default:
-			return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "num", Expected: "number, bool, or numeric text", Actual: args[0].TypeName()})
+			return e.fail(&Error{Code: ErrCodeTypeMismatch, Context: "num", Expected: "number, bool, or numeric text", Actual: args[0].TypeName()})
 		}
 	default:
-		return e.fail(&GenUiError{Code: ErrCodeUnknownFunction, Name: name})
+		return e.fail(&Error{Code: ErrCodeUnknownFunction, Name: name})
 	}
 }
 
 func (e *genuiEvalEnv) evalRange(args []StateValue) (StateValue, error) {
 	start, end, step := 0.0, 0.0, 1.0
-	var g *GenUiError
+	var g *Error
 	switch len(args) {
 	case 1:
 		end, g = expectNumber(args[0], "range")
@@ -258,26 +258,26 @@ func (e *genuiEvalEnv) evalRange(args []StateValue) (StateValue, error) {
 		return e.fail(g)
 	}
 	if step == 0 || math.IsNaN(step) || math.IsInf(step, 0) {
-		return e.fail(&GenUiError{Code: ErrCodeInvalidRange, Message: "range step must be finite and non-zero"})
+		return e.fail(&Error{Code: ErrCodeInvalidRange, Message: "range step must be finite and non-zero"})
 	}
 	var out []StateValue
 	for cur := start; (step > 0 && cur < end) || (step < 0 && cur > end); cur += step {
 		if err := e.step(); err != nil {
-			return NullValue(), err
+			return nullValue(), err
 		}
 		if len(out) >= e.limits.MaxCollectionLen {
-			return e.fail(&GenUiError{Code: ErrCodeCollectionLimitExceeded, Limit: e.limits.MaxCollectionLen})
+			return e.fail(&Error{Code: ErrCodeCollectionLimitExceeded, Limit: e.limits.MaxCollectionLen})
 		}
 		out = append(out, MustNumberValue(cur))
 	}
-	return ListValue(out), nil
+	return listValue(out), nil
 }
 
 func (e *genuiEvalEnv) evalFormat(args []StateValue) (StateValue, error) {
 	if args[1].Kind != ValueText {
-		return e.fail(&GenUiError{Code: ErrCodeTypeMismatch, Context: "format", Expected: "text", Actual: args[1].TypeName()})
+		return e.fail(&Error{Code: ErrCodeTypeMismatch, Context: "format", Expected: "text", Actual: args[1].TypeName()})
 	}
-	kind, gerr := ParseFormatKind(args[1].Text)
+	kind, gerr := parseFormatKind(args[1].Text)
 	if gerr != nil {
 		return e.fail(gerr)
 	}
@@ -288,12 +288,12 @@ func (e *genuiEvalEnv) evalFormat(args []StateValue) (StateValue, error) {
 			return e.fail(g)
 		}
 		if math.Trunc(p) != p || p < 0 || p > 8 {
-			return e.fail(&GenUiError{Code: ErrCodeInvalidRange, Message: "format precision must be 0..8"})
+			return e.fail(&Error{Code: ErrCodeInvalidRange, Message: "format precision must be 0..8"})
 		}
 		v := uint8(p)
 		prec = &v
 	}
-	formatted, gerr := FormatValue(args[0], kind, prec)
+	formatted, gerr := formatValue(args[0], kind, prec)
 	if gerr != nil {
 		return e.fail(gerr)
 	}
@@ -301,21 +301,21 @@ func (e *genuiEvalEnv) evalFormat(args []StateValue) (StateValue, error) {
 }
 
 func (e *genuiEvalEnv) checkedNumber(n float64) (StateValue, error) {
-	v, gerr := NumberValue(n)
+	v, gerr := numberValue(n)
 	if gerr != nil {
-		return e.fail(&GenUiError{Code: ErrCodeNonFiniteResult})
+		return e.fail(&Error{Code: ErrCodeNonFiniteResult})
 	}
 	return v, nil
 }
 
-func expectNumber(v StateValue, ctx string) (float64, *GenUiError) {
+func expectNumber(v StateValue, ctx string) (float64, *Error) {
 	if v.Kind != ValueNumber {
-		return 0, &GenUiError{Code: ErrCodeTypeMismatch, Context: ctx, Expected: "number", Actual: v.TypeName()}
+		return 0, &Error{Code: ErrCodeTypeMismatch, Context: ctx, Expected: "number", Actual: v.TypeName()}
 	}
 	return v.Number, nil
 }
 
-func collectNumbers(name string, args []StateValue) ([]float64, *GenUiError) {
+func collectNumbers(name string, args []StateValue) ([]float64, *Error) {
 	if len(args) == 1 && args[0].Kind == ValueList {
 		nums := make([]float64, 0, len(args[0].List))
 		for _, item := range args[0].List {
@@ -341,9 +341,9 @@ func collectNumbers(name string, args []StateValue) ([]float64, *GenUiError) {
 	return nums, nil
 }
 
-func compareOrdered(a, b StateValue, op string) (int, *GenUiError) {
+func compareOrdered(a, b StateValue, op string) (int, *Error) {
 	if a.Kind != b.Kind {
-		return 0, &GenUiError{Code: ErrCodeTypeMismatch, Context: op, Expected: a.TypeName(), Actual: b.TypeName()}
+		return 0, &Error{Code: ErrCodeTypeMismatch, Context: op, Expected: a.TypeName(), Actual: b.TypeName()}
 	}
 	switch a.Kind {
 	case ValueNumber:
@@ -359,7 +359,7 @@ func compareOrdered(a, b StateValue, op string) (int, *GenUiError) {
 		}
 		return 1, nil
 	default:
-		return 0, &GenUiError{Code: ErrCodeTypeMismatch, Context: op, Expected: "number, text, or bool", Actual: a.TypeName()}
+		return 0, &Error{Code: ErrCodeTypeMismatch, Context: op, Expected: "number, text, or bool", Actual: a.TypeName()}
 	}
 }
 

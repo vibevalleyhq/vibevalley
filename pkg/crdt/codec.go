@@ -40,11 +40,11 @@ func (d *Doc) ExportUpdatesSince(from VersionVector) ([]byte, error) {
 	if d.shallow != nil {
 		for _, p := range d.shallow.vv.Peers() {
 			if from.Get(p) < d.shallow.vv.Get(p) {
-				return nil, newErr(ErrShallowHistory, "requested updates predate shallow baseline")
+				return nil, newErr(errShallowHistory, "requested updates predate shallow baseline")
 			}
 		}
 	}
-	var delta []*Change
+	var delta []*intChange
 	for _, ch := range d.allChanges {
 		if ch.endCounter() > from.Get(ch.ID.Peer) {
 			delta = append(delta, ch)
@@ -91,7 +91,7 @@ func (d *Doc) ExportSyncSince(from *VersionVector) (SyncExport, error) {
 		}
 	}
 
-	var delta []*Change
+	var delta []*intChange
 	for _, ch := range d.allChanges {
 		if ch.endCounter() > from.Get(ch.ID.Peer) {
 			delta = append(delta, ch)
@@ -157,7 +157,7 @@ func (d *Doc) ImportBytesWithStatus(data []byte) (bool, error) {
 	}
 
 	// Sort incoming changes by (Lamport, Peer, Counter) for optimal causal integration.
-	slices.SortFunc(changes, func(a, b *Change) int {
+	slices.SortFunc(changes, func(a, b *intChange) int {
 		if a.Lamport < b.Lamport {
 			return -1
 		}
@@ -219,7 +219,7 @@ func (w *binWriter) opID(id OpID) {
 	w.uvarint(uint64(id.Counter))
 }
 
-func (w *binWriter) stamp(st LamportStamp) {
+func (w *binWriter) stamp(st lamportStamp) {
 	w.uvarint(st.Lamport)
 	w.opID(st.ID)
 }
@@ -270,7 +270,7 @@ func (w *binWriter) treeParent(p TreeParent) {
 	}
 }
 
-func (w *binWriter) mapOp(mo MapOp) {
+func (w *binWriter) mapOp(mo intMapOp) {
 	w.stamp(mo.Stamp)
 	w.uvarint(uint64(len(mo.Path)))
 	for _, seg := range mo.Path {
@@ -278,12 +278,12 @@ func (w *binWriter) mapOp(mo MapOp) {
 	}
 	w.str(mo.Key)
 	w.u8(byte(mo.Kind))
-	if mo.Kind == MapOpSet {
+	if mo.Kind == mapOpSet {
 		w.value(mo.Val)
 	}
 }
 
-func (w *binWriter) change(ch *Change) error {
+func (w *binWriter) change(ch *intChange) error {
 	w.opID(ch.ID)
 	w.uvarint(ch.Lamport)
 	w.uvarint(uint64(ch.Len))
@@ -306,7 +306,7 @@ func (w *binWriter) change(ch *Change) error {
 		w.uvarint(op.Lamport)
 		w.uvarint(uint64(op.Len))
 		switch op.Kind {
-		case OpTextInsert:
+		case opTextInsert:
 			ti := op.TextInsert
 			w.str(ti.Key)
 			w.str(string(ti.Runes))
@@ -327,25 +327,25 @@ func (w *binWriter) change(ch *Change) error {
 			if ti.HasRightOrg {
 				w.opID(ti.RightOrigin)
 			}
-		case OpTextDelete:
+		case opTextDelete:
 			td := op.TextDelete
 			w.str(td.Key)
 			w.opID(td.Target)
 			w.uvarint(uint64(td.Len))
-		case OpTreeMove:
+		case opTreeMove:
 			tm := op.TreeMove
 			w.stamp(tm.Stamp)
 			w.opID(tm.Target)
 			w.treeParent(tm.Parent)
 			w.str(tm.OrderKey)
-		case OpMap:
+		case opMap:
 			w.mapOp(*op.MapOp)
 		}
 	}
 	return nil
 }
 
-func encodePayload(kind byte, st *shallowState, changes []*Change) ([]byte, error) {
+func encodePayload(kind byte, st *shallowState, changes []*intChange) ([]byte, error) {
 	var w binWriter
 	w.buf.Write(crdtMagic[:])
 	w.u8(crdtWireVersion)
@@ -426,7 +426,7 @@ type binReader struct {
 
 func (r *binReader) fail(format string, args ...any) {
 	if r.err == nil {
-		r.err = newErr(ErrEncoding, format, args...)
+		r.err = newErr(errEncoding, format, args...)
 	}
 }
 
@@ -516,39 +516,39 @@ func (r *binReader) opID() OpID {
 	return OpID{Peer: PeerID(p), Counter: Counter(c)}
 }
 
-func (r *binReader) stamp() LamportStamp {
+func (r *binReader) stamp() lamportStamp {
 	lam := r.uvarint()
 	id := r.opID()
-	return LamportStamp{Lamport: lam, ID: id}
+	return lamportStamp{Lamport: lam, ID: id}
 }
 
 func (r *binReader) value(depth int) Value {
 	if r.err != nil {
-		return NullValue()
+		return nullValue()
 	}
 	if depth > 64 {
 		r.fail("value nesting too deep")
-		return NullValue()
+		return nullValue()
 	}
 	k := r.u8()
 	if r.err != nil {
-		return NullValue()
+		return nullValue()
 	}
 	switch ValueKind(k) {
 	case KindNull:
-		return NullValue()
+		return nullValue()
 	case KindBool:
 		return BoolValue(r.u8() != 0)
 	case KindInt64:
-		return IntValue(r.varint())
+		return intValue(r.varint())
 	case KindFloat64:
 		if r.pos+8 > len(r.data) {
 			r.fail("truncated float64")
-			return NullValue()
+			return nullValue()
 		}
 		bits := binary.LittleEndian.Uint64(r.data[r.pos : r.pos+8])
 		r.pos += 8
-		return FloatValue(math.Float64frombits(bits))
+		return floatValue(math.Float64frombits(bits))
 	case KindString:
 		return StringValue(r.str())
 	case KindBytes:
@@ -570,7 +570,7 @@ func (r *binReader) value(depth int) Value {
 		return Value{Kind: KindMap, Map: m}
 	default:
 		r.fail("unknown value kind %d", k)
-		return NullValue()
+		return nullValue()
 	}
 }
 
@@ -588,7 +588,7 @@ func (r *binReader) treeParent() TreeParent {
 	return p
 }
 
-func (r *binReader) mapOp() MapOp {
+func (r *binReader) mapOp() intMapOp {
 	st := r.stamp()
 	plen := r.count(256, "map path")
 	path := make([]string, plen)
@@ -598,18 +598,18 @@ func (r *binReader) mapOp() MapOp {
 	key := r.str()
 	k := r.u8()
 	if r.err != nil {
-		return MapOp{}
+		return intMapOp{}
 	}
-	mo := MapOp{Stamp: st, Path: path, Key: key, Kind: MapOpKind(k)}
-	if mo.Kind == MapOpSet {
+	mo := intMapOp{Stamp: st, Path: path, Key: key, Kind: mapOpKind(k)}
+	if mo.Kind == mapOpSet {
 		mo.Val = r.value(0)
-	} else if mo.Kind != MapOpDelete && mo.Kind != MapOpEnsureMap {
+	} else if mo.Kind != mapOpDelete && mo.Kind != mapOpEnsureMap {
 		r.fail("unknown map op kind %d", k)
 	}
 	return mo
 }
 
-func (r *binReader) change() *Change {
+func (r *binReader) change() *intChange {
 	id := r.opID()
 	lam := r.uvarint()
 	chLen := r.uvarint()
@@ -618,7 +618,7 @@ func (r *binReader) change() *Change {
 	if r.err != nil {
 		return nil
 	}
-	deps, err := DecodeFrontiers(depBytes)
+	deps, err := decodeFrontiers(depBytes)
 	if err != nil {
 		r.err = err
 		return nil
@@ -637,7 +637,7 @@ func (r *binReader) change() *Change {
 		meta = &cm
 	}
 	opCount := r.count(1_000_000, "change op")
-	ops := make([]Op, opCount)
+	ops := make([]intOp, opCount)
 	for i := range opCount {
 		k := r.u8()
 		oid := r.opID()
@@ -646,13 +646,13 @@ func (r *binReader) change() *Change {
 		if r.err != nil {
 			return nil
 		}
-		op := Op{Kind: OpKind(k), ID: oid, Lamport: olam, Len: uint32(olen)}
+		op := intOp{Kind: opKind(k), ID: oid, Lamport: olam, Len: uint32(olen)}
 		switch op.Kind {
-		case OpTextInsert:
+		case opTextInsert:
 			key := r.str()
 			txt := r.str()
 			flags := r.u8()
-			ti := &TextInsertOp{
+			ti := &textInsertOp{
 				Key:         key,
 				ID:          oid,
 				Runes:       []rune(txt),
@@ -670,11 +670,11 @@ func (r *binReader) change() *Change {
 				ti.RightOrigin = r.opID()
 			}
 			op.TextInsert = ti
-		case OpTextDelete:
-			op.TextDelete = &TextDeleteOp{Key: r.str(), Target: r.opID(), Len: uint32(r.uvarint())}
-		case OpTreeMove:
-			op.TreeMove = &TreeMoveOp{Stamp: r.stamp(), Target: r.opID(), Parent: r.treeParent(), OrderKey: r.str()}
-		case OpMap:
+		case opTextDelete:
+			op.TextDelete = &textDeleteOp{Key: r.str(), Target: r.opID(), Len: uint32(r.uvarint())}
+		case opTreeMove:
+			op.TreeMove = &treeMoveOp{Stamp: r.stamp(), Target: r.opID(), Parent: r.treeParent(), OrderKey: r.str()}
+		case opMap:
 			mo := r.mapOp()
 			op.MapOp = &mo
 		default:
@@ -686,7 +686,7 @@ func (r *binReader) change() *Change {
 		}
 		ops[i] = op
 	}
-	return &Change{
+	return &intChange{
 		ID:        id,
 		Lamport:   lam,
 		Len:       uint32(chLen),
@@ -704,12 +704,12 @@ func (r *binReader) shallowState() *shallowState {
 	if r.err != nil {
 		return nil
 	}
-	vv, err := DecodeVersionVector(vvBytes)
+	vv, err := decodeVersionVector(vvBytes)
 	if err != nil {
 		r.err = err
 		return nil
 	}
-	frontiers, err := DecodeFrontiers(fBytes)
+	frontiers, err := decodeFrontiers(fBytes)
 	if err != nil {
 		r.err = err
 		return nil
@@ -754,7 +754,7 @@ func (r *binReader) shallowState() *shallowState {
 		treeNodes[i] = shallowTreeNode{id: r.opID(), stamp: r.stamp(), parent: r.treeParent(), orderKey: r.str()}
 	}
 	moCount := r.count(1_000_000, "shallow map op")
-	mapOps := make([]MapOp, moCount)
+	mapOps := make([]intMapOp, moCount)
 	for i := range moCount {
 		mapOps[i] = r.mapOp()
 	}
@@ -764,16 +764,16 @@ func (r *binReader) shallowState() *shallowState {
 	return &shallowState{vv: vv, frontiers: frontiers, lamport: lam, texts: texts, treeNodes: treeNodes, mapOps: mapOps}
 }
 
-func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
+func decodePayload(data []byte) (byte, *shallowState, []*intChange, error) {
 	if len(data) < 7 || !bytes.Equal(data[:4], crdtMagic[:]) {
-		return 0, nil, nil, newErr(ErrEncoding, "invalid crdt payload magic")
+		return 0, nil, nil, newErr(errEncoding, "invalid crdt payload magic")
 	}
 	if data[4] != crdtWireVersion {
-		return 0, nil, nil, newErr(ErrEncoding, "unsupported crdt wire version %d", data[4])
+		return 0, nil, nil, newErr(errEncoding, "unsupported crdt wire version %d", data[4])
 	}
 	kind := data[5]
 	if kind != wireKindSnapshot && kind != wireKindUpdates && kind != wireKindShallow {
-		return 0, nil, nil, newErr(ErrEncoding, "unknown crdt wire kind %d", kind)
+		return 0, nil, nil, newErr(errEncoding, "unknown crdt wire kind %d", kind)
 	}
 	r := &binReader{data: data, pos: 6}
 
@@ -782,7 +782,7 @@ func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
 		st = r.shallowState()
 	}
 	chCount := r.count(1_000_000, "change")
-	changes := make([]*Change, chCount)
+	changes := make([]*intChange, chCount)
 	for i := range chCount {
 		changes[i] = r.change()
 	}
@@ -790,7 +790,7 @@ func decodePayload(data []byte) (byte, *shallowState, []*Change, error) {
 		return 0, nil, nil, r.err
 	}
 	if r.pos != len(data) {
-		return 0, nil, nil, newErr(ErrEncoding, "trailing bytes in crdt payload")
+		return 0, nil, nil, newErr(errEncoding, "trailing bytes in crdt payload")
 	}
 	return kind, st, changes, nil
 }

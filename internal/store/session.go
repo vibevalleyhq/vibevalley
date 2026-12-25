@@ -12,20 +12,7 @@ import (
 )
 
 // DefaultMailboxLeaseMs is the default crash-recovery lease duration for claimed session_inbox rows (5 minutes).
-const DefaultMailboxLeaseMs = 5 * 60 * 1000
-
-// SessionOwnerRef identifies a session's canonical (OwnerType, OwnerID) spine anchor.
-type SessionOwnerRef struct {
-	OwnerType string
-	OwnerID   string
-}
-
-// SessionRepo provides SQLite persistence for sessions, runs, trajectories,
-// and unified session_inbox mailboxes.
-type SessionRepo struct {
-	db            *Database
-	subagentCache *subagentSummaryCache
-}
+const defaultMailboxLeaseMs = 5 * 60 * 1000
 
 func newSessionRepo(d *Database) *SessionRepo {
 	return &SessionRepo{
@@ -150,8 +137,8 @@ func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids [
 		return out, nil
 	}
 
-	for start := 0; start < len(ids); start += MaxSQLBindParams {
-		chunk := ids[start:min(start+MaxSQLBindParams, len(ids))]
+	for start := 0; start < len(ids); start += maxSQLBindParams {
+		chunk := ids[start:min(start+maxSQLBindParams, len(ids))]
 		rows, err := q.SessionLatestSubagentsBatch(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("session.latest_subagents.batch", err)
@@ -514,11 +501,11 @@ func (s *SessionRepo) Extra(ctx context.Context, sessionID string) (*SessionExtr
 // --- Unified session_inbox mailbox operations ---
 
 func decodeMailboxRow(r sqlitegen.SessionInbox) (MailboxEntry, error) {
-	source, err := parseEnum("session_inbox.source", r.Source, ParseMailboxSource)
+	source, err := parseEnum("session_inbox.source", r.Source, parseMailboxSource)
 	if err != nil {
 		return MailboxEntry{}, err
 	}
-	status, err := parseEnum("session_inbox.status", r.Status, ParseMailboxStatus)
+	status, err := parseEnum("session_inbox.status", r.Status, parseMailboxStatus)
 	if err != nil {
 		return MailboxEntry{}, err
 	}
@@ -561,7 +548,7 @@ func (s *SessionRepo) EnqueueMailbox(ctx context.Context, sessionID, idempotency
 
 func (s *SessionRepo) ClaimNextMailbox(ctx context.Context, sessionID string, at int64) (*MailboxEntry, error) {
 	p := sqlitegen.SessionClaimNextMailboxParams{
-		At: at, LockedUntil: sql.NullInt64{Int64: at + DefaultMailboxLeaseMs, Valid: true}, RecipientID: sessionID,
+		At: at, LockedUntil: sql.NullInt64{Int64: at + defaultMailboxLeaseMs, Valid: true}, RecipientID: sessionID,
 	}
 	var entry *MailboxEntry
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {

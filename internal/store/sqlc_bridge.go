@@ -46,11 +46,11 @@ func mustJSONStringSlice(items []string) string {
 
 const (
 	// DefaultCASAttempts is the default retry budget for optimistic-locking CAS transactions.
-	DefaultCASAttempts = 8
+	defaultCASAttempts = 8
 	// MaxSQLBindParams is the conservative SQLite SQL bind parameter ceiling.
-	MaxSQLBindParams = db.MaxSQLBindParams
+	maxSQLBindParams = db.MaxSQLBindParams
 	// defaultInChunkSize leaves generous headroom for fixed predicates alongside IN lists.
-	defaultInChunkSize = MaxSQLBindParams - 16
+	defaultInChunkSize = maxSQLBindParams - 16
 )
 
 func newUUIDv7() string {

@@ -9,48 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// KnownPullEvent records a deduplicated webhook/polling event key for an open pull request.
-type KnownPullEvent struct {
-	Key         string  `json:"key"`
-	BotRoundKey *string `json:"bot_round_key,omitempty"`
-	BotRound    *int64  `json:"bot_round,omitempty"`
-}
-
-// PullRecord is the persistence view of a tracked pull request (`pull`).
-type PullRecord struct {
-	ID               string
-	Platform         protocol.PublishPlatform
-	Repo             string
-	Number           int64
-	URL              string
-	Branch           string
-	Base             string
-	State            protocol.PullRequestState
-	IssueID          *string
-	CheckFingerprint string
-	CheckRevision    int64
-	CreatedAt        int64
-	UpdatedAt        int64
-}
-
-// UpsertPullInput specifies the fields to insert or update a pull request row.
-type UpsertPullInput struct {
-	Platform protocol.PublishPlatform
-	Repo     string
-	Number   int64
-	URL      string
-	Branch   string
-	Base     string
-	State    protocol.PullRequestState
-	IssueID  *string
-	At       int64
-}
-
-// PullRepo provides dual-backend persistence for tracked pull requests (`pull`).
-type PullRepo struct {
-	db *Database
-}
-
 func newPullRepo(d *Database) *PullRepo {
 	return &PullRepo{db: d}
 }

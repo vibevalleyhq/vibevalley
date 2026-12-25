@@ -72,7 +72,7 @@ func FuzzHighlight(f *testing.F) {
 		f.Add(s.code, s.langIdx, s.dark)
 	}
 
-	hl := NewHighlighter(WithCacheBudget(32, 256*1024))
+	hl := NewHighlighter(withCacheBudget(32, 256*1024))
 
 	f.Fuzz(func(t *testing.T, code string, langIdx uint8, dark bool) {
 		if len(code) > 2048 {
@@ -87,9 +87,9 @@ func FuzzHighlight(f *testing.F) {
 		}
 
 		_ = IsPlainLang(lang)
-		_, _ = ParseHex(lang)
-		_ = IsValidHexColor(lang)
-		_ = SplitLines(code)
+		_, _ = parseHex(lang)
+		_ = isValidHexColor(lang)
+		_ = splitLines(code)
 
 		hc := hl.HighlightMode(code, lang, dark)
 		if hc == nil {

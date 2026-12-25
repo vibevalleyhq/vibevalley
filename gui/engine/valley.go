@@ -25,7 +25,7 @@ var sharedValley = sync.OnceValue(func() *valleyMeshes {
 
 // NewValleySurface adds the two outer banks to the desktop map. The compact
 // scene used by note covers and mobile does not allocate the district meshes.
-func NewValleySurface() *Surface {
+func newValleySurfaceImpl() *Surface {
 	s := NewSurface()
 	s.valley = sharedValley()
 	return s

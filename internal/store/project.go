@@ -12,11 +12,6 @@ var projectDirtyStamps = []protocol.DomainStampKind{protocol.StampProjects}
 
 const projectDirtyMask = protocol.SliceMaskSessions | protocol.SliceMaskOps
 
-// ProjectRepo provides SQLite persistence for logical Projects (`project`).
-type ProjectRepo struct {
-	db *Database
-}
-
 func newProjectRepo(d *Database) *ProjectRepo {
 	return &ProjectRepo{db: d}
 }

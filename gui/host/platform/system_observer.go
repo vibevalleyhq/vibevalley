@@ -7,7 +7,7 @@ import (
 )
 
 // SystemObserver tracks OS appearance (dark/light) changes and sleep/wake lifecycle notifications.
-type SystemObserver struct {
+type systemObserver struct {
 	mu             sync.Mutex
 	started        bool
 	themeListeners []func(isDark bool)
@@ -15,9 +15,9 @@ type SystemObserver struct {
 	wakeListeners  []func()
 }
 
-func NewSystemObserver() *SystemObserver { return &SystemObserver{} }
+func newSystemObserver() *systemObserver { return &systemObserver{} }
 
-func (o *SystemObserver) Start() {
+func (o *systemObserver) Start() {
 	o.mu.Lock()
 	if o.started {
 		o.mu.Unlock()
@@ -33,7 +33,7 @@ func (o *SystemObserver) Start() {
 	}
 }
 
-func (o *SystemObserver) OnThemeChange(fn func(isDark bool)) {
+func (o *systemObserver) OnThemeChange(fn func(isDark bool)) {
 	if fn == nil {
 		return
 	}
@@ -42,7 +42,7 @@ func (o *SystemObserver) OnThemeChange(fn func(isDark bool)) {
 	o.mu.Unlock()
 }
 
-func (o *SystemObserver) OnSleep(fn func()) {
+func (o *systemObserver) OnSleep(fn func()) {
 	if fn == nil {
 		return
 	}
@@ -51,7 +51,7 @@ func (o *SystemObserver) OnSleep(fn func()) {
 	o.mu.Unlock()
 }
 
-func (o *SystemObserver) OnWake(fn func()) {
+func (o *systemObserver) OnWake(fn func()) {
 	if fn == nil {
 		return
 	}
@@ -60,7 +60,7 @@ func (o *SystemObserver) OnWake(fn func()) {
 	o.mu.Unlock()
 }
 
-func (o *SystemObserver) EmitThemeChange(isDark bool) {
+func (o *systemObserver) EmitThemeChange(isDark bool) {
 	o.mu.Lock()
 	ls := append([]func(bool){}, o.themeListeners...)
 	o.mu.Unlock()
@@ -69,7 +69,7 @@ func (o *SystemObserver) EmitThemeChange(isDark bool) {
 	}
 }
 
-func (o *SystemObserver) EmitSleep() {
+func (o *systemObserver) EmitSleep() {
 	o.mu.Lock()
 	ls := append([]func(){}, o.sleepListeners...)
 	o.mu.Unlock()
@@ -78,7 +78,7 @@ func (o *SystemObserver) EmitSleep() {
 	}
 }
 
-func (o *SystemObserver) EmitWake() {
+func (o *systemObserver) EmitWake() {
 	o.mu.Lock()
 	ls := append([]func(){}, o.wakeListeners...)
 	o.mu.Unlock()

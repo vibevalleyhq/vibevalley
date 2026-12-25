@@ -2,55 +2,19 @@ package platform
 
 import (
 	"slices"
-	"sync"
 	"time"
 )
 
 // DefaultHitchThreshold is the frame duration above which a main-thread hitch is recorded.
-const DefaultHitchThreshold = 50 * time.Millisecond
-
-// HitchEvent records one main-thread stall exceeding the configured hitch threshold.
-type HitchEvent struct {
-	TimestampMS int64   `json:"timestampMs"`
-	DurationMS  float64 `json:"durationMs"`
-	Route       string  `json:"route,omitempty"`
-	ActiveOp    string  `json:"activeOp,omitempty"`
-}
-
-// PerfSnapshot summarizes frame latency percentiles, hitch counts, and recent stalls.
-type PerfSnapshot struct {
-	SampleCount int                   `json:"sampleCount"`
-	TotalFrames uint64                `json:"totalFrames"`
-	HitchCount  uint64                `json:"hitchCount"`
-	P50FrameMS  float64               `json:"p50FrameMs"`
-	P95FrameMS  float64               `json:"p95FrameMs"`
-	P99FrameMS  float64               `json:"p99FrameMs"`
-	MaxFrameMS  float64               `json:"maxFrameMs"`
-	RecentHitch []HitchEvent          `json:"recentHitches,omitempty"`
-	Memory      ProcessMemorySnapshot `json:"memory"`
-}
-
-// PerfTrace maintains a bounded ring buffer of frame timings and main-thread hitches
-// for VDP metrics and DevTools telemetry (mirroring apps/mac/src/platform/perf.rs).
-type PerfTrace struct {
-	mu             sync.Mutex
-	hitchThreshold time.Duration
-	frameBuf       []float64
-	frameHead      int
-	frameCount     int
-	totalFrames    uint64
-	hitchCount     uint64
-	hitches        []HitchEvent
-	maxHitches     int
-}
+const defaultHitchThreshold = 50 * time.Millisecond
 
 // NewPerfTrace creates a frame & hitch telemetry ring buffer.
-func NewPerfTrace(capacity int, hitchThreshold time.Duration) *PerfTrace {
+func newPerfTrace(capacity int, hitchThreshold time.Duration) *PerfTrace {
 	if capacity <= 0 {
 		capacity = 240
 	}
 	if hitchThreshold <= 0 {
-		hitchThreshold = DefaultHitchThreshold
+		hitchThreshold = defaultHitchThreshold
 	}
 	return &PerfTrace{
 		hitchThreshold: hitchThreshold,
@@ -59,10 +23,10 @@ func NewPerfTrace(capacity int, hitchThreshold time.Duration) *PerfTrace {
 	}
 }
 
-var defaultPerfTrace = NewPerfTrace(240, DefaultHitchThreshold)
+var defaultPerfTrace = newPerfTrace(240, defaultHitchThreshold)
 
 // GlobalPerfTrace returns the process-wide frame & hitch telemetry recorder.
-func GlobalPerfTrace() *PerfTrace {
+func globalPerfTraceImpl() *PerfTrace {
 	return defaultPerfTrace
 }
 
@@ -113,7 +77,7 @@ func (p *PerfTrace) Snapshot() PerfSnapshot {
 		TotalFrames: totalFrames,
 		HitchCount:  hitchCount,
 		RecentHitch: hitches,
-		Memory:      CurrentProcessMemory(),
+		Memory:      currentProcessMemory(),
 	}
 	if len(samples) > 0 {
 		slices.Sort(samples)

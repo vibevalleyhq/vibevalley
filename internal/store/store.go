@@ -9,30 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// Store is the single pure-persistence root bundling Database and all domain repos.
-// The 6 durable_* execution tables on the shared SQLite pool are owned exclusively by pkg/agent/durable.
-type Store struct {
-	Database  *Database
-	Outbox    *OutboxRepo
-	Storage   *StorageRepo
-	Media     *MediaRepo
-	Channel   *ChannelRepo
-	Connector *ConnectorRepo
-	Note      *NoteRepo
-	Session   *SessionRepo
-	Issue     *IssueRepo
-	Project   *ProjectRepo
-	Pull      *PullRepo
-	Link      *EntityLinkRepo
-	Memory    *MemoryRepo
-	Cron      *CronRepo
-	Remote    *RemoteRepo
-	KV        *KVRepo
-	User      *UserRepo
-}
-
 // NewStore builds a Store over an existing Database.
-func NewStore(d *Database) *Store {
+func newStore(d *Database) *Store {
 	return &Store{
 		Database:  d,
 		Outbox:    newOutboxRepo(d),
@@ -56,30 +34,30 @@ func NewStore(d *Database) *Store {
 
 // OpenStore opens the default SQLite database at `<home>/server.db`, runs forward migrations,
 // verifies all 38 tables/columns, and returns the ready Store.
-func OpenStore(ctx context.Context, home string) (*Store, error) {
+func openStoreImpl(ctx context.Context, home string) (*Store, error) {
 	d, err := Open(ctx, home)
 	if err != nil {
 		return nil, err
 	}
-	return NewStore(d), nil
+	return newStore(d), nil
 }
 
 // OpenStoreAt opens a SQLite database at an explicit file path.
-func OpenStoreAt(ctx context.Context, path string) (*Store, error) {
+func openStoreAtImpl(ctx context.Context, path string) (*Store, error) {
 	d, err := OpenAt(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	return NewStore(d), nil
+	return newStore(d), nil
 }
 
 // OpenStoreURL opens a SQLite database from a URL.
-func OpenStoreURL(ctx context.Context, rawURL string) (*Store, error) {
-	d, err := OpenURL(ctx, rawURL)
+func openStoreURLImpl(ctx context.Context, rawURL string) (*Store, error) {
+	d, err := openURL(ctx, rawURL)
 	if err != nil {
 		return nil, err
 	}
-	return NewStore(d), nil
+	return newStore(d), nil
 }
 
 func (s *Store) Close() error { return s.Database.Close() }

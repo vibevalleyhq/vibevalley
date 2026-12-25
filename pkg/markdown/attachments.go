@@ -6,33 +6,6 @@ import (
 	"unicode/utf8"
 )
 
-// ImageRef represents one extracted inline prefix-matched image.
-type ImageRef struct {
-	// ID is the decoded image identifier following the matched prefix.
-	ID string `json:"id"`
-	// Alt is the trimmed, unescaped alt text.
-	Alt string `json:"alt"`
-	// RawURL is the original URL token from the Markdown or HTML image tag.
-	RawURL string `json:"rawUrl"`
-}
-
-// ImageSegmentKind identifies whether an ImageSegment holds Markdown text or extracted images.
-type ImageSegmentKind uint8
-
-const (
-	// SegmentMarkdown holds plain Markdown text between extracted image runs.
-	SegmentMarkdown ImageSegmentKind = iota
-	// SegmentImages holds consecutive prefix-matched images.
-	SegmentImages
-)
-
-// ImageSegment is one segment produced by SplitPrefixImages.
-type ImageSegment struct {
-	Kind     ImageSegmentKind
-	Markdown string
-	Images   []ImageRef
-}
-
 func containsPrefixASCIICI(haystack, prefix string) bool {
 	if prefix == "" || len(haystack) < len(prefix) {
 		return false
@@ -100,7 +73,7 @@ func stripHTTPScheme(s string) (string, bool) {
 // ExtractImageIDWithPrefix extracts an image ID from `<prefix><id>` or
 // `http(s)://<host><prefix><id>`, handling optional `<...>` angle brackets,
 // query/fragment suffixes, and percent-encoding.
-func ExtractImageIDWithPrefix(rawURL, prefix string) (string, bool) {
+func extractImageIDWithPrefixImpl(rawURL, prefix string) (string, bool) {
 	if prefix == "" {
 		return "", false
 	}
@@ -565,7 +538,7 @@ func appendMarkdownSegment(out *[]ImageSegment, text string) {
 // SplitPrefixImages splits Markdown text into alternating SegmentMarkdown and SegmentImages
 // segments for inline `<prefix><id>` images (both Markdown `![alt](...)` and HTML `<img src="...">`)
 // outside fenced and inline code blocks.
-func SplitPrefixImages(text, prefix string) []ImageSegment {
+func splitPrefixImagesImpl(text, prefix string) []ImageSegment {
 	if text == "" {
 		return nil
 	}

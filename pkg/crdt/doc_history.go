@@ -32,7 +32,7 @@ func (d *Doc) historyLocked() []HistoryEntry {
 			Lamport:         ch.Lamport,
 			Timestamp:       ch.Timestamp,
 			BeforeFrontiers: ch.Deps.Clone(),
-			AfterFrontiers:  NewFrontiers(ch.endID()),
+			AfterFrontiers:  newFrontiers(ch.endID()),
 			Meta:            metaCopy,
 		})
 	}
@@ -42,7 +42,7 @@ func (d *Doc) historyLocked() []HistoryEntry {
 	return entries
 }
 
-func (d *Doc) findChangeContainingLocked(id OpID) *Change {
+func (d *Doc) findChangeContainingLocked(id OpID) *intChange {
 	list := d.changesByPeer[id.Peer]
 	if len(list) == 0 {
 		return nil
@@ -69,10 +69,10 @@ func (d *Doc) findChangeContainingLocked(id OpID) *Change {
 
 // causalClosureLocked computes the exact VersionVector and ordered changes
 // causally preceding (and including) frontiers.
-func (d *Doc) causalClosureLocked(frontiers Frontiers) (VersionVector, []*Change, error) {
+func (d *Doc) causalClosureLocked(frontiers Frontiers) (VersionVector, []*intChange, error) {
 	if frontiers.IsEmpty() {
 		if d.shallow != nil && !d.shallow.vv.IsEmpty() {
-			return VersionVector{}, nil, newErr(ErrShallowHistory, "cannot checkout empty frontier on shallow document")
+			return VersionVector{}, nil, newErr(errShallowHistory, "cannot checkout empty frontier on shallow document")
 		}
 		return NewVersionVector(), nil, nil
 	}
@@ -90,7 +90,7 @@ func (d *Doc) causalClosureLocked(frontiers Frontiers) (VersionVector, []*Change
 		}
 		ch := d.findChangeContainingLocked(id)
 		if ch == nil {
-			return VersionVector{}, nil, newErr(ErrNotFound, "frontier op %s not found in oplog", id.String())
+			return VersionVector{}, nil, newErr(errNotFound, "frontier op %s not found in oplog", id.String())
 		}
 		targetVV.Extend(id, 1)
 		if _, seen := visited[ch.ID]; seen {
@@ -110,12 +110,12 @@ func (d *Doc) causalClosureLocked(frontiers Frontiers) (VersionVector, []*Change
 	if d.shallow != nil {
 		for _, p := range d.shallow.vv.Peers() {
 			if targetVV.Get(p) < d.shallow.vv.Get(p) {
-				return VersionVector{}, nil, newErr(ErrShallowHistory, "frontier predates shallow snapshot baseline")
+				return VersionVector{}, nil, newErr(errShallowHistory, "frontier predates shallow snapshot baseline")
 			}
 		}
 	}
 
-	selected := make([]*Change, 0, len(visited))
+	selected := make([]*intChange, 0, len(visited))
 	for _, ch := range d.allChanges {
 		limit := targetVV.Get(ch.ID.Peer)
 		if ch.ID.Counter < limit {
@@ -128,20 +128,20 @@ func (d *Doc) causalClosureLocked(frontiers Frontiers) (VersionVector, []*Change
 		}
 	}
 	// Sort topologically by (Lamport, Peer, Counter).
-	slices.SortFunc(selected, func(a, b *Change) int {
+	slices.SortFunc(selected, func(a, b *intChange) int {
 		return cmp.Or(cmp.Compare(a.Lamport, b.Lamport), a.ID.Compare(b.ID))
 	})
 	return targetVV, selected, nil
 }
 
-func sliceChange(ch *Change, maxCounter Counter) *Change {
+func sliceChange(ch *intChange, maxCounter Counter) *intChange {
 	cp := ch.clone()
 	cp.Ops = nil
 	for _, op := range ch.Ops {
 		if op.ID.Counter >= maxCounter {
 			break
 		}
-		if op.Kind == OpTextInsert && op.ID.Counter+Counter(op.Len) > maxCounter {
+		if op.Kind == opTextInsert && op.ID.Counter+Counter(op.Len) > maxCounter {
 			keep := int(maxCounter - op.ID.Counter)
 			opCopy := cloneOp(op)
 			opCopy.RunesLenTruncate(keep)
@@ -154,7 +154,7 @@ func sliceChange(ch *Change, maxCounter Counter) *Change {
 	return cp
 }
 
-func (op *Op) RunesLenTruncate(keep int) {
+func (op *intOp) RunesLenTruncate(keep int) {
 	if op.TextInsert != nil && keep < len(op.TextInsert.Runes) {
 		op.TextInsert.Runes = op.TextInsert.Runes[:keep]
 		op.Len = uint32(keep)
@@ -244,7 +244,7 @@ func (d *Doc) RestoreTo(target Frontiers, meta CommitMeta) (Frontiers, error) {
 	}
 	for _, tid := range d.tree.LiveNodes() {
 		if _, keep := targetTreeLive[tid]; !keep {
-			d.emitTreeMoveLocked(tid, TrashParent(), InitialOrderKey())
+			d.emitTreeMoveLocked(tid, trashParent(), initialOrderKey())
 		}
 	}
 	for _, tid := range targetDoc.tree.LiveNodes() {
@@ -263,7 +263,7 @@ func (d *Doc) RestoreTo(target Frontiers, meta CommitMeta) (Frontiers, error) {
 	return d.commitLocked(meta), nil
 }
 
-// ---- Selective Origin Undo & Local UndoManager -----------------------------
+// ---- Selective Origin Undo & Local UndoHistory -----------------------------
 
 // UndoOrigin selectively undoes all commits whose CommitMeta.Origin equals
 // targetOrigin (since the last undo of targetOrigin), generating compensating
@@ -285,7 +285,7 @@ func (d *Doc) UndoOrigin(targetOrigin string, undoMeta CommitMeta) (int, error) 
 		}
 	}
 
-	var targets []*Change
+	var targets []*intChange
 	for _, ch := range d.allChanges {
 		if ch.Len == 0 || ch.Meta == nil || ch.Meta.Origin != targetOrigin {
 			continue
@@ -299,7 +299,7 @@ func (d *Doc) UndoOrigin(targetOrigin string, undoMeta CommitMeta) (int, error) 
 		return 0, nil
 	}
 
-	slices.SortFunc(targets, func(a, b *Change) int {
+	slices.SortFunc(targets, func(a, b *intChange) int {
 		if a.Lamport < b.Lamport {
 			return -1
 		}
@@ -315,7 +315,7 @@ func (d *Doc) UndoOrigin(targetOrigin string, undoMeta CommitMeta) (int, error) 
 // revertChangesLocked generates compensating operations for the given target
 // changes without clobbering concurrent/later edits from other changes.
 // Returns the count of target changes that produced at least one compensating op.
-func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
+func (d *Doc) revertChangesLocked(targets []*intChange, meta CommitMeta) int {
 	targetOpSet := make(map[OpID]struct{})
 	for _, ch := range targets {
 		for _, op := range ch.Ops {
@@ -339,7 +339,7 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 		for _, op := range slices.Backward(ch.Ops) {
 
 			switch op.Kind {
-			case OpTextInsert:
+			case opTextInsert:
 				ti := op.TextInsert
 				t := d.texts[ti.Key]
 				if t == nil {
@@ -347,14 +347,14 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 				}
 				liveRanges := t.LiveOpRanges(ti.ID, uint32(len(ti.Runes)))
 				for _, lr := range liveRanges {
-					delOp := TextDeleteOp{Key: ti.Key, Target: lr.Target, Len: lr.Len}
+					delOp := textDeleteOp{Key: ti.Key, Target: lr.Target, Len: lr.Len}
 					t.ApplyDelete(delOp)
 					id, lam := d.allocOp(1)
-					d.recordLocalOp(Op{Kind: OpTextDelete, ID: id, Lamport: lam, Len: 1, TextDelete: &delOp})
+					d.recordLocalOp(intOp{Kind: opTextDelete, ID: id, Lamport: lam, Len: 1, TextDelete: &delOp})
 					hadEffect = true
 				}
 
-			case OpTextDelete:
+			case opTextDelete:
 				td := op.TextDelete
 				t := d.texts[td.Key]
 				if t == nil {
@@ -372,7 +372,7 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 					hadEffect = true
 				}
 
-			case OpMap:
+			case opMap:
 				mo := op.MapOp
 				mk := mapEntryKey{path: encodeMapPath(mo.Path), key: mo.Key}
 				winner, hasWinner := d.maps.CurrentWinner(mo.Path, mo.Key)
@@ -391,7 +391,7 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 				}
 				compensatedMapKeys[mk] = true
 				hist := d.maps.History(mo.Path, mo.Key)
-				var prev *MapOp
+				var prev *intMapOp
 				for _, p := range slices.Backward(hist) {
 					if _, inTarget := targetOpSet[p.Stamp.ID]; !inTarget && p.Stamp.Compare(winner.Stamp) < 0 {
 
@@ -399,19 +399,19 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 						break
 					}
 				}
-				if prev == nil || prev.Kind == MapOpDelete {
+				if prev == nil || prev.Kind == mapOpDelete {
 					d.mapDeleteLocked(mo.Path, mo.Key)
-				} else if prev.Kind == MapOpEnsureMap {
+				} else if prev.Kind == mapOpEnsureMap {
 					d.mapEnsureMapLocked(mo.Path, mo.Key)
 				} else {
 					d.mapSetLocked(mo.Path, mo.Key, prev.Val)
 				}
 				hadEffect = true
 
-			case OpTreeMove:
+			case opTreeMove:
 				tm := op.TreeMove
 				// Find the latest applied move for tm.Target.
-				var latestApplied *TreeMoveOp
+				var latestApplied *treeMoveOp
 				for _, v := range slices.Backward(d.tree.log) {
 					if v.applied && v.op.Target == tm.Target {
 						o := v.op
@@ -431,7 +431,7 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 				}
 				compensatedTreeNodes[tm.Target] = true
 				// Find latest applied move for tm.Target outside targetOpSet.
-				var prevMove *TreeMoveOp
+				var prevMove *treeMoveOp
 				for _, entry := range slices.Backward(d.tree.log) {
 
 					if entry.op.Target != tm.Target || !entry.applied {
@@ -445,7 +445,7 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 				}
 				if prevMove == nil {
 					// Node was created by target -> delete to TRASH.
-					d.emitTreeMoveLocked(tm.Target, TrashParent(), InitialOrderKey())
+					d.emitTreeMoveLocked(tm.Target, trashParent(), initialOrderKey())
 				} else {
 					parent := prevMove.Parent
 					if parent.Kind == TreeParentNode && (d.tree.IsDeleted(parent.Node) || d.tree.WouldCycle(tm.Target, parent)) {
@@ -468,21 +468,11 @@ func (d *Doc) revertChangesLocked(targets []*Change, meta CommitMeta) int {
 	return reverted
 }
 
-// UndoManager provides local, origin-isolated undo/redo for a single peer,
-// excluding remote/agent origins matching excludeOriginPrefixes.
-type UndoManager struct {
-	doc                   *Doc
-	excludeOriginPrefixes []string
-	undoStack             []*Change
-	redoStack             []*Change
-	applying              bool
-}
-
-// NewUndoManager attaches an origin-isolated UndoManager to doc.
-func (d *Doc) NewUndoManager(excludeOriginPrefixes []string) *UndoManager {
+// NewUndoHistory attaches an origin-isolated UndoHistory to doc.
+func (d *Doc) NewUndoHistory(excludeOriginPrefixes []string) *UndoHistory {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	um := &UndoManager{
+	um := &UndoHistory{
 		doc:                   d,
 		excludeOriginPrefixes: append([]string(nil), excludeOriginPrefixes...),
 	}
@@ -490,7 +480,7 @@ func (d *Doc) NewUndoManager(excludeOriginPrefixes []string) *UndoManager {
 	return um
 }
 
-func (um *UndoManager) onLocalCommitLocked(ch *Change) {
+func (um *UndoHistory) onLocalCommitLocked(ch *intChange) {
 	if um.applying || ch.Len == 0 {
 		return
 	}
@@ -508,23 +498,23 @@ func (um *UndoManager) onLocalCommitLocked(ch *Change) {
 }
 
 // CanUndo reports whether there is a local commit available to undo.
-func (um *UndoManager) CanUndo() bool {
+func (um *UndoHistory) CanUndo() bool {
 	um.doc.mu.RLock()
 	defer um.doc.mu.RUnlock()
 	return len(um.undoStack) > 0
 }
 
 // Undo reverts the most recent local commit without disturbing concurrent remote/agent edits.
-func (um *UndoManager) Undo() (bool, error) {
+func (um *UndoHistory) Undo() (bool, error) {
 	return um.stepStack(&um.undoStack, &um.redoStack, "undo:local"), nil
 }
 
 // Redo re-applies the most recently undone local commit.
-func (um *UndoManager) Redo() (bool, error) {
+func (um *UndoHistory) Redo() (bool, error) {
 	return um.stepStack(&um.redoStack, &um.undoStack, "redo:local"), nil
 }
 
-func (um *UndoManager) stepStack(from, to *[]*Change, origin string) bool {
+func (um *UndoHistory) stepStack(from, to *[]*intChange, origin string) bool {
 	um.doc.mu.Lock()
 	defer um.doc.mu.Unlock()
 	if len(*from) == 0 {
@@ -537,7 +527,7 @@ func (um *UndoManager) stepStack(from, to *[]*Change, origin string) bool {
 	defer func() { um.applying = false }()
 
 	beforeLen := len(um.doc.allChanges)
-	if um.doc.revertChangesLocked([]*Change{target}, CommitMeta{Origin: origin}) == 0 {
+	if um.doc.revertChangesLocked([]*intChange{target}, CommitMeta{Origin: origin}) == 0 {
 		return false
 	}
 	if len(um.doc.allChanges) > beforeLen {
@@ -545,4 +535,3 @@ func (um *UndoManager) stepStack(from, to *[]*Change, origin string) bool {
 	}
 	return true
 }
-

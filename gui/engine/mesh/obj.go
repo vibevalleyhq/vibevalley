@@ -13,22 +13,22 @@ import (
 
 // DefaultOBJPalette maps common Low-Poly material names to Jiangnan palette colors.
 var DefaultOBJPalette = map[string]math3d.ColorRGB{
-	"default":    math3d.HexRGB(0xD8D2C5),
-	"stone":      math3d.HexRGB(0xB8B5AC),
-	"wall":       math3d.HexRGB(0xF2EFE6),
-	"roof":       math3d.HexRGB(0x454B57),
-	"wood":       math3d.HexRGB(0x8C5E3C),
-	"soil":       math3d.HexRGB(0x70533C),
-	"soil_dry":   math3d.HexRGB(0xB9995A),
-	"grass":      math3d.HexRGB(0x7DA36B),
-	"leaf":       math3d.HexRGB(0x5F9657),
-	"gold":       math3d.HexRGB(0xE8B949),
-	"water":      math3d.HexRGB(0x5CA4B0),
-	"rack":       math3d.HexRGB(0x363D4A),
-	"led_cyan":   math3d.HexRGB(0x58D6E8),
-	"led_green":  math3d.HexRGB(0x63D67B),
-	"led_amber":  math3d.HexRGB(0xF5B94C),
-	"led_red":    math3d.HexRGB(0xE05A4F),
+	"default":   math3d.HexRGB(0xD8D2C5),
+	"stone":     math3d.HexRGB(0xB8B5AC),
+	"wall":      math3d.HexRGB(0xF2EFE6),
+	"roof":      math3d.HexRGB(0x454B57),
+	"wood":      math3d.HexRGB(0x8C5E3C),
+	"soil":      math3d.HexRGB(0x70533C),
+	"soil_dry":  math3d.HexRGB(0xB9995A),
+	"grass":     math3d.HexRGB(0x7DA36B),
+	"leaf":      math3d.HexRGB(0x5F9657),
+	"gold":      math3d.HexRGB(0xE8B949),
+	"water":     math3d.HexRGB(0x5CA4B0),
+	"rack":      math3d.HexRGB(0x363D4A),
+	"led_cyan":  math3d.HexRGB(0x58D6E8),
+	"led_green": math3d.HexRGB(0x63D67B),
+	"led_amber": math3d.HexRGB(0xF5B94C),
+	"led_red":   math3d.HexRGB(0xE05A4F),
 }
 
 // ParseOBJ parses a Wavefront .obj stream into a flat-shaded Low-Poly Mesh.

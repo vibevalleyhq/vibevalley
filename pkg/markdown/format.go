@@ -3,7 +3,7 @@ package markdown
 import "strings"
 
 // InlinesToMarkdown serializes a slice of Inline AST nodes back into Markdown syntax.
-func InlinesToMarkdown(inlines []Inline) string {
+func inlinesToMarkdownImpl(inlines []Inline) string {
 	var b strings.Builder
 	writeInlinesMarkdown(&b, inlines)
 	return b.String()
@@ -11,7 +11,7 @@ func InlinesToMarkdown(inlines []Inline) string {
 
 // TableCellToMarkdown serializes a table cell's inlines into GFM pipe-table cell syntax,
 // turning line breaks into `<br>` and escaping unescaped `|` as `\|`.
-func TableCellToMarkdown(inlines []Inline) string {
+func tableCellToMarkdown(inlines []Inline) string {
 	raw := InlinesToMarkdown(inlines)
 	raw = strings.ReplaceAll(raw, "\r\n", "\n")
 	raw = strings.ReplaceAll(raw, "\n", "<br>")

@@ -3,36 +3,36 @@ package crdt
 import "fmt"
 
 // ErrorKind classifies errors returned by the CRDT engine.
-type ErrorKind uint8
+type errorKind uint8
 
 const (
-	ErrEncoding ErrorKind = iota + 1
-	ErrCursor
-	ErrNotFound
-	ErrShallowHistory
-	ErrCycle
-	ErrInvalidArg
+	errEncoding errorKind = iota + 1
+	errCursor
+	errNotFound
+	errShallowHistory
+	errCycle
+	errInvalidArg
 )
 
 // Error is a typed error returned by kit/crdt operations.
-type Error struct {
-	Kind ErrorKind
+type intError struct {
+	Kind errorKind
 	Msg  string
 }
 
-func (e *Error) Error() string {
+func (e *intError) Error() string {
 	return e.Msg
 }
 
-func newErr(kind ErrorKind, format string, args ...any) error {
-	return &Error{Kind: kind, Msg: fmt.Sprintf(format, args...)}
+func newErr(kind errorKind, format string, args ...any) error {
+	return &intError{Kind: kind, Msg: fmt.Sprintf(format, args...)}
 }
 
 // IsKind reports whether err is a *crdt.Error of the given kind.
-func IsKind(err error, kind ErrorKind) bool {
+func isKind(err error, kind errorKind) bool {
 	if err == nil {
 		return false
 	}
-	ce, ok := err.(*Error)
+	ce, ok := err.(*intError)
 	return ok && ce.Kind == kind
 }

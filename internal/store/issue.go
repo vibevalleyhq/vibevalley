@@ -21,29 +21,6 @@ type storedDeliveryEvidence struct {
 	Receipt      *protocol.DeliveryReceipt     `json:"receipt,omitempty"`
 }
 
-// NewIssueComment is the insert payload for a standalone `issue_comment` row.
-type NewIssueComment struct {
-	ID          string
-	IssueID     string
-	Author      protocol.ActorRef
-	Body        string
-	Mentions    []protocol.ActorRef
-	Attachments []protocol.Attachment
-	SendKey     *string
-	CreatedAt   int64
-}
-
-// BoardProjectionSnapshot holds a consistent read-transaction snapshot of active sessions and board issues.
-type BoardProjectionSnapshot struct {
-	Sessions []protocol.Session
-	Issues   []protocol.Issue
-}
-
-// IssueRepo provides SQLite persistence for board issues (`issue`, `issue_comment`, `issue_activity`).
-type IssueRepo struct {
-	db *Database
-}
-
 func newIssueRepo(d *Database) *IssueRepo {
 	return &IssueRepo{db: d}
 }
@@ -388,8 +365,8 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 	}
 	for len(frontier) > 0 {
 		var next []string
-		for start := 0; start < len(frontier); start += MaxSQLBindParams {
-			chunk := frontier[start:min(start+MaxSQLBindParams, len(frontier))]
+		for start := 0; start < len(frontier); start += maxSQLBindParams {
+			chunk := frontier[start:min(start+maxSQLBindParams, len(frontier))]
 			rows, err := q.IssueListClosedByParents(ctx, issueNullStrings(chunk))
 			if err != nil {
 				return nil, wrapErr("issue.board_window.descendants", err)
@@ -418,8 +395,8 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 			missing = append(missing, id)
 		}
 	}
-	for start := 0; start < len(missing); start += MaxSQLBindParams {
-		chunk := missing[start:min(start+MaxSQLBindParams, len(missing))]
+	for start := 0; start < len(missing); start += maxSQLBindParams {
+		chunk := missing[start:min(start+maxSQLBindParams, len(missing))]
 		rows, err := q.IssueListByIDs(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("issue.board_window.include", err)

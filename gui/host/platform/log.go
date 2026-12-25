@@ -12,7 +12,7 @@ import (
 )
 
 // DesktopLogConfig configures structured rotating file + console + macOS os_log logging.
-type DesktopLogConfig struct {
+type desktopLogConfig struct {
 	LogDir      string
 	FileName    string
 	Subsystem   string
@@ -26,9 +26,9 @@ type DesktopLogConfig struct {
 
 // DesktopLogger manages the desktop process's structured logger, rotating file sink,
 // and macOS os_log unified logging handle.
-type DesktopLogger struct {
+type desktopLogger struct {
 	Logger  *slog.Logger
-	OSLog   OSLogHandle
+	OSLog   osLogHandle
 	LogPath string
 
 	closeOnce sync.Once
@@ -37,7 +37,7 @@ type DesktopLogger struct {
 
 // NewDesktopLogger constructs a secret-redacting structured slog.Logger backed by a
 // rotating log file in cfg.LogDir, optional stderr output, and a macOS os_log handle.
-func NewDesktopLogger(cfg DesktopLogConfig) (*DesktopLogger, error) {
+func newDesktopLogger(cfg desktopLogConfig) (*desktopLogger, error) {
 	if cfg.FileName == "" {
 		cfg.FileName = "desktop.log"
 	}
@@ -79,9 +79,9 @@ func NewDesktopLogger(cfg DesktopLogConfig) (*DesktopLogger, error) {
 		Sink:   rotSink,
 		Writer: writer,
 	})
-	osHandle := NewOSLog(cfg.Subsystem, cfg.Category)
+	osHandle := newOSLog(cfg.Subsystem, cfg.Category)
 
-	return &DesktopLogger{
+	return &desktopLogger{
 		Logger:  slog.New(handler),
 		OSLog:   osHandle,
 		LogPath: logPath,
@@ -90,7 +90,7 @@ func NewDesktopLogger(cfg DesktopLogConfig) (*DesktopLogger, error) {
 }
 
 // Log emits a structured event to the desktop logger.
-func (d *DesktopLogger) Log(ctx context.Context, level slog.Level, msg string, attrs ...slog.Attr) {
+func (d *desktopLogger) Log(ctx context.Context, level slog.Level, msg string, attrs ...slog.Attr) {
 	if d == nil || d.Logger == nil {
 		return
 	}
@@ -98,7 +98,7 @@ func (d *DesktopLogger) Log(ctx context.Context, level slog.Level, msg string, a
 }
 
 // Close flushes and closes the underlying rotating file sink cleanly.
-func (d *DesktopLogger) Close() error {
+func (d *desktopLogger) Close() error {
 	if d == nil {
 		return nil
 	}

@@ -109,7 +109,7 @@ func TestHelperRosterPreservesTripsAndClearsVacatedSlots(t *testing.T) {
 
 func TestPathApproachesBlockedGoalFromReachableSide(t *testing.T) {
 	// A blocked center and a solid wall isolate every tile on the left.
-	path := FindPath(5, func(x, z int) bool { return x != 2 }, 4, 2, 2, 2)
+	path := findPath(5, func(x, z int) bool { return x != 2 }, 4, 2, 2, 2)
 	if len(path) != 2 || path[1] != [2]int{3, 2} {
 		t.Fatalf("expected the adjacent reachable tile, got %v", path)
 	}
@@ -118,7 +118,7 @@ func TestPathApproachesBlockedGoalFromReachableSide(t *testing.T) {
 func TestPathStopsAtClosestBlockedGoalNeighbor(t *testing.T) {
 	// A blocked goal next to a clear aisle should not trigger a search
 	// through the distant half of the courtyard.
-	path := FindPath(WorldSize, func(x, z int) bool {
+	path := findPath(worldSize, func(x, z int) bool {
 		if z > 8 {
 			t.Fatal("searched beyond the nearest reachable neighbor")
 		}

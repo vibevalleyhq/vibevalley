@@ -98,8 +98,8 @@ func latestRunEndedBySession(ctx context.Context, exec db.Executor, sessionIDs [
 		return out, nil
 	}
 	q := sqliteQ(exec)
-	for start := 0; start < len(sessionIDs); start += MaxSQLBindParams {
-		chunk := sessionIDs[start:min(start+MaxSQLBindParams, len(sessionIDs))]
+	for start := 0; start < len(sessionIDs); start += maxSQLBindParams {
+		chunk := sessionIDs[start:min(start+maxSQLBindParams, len(sessionIDs))]
 		rows, err := q.SessionListRunTimestampsForSessions(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("session.latest_run_ended", err)

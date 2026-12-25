@@ -6,31 +6,23 @@ import (
 )
 
 // RuntimeLimits configures expression evaluation, node count, and tree depth limits.
-type RuntimeLimits struct {
-	Eval         EvalLimits
+type runtimeLimits struct {
+	Eval         evalLimits
 	MaxNodes     int
 	MaxTreeDepth int
 }
 
 // DefaultRuntimeLimits returns standard interactive UI runtime limits.
-func DefaultRuntimeLimits() RuntimeLimits {
-	return RuntimeLimits{
-		Eval:         DefaultEvalLimits(),
+func defaultRuntimeLimits() runtimeLimits {
+	return runtimeLimits{
+		Eval:         defaultEvalLimits(),
 		MaxNodes:     maxComponents + 8,
 		MaxTreeDepth: 16,
 	}
 }
 
-// GenUiDoc stores the mutable interactive UI document graph inside GenUiRuntime.
-type GenUiDoc struct {
-	RootID     *string
-	Nodes      map[string]GenUiNode
-	Generation uint64
-	Complete   bool
-}
-
 // Node retrieves a pointer to a copy of the node with matching id.
-func (d *GenUiDoc) Node(id string) (*GenUiNode, bool) {
+func (d *Doc) Node(id string) (*Node, bool) {
 	if d == nil {
 		return nil, false
 	}
@@ -41,27 +33,16 @@ func (d *GenUiDoc) Node(id string) (*GenUiNode, bool) {
 	return &n, true
 }
 
-// GenUiRuntime maintains a reactive interactive UI document, state store, and dependency graph.
-type GenUiRuntime struct {
-	doc              GenUiDoc
-	state            *StateStore
-	stateRevision    uint64
-	userModifiedKeys map[string]struct{}
-	nodeDeps         map[string]map[string]struct{}
-	keyDependents    map[string]map[string]struct{}
-	limits           RuntimeLimits
+// NewRuntime creates an empty Runtime with default limits.
+func newRuntimeImpl() *Runtime {
+	return newRuntimeWithLimits(defaultRuntimeLimits())
 }
 
-// NewRuntime creates an empty GenUiRuntime with default limits.
-func NewRuntime() *GenUiRuntime {
-	return NewRuntimeWithLimits(DefaultRuntimeLimits())
-}
-
-// NewRuntimeWithLimits creates an empty GenUiRuntime with custom limits.
-func NewRuntimeWithLimits(limits RuntimeLimits) *GenUiRuntime {
-	return &GenUiRuntime{
-		doc:              GenUiDoc{Nodes: make(map[string]GenUiNode)},
-		state:            NewStateStore(),
+// NewRuntimeWithLimits creates an empty Runtime with custom limits.
+func newRuntimeWithLimits(limits runtimeLimits) *Runtime {
+	return &Runtime{
+		doc:              Doc{Nodes: make(map[string]Node)},
+		state:            newStateStore(),
 		userModifiedKeys: make(map[string]struct{}),
 		nodeDeps:         make(map[string]map[string]struct{}),
 		keyDependents:    make(map[string]map[string]struct{}),
@@ -70,19 +51,19 @@ func NewRuntimeWithLimits(limits RuntimeLimits) *GenUiRuntime {
 }
 
 // Doc returns the underlying document graph.
-func (rt *GenUiRuntime) Doc() *GenUiDoc { return &rt.doc }
+func (rt *Runtime) Doc() *Doc { return &rt.doc }
 
 // State returns the reactive StateStore.
-func (rt *GenUiRuntime) State() *StateStore { return rt.state }
+func (rt *Runtime) State() *StateStore { return rt.state }
 
 // IsComplete reports whether the document stream is finished.
-func (rt *GenUiRuntime) IsComplete() bool { return rt.doc.Complete }
+func (rt *Runtime) IsComplete() bool { return rt.doc.Complete }
 
 // StateRevision returns the monotonically increasing state change counter.
-func (rt *GenUiRuntime) StateRevision() uint64 { return rt.stateRevision }
+func (rt *Runtime) StateRevision() uint64 { return rt.stateRevision }
 
 // DependentNodes returns the sorted node IDs that depend on state key.
-func (rt *GenUiRuntime) DependentNodes(key string) []string {
+func (rt *Runtime) DependentNodes(key string) []string {
 	deps, ok := rt.keyDependents[key]
 	if !ok {
 		return nil
@@ -91,7 +72,7 @@ func (rt *GenUiRuntime) DependentNodes(key string) []string {
 }
 
 // SetState updates a state key from user interaction, protecting it from later initializers.
-func (rt *GenUiRuntime) SetState(key string, value StateValue) ([]string, *GenUiError) {
+func (rt *Runtime) SetState(key string, value StateValue) ([]string, *Error) {
 	if err := validateStateValue(value); err != nil {
 		return nil, err
 	}
@@ -104,7 +85,7 @@ func (rt *GenUiRuntime) SetState(key string, value StateValue) ([]string, *GenUi
 	return rt.DependentNodes(key), nil
 }
 
-func (rt *GenUiRuntime) initState(key string, value StateValue) *GenUiError {
+func (rt *Runtime) initState(key string, value StateValue) *Error {
 	if err := validateStateValue(value); err != nil {
 		return err
 	}
@@ -117,12 +98,12 @@ func (rt *GenUiRuntime) initState(key string, value StateValue) *GenUiError {
 	return nil
 }
 
-func (rt *GenUiRuntime) ensureRoot() {
+func (rt *Runtime) ensureRoot() {
 	if rt.doc.RootID != nil {
 		return
 	}
 	rt.doc.Generation++
-	root := GenUiNode{
+	root := Node{
 		ID:         "root",
 		Generation: rt.doc.Generation,
 		Kind:       NodeKind{Kind: KindStack},
@@ -132,13 +113,13 @@ func (rt *GenUiRuntime) ensureRoot() {
 	rt.doc.Nodes[id] = root
 }
 
-func (rt *GenUiRuntime) appendChild(parentID string, tabID *string, node GenUiNode) *GenUiError {
+func (rt *Runtime) appendChild(parentID string, tabID *string, node Node) *Error {
 	parent, ok := rt.doc.Nodes[parentID]
 	if !ok {
-		return &GenUiError{Code: ErrCodeNodeNotFound, ID: parentID}
+		return &Error{Code: ErrCodeNodeNotFound, ID: parentID}
 	}
 	if _, exists := rt.doc.Nodes[node.ID]; !exists && len(rt.doc.Nodes) >= rt.limits.MaxNodes {
-		return &GenUiError{Code: ErrCodeNodeLimitExceeded, Limit: rt.limits.MaxNodes}
+		return &Error{Code: ErrCodeNodeLimitExceeded, Limit: rt.limits.MaxNodes}
 	}
 	switch parent.Kind.Kind {
 	case KindStack, KindGrid:
@@ -147,7 +128,7 @@ func (rt *GenUiRuntime) appendChild(parentID string, tabID *string, node GenUiNo
 		}
 	case KindTabs:
 		if tabID == nil {
-			return &GenUiError{Code: ErrCodeTabNotFound, NodeID: parentID}
+			return &Error{Code: ErrCodeTabNotFound, NodeID: parentID}
 		}
 		tabs := slices.Clone(parent.Kind.Tabs)
 		found := false
@@ -159,11 +140,11 @@ func (rt *GenUiRuntime) appendChild(parentID string, tabID *string, node GenUiNo
 			}
 		}
 		if !found {
-			return &GenUiError{Code: ErrCodeTabNotFound, NodeID: parentID, TabID: *tabID}
+			return &Error{Code: ErrCodeTabNotFound, NodeID: parentID, TabID: *tabID}
 		}
 		parent.Kind.Tabs = tabs
 	default:
-		return &GenUiError{Code: ErrCodeNotAContainer, ID: parentID, Kind: parent.Kind.KindName()}
+		return &Error{Code: ErrCodeNotAContainer, ID: parentID, Kind: parent.Kind.KindName()}
 	}
 
 	rt.doc.Generation++
@@ -175,13 +156,13 @@ func (rt *GenUiRuntime) appendChild(parentID string, tabID *string, node GenUiNo
 	return nil
 }
 
-func (rt *GenUiRuntime) appendTab(tabsID string, tab TabItem) *GenUiError {
+func (rt *Runtime) appendTab(tabsID string, tab TabItem) *Error {
 	parent, ok := rt.doc.Nodes[tabsID]
 	if !ok {
-		return &GenUiError{Code: ErrCodeNodeNotFound, ID: tabsID}
+		return &Error{Code: ErrCodeNodeNotFound, ID: tabsID}
 	}
 	if parent.Kind.Kind != KindTabs {
-		return &GenUiError{Code: ErrCodeNotAContainer, ID: tabsID, Kind: parent.Kind.KindName()}
+		return &Error{Code: ErrCodeNotAContainer, ID: tabsID, Kind: parent.Kind.KindName()}
 	}
 	parent.Kind.Tabs = append(slices.Clone(parent.Kind.Tabs), tab)
 	rt.doc.Generation++
@@ -190,13 +171,13 @@ func (rt *GenUiRuntime) appendTab(tabsID string, tab TabItem) *GenUiError {
 	return nil
 }
 
-func (rt *GenUiRuntime) appendTableRow(tableID string, row TableRow) *GenUiError {
+func (rt *Runtime) appendTableRow(tableID string, row TableRow) *Error {
 	parent, ok := rt.doc.Nodes[tableID]
 	if !ok {
-		return &GenUiError{Code: ErrCodeNodeNotFound, ID: tableID}
+		return &Error{Code: ErrCodeNodeNotFound, ID: tableID}
 	}
 	if parent.Kind.Kind != KindTable {
-		return &GenUiError{Code: ErrCodeNotAContainer, ID: tableID, Kind: parent.Kind.KindName()}
+		return &Error{Code: ErrCodeNotAContainer, ID: tableID, Kind: parent.Kind.KindName()}
 	}
 	parent.Kind.TableRows = append(slices.Clone(parent.Kind.TableRows), row)
 	rt.doc.Generation++
@@ -206,12 +187,12 @@ func (rt *GenUiRuntime) appendTableRow(tableID string, row TableRow) *GenUiError
 	return nil
 }
 
-func (rt *GenUiRuntime) markComplete() {
+func (rt *Runtime) markComplete() {
 	rt.doc.Complete = true
 	rt.doc.Generation++
 }
 
-func (rt *GenUiRuntime) reindexNodeDeps(node *GenUiNode) {
+func (rt *Runtime) reindexNodeDeps(node *Node) {
 	if oldDeps, ok := rt.nodeDeps[node.ID]; ok {
 		delete(rt.nodeDeps, node.ID)
 		for key := range oldDeps {
@@ -233,11 +214,11 @@ func (rt *GenUiRuntime) reindexNodeDeps(node *GenUiNode) {
 	rt.nodeDeps[node.ID] = deps
 }
 
-func collectNodeDependencies(node *GenUiNode, limits EvalLimits) map[string]struct{} {
+func collectNodeDependencies(node *Node, limits evalLimits) map[string]struct{} {
 	keys := make(map[string]struct{})
 	addExpr := func(src ExprSource) {
-		if ex, err := ParseExprWithLimits(string(src), limits); err == nil {
-			for _, k := range ReferencedKeys(ex) {
+		if ex, err := parseExprWithLimits(string(src), limits); err == nil {
+			for _, k := range referencedKeys(ex) {
 				keys[k] = struct{}{}
 			}
 		}
@@ -256,8 +237,8 @@ func collectNodeDependencies(node *GenUiNode, limits EvalLimits) map[string]stru
 	case KindTable:
 		for _, row := range k.TableRows {
 			for _, cell := range row.Cells {
-				if tpl, err := ParseTemplateWithLimits(string(cell), limits); err == nil {
-					for _, dep := range TemplateReferencedKeys(tpl) {
+				if tpl, err := parseTemplateWithLimits(string(cell), limits); err == nil {
+					for _, dep := range templateReferencedKeys(tpl) {
 						keys[dep] = struct{}{}
 					}
 				}
@@ -267,11 +248,11 @@ func collectNodeDependencies(node *GenUiNode, limits EvalLimits) map[string]stru
 	return keys
 }
 
-func validateStateValue(v StateValue) *GenUiError {
+func validateStateValue(v StateValue) *Error {
 	switch v.Kind {
 	case ValueNumber:
 		if math.IsNaN(v.Number) || math.IsInf(v.Number, 0) {
-			return &GenUiError{Code: ErrCodeNonFiniteResult, Context: "state value"}
+			return &Error{Code: ErrCodeNonFiniteResult, Context: "state value"}
 		}
 	case ValueList:
 		for _, item := range v.List {
@@ -290,7 +271,7 @@ func validateStateValue(v StateValue) *GenUiError {
 }
 
 // ResolveTree evaluates all expressions/templates and builds a concrete ResolvedDoc snapshot.
-func (rt *GenUiRuntime) ResolveTree() ResolvedDoc {
+func (rt *Runtime) ResolveTree() ResolvedDoc {
 	var diagnostics []ResolveDiagnostic
 	var root *ResolvedNode
 	if rt.doc.RootID != nil {
@@ -307,7 +288,7 @@ func (rt *GenUiRuntime) ResolveTree() ResolvedDoc {
 }
 
 // TryResolveTree resolves the tree and returns the first diagnostic error if any occurred.
-func (rt *GenUiRuntime) TryResolveTree() (ResolvedDoc, *GenUiError) {
+func (rt *Runtime) TryResolveTree() (ResolvedDoc, *Error) {
 	doc := rt.ResolveTree()
 	if len(doc.Diagnostics) > 0 {
 		errCopy := doc.Diagnostics[0].Error
@@ -316,12 +297,12 @@ func (rt *GenUiRuntime) TryResolveTree() (ResolvedDoc, *GenUiError) {
 	return doc, nil
 }
 
-func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]struct{}, diagnostics *[]ResolveDiagnostic) *ResolvedNode {
+func (rt *Runtime) resolveNode(id string, depth int, visited map[string]struct{}, diagnostics *[]ResolveDiagnostic) *ResolvedNode {
 	if depth > rt.limits.MaxTreeDepth {
 		*diagnostics = append(*diagnostics, ResolveDiagnostic{
 			NodeID: id,
 			Field:  "tree",
-			Error:  GenUiError{Code: ErrCodeDepthLimitExceeded, Limit: rt.limits.MaxTreeDepth},
+			Error:  Error{Code: ErrCodeDepthLimitExceeded, Limit: rt.limits.MaxTreeDepth},
 		})
 		return nil
 	}
@@ -333,7 +314,7 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 		*diagnostics = append(*diagnostics, ResolveDiagnostic{
 			NodeID: id,
 			Field:  "tree",
-			Error:  GenUiError{Code: ErrCodeCycleDetected, NodeID: id},
+			Error:  Error{Code: ErrCodeCycleDetected, NodeID: id},
 		})
 		return nil
 	}
@@ -376,7 +357,7 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 		rawVal := rt.evalExprOrRecord(id, "value", k.ValueExpr, diagnostics)
 		rk.RawValue = rawVal
 		if k.Format != nil {
-			formatted, err := FormatValue(rawVal, *k.Format, nil)
+			formatted, err := formatValue(rawVal, *k.Format, nil)
 			if err != nil {
 				*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: id, Field: "format", Error: *err})
 				rk.ValueText = rawVal.ToDisplayString()
@@ -396,7 +377,7 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 			*diagnostics = append(*diagnostics, ResolveDiagnostic{
 				NodeID: id,
 				Field:  "value",
-				Error:  GenUiError{Code: ErrCodeTypeMismatch, Context: "progress value", Expected: "number", Actual: rawVal.TypeName()},
+				Error:  Error{Code: ErrCodeTypeMismatch, Context: "progress value", Expected: "number", Actual: rawVal.TypeName()},
 			})
 		}
 		ratio := 0.0
@@ -457,7 +438,7 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 				*diagnostics = append(*diagnostics, ResolveDiagnostic{
 					NodeID: id,
 					Field:  "values",
-					Error:  GenUiError{Code: ErrCodeTypeMismatch, Context: "chart choice value", Expected: "number", Actual: val.TypeName()},
+					Error:  Error{Code: ErrCodeTypeMismatch, Context: "chart choice value", Expected: "number", Actual: val.TypeName()},
 				})
 			}
 		}
@@ -491,7 +472,7 @@ func (rt *GenUiRuntime) resolveNode(id string, depth int, visited map[string]str
 	}
 }
 
-func (rt *GenUiRuntime) resolveChildren(childIDs []string, depth int, visited map[string]struct{}, diagnostics *[]ResolveDiagnostic) []ResolvedNode {
+func (rt *Runtime) resolveChildren(childIDs []string, depth int, visited map[string]struct{}, diagnostics *[]ResolveDiagnostic) []ResolvedNode {
 	out := make([]ResolvedNode, 0, len(childIDs))
 	for _, cid := range childIDs {
 		if child := rt.resolveNode(cid, depth, visited, diagnostics); child != nil {
@@ -501,27 +482,27 @@ func (rt *GenUiRuntime) resolveChildren(childIDs []string, depth int, visited ma
 	return out
 }
 
-func (rt *GenUiRuntime) evalExprOrRecord(nodeID, field string, src ExprSource, diagnostics *[]ResolveDiagnostic) StateValue {
-	ex, err := ParseExprWithLimits(string(src), rt.limits.Eval)
+func (rt *Runtime) evalExprOrRecord(nodeID, field string, src ExprSource, diagnostics *[]ResolveDiagnostic) StateValue {
+	ex, err := parseExprWithLimits(string(src), rt.limits.Eval)
 	if err != nil {
 		*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: nodeID, Field: field, Error: *err})
-		return NullValue()
+		return nullValue()
 	}
-	val, err := EvalExpr(ex, rt.state, rt.limits.Eval)
+	val, err := evalExpr(ex, rt.state, rt.limits.Eval)
 	if err != nil {
 		*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: nodeID, Field: field, Error: *err})
-		return NullValue()
+		return nullValue()
 	}
 	return val
 }
 
-func (rt *GenUiRuntime) evalTemplateOrRecord(nodeID, field string, text TextExpr, diagnostics *[]ResolveDiagnostic) string {
-	tpl, err := ParseTemplateWithLimits(string(text), rt.limits.Eval)
+func (rt *Runtime) evalTemplateOrRecord(nodeID, field string, text TextExpr, diagnostics *[]ResolveDiagnostic) string {
+	tpl, err := parseTemplateWithLimits(string(text), rt.limits.Eval)
 	if err != nil {
 		*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: nodeID, Field: field, Error: *err})
 		return string(text)
 	}
-	rendered, err := EvalTemplate(tpl, rt.state, rt.limits.Eval)
+	rendered, err := evalTemplate(tpl, rt.state, rt.limits.Eval)
 	if err != nil {
 		*diagnostics = append(*diagnostics, ResolveDiagnostic{NodeID: nodeID, Field: field, Error: *err})
 		return string(text)

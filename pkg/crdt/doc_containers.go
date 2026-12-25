@@ -7,43 +7,6 @@ import (
 	"sort"
 )
 
-// TreeNode is the deterministic projection of one live node in "tree".
-type TreeNode struct {
-	TreeID   string           `json:"treeId"`
-	ID       string           `json:"id"`
-	ParentID *string          `json:"parentId,omitempty"`
-	OrderKey string           `json:"orderKey"`
-	Kind     *string          `json:"kind,omitempty"`
-	Attrs    map[string]Value `json:"attrs"`
-}
-
-// BlockNodeSnapshot is the deterministic projection of a block/outline node.
-type BlockNodeSnapshot struct {
-	ID        string           `json:"id"`
-	ParentID  *string          `json:"parentId,omitempty"`
-	OrderKey  string           `json:"orderKey"`
-	BlockType string           `json:"blockType"`
-	Text      string           `json:"text"`
-	Attrs     map[string]Value `json:"attrs"`
-}
-
-// StoreEntrySnapshot is the deterministic projection of one structured store entry.
-type StoreEntrySnapshot struct {
-	Path    string `json:"path"`
-	Kind    string `json:"kind"`
-	MIME    string `json:"mime"`
-	Content string `json:"content"`
-}
-
-// DocSnapshot is the complete deterministic projection of a Doc at any frontier.
-type DocSnapshot struct {
-	Texts        map[string]string    `json:"texts"`
-	Tree         []TreeNode           `json:"tree"`
-	Blocks       []BlockNodeSnapshot  `json:"blocks"`
-	Entries      map[string]Value     `json:"entries"`
-	StoreEntries []StoreEntrySnapshot `json:"storeEntries"`
-}
-
 // Equal reports deep structural equality between two DocSnapshots.
 func (s DocSnapshot) Equal(other DocSnapshot) bool {
 	return maps.Equal(s.Texts, other.Texts) &&
@@ -109,21 +72,21 @@ func (d *Doc) resolveParentLocked(parentLogicalID *string) (TreeParent, error) {
 	}
 	pid, ok := d.findTreeIDLocked(*parentLogicalID)
 	if !ok {
-		return TreeParent{}, newErr(ErrNotFound, "tree parent node %q not found", *parentLogicalID)
+		return TreeParent{}, newErr(errNotFound, "tree parent node %q not found", *parentLogicalID)
 	}
 	return NodeParent(pid), nil
 }
 
 func (d *Doc) emitTreeMoveLocked(target OpID, parent TreeParent, orderKey string) {
 	id, lam := d.allocOp(1)
-	op := TreeMoveOp{
-		Stamp:    LamportStamp{Lamport: lam, ID: id},
+	op := treeMoveOp{
+		Stamp:    lamportStamp{Lamport: lam, ID: id},
 		Target:   target,
 		Parent:   parent,
 		OrderKey: orderKey,
 	}
 	d.tree.Apply(op)
-	d.recordLocalOp(Op{Kind: OpTreeMove, ID: id, Lamport: lam, Len: 1, TreeMove: &op})
+	d.recordLocalOp(intOp{Kind: opTreeMove, ID: id, Lamport: lam, Len: 1, TreeMove: &op})
 }
 
 func (d *Doc) treeCreateRawLocked(parent TreeParent, index *int) (OpID, error) {
@@ -137,14 +100,14 @@ func (d *Doc) treeCreateRawLocked(parent TreeParent, index *int) (OpID, error) {
 		return OpID{}, err
 	}
 	id, lam := d.allocOp(1)
-	op := TreeMoveOp{
-		Stamp:    LamportStamp{Lamport: lam, ID: id},
+	op := treeMoveOp{
+		Stamp:    lamportStamp{Lamport: lam, ID: id},
 		Target:   id,
 		Parent:   parent,
 		OrderKey: orderKey,
 	}
 	d.tree.Apply(op)
-	d.recordLocalOp(Op{Kind: OpTreeMove, ID: id, Lamport: lam, Len: 1, TreeMove: &op})
+	d.recordLocalOp(intOp{Kind: opTreeMove, ID: id, Lamport: lam, Len: 1, TreeMove: &op})
 	return id, nil
 }
 
@@ -188,14 +151,14 @@ func (d *Doc) TreeMove(logicalID string, newParentLogicalID *string, index *int)
 func (d *Doc) treeMoveLocked(logicalID string, newParentLogicalID *string, index *int) error {
 	target, ok := d.findTreeIDLocked(logicalID)
 	if !ok {
-		return newErr(ErrNotFound, "tree node %q not found", logicalID)
+		return newErr(errNotFound, "tree node %q not found", logicalID)
 	}
 	parent, err := d.resolveParentLocked(newParentLogicalID)
 	if err != nil {
 		return err
 	}
 	if d.tree.WouldCycle(target, parent) {
-		return newErr(ErrCycle, "cannot move node %q under its own descendant", logicalID)
+		return newErr(errCycle, "cannot move node %q under its own descendant", logicalID)
 	}
 	kids := d.tree.Children(parent)
 	pos := len(kids)
@@ -214,10 +177,10 @@ func (d *Doc) TreeMoveTo(target OpID, parent TreeParent, pos int) error {
 
 func (d *Doc) treeMoveToLocked(target OpID, parent TreeParent, pos int) error {
 	if !d.tree.Exists(target) || d.tree.IsDeleted(target) {
-		return newErr(ErrNotFound, "tree node %s not found", target.String())
+		return newErr(errNotFound, "tree node %s not found", target.String())
 	}
 	if d.tree.WouldCycle(target, parent) {
-		return newErr(ErrCycle, "cannot move node %s into its own subtree", target.String())
+		return newErr(errCycle, "cannot move node %s into its own subtree", target.String())
 	}
 	orderKey, err := d.tree.ComputeOrderKey(parent, pos, &target)
 	if err != nil {
@@ -236,7 +199,7 @@ func (d *Doc) TreeMoveAfter(target, after OpID) error {
 	}
 	parent, ok := d.tree.Parent(after)
 	if !ok {
-		return newErr(ErrNotFound, "sibling node %s not found", after.String())
+		return newErr(errNotFound, "sibling node %s not found", after.String())
 	}
 	kids := d.tree.Children(parent)
 	filtered := make([]OpID, 0, len(kids))
@@ -262,7 +225,7 @@ func (d *Doc) TreeDelete(target OpID) error {
 	if !d.tree.Exists(target) || d.tree.IsDeleted(target) {
 		return nil
 	}
-	d.emitTreeMoveLocked(target, TrashParent(), InitialOrderKey())
+	d.emitTreeMoveLocked(target, trashParent(), initialOrderKey())
 	return nil
 }
 
@@ -274,7 +237,7 @@ func (d *Doc) TreeDeleteByLogicalID(logicalID string) error {
 	if !ok {
 		return nil
 	}
-	d.emitTreeMoveLocked(tid, TrashParent(), InitialOrderKey())
+	d.emitTreeMoveLocked(tid, trashParent(), initialOrderKey())
 	return nil
 }
 
@@ -354,44 +317,44 @@ func (d *Doc) UpsertBlock(blockID string, parentID *string, index *int, blockTyp
 
 func (d *Doc) mapSetLocked(path []string, key string, val Value) {
 	id, lam := d.allocOp(1)
-	mo := MapOp{
-		Stamp: LamportStamp{Lamport: lam, ID: id},
+	mo := intMapOp{
+		Stamp: lamportStamp{Lamport: lam, ID: id},
 		Path:  append([]string(nil), path...),
 		Key:   key,
-		Kind:  MapOpSet,
+		Kind:  mapOpSet,
 		Val:   val.Clone(),
 	}
 	d.maps.Apply(mo)
-	d.recordLocalOp(Op{Kind: OpMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
+	d.recordLocalOp(intOp{Kind: opMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
 }
 
 func (d *Doc) mapDeleteLocked(path []string, key string) {
 	id, lam := d.allocOp(1)
-	mo := MapOp{
-		Stamp: LamportStamp{Lamport: lam, ID: id},
+	mo := intMapOp{
+		Stamp: lamportStamp{Lamport: lam, ID: id},
 		Path:  append([]string(nil), path...),
 		Key:   key,
-		Kind:  MapOpDelete,
+		Kind:  mapOpDelete,
 	}
 	d.maps.Apply(mo)
-	d.recordLocalOp(Op{Kind: OpMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
+	d.recordLocalOp(intOp{Kind: opMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
 }
 
 func (d *Doc) mapEnsureMapLocked(path []string, key string) {
 	id, lam := d.allocOp(1)
-	mo := MapOp{
-		Stamp: LamportStamp{Lamport: lam, ID: id},
+	mo := intMapOp{
+		Stamp: lamportStamp{Lamport: lam, ID: id},
 		Path:  append([]string(nil), path...),
 		Key:   key,
-		Kind:  MapOpEnsureMap,
+		Kind:  mapOpEnsureMap,
 	}
 	d.maps.Apply(mo)
-	d.recordLocalOp(Op{Kind: OpMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
+	d.recordLocalOp(intOp{Kind: opMap, ID: id, Lamport: lam, Len: 1, MapOp: &mo})
 }
 
 func (d *Doc) applyJSONObjectPatchLocked(path []string, patch Value) error {
 	if patch.Kind != KindMap {
-		return newErr(ErrEncoding, "expected JSON object patch")
+		return newErr(errEncoding, "expected JSON object patch")
 	}
 	keys := make([]string, 0, len(patch.Map))
 	for k := range patch.Map {
@@ -478,7 +441,7 @@ func (d *Doc) EntryPatchJSON(path string, patch Value) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if patch.Kind != KindMap {
-		return newErr(ErrEncoding, "expected JSON object patch")
+		return newErr(errEncoding, "expected JSON object patch")
 	}
 	d.mapEnsureMapLocked([]string{entriesRoot}, path)
 	if err := d.applyJSONObjectPatchLocked([]string{entriesRoot, path}, patch); err != nil {
@@ -698,4 +661,3 @@ func (d *Doc) collectTreePreorderLocked(
 		d.collectTreePreorderLocked(NodeParent(tid), &curLogical, tidToLogical, metaCache, texts, visited, outNodes, outBlocks)
 	}
 }
-

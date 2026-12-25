@@ -3,22 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
-
-// ErrMediaCapacityExceeded indicates the active media job admission cap has been reached.
-var ErrMediaCapacityExceeded = errors.New("media job capacity exceeded")
-
-// MediaRepo provides dual-backend persistence for media library items (`media_library_item`)
-// and asynchronous media generation jobs (`media_job`).
-type MediaRepo struct {
-	db *Database
-}
 
 func newMediaRepo(d *Database) *MediaRepo {
 	return &MediaRepo{db: d}

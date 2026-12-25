@@ -10,25 +10,25 @@ import (
 )
 
 // ParseExpr parses and compiles a GenUI expression with DefaultEvalLimits.
-func ParseExpr(source string) (*Expr, *GenUiError) {
-	return ParseExprWithLimits(source, DefaultEvalLimits())
+func parseExpr(source string) (*intExpr, *Error) {
+	return parseExprWithLimits(source, defaultEvalLimits())
 }
 
 // ParseExprWithLimits parses and compiles a GenUI expression under limits.
-func ParseExprWithLimits(source string, limits EvalLimits) (*Expr, *GenUiError) {
+func parseExprWithLimits(source string, limits evalLimits) (*intExpr, *Error) {
 	trimmed := strings.TrimSpace(source)
 	if strings.HasPrefix(trimmed, "=") && !strings.HasPrefix(trimmed, "==") {
 		trimmed = strings.TrimSpace(trimmed[1:])
 	}
 	if trimmed == "" {
-		return nil, &GenUiError{Code: ErrCodeExprParse, Message: "empty expression"}
+		return nil, &Error{Code: ErrCodeExprParse, Message: "empty expression"}
 	}
 	c := &exprCompiler{limits: limits}
 	prog, keys, gerr := c.compileSub(trimmed, nil, 0)
 	if gerr != nil {
 		return nil, gerr
 	}
-	return &Expr{
+	return &intExpr{
 		prog:     prog,
 		subProgs: c.subProgs,
 		freeKeys: sortedMapKeys(keys),
@@ -36,21 +36,21 @@ func ParseExprWithLimits(source string, limits EvalLimits) (*Expr, *GenUiError) 
 }
 
 // ParseTemplate parses a raw `${...}` template with DefaultEvalLimits.
-func ParseTemplate(source string) (*Template, *GenUiError) {
-	return ParseTemplateWithLimits(source, DefaultEvalLimits())
+func parseTemplate(source string) (*intTemplate, *Error) {
+	return parseTemplateWithLimits(source, defaultEvalLimits())
 }
 
 // ParseTemplateWithLimits parses a raw `${...}` template under limits.
-func ParseTemplateWithLimits(source string, limits EvalLimits) (*Template, *GenUiError) {
+func parseTemplateWithLimits(source string, limits evalLimits) (*intTemplate, *Error) {
 	parts, err := scanRawTemplate(source, limits)
 	if err != nil {
 		return nil, err
 	}
-	return &Template{Parts: parts}, nil
+	return &intTemplate{Parts: parts}, nil
 }
 
-func scanRawTemplate(source string, limits EvalLimits) ([]TemplatePart, *GenUiError) {
-	var parts []TemplatePart
+func scanRawTemplate(source string, limits evalLimits) ([]templatePart, *Error) {
+	var parts []templatePart
 	var lit strings.Builder
 	i := 0
 	n := len(source)
@@ -62,7 +62,7 @@ func scanRawTemplate(source string, limits EvalLimits) ([]TemplatePart, *GenUiEr
 		}
 		if source[i] == '$' && i+1 < n && source[i+1] == '{' {
 			if lit.Len() > 0 {
-				parts = append(parts, TemplatePart{Text: lit.String()})
+				parts = append(parts, templatePart{Text: lit.String()})
 				lit.Reset()
 			}
 			end, err := findMatchingBrace(source, i+2)
@@ -71,13 +71,13 @@ func scanRawTemplate(source string, limits EvalLimits) ([]TemplatePart, *GenUiEr
 			}
 			inner := strings.TrimSpace(source[i+2 : end])
 			if inner == "" {
-				return nil, &GenUiError{Code: ErrCodeExprParse, Pos: i, Message: "empty ${...} interpolation"}
+				return nil, &Error{Code: ErrCodeExprParse, Pos: i, Message: "empty ${...} interpolation"}
 			}
-			ex, err := ParseExprWithLimits(inner, limits)
+			ex, err := parseExprWithLimits(inner, limits)
 			if err != nil {
 				return nil, err
 			}
-			parts = append(parts, TemplatePart{IsExpr: true, Expr: ex})
+			parts = append(parts, templatePart{IsExpr: true, Expr: ex})
 			i = end + 1
 			continue
 		}
@@ -85,12 +85,12 @@ func scanRawTemplate(source string, limits EvalLimits) ([]TemplatePart, *GenUiEr
 		i++
 	}
 	if lit.Len() > 0 {
-		parts = append(parts, TemplatePart{Text: lit.String()})
+		parts = append(parts, templatePart{Text: lit.String()})
 	}
 	return parts, nil
 }
 
-func findMatchingBrace(s string, start int) (int, *GenUiError) {
+func findMatchingBrace(s string, start int) (int, *Error) {
 	depth := 1
 	i := start
 	n := len(s)
@@ -122,17 +122,17 @@ func findMatchingBrace(s string, start int) (int, *GenUiError) {
 		}
 		i++
 	}
-	return 0, &GenUiError{Code: ErrCodeExprParse, Pos: start, Message: "unterminated ${...} interpolation"}
+	return 0, &Error{Code: ErrCodeExprParse, Pos: start, Message: "unterminated ${...} interpolation"}
 }
 
 type exprCompiler struct {
-	limits   EvalLimits
+	limits   evalLimits
 	subProgs []subProgram
 }
 
-func (c *exprCompiler) compileSub(source string, bound []string, depth int) (*vm.Program, map[string]struct{}, *GenUiError) {
+func (c *exprCompiler) compileSub(source string, bound []string, depth int) (*vm.Program, map[string]struct{}, *Error) {
 	if depth > c.limits.MaxDepth {
-		return nil, nil, &GenUiError{Code: ErrCodeDepthLimitExceeded, Limit: c.limits.MaxDepth}
+		return nil, nil, &Error{Code: ErrCodeDepthLimitExceeded, Limit: c.limits.MaxDepth}
 	}
 	extraKeys := make(map[string]struct{})
 	norm, gerr := c.preprocess(source, bound, depth, extraKeys)
@@ -154,7 +154,7 @@ func (c *exprCompiler) compileSub(source string, bound []string, depth int) (*vm
 		return nil, nil, patcher.gerr
 	}
 	if err != nil {
-		return nil, nil, &GenUiError{Code: ErrCodeExprParse, Message: err.Error()}
+		return nil, nil, &Error{Code: ErrCodeExprParse, Message: err.Error()}
 	}
 	return prog, extraKeys, nil
 }
@@ -180,7 +180,7 @@ func skipWS(s string, i int) int {
 	return i
 }
 
-func (c *exprCompiler) preprocess(src string, bound []string, depth int, extraKeys map[string]struct{}) (string, *GenUiError) {
+func (c *exprCompiler) preprocess(src string, bound []string, depth int, extraKeys map[string]struct{}) (string, *Error) {
 	var out strings.Builder
 	out.Grow(len(src) + 32)
 	n := len(src)
@@ -224,7 +224,7 @@ func (c *exprCompiler) preprocess(src string, bound []string, depth int, extraKe
 		if ch == '(' || ch == '[' || ch == '{' {
 			nest++
 			if nest > c.limits.MaxDepth {
-				return "", &GenUiError{Code: ErrCodeDepthLimitExceeded, Limit: c.limits.MaxDepth}
+				return "", &Error{Code: ErrCodeDepthLimitExceeded, Limit: c.limits.MaxDepth}
 			}
 			out.WriteByte(ch)
 			prevNonSpace = ch
@@ -242,7 +242,7 @@ func (c *exprCompiler) preprocess(src string, bound []string, depth int, extraKe
 		// `$var` state reference -> `var`.
 		if ch == '$' {
 			if i+1 >= n || !isIdentStart(src[i+1]) {
-				return "", &GenUiError{Code: ErrCodeExprParse, Pos: i, Message: "expected identifier after '$'"}
+				return "", &Error{Code: ErrCodeExprParse, Pos: i, Message: "expected identifier after '$'"}
 			}
 			start := i + 1
 			j := start + 1
@@ -338,7 +338,7 @@ func (c *exprCompiler) preprocess(src string, bound []string, depth int, extraKe
 	return out.String(), nil
 }
 
-func scanQuotedEnd(src string, start int) (int, *GenUiError) {
+func scanQuotedEnd(src string, start int) (int, *Error) {
 	quote := src[start]
 	i := start + 1
 	for i < len(src) {
@@ -352,10 +352,10 @@ func scanQuotedEnd(src string, start int) (int, *GenUiError) {
 		}
 		i++
 	}
-	return 0, &GenUiError{Code: ErrCodeExprParse, Pos: start, Message: "unterminated string literal"}
+	return 0, &Error{Code: ErrCodeExprParse, Pos: start, Message: "unterminated string literal"}
 }
 
-func (c *exprCompiler) preprocessDoubleQuote(src string, start int, bound []string, depth int, extraKeys map[string]struct{}) (string, int, *GenUiError) {
+func (c *exprCompiler) preprocessDoubleQuote(src string, start int, bound []string, depth int, extraKeys map[string]struct{}) (string, int, *Error) {
 	end, err := scanQuotedEnd(src, start)
 	if err != nil {
 		return "", 0, err
@@ -395,7 +395,7 @@ func (c *exprCompiler) preprocessDoubleQuote(src string, start int, bound []stri
 			}
 			exprText := strings.TrimSpace(inner[i+2 : closeIdx])
 			if exprText == "" {
-				return "", 0, &GenUiError{Code: ErrCodeExprParse, Pos: start + 1 + i, Message: "empty ${...} interpolation"}
+				return "", 0, &Error{Code: ErrCodeExprParse, Pos: start + 1 + i, Message: "empty ${...} interpolation"}
 			}
 			normInner, gerr := c.preprocess(exprText, bound, depth+1, extraKeys)
 			if gerr != nil {
@@ -443,7 +443,7 @@ func unescapeGenUIString(raw string) string {
 	return b.String()
 }
 
-func splitCallArgs(src string, openParen int) ([]string, int, *GenUiError) {
+func splitCallArgs(src string, openParen int) ([]string, int, *Error) {
 	var args []string
 	depth := 1
 	argStart := openParen + 1
@@ -481,16 +481,16 @@ func splitCallArgs(src string, openParen int) ([]string, int, *GenUiError) {
 		}
 		i++
 	}
-	return nil, 0, &GenUiError{Code: ErrCodeExprParse, Pos: openParen, Message: "unterminated call arguments"}
+	return nil, 0, &Error{Code: ErrCodeExprParse, Pos: openParen, Message: "unterminated call arguments"}
 }
 
-func (c *exprCompiler) preprocessCoalesce(src string, openParen int, bound []string, depth int, extraKeys map[string]struct{}) (string, int, *GenUiError) {
+func (c *exprCompiler) preprocessCoalesce(src string, openParen int, bound []string, depth int, extraKeys map[string]struct{}) (string, int, *Error) {
 	args, nextIdx, err := splitCallArgs(src, openParen)
 	if err != nil {
 		return "", 0, err
 	}
 	if len(args) < 1 {
-		return "", 0, &GenUiError{Code: ErrCodeArityMismatch, Function: "coalesce", Expected: ">=1", ActualN: 0}
+		return "", 0, &Error{Code: ErrCodeArityMismatch, Function: "coalesce", Expected: ">=1", ActualN: 0}
 	}
 	ids := make([]string, len(args))
 	for i, argSrc := range args {
@@ -508,7 +508,7 @@ func (c *exprCompiler) preprocessCoalesce(src string, openParen int, bound []str
 	return "__fn___coalesce(" + strings.Join(ids, ", ") + ")", nextIdx, nil
 }
 
-func (c *exprCompiler) preprocessHigherOrder(fnName, src string, openParen int, bound []string, depth int, extraKeys map[string]struct{}) (string, int, *GenUiError) {
+func (c *exprCompiler) preprocessHigherOrder(fnName, src string, openParen int, bound []string, depth int, extraKeys map[string]struct{}) (string, int, *Error) {
 	args, nextIdx, err := splitCallArgs(src, openParen)
 	if err != nil {
 		return "", 0, err
@@ -524,7 +524,7 @@ func (c *exprCompiler) preprocessHigherOrder(fnName, src string, openParen int, 
 		}
 	}
 	if len(args) < 2 || len(args) > 4 {
-		return "", 0, &GenUiError{Code: ErrCodeArityMismatch, Function: fnName, Expected: "2..4", ActualN: len(args)}
+		return "", 0, &Error{Code: ErrCodeArityMismatch, Function: fnName, Expected: "2..4", ActualN: len(args)}
 	}
 	listNorm, gerr := c.preprocess(args[0], bound, depth+1, extraKeys)
 	if gerr != nil {

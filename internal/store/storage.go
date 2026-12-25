@@ -10,12 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// StorageRepo provides dual-backend persistence for content-addressed attachments (`attachment`),
-// staged media inputs (`media_input`), and job input pins (`media_input_pin`).
-type StorageRepo struct {
-	db *Database
-}
-
 func newStorageRepo(d *Database) *StorageRepo {
 	return &StorageRepo{db: d}
 }
@@ -131,15 +125,15 @@ func listMediaInputsImpl(ctx context.Context, exec db.Executor) ([]protocol.Medi
 	return out, nil
 }
 
-func mediaInputQuotaImpl(ctx context.Context, exec db.Executor) (MediaInputQuota, error) {
+func mediaInputQuotaImpl(ctx context.Context, exec db.Executor) (mediaInputQuota, error) {
 	q, err := sqliteQ(exec).StorageMediaInputQuota(ctx)
 	if db.IsNotFound(err) {
-		return MediaInputQuota{}, nil
+		return mediaInputQuota{}, nil
 	}
 	if err != nil {
-		return MediaInputQuota{}, wrapErr("storage.media_input_quota", err)
+		return mediaInputQuota{}, wrapErr("storage.media_input_quota", err)
 	}
-	return MediaInputQuota{Bytes: q.Bytes, Entries: q.Entries}, nil
+	return mediaInputQuota{Bytes: q.Bytes, Entries: q.Entries}, nil
 }
 
 func (s *StorageRepo) InsertAttachment(ctx context.Context, id, name, contentType string, size, createdAt int64) error {

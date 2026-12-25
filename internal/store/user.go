@@ -3,35 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
-
-// ErrInviteInvalid is returned when a team invite code is missing, revoked, expired, or exhausted.
-var ErrInviteInvalid = errors.New("invite code is invalid, expired, or exhausted")
-
-// ErrAlreadyBootstrapped is returned when team bootstrap is attempted after an owner already exists.
-var ErrAlreadyBootstrapped = errors.New("team owner already initialized")
-
-// ErrLastOwner is returned when attempting to demote or disable the last active team owner.
-var ErrLastOwner = errors.New("cannot demote or disable the last active owner")
-
-// UserRow is the persisted app_user record (including optional password hash for auth checks).
-type UserRow struct {
-	ID           string
-	Handle       string
-	DisplayName  string
-	Email        *string
-	AvatarURL    *string
-	PasswordHash *string
-	Role         protocol.UserRole
-	Status       protocol.UserStatus
-	CreatedAt    int64
-	UpdatedAt    int64
-}
 
 // Summary projects UserRow into the public protocol.UserSummary (never exposing password_hash).
 func (u UserRow) Summary() protocol.UserSummary {
@@ -47,22 +23,6 @@ func (u UserRow) Summary() protocol.UserSummary {
 		CreatedAt:     u.CreatedAt,
 		UpdatedAt:     u.UpdatedAt,
 	}
-}
-
-// UserTokenRow is a persisted user_token record (never exposes raw secret).
-type UserTokenRow struct {
-	ID          string
-	UserID      string
-	Kind        protocol.UserTokenKind
-	Name        string
-	Platform    string
-	TokenHash   string
-	TokenPrefix string
-	Scope       string
-	CreatedAt   int64
-	LastUsedAt  *int64
-	ExpiresAt   *int64
-	RevokedAt   *int64
 }
 
 // Summary projects UserTokenRow into protocol.UserTokenSummary.
@@ -81,36 +41,6 @@ func (t UserTokenRow) Summary() protocol.UserTokenSummary {
 	}
 }
 
-// AuthenticatedUserToken combines a verified active token with its owning active user.
-type AuthenticatedUserToken struct {
-	TokenID     string
-	UserID      string
-	Kind        protocol.UserTokenKind
-	Name        string
-	Platform    string
-	Scope       string
-	LastUsedAt  *int64
-	ExpiresAt   *int64
-	Handle      string
-	DisplayName string
-	Email       *string
-	AvatarURL   *string
-	Role        protocol.UserRole
-	Status      protocol.UserStatus
-}
-
-// UserInviteRow is a persisted user_invite record.
-type UserInviteRow struct {
-	Code      string
-	Role      protocol.UserRole
-	CreatedBy string
-	MaxUses   int64
-	UsedCount int64
-	ExpiresAt *int64
-	RevokedAt *int64
-	CreatedAt int64
-}
-
 // Summary projects UserInviteRow into protocol.UserInviteSummary.
 func (inv UserInviteRow) Summary() protocol.UserInviteSummary {
 	return protocol.UserInviteSummary{
@@ -123,21 +53,6 @@ func (inv UserInviteRow) Summary() protocol.UserInviteSummary {
 		RevokedAt: inv.RevokedAt,
 		CreatedAt: inv.CreatedAt,
 	}
-}
-
-// ChannelPolicyRow stores visibility metadata for a channel.
-type ChannelPolicyRow struct {
-	ChannelID  string
-	Visibility protocol.ChannelVisibility
-	CreatedBy  string
-	CreatedAt  int64
-	UpdatedAt  int64
-}
-
-// UserRepo provides dual-backend persistence for app_user, user_identity, user_token,
-// user_invite, and channel_policy.
-type UserRepo struct {
-	db *Database
 }
 
 func newUserRepo(d *Database) *UserRepo {

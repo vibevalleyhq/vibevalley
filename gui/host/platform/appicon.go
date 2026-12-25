@@ -8,7 +8,7 @@ import (
 
 // ChannelWindowTitle formats the desktop window title for the active release channel,
 // matching the Rust macOS shell ("VibeValley" on release, "VibeValley (<channel>)" otherwise).
-func ChannelWindowTitle(channel string) string {
+func channelWindowTitleImpl(channel string) string {
 	switch strings.ToLower(strings.TrimSpace(channel)) {
 	case "dev":
 		return "VibeValley (dev)"
@@ -23,7 +23,7 @@ func ChannelWindowTitle(channel string) string {
 
 // SetAppIcon applies the channel-specific Dock / Command-Tab application icon PNG
 // and promotes/activates the native desktop application on macOS.
-func SetAppIcon(pngBytes []byte) error {
+func setAppIconImpl(pngBytes []byte) error {
 	var setErr error
 	if len(pngBytes) > 0 {
 		setErr = mygo.App.Dock.SetIcon(pngBytes)
@@ -62,7 +62,7 @@ func (h *Host) SetupBrandTray(channel, title, tooltip string, iconPNG []byte, me
 
 // BuildTrayMenu constructs the standard menu-bar tray menu with Show Window,
 // Open Farm, and Quit actions.
-func BuildTrayMenu(channel string, onShow func(), onFarm func(), onQuit func()) *mygo.Menu {
+func buildTrayMenuImpl(channel string, onShow func(), onFarm func(), onQuit func()) *mygo.Menu {
 	title := ChannelWindowTitle(channel)
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: title, Disabled: true},

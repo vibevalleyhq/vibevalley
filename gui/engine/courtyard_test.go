@@ -11,11 +11,11 @@ import (
 
 func TestCourtyardBedsAndAisles(t *testing.T) {
 	w := NewWorld()
-	for count := 6; count <= MaxPlots; count++ {
+	for count := 6; count <= maxPlots; count++ {
 		w.Plots = defaultPlotSlots(count)
 		for i, p := range w.Plots {
-			if p.X < plotHalfSize || p.Z < plotHalfSize || p.X > WorldSize-plotHalfSize || p.Z > WorldSize-plotHalfSize ||
-				(p.X+plotHalfSize > CanalMinX && p.X-plotHalfSize < CanalMaxX) {
+			if p.X < plotHalfSize || p.Z < plotHalfSize || p.X > worldSize-plotHalfSize || p.Z > worldSize-plotHalfSize ||
+				(p.X+plotHalfSize > canalMinX && p.X-plotHalfSize < canalMaxX) {
 				t.Fatalf("plot %d lies outside its bank", i)
 			}
 			for j, q := range w.Plots[:i] {
@@ -115,7 +115,7 @@ func TestCourtyardClearingsYieldToBedsAndDecorations(t *testing.T) {
 	if cartSite.vacant(w) || !wellSite.vacant(w) {
 		t.Fatal("the eighth plot should replace the cart")
 	}
-	w.Plots = defaultPlotSlots(MaxPlots)
+	w.Plots = defaultPlotSlots(maxPlots)
 	if cartSite.vacant(w) || wellSite.vacant(w) {
 		t.Fatal("full beds must displace both props")
 	}
@@ -163,21 +163,21 @@ func TestOppositeBridgeTraffic(t *testing.T) {
 		state HelperState
 		row   int
 	}{
-		{3.5, HelperStateTesting, BridgeMaxZ - 1},
-		{12.5, HelperStateReading, BridgeMinZ},
+		{3.5, HelperStateTesting, bridgeMaxZ - 1},
+		{12.5, HelperStateReading, bridgeMinZ},
 	} {
 		h := Helper{X: trip.x, Z: 4.5, State: trip.state}
 		w.assignHelperPath(&h)
 		crossed := 0
 		for _, step := range h.Path {
-			if step[0] >= CanalMinX && step[0] < CanalMaxX {
+			if step[0] >= canalMinX && step[0] < canalMaxX {
 				if step[1] != trip.row {
 					t.Errorf("wrong lane from %v at %v", trip.x, step)
 				}
 				crossed++
 			}
 		}
-		if crossed != CanalMaxX-CanalMinX {
+		if crossed != canalMaxX-canalMinX {
 			t.Fatalf("expected a straight crossing, got %v", h.Path)
 		}
 	}

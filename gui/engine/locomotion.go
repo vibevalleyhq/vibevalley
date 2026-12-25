@@ -104,7 +104,7 @@ func (w *World) canRound(h *Helper) bool {
 		return false
 	}
 	a, b, c := h.Path[i-1], h.Path[i], h.Path[i+1]
-	if a[0] == c[0] || a[1] == c[1] || b[0] >= CanalMinX-1 && b[0] <= CanalMaxX {
+	if a[0] == c[0] || a[1] == c[1] || b[0] >= canalMinX-1 && b[0] <= canalMaxX {
 		return false
 	}
 	return w.IsWalkable(a[0]+c[0]-b[0], a[1]+c[1]-b[1])
@@ -132,14 +132,14 @@ func (w *World) yieldTo(h, other *Helper) {
 	if x, z := waypoint(from[0], from[1]); w.obstacle(h, x, z) != nil {
 		return
 	}
-	var queue [WorldSize * WorldSize][2]int
-	var prev [WorldSize * WorldSize]int
+	var queue [worldSize * worldSize][2]int
+	var prev [worldSize * worldSize]int
 	queue[0] = from
 	prev[from[1]*w.Size+from[0]] = 1
 	blocked := other.Path[max(0, other.PathIdx-1):]
 	for head, n := 0, 1; head < n; head++ {
 		c := queue[head]
-		if c != from && !slices.Contains(blocked, c) && (c[0] < CanalMinX || c[0] >= CanalMaxX) {
+		if c != from && !slices.Contains(blocked, c) && (c[0] < canalMinX || c[0] >= canalMaxX) {
 			h.Path = h.Path[:0]
 			for {
 				h.Path = append(h.Path, c)
@@ -154,7 +154,7 @@ func (w *World) yieldTo(h, other *Helper) {
 		}
 		for _, d := range [4][2]int{{0, -1}, {0, 1}, {-1, 0}, {1, 0}} {
 			x, z := c[0]+d[0], c[1]+d[1]
-			if !w.IsWalkable(x, z) || prev[z*w.Size+x] != 0 || x >= CanalMinX && x < CanalMaxX {
+			if !w.IsWalkable(x, z) || prev[z*w.Size+x] != 0 || x >= canalMinX && x < canalMaxX {
 				continue
 			}
 			wx, wz := waypoint(x, z)
