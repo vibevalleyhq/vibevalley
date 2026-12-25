@@ -16,53 +16,6 @@ import (
 // the remainder is summarised as "+N more".
 const providerModelChipLimit = 12
 
-// ModelProvidersPanelProps configures the pure Model Providers settings panel.
-//
-// Every signal is caller-owned: per-provider drafts are resolved through FieldSource /
-// BoolSource keyed by the provider ID, and the panel never allocates signals while rendering.
-type ModelProvidersPanelProps struct {
-	Zh        bool
-	Providers []protocol.Provider
-	Readiness map[protocol.Feature]protocol.Readiness
-
-	// KeyDrafts, BaseURLDrafts, NameDrafts and CustomModelDrafts are keyed by provider ID.
-	// EnabledDrafts is the per-provider enable switch (keyed by provider ID).
-	KeyDrafts         FieldSource
-	BaseURLDrafts     FieldSource
-	NameDrafts        FieldSource
-	CustomModelDrafts FieldSource
-	EnabledDrafts     BoolSource
-
-	// AddOpen expands the provider kind picker under the Add Provider button.
-	// When nil the picker is always shown.
-	AddOpen *myui.Signal[bool]
-
-	// ExpandedID enables compact accordion mode when non-nil: only the provider matching
-	// ExpandedID.Get() expands its inline key/URL editor drawer (nil renders all cards open).
-	ExpandedID *myui.Signal[string]
-
-	FocusID      string
-	FailedID     string
-	RemovingKeys map[string]bool // provider ID -> saved key staged for removal
-	VerifyingID  string          // provider currently being verified ("" = none)
-
-	Dirty  bool
-	Busy   bool
-	Error  string
-	Notice string
-
-	OnAddProvider    func(kind protocol.ProviderKind)
-	OnRemoveProvider func(id string)
-	OnRemoveKey      func(id string, removing bool)
-	OnToggleEnabled  func(id string, enabled bool)
-	OnAddModel       func(id, modelID string)
-	OnRemoveModel    func(id, modelID string)
-	OnVerify         func(id string)
-	OnSave           func()
-	OnUndo           func()
-	OnFix            func(tab string, missing protocol.Missing)
-}
-
 var providerKindNames = map[protocol.ProviderKind]string{
 	protocol.ProviderKindDeepSeek:     "DeepSeek",
 	protocol.ProviderKindMiniMax:      "MiniMax",
@@ -81,7 +34,7 @@ var providerKindNames = map[protocol.ProviderKind]string{
 }
 
 // ProviderKindName returns the human brand name of a provider kind.
-func ProviderKindName(k protocol.ProviderKind) string {
+func providerKindName(k protocol.ProviderKind) string {
 	if name, ok := providerKindNames[k]; ok {
 		return name
 	}
@@ -124,7 +77,7 @@ func pmProviderTitle(prov protocol.Provider) string {
 	if strings.TrimSpace(prov.Name) != "" {
 		return prov.Name
 	}
-	return ProviderKindName(prov.Kind)
+	return providerKindName(prov.Kind)
 }
 
 // pmVerifyTag maps the saved verification state to a concise status tag.
@@ -167,7 +120,7 @@ func pmModelSummaryLine(zh bool, prov protocol.Provider) string {
 
 // ModelProvidersPanel renders the Model Providers form: readiness, Active / Idle provider
 // groups, the Add Provider picker and the sticky save bar. Root label `settings-providers`.
-func ModelProvidersPanel(p design.Palette, props ModelProvidersPanelProps) {
+func modelProvidersPanelImpl(p design.Palette, props ModelProvidersPanelProps) {
 	var active, idle []protocol.Provider
 	for _, prov := range props.Providers {
 		if pmProviderActive(prov) {
@@ -199,14 +152,14 @@ func ModelProvidersPanel(p design.Palette, props ModelProvidersPanelProps) {
 				pmProviderCard(p, props, prov, last)
 			}
 			if len(active) > 0 {
-				Group(p, locales.SetupLocalVerified(), locales.SetupVerifiedCount(fmt.Sprint(len(active))), func() {
+				group(p, locales.SetupLocalVerified(), locales.SetupVerifiedCount(fmt.Sprint(len(active))), func() {
 					for i, prov := range active {
 						card(prov, i == len(active)-1)
 					}
 				})
 			}
 			if len(idle) > 0 {
-				Group(p, locales.SetupUnverified(), tr(props.Zh, "Click any row to add an API key", "点击任意行展开配置"), func() {
+				group(p, locales.SetupUnverified(), tr(props.Zh, "Click any row to add an API key", "点击任意行展开配置"), func() {
 					for i, prov := range idle {
 						card(prov, i == len(idle)-1)
 					}
@@ -256,7 +209,7 @@ func pmAddProvider(p design.Palette, props ModelProvidersPanelProps) {
 						}).
 						Children(func() {
 							design.ProviderLogo(string(kind), 18, p)
-							design.Text(ProviderKindName(kind), design.RoleBody, p, style.SingleLine(true))
+							design.Text(providerKindName(kind), design.RoleBody, p, style.SingleLine(true))
 						})
 				}
 			})
@@ -329,8 +282,8 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 						nameCol = p.Muted
 					}
 					design.Text(pmProviderTitle(prov), design.RoleHeading, p, style.TextColor(nameCol), style.SingleLine(true))
-					if strings.TrimSpace(prov.Name) != "" && prov.Name != ProviderKindName(prov.Kind) {
-						design.Tag(ProviderKindName(prov.Kind), design.TagToneNeutral, p).Label("provider-kind-" + id)
+					if strings.TrimSpace(prov.Name) != "" && prov.Name != providerKindName(prov.Kind) {
+						design.Tag(providerKindName(prov.Kind), design.TagToneNeutral, p).Label("provider-kind-" + id)
 					}
 					design.Tag(statusText, statusTone, p).Label("provider-status-" + id)
 					if summary := pmModelSummaryLine(props.Zh, prov); summary != "" {
@@ -415,7 +368,7 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 			}
 			myui.Column().Style(drawerAttrs...).Children(func() {
 				if sig := props.NameDrafts.Bind(id); sig != nil {
-					InputRow(p, tr(props.Zh, "Name", "供应商名称"), "", ProviderKindName(prov.Kind), "provider-name-"+id, sig, false)
+					inputRow(p, tr(props.Zh, "Name", "供应商名称"), "", providerKindName(prov.Kind), "provider-name-"+id, sig, false)
 				}
 				KeyRow(p, KeyRowProps{
 					AutoFocus:   props.FocusID == id,
@@ -439,7 +392,7 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 						urlHint = tr(props.Zh, "Required for OpenAI-compatible relays (e.g. https://relay.example/v1).", "OpenAI 兼容中转必填（如 https://relay.example/v1）")
 						urlPlaceholder = "https://relay.example/v1"
 					}
-					InputRow(p, tr(props.Zh, "Endpoint", "接口地址"), urlHint, urlPlaceholder, "provider-baseurl-"+id, sig, false)
+					inputRow(p, tr(props.Zh, "Endpoint", "接口地址"), urlHint, urlPlaceholder, "provider-baseurl-"+id, sig, false)
 				}
 
 				myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Gap(8), style.Align(style.Center)).Children(func() {

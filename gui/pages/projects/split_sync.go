@@ -105,7 +105,7 @@ func (pg *Page) syncLiveSessionStreaming(s *state.App, sessionID string) bool {
 			break
 		}
 	}
-	pg.pollerSessionState.Store(&polledSessionPhase{
+	pg.asyncBridge().pollerSessionState.Store(&polledSessionPhase{
 		sessionID: sessionID,
 		seq:       sessSlice.Seq,
 		found:     bridgeFound,

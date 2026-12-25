@@ -12,7 +12,7 @@ import (
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
-func renderIslandTopStrip(vm IslandViewModel, stripH float32, isExpanded, reduce bool, actions IslandGlanceActions) {
+func renderIslandTopStrip(vm ViewModel, stripH float32, isExpanded, reduce bool, actions GlanceActions) {
 	if len(vm.Glance.Rows) > 0 && isComputerControl(vm.Glance.Rows[0]) {
 		renderComputerControl(vm.Glance.Rows[0], vm, actions, stripH, true)
 		return
@@ -48,13 +48,13 @@ func renderIslandTopStrip(vm IslandViewModel, stripH float32, isExpanded, reduce
 		})
 }
 
-func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
+func renderAvatarsAndActionStrip(vm ViewModel, isExpanded, reduce bool) {
 	// Left wing: up to 2 deduplicated overlapping Papertrails avatars + optional "+N" overflow badge
 	avatars := CompactAvatars(vm.Glance.Rows, 2)
 	totalItems := max(len(vm.Glance.Rows), vm.Glance.Working+vm.Glance.Waiting)
 	myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 		if len(avatars) == 0 {
-			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandDim.Alpha(0.5)))
+			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(islandDim.Alpha(0.5)))
 		} else {
 			myui.Row().Style(style.Align(style.Center)).Children(func() {
 				for idx, row := range avatars {
@@ -84,7 +84,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 							design.FontMono(),
 							style.FontSize(10),
 							style.FontWeight(design.FontWeightMedium),
-							style.TextColor(IslandCream),
+							style.TextColor(islandCream),
 							style.NoWrap(true),
 						)
 					})
@@ -95,7 +95,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 				design.FontSans(),
 				style.FontSize(11),
 				style.FontWeight(design.FontWeightRegular),
-				style.TextColor(IslandCream),
+				style.TextColor(islandCream),
 				style.NoWrap(true),
 			)
 		}
@@ -130,7 +130,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 						Label("island-alert-ripple").
 						Style(style.Width(10), style.Height(10)).
 						Draw(func(painter *myui.Painter, r myui.Rect) {
-							DrawAlertRippleDot(painter, r, alertColor, 5.5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
+							drawAlertRippleDot(painter, r, alertColor, 5.5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
 						})
 					myui.Text(label).Style(
 						design.FontSans(),
@@ -142,12 +142,12 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 				})
 		} else if len(vm.Glance.Rows) > 0 {
 			lead := vm.Glance.Rows[0]
-			leadColor := IslandRingColor(lead)
+			leadColor := islandRingColor(lead)
 			myui.Box().
 				Label("island-living-waveform").
 				Style(style.Width(12), style.Height(10)).
 				Draw(func(painter *myui.Painter, r myui.Rect) {
-					DrawLivingWaveform(painter, r, lead.ActivityKind, leadColor, vm.AnimTimeSec, lead.Tone == "working" && !vm.SnapshotMode, reduce)
+					drawLivingWaveform(painter, r, lead.ActivityKind, leadColor, vm.AnimTimeSec, lead.Tone == "working" && !vm.SnapshotMode, reduce)
 				})
 			detail := lead.ActivityDetail
 			if detail == "" {
@@ -157,31 +157,31 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 				myui.Text(detail).Style(
 					design.FontSans(),
 					style.FontSize(11),
-					style.TextColor(IslandDim),
+					style.TextColor(islandDim),
 					style.NoWrap(true),
 				)
 			}
 		} else if !isExpanded {
-			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandDim.Alpha(0.45)))
+			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(islandDim.Alpha(0.45)))
 		}
 	})
 }
 
-func renderCountDotsStrip(vm IslandViewModel, reduce bool) {
+func renderCountDotsStrip(vm ViewModel, reduce bool) {
 	myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 		limit := min(len(vm.Glance.Rows), 4)
 		if limit == 0 {
-			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandDim.Alpha(0.5)))
+			myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(islandDim.Alpha(0.5)))
 		} else {
 			for i := range limit {
-				myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandRingColor(vm.Glance.Rows[i])))
+				myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(islandRingColor(vm.Glance.Rows[i])))
 			}
 		}
 		myui.Text(vm.Glance.Strip.Working).Style(
 			design.FontSans(),
 			style.FontSize(11),
 			style.FontWeight(design.FontWeightRegular),
-			style.TextColor(IslandCream),
+			style.TextColor(islandCream),
 			style.NoWrap(true),
 		)
 	})
@@ -189,7 +189,7 @@ func renderCountDotsStrip(vm IslandViewModel, reduce bool) {
 		alertColor := islandLeadAlertColor(vm.Glance)
 		myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			myui.Box().Style(style.Width(11), style.Height(11)).Draw(func(painter *myui.Painter, r myui.Rect) {
-				DrawAlertRippleDot(painter, r, alertColor, 5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
+				drawAlertRippleDot(painter, r, alertColor, 5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
 			})
 			myui.Text(vm.Glance.Strip.Waiting).Style(
 				design.FontSans(),
@@ -202,17 +202,17 @@ func renderCountDotsStrip(vm IslandViewModel, reduce bool) {
 	}
 }
 
-func renderMinimalBarStrip(vm IslandViewModel, reduce bool) {
-	leadColor := IslandDim.Alpha(0.45)
+func renderMinimalBarStrip(vm ViewModel, reduce bool) {
+	leadColor := islandDim.Alpha(0.45)
 	leadKind := hostproto.HostIslandActivityKindWorking
 	if len(vm.Glance.Rows) > 0 {
-		leadColor = IslandRingColor(vm.Glance.Rows[0])
+		leadColor = islandRingColor(vm.Glance.Rows[0])
 		leadKind = vm.Glance.Rows[0].ActivityKind
 	}
 	myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 		if vm.Glance.Working > 0 {
 			myui.Box().Style(style.Width(11), style.Height(9)).Draw(func(painter *myui.Painter, r myui.Rect) {
-				DrawLivingWaveform(painter, r, leadKind, leadColor, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
+				drawLivingWaveform(painter, r, leadKind, leadColor, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
 			})
 		} else {
 			myui.Box().Style(style.Width(14), style.Height(3.5), style.Radius(2), style.Background(leadColor))
@@ -221,26 +221,26 @@ func renderMinimalBarStrip(vm IslandViewModel, reduce bool) {
 			design.FontMono(),
 			style.FontSize(10.5),
 			style.FontWeight(design.FontWeightMedium),
-			style.TextColor(IslandCream),
+			style.TextColor(islandCream),
 		)
 	})
 	if vm.Glance.Waiting > 0 {
 		alertColor := islandLeadAlertColor(vm.Glance)
 		myui.Box().Style(style.Width(11), style.Height(11)).Draw(func(painter *myui.Painter, r myui.Rect) {
-			DrawAlertRippleDot(painter, r, alertColor, 5.5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
+			drawAlertRippleDot(painter, r, alertColor, 5.5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
 		})
 	} else if len(vm.Glance.Rows) > 0 {
-		myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(IslandLeaf))
+		myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(islandLeaf))
 	}
 }
 
-func renderIslandExpandedBody(vm IslandViewModel, p design.Palette, reduce bool, actions IslandGlanceActions) {
+func renderIslandExpandedBody(vm ViewModel, p design.Palette, reduce bool, actions GlanceActions) {
 	myui.Column().
 		Label("island-expanded-body").
 		Style(style.PaddingTop(4), style.PaddingX(8), style.PaddingBottom(6), style.Gap(5)).
 		Children(func() {
 			// Subtle obsidian divider under top strip matching Swift VibeValleyIsland
-			myui.Box().Style(style.Height(1), style.Width(style.Percent(100)), style.MarginBottom(2), style.Background(IslandCream.Alpha(0.09)))
+			myui.Box().Style(style.Height(1), style.Width(style.Percent(100)), style.MarginBottom(2), style.Background(islandCream.Alpha(0.09)))
 			if len(vm.Glance.Rows) == 0 {
 				// Calm zen idle line
 				idleText := vm.Glance.Strip.Idle
@@ -257,23 +257,23 @@ func renderIslandExpandedBody(vm IslandViewModel, p design.Palette, reduce bool,
 						style.Justify(style.Center),
 					).
 					Children(func() {
-						design.Icon("idea", 13, IslandLeaf)
+						design.Icon("idea", 13, islandLeaf)
 						myui.Text(idleText).Style(
 							design.FontSans(),
 							style.FontSize(12),
-							style.TextColor(IslandDim),
+							style.TextColor(islandDim),
 						)
 					})
 				return
 			}
 
-			shown := min(len(vm.Glance.Rows), IslandMaxRows)
+			shown := min(len(vm.Glance.Rows), islandMaxRows)
 			for i := range shown {
 				row := vm.Glance.Rows[i]
 				renderIslandExpandedRow(row, vm, p, reduce, actions)
 			}
 
-			if overflow := IslandOverflowCount(vm.Glance); overflow > 0 {
+			if overflow := OverflowCount(vm.Glance); overflow > 0 {
 				myui.ButtonBase().
 					Label("island-overflow-footer").
 					Style(
@@ -284,7 +284,7 @@ func renderIslandExpandedBody(vm IslandViewModel, p design.Palette, reduce bool,
 						style.Justify(style.Center),
 						style.Radius(8),
 						style.Cursor(style.CursorPointer),
-						style.Hover(style.Background(IslandCream.Alpha(0.08))),
+						style.Hover(style.Background(islandCream.Alpha(0.08))),
 					).
 					OnClick(func() {
 						if actions.OnOpenIssue != nil {
@@ -292,24 +292,24 @@ func renderIslandExpandedBody(vm IslandViewModel, p design.Palette, reduce bool,
 						}
 					}).
 					Children(func() {
-						myui.Box().Style(style.Width(20), style.Height(1), style.Background(IslandDim.Alpha(0.30)))
-						myui.Text(IslandOverflowLabel(overflow, vm.Glance)).Style(
+						myui.Box().Style(style.Width(20), style.Height(1), style.Background(islandDim.Alpha(0.30)))
+						myui.Text(OverflowLabel(overflow, vm.Glance)).Style(
 							design.FontSans(),
 							style.FontSize(11),
-							style.TextColor(IslandDim),
+							style.TextColor(islandDim),
 						)
-						myui.Box().Style(style.Width(20), style.Height(1), style.Background(IslandDim.Alpha(0.30)))
+						myui.Box().Style(style.Width(20), style.Height(1), style.Background(islandDim.Alpha(0.30)))
 					})
 			}
 		})
 }
 
-func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewModel, _ design.Palette, reduce bool, actions IslandGlanceActions) {
+func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm ViewModel, _ design.Palette, reduce bool, actions GlanceActions) {
 	if isComputerControl(row) {
 		renderComputerControl(row, vm, actions, float32(IslandRowHeight), false)
 		return
 	}
-	accent := IslandRingColor(row)
+	accent := islandRingColor(row)
 	railH := float32(6)
 	railAlpha := float32(0.25)
 	if row.NeedsHuman {
@@ -331,7 +331,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 		style.Radius(12),
 		style.Background(rowBg),
 		style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(IslandCream.Alpha(0.09))),
+		style.Hover(style.Background(islandCream.Alpha(0.09))),
 	}
 	if rowBorder.A > 0 {
 		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(rowBorder))
@@ -369,7 +369,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 							design.FontSans(),
 							style.FontSize(12),
 							style.FontWeight(design.FontWeightMedium),
-							style.TextColor(IslandCream),
+							style.TextColor(islandCream),
 							style.NoWrap(true),
 						)
 					}
@@ -383,7 +383,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 							myui.Text(*row.AgentCode).Style(
 								design.FontMono(),
 								style.FontSize(9.5),
-								style.TextColor(IslandDim),
+								style.TextColor(islandDim),
 								style.NoWrap(true),
 							)
 						})
@@ -392,7 +392,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 						myui.Textf("#%d", row.Number).Style(
 							design.FontMono(),
 							style.FontSize(10.5),
-							style.TextColor(IslandDim),
+							style.TextColor(islandDim),
 							style.NoWrap(true),
 						)
 					}
@@ -403,7 +403,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 					myui.Text(truncateIslandRunes(row.Title, maxTitleRunes)).Style(
 						design.FontSans(),
 						style.FontSize(12),
-						style.TextColor(IslandCream.Alpha(0.92)),
+						style.TextColor(islandCream.Alpha(0.92)),
 						style.NoWrap(true),
 					)
 				})
@@ -413,14 +413,14 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 						design.StatusDot(8, accent)
 					} else {
 						myui.Box().Style(style.Width(11), style.Height(9), style.NoShrink(true)).Draw(func(painter *myui.Painter, r myui.Rect) {
-							DrawLivingWaveform(painter, r, row.ActivityKind, accent, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
+							drawLivingWaveform(painter, r, row.ActivityKind, accent, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
 						})
 					}
 					detail := row.ActivityDetail
 					if detail == "" {
 						detail = row.Doing
 					}
-					detailColor := IslandDim
+					detailColor := islandDim
 					if row.NeedsHuman {
 						detailColor = accent
 					}
@@ -435,7 +435,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 						myui.Text(FormatElapsed(elapsed)).Style(
 							design.FontMono(),
 							style.FontSize(10),
-							style.TextColor(IslandDim.Alpha(0.8)),
+							style.TextColor(islandDim.Alpha(0.8)),
 							style.NoWrap(true),
 						)
 					}
@@ -444,7 +444,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 
 			// Right indicator: localized amber/berry CTA pill on waiting/stuck rows, subtle chevron on working rows
 			if row.NeedsHuman || row.Tone != "working" {
-				ctaText := IslandRowCTALabel(row, vm.Glance)
+				ctaText := RowCTALabel(row, vm.Glance)
 				myui.Row().
 					Style(
 						style.Height(24),
@@ -461,13 +461,13 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 							design.FontSans(),
 							style.FontSize(11),
 							style.FontWeight(design.FontWeightMedium),
-							style.TextColor(IslandBarkDark),
+							style.TextColor(islandBarkDark),
 							style.NoWrap(true),
 						)
-						design.Icon("open", 11, IslandBarkDark)
+						design.Icon("open", 11, islandBarkDark)
 					})
 			} else {
-				design.Icon("next", 12, IslandDim.Alpha(0.75))
+				design.Icon("next", 12, islandDim.Alpha(0.75))
 			}
 		})
 }
@@ -484,7 +484,7 @@ func truncateIslandRunes(s string, maxRunes int) string {
 }
 
 func renderIslandAvatar(row hostproto.HostIslandGlanceRow, size float32, showRuntimeBadge, cutoutCollar bool) {
-	ring := IslandRingColor(row)
+	ring := islandRingColor(row)
 	var bmp *myui.Bitmap
 	if row.AvatarPath != nil && *row.AvatarPath != "" {
 		bmp = loadCachedIslandAvatar(*row.AvatarPath)
@@ -500,7 +500,7 @@ func renderIslandAvatar(row hostproto.HostIslandGlanceRow, size float32, showRun
 		borderW = 2.0
 	}
 
-	paperBg := IslandAvatarPaper
+	paperBg := islandAvatarPaper
 	switch row.Tone {
 	case "waiting":
 		paperBg = style.RGB(0xFC, 0xF2, 0xD9)
@@ -532,7 +532,7 @@ func renderIslandAvatar(row hostproto.HostIslandGlanceRow, size float32, showRun
 			}
 			if runtimeBmp != nil {
 				badgeR := myui.Rect{X: r.X + r.W - 11, Y: r.Y + r.H - 11, W: 11, H: 11}
-				painter.Fill(badgeR, IslandAvatarPaper, 5.5)
+				painter.Fill(badgeR, islandAvatarPaper, 5.5)
 				painter.Image(runtimeBmp, myui.Rect{X: badgeR.X + 1.5, Y: badgeR.Y + 1.5, W: 8, H: 8}, myui.Contain)
 			}
 		}).
@@ -545,31 +545,31 @@ func renderIslandAvatar(row hostproto.HostIslandGlanceRow, size float32, showRun
 					design.FontSans(),
 					style.FontSize(size*0.46),
 					style.FontWeight(design.FontWeightMedium),
-					style.TextColor(IslandBarkDark),
+					style.TextColor(islandBarkDark),
 					style.NoWrap(true),
 				)
 			} else {
-				design.Icon(IslandActivityIcon(row.ActivityKind), size*0.44, ring)
+				design.Icon(islandActivityIcon(row.ActivityKind), size*0.44, ring)
 			}
 		})
 }
 
 // SnapshotIsland renders deterministic headless closed.png, open.png, and frames.txt
 // into outDir using myui.NewTester — matching apps/island's --snapshot QA harness.
-func SnapshotIsland(glance hostproto.HostIslandGlance, outDir string) error {
+func snapshotIslandImpl(glance hostproto.HostIslandGlance, outDir string) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
 	screen := ScreenShape{
-		Frame:         IslandRect{X: 0, Y: 0, W: 1512, H: 982},
-		Notch:         &IslandRect{X: 660, Y: 944, W: 192, H: 38},
+		Frame:         Rect{X: 0, Y: 0, W: 1512, H: 982},
+		Notch:         &Rect{X: 660, Y: 944, W: 192, H: 38},
 		MenuBarHeight: 38,
 	}
-	openLines := IslandOpenLines(glance)
-	hasOverflow := IslandOverflowCount(glance) > 0
-	closedRect := IslandFrame(screen, false, openLines, glance.CompactStyle, hasOverflow)
-	openRect := IslandFrame(screen, true, openLines, glance.CompactStyle, hasOverflow)
-	canvasRect := IslandCanvasFrame(screen)
+	openLines := islandOpenLines(glance)
+	hasOverflow := OverflowCount(glance) > 0
+	closedRect := Frame(screen, false, openLines, glance.CompactStyle, hasOverflow)
+	openRect := Frame(screen, true, openLines, glance.CompactStyle, hasOverflow)
+	canvasRect := CanvasFrame(screen)
 
 	renderAndSave := func(name string, canvasW, canvasH int, open bool) error {
 		w := canvasW
@@ -580,7 +580,7 @@ func SnapshotIsland(glance hostproto.HostIslandGlance, outDir string) error {
 		if h < 28 {
 			h = 28
 		}
-		vm := IslandViewModel{
+		vm := ViewModel{
 			Glance:       glance,
 			Open:         open,
 			HasNotch:     screen.Notch != nil,
@@ -592,7 +592,7 @@ func SnapshotIsland(glance hostproto.HostIslandGlance, outDir string) error {
 			SnapshotMode: true,
 		}
 		tester := myui.NewTester(func() {
-			RenderIslandGlanceView(vm, IslandGlanceActions{})
+			RenderIslandGlanceView(vm, GlanceActions{})
 		}, float32(w), float32(h))
 		tester.Frame()
 		img := tester.Image()
@@ -625,7 +625,7 @@ func SnapshotIsland(glance hostproto.HostIslandGlance, outDir string) error {
 		closedRect.X, closedRect.Y, closedRect.W, closedRect.H,
 		openRect.X, openRect.Y, openRect.W, openRect.H,
 		canvasRect.X, canvasRect.Y, canvasRect.W, canvasRect.H,
-		len(glance.Rows), glance.Working, glance.Waiting, IslandOverflowCount(glance),
+		len(glance.Rows), glance.Working, glance.Waiting, OverflowCount(glance),
 	)
 	return os.WriteFile(filepath.Join(outDir, "frames.txt"), []byte(framesTxt), 0o644)
 }

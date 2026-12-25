@@ -55,7 +55,7 @@ func TestStateDBPathsAndMenu(t *testing.T) {
 
 func TestDynamicIslandCompactAndExpandedRender(t *testing.T) {
 	expanded := myui.NewSignal(false)
-	snap := island.IslandSnapshot{
+	snap := island.Snapshot{
 		Mode:          island.IslandCompact,
 		ActiveAgents:  2,
 		RunningTitle:  "2 agents active",
@@ -74,7 +74,7 @@ func TestDynamicIslandCompactAndExpandedRender(t *testing.T) {
 				} else {
 					cur.Mode = island.IslandCompact
 				}
-				island.RenderIslandView(cur, island.IslandActions{
+				island.RenderIslandView(cur, island.Actions{
 					OnToggleExpand: func() { expanded.Set(!expanded.Get()) },
 				})
 			})

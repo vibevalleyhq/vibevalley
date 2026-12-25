@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -24,46 +23,8 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-// IslandMode selects the Dynamic Island flyout presentation state.
-type IslandMode uint8
-
-const (
-	IslandHidden IslandMode = iota
-	IslandCompact
-	IslandExpanded
-)
-
-// IslandBackendKind reports whether the Dynamic Island is driven by the native macOS
-// apps/island Swift companion binary or the cross-platform pure-Go MyGo flyout.
-type IslandBackendKind string
-
-const (
-	IslandBackendNativeMacHelper IslandBackendKind = "macos-swift-helper"
-	IslandBackendMyGoFlyout      IslandBackendKind = "mygo-flyout"
-)
-
-// IslandSnapshot captures lightweight glance data displayed by RenderIslandView.
-type IslandSnapshot struct {
-	Mode          IslandMode
-	ActiveAgents  int
-	RunningTitle  string
-	StatusSummary string
-	VoiceActive   bool
-	VoiceMuted    bool
-	UnreadCount   int
-	Dark          bool
-}
-
-// IslandActions handles user interactions on the lightweight RenderIslandView flyout.
-type IslandActions struct {
-	OnToggleExpand func()
-	OnOpenMain     func()
-	OnToggleMute   func()
-	OnEndVoice     func()
-}
-
 // DefaultIslandSettings returns VibeValley's canonical HostIslandSettings defaults.
-func DefaultIslandSettings() hostproto.HostIslandSettings {
+func defaultIslandSettingsImpl() hostproto.HostIslandSettings {
 	return hostproto.HostIslandSettings{
 		IslandEnabled:       true,
 		IslandTriggerMode:   hostproto.HostIslandTriggerModeActiveOrWaiting,
@@ -75,39 +36,13 @@ func DefaultIslandSettings() hostproto.HostIslandSettings {
 
 const maxCachedIslandTargets = 512
 
-// IslandController unifies the macOS native apps/island Swift companion process and the
-// full-parity cross-platform pure-Go mygo/ui + mygo/ui/shader Dynamic Island flyout.
-type IslandController struct {
-	mu          sync.RWMutex
-	host        *platform.Host
-	helper      *IslandHelperProcess
-	helperBin   string
-	backend     IslandBackendKind
-	settings    hostproto.HostIslandSettings
-	glance      hostproto.HostIslandGlance
-	hasGlance   bool
-	targets     map[string]IslandClickTarget
-	targetOrder []string
-	hover       HoverIntentState
-	lastPulse   GlancePulse
-	onOpenIssue func(issueID string)
-	onChange    func()
-
-	tasks               *kitcore.TaskGroup
-	closed              bool
-	consecutiveFailures int
-	maxRestarts         int
-	baseBackoff         time.Duration
-	lastStartAt         time.Time
-}
-
 // NewIslandController constructs a Dynamic Island controller bound to host.
-func NewIslandController(host *platform.Host, onOpenIssue func(issueID string), onChange func()) *IslandController {
-	return &IslandController{
+func newIslandControllerImpl(host *platform.Host, onOpenIssue func(issueID string), onChange func()) *Controller {
+	return &Controller{
 		host:        host,
 		backend:     IslandBackendMyGoFlyout,
 		settings:    DefaultIslandSettings(),
-		targets:     make(map[string]IslandClickTarget),
+		targets:     make(map[string]ClickTarget),
 		onOpenIssue: onOpenIssue,
 		onChange:    onChange,
 		maxRestarts: 3,
@@ -117,14 +52,14 @@ func NewIslandController(host *platform.Host, onOpenIssue func(issueID string), 
 
 // RecordTargets merges newly projected row targets into the controller's bounded click-target cache
 // so clicks on rows whose sessions complete right before mouse-up still route accurately.
-func (c *IslandController) RecordTargets(next map[string]IslandClickTarget) {
+func (c *Controller) RecordTargets(next map[string]ClickTarget) {
 	if c == nil || len(next) == 0 {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.targets == nil {
-		c.targets = make(map[string]IslandClickTarget, len(next))
+		c.targets = make(map[string]ClickTarget, len(next))
 	}
 	for k, v := range next {
 		if k == "" {
@@ -143,10 +78,10 @@ func (c *IslandController) RecordTargets(next map[string]IslandClickTarget) {
 	}
 }
 
-// ResolveTarget looks up the cached IslandClickTarget for id.
-func (c *IslandController) ResolveTarget(id string) (IslandClickTarget, bool) {
+// ResolveTarget looks up the cached ClickTarget for id.
+func (c *Controller) ResolveTarget(id string) (ClickTarget, bool) {
 	if c == nil || id == "" {
-		return IslandClickTarget{}, false
+		return ClickTarget{}, false
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -155,7 +90,7 @@ func (c *IslandController) ResolveTarget(id string) (IslandClickTarget, bool) {
 }
 
 // SetRestartPolicy configures the crash-respawn retry limit and initial exponential backoff.
-func (c *IslandController) SetRestartPolicy(maxRestarts int, baseBackoff time.Duration) {
+func (c *Controller) SetRestartPolicy(maxRestarts int, baseBackoff time.Duration) {
 	c.mu.Lock()
 	if maxRestarts > 0 {
 		c.maxRestarts = maxRestarts
@@ -168,13 +103,13 @@ func (c *IslandController) SetRestartPolicy(maxRestarts int, baseBackoff time.Du
 
 // Start attempts to spawn the native macOS apps/island helper when available on darwin;
 // otherwise activates the full-parity pure-Go MyGo flyout backend (always used on Windows & Linux).
-func (c *IslandController) Start(ctx context.Context) IslandBackendKind {
-	return c.StartWithBinary(ctx, DiscoverIslandHelperBinary())
+func (c *Controller) Start(ctx context.Context) BackendKind {
+	return c.StartWithBinary(ctx, discoverIslandHelperBinary())
 }
 
 // StartWithBinary spawns a specific island helper binary with crash-respawn supervision and
 // automatic fallback to IslandBackendMyGoFlyout after repeated consecutive failures.
-func (c *IslandController) StartWithBinary(ctx context.Context, bin string) IslandBackendKind {
+func (c *Controller) StartWithBinary(ctx context.Context, bin string) BackendKind {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -205,12 +140,12 @@ func (c *IslandController) StartWithBinary(ctx context.Context, bin string) Isla
 	return IslandBackendMyGoFlyout
 }
 
-func (c *IslandController) spawnHelper(ctx context.Context, bin string) bool {
+func (c *Controller) spawnHelper(ctx context.Context, bin string) bool {
 	c.mu.RLock()
 	onOpen := c.handleOpenIssue
 	c.mu.RUnlock()
 
-	proc, err := StartIslandHelperProcessWithExit(ctx, bin, onOpen, func(exitErr error) {
+	proc, err := startIslandHelperProcessWithExit(ctx, bin, onOpen, func(exitErr error) {
 		c.handleHelperExit(exitErr)
 	})
 	if err != nil {
@@ -237,7 +172,7 @@ func (c *IslandController) spawnHelper(ctx context.Context, bin string) bool {
 	return true
 }
 
-func (c *IslandController) handleHelperExit(_ error) {
+func (c *Controller) handleHelperExit(_ error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -279,7 +214,7 @@ func (c *IslandController) handleHelperExit(_ error) {
 }
 
 // HelperPID returns the OS PID of the currently running native helper, or 0 if inactive.
-func (c *IslandController) HelperPID() int {
+func (c *Controller) HelperPID() int {
 	c.mu.RLock()
 	h := c.helper
 	c.mu.RUnlock()
@@ -290,14 +225,14 @@ func (c *IslandController) HelperPID() int {
 }
 
 // Backend returns which Dynamic Island runtime backend is currently active.
-func (c *IslandController) Backend() IslandBackendKind {
+func (c *Controller) Backend() BackendKind {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.backend
 }
 
 // Settings returns the current HostIslandSettings snapshot.
-func (c *IslandController) Settings() hostproto.HostIslandSettings {
+func (c *Controller) Settings() hostproto.HostIslandSettings {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	cp := c.settings
@@ -309,7 +244,7 @@ func (c *IslandController) Settings() hostproto.HostIslandSettings {
 }
 
 // UpdateSettings applies a partial HostIslandPayload patch and returns the new HostIslandSettings.
-func (c *IslandController) UpdateSettings(patch *hostproto.HostIslandPayload) hostproto.HostIslandSettings {
+func (c *Controller) UpdateSettings(patch *hostproto.HostIslandPayload) hostproto.HostIslandSettings {
 	c.mu.Lock()
 	if patch != nil {
 		if patch.Enabled != nil {
@@ -370,7 +305,7 @@ func glancesEqual(a, b hostproto.HostIslandGlance) bool {
 
 // ApplyGlance pushes a new HostIslandGlance, computes its GlancePulse diff, and forwards it to
 // the active native macOS helper or MyGo flyout only when the glance actually changed.
-func (c *IslandController) ApplyGlance(next hostproto.HostIslandGlance) GlancePulse {
+func (c *Controller) ApplyGlance(next hostproto.HostIslandGlance) GlancePulse {
 	c.mu.Lock()
 	if next.CompactStyle == "" {
 		next.CompactStyle = c.settings.IslandCompactStyle
@@ -410,16 +345,16 @@ func (c *IslandController) ApplyGlance(next hostproto.HostIslandGlance) GlancePu
 }
 
 // Glance returns the latest HostIslandGlance and last transition pulse.
-func (c *IslandController) Glance() (hostproto.HostIslandGlance, GlancePulse) {
+func (c *Controller) Glance() (hostproto.HostIslandGlance, GlancePulse) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.glance, c.lastPulse
 }
 
 // UpdatePointer drives the hover-intent dwell & drag-guard state machine for the MyGo flyout.
-func (c *IslandController) UpdatePointer(inside, dragging bool, now time.Time) bool {
+func (c *Controller) UpdatePointer(inside, dragging bool, now time.Time) bool {
 	c.mu.Lock()
-	canOpen := IslandOpenLines(c.glance) > 0
+	canOpen := islandOpenLines(c.glance) > 0
 	changed := c.hover.UpdatePointer(inside, dragging, canOpen, now)
 	c.mu.Unlock()
 	if changed {
@@ -430,9 +365,9 @@ func (c *IslandController) UpdatePointer(inside, dragging bool, now time.Time) b
 }
 
 // ToggleOpen toggles the expanded state of the MyGo flyout from a strip tap.
-func (c *IslandController) ToggleOpen() {
+func (c *Controller) ToggleOpen() {
 	c.mu.Lock()
-	canOpen := IslandOpenLines(c.glance) > 0
+	canOpen := islandOpenLines(c.glance) > 0
 	c.hover.ToggleFromStripTap(canOpen)
 	c.mu.Unlock()
 	c.syncHostFlyout()
@@ -440,7 +375,7 @@ func (c *IslandController) ToggleOpen() {
 }
 
 // ShouldShowMyGoFlyout reports whether the pure-Go fallback flyout window should currently be visible.
-func (c *IslandController) ShouldShowMyGoFlyout() bool {
+func (c *Controller) ShouldShowMyGoFlyout() bool {
 	if c == nil {
 		return false
 	}
@@ -452,7 +387,7 @@ func (c *IslandController) ShouldShowMyGoFlyout() bool {
 	return len(c.glance.Rows) > 0 || c.glance.TriggerMode == hostproto.HostIslandTriggerModeAlways
 }
 
-func (c *IslandController) syncHostFlyout() {
+func (c *Controller) syncHostFlyout() {
 	if c == nil || c.host == nil {
 		return
 	}
@@ -460,14 +395,14 @@ func (c *IslandController) syncHostFlyout() {
 }
 
 // IsOpen reports whether the pure-Go Dynamic Island flyout is currently expanded.
-func (c *IslandController) IsOpen() bool {
+func (c *Controller) IsOpen() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.hover.Open
 }
 
 // RenderMyGoFlyout builds the reactive pure-Go Dynamic Island view for the MyGo flyout window.
-func (c *IslandController) RenderMyGoFlyout(nowMs int64, animTimeSec float64) myui.Element {
+func (c *Controller) RenderMyGoFlyout(nowMs int64, animTimeSec float64) myui.Element {
 	c.mu.RLock()
 	enabled := c.settings.IslandEnabled
 	g := c.glance
@@ -478,7 +413,7 @@ func (c *IslandController) RenderMyGoFlyout(nowMs int64, animTimeSec float64) my
 	if !enabled || (len(g.Rows) == 0 && g.TriggerMode != hostproto.HostIslandTriggerModeAlways) {
 		return myui.Element{}
 	}
-	return RenderIslandGlanceView(IslandViewModel{
+	return RenderIslandGlanceView(ViewModel{
 		Glance:       g,
 		Open:         open,
 		StripHeight:  28,
@@ -486,13 +421,13 @@ func (c *IslandController) RenderMyGoFlyout(nowMs int64, animTimeSec float64) my
 		AnimTimeSec:  animTimeSec,
 		ReduceMotion: design.MotionDisabled(),
 		Pulse:        pulse,
-	}, IslandGlanceActions{
+	}, GlanceActions{
 		OnStripTap:  c.ToggleOpen,
 		OnOpenIssue: c.handleOpenIssue,
 	})
 }
 
-func (c *IslandController) handleOpenIssue(issueID string) {
+func (c *Controller) handleOpenIssue(issueID string) {
 	c.mu.Lock()
 	c.hover.DismissFromAction()
 	cb := c.onOpenIssue
@@ -504,7 +439,7 @@ func (c *IslandController) handleOpenIssue(issueID string) {
 	}
 }
 
-func (c *IslandController) notifyChange() {
+func (c *Controller) notifyChange() {
 	c.mu.RLock()
 	fn := c.onChange
 	c.mu.RUnlock()
@@ -514,7 +449,7 @@ func (c *IslandController) notifyChange() {
 }
 
 // Close shuts down any native apps/island helper process cleanly via EOF.
-func (c *IslandController) Close() {
+func (c *Controller) Close() {
 	if c == nil {
 		return
 	}
@@ -535,15 +470,15 @@ func (c *IslandController) Close() {
 }
 
 // RenderIslandView renders the compact/expanded Dynamic Island flyout card natively via mygo/ui.
-func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
+func renderIslandViewImpl(snap Snapshot, actions Actions) myui.Element {
 	p := design.PaletteForMode(snap.Dark)
 	if snap.Mode == IslandHidden {
 		return myui.Element{}
 	}
 
 	pillBg := style.RGB(18, 17, 15)
-	pillInk := IslandCream
-	pillMuted := IslandDim
+	pillInk := islandCream
+	pillMuted := islandDim
 
 	if snap.Mode == IslandCompact {
 		return myui.Row().
@@ -560,9 +495,9 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 				style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.45)}),
 			).
 			Children(func() {
-				dotColor := IslandLeaf
+				dotColor := islandLeaf
 				if snap.VoiceActive {
-					dotColor = IslandWater
+					dotColor = islandWater
 				} else if snap.ActiveAgents == 0 {
 					dotColor = p.Idle
 				}
@@ -604,7 +539,7 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					design.StatusDot(8, IslandLeaf)
+					design.StatusDot(8, islandLeaf)
 					myui.Text(snap.RunningTitle).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
@@ -677,12 +612,12 @@ func intStr(n int) string {
 }
 
 // IslandHelperBinaryName is the native macOS Swift Dynamic Island companion binary name.
-const IslandHelperBinaryName = "VibeValleyIsland"
+const islandHelperBinaryName = "VibeValleyIsland"
 
 // DiscoverIslandHelperBinary resolves the native macOS apps/island binary matching
 // apps/mac/src/platform/island.rs 1:1 (respecting VIBEVALLEY_NO_ISLAND and VIBEVALLEY_ISLAND).
 // Returns "" on non-darwin platforms or when the companion binary is not present.
-func DiscoverIslandHelperBinary() string {
+func discoverIslandHelperBinary() string {
 	if env.VarFlag("VIBEVALLEY_NO_ISLAND") {
 		return ""
 	}
@@ -694,12 +629,12 @@ func DiscoverIslandHelperBinary() string {
 		candidates = append(candidates, envBin)
 	}
 	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), IslandHelperBinaryName))
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), islandHelperBinaryName))
 	}
 	if wd, err := os.Getwd(); err == nil {
 		candidates = append(candidates,
-			filepath.Join(wd, "apps", "island", ".build", "release", IslandHelperBinaryName),
-			filepath.Join(wd, "apps", "island", ".build", "debug", IslandHelperBinaryName),
+			filepath.Join(wd, "apps", "island", ".build", "release", islandHelperBinaryName),
+			filepath.Join(wd, "apps", "island", ".build", "debug", islandHelperBinaryName),
 		)
 	}
 	for _, p := range candidates {
@@ -719,13 +654,13 @@ type islandOpenEnvelope struct {
 }
 
 // EncodeIslandGlanceLine encodes a single JSON-line payload {"glance": ...} for apps/island stdin.
-func EncodeIslandGlanceLine(g hostproto.HostIslandGlance) ([]byte, error) {
+func encodeIslandGlanceLine(g hostproto.HostIslandGlance) ([]byte, error) {
 	return json.Marshal(islandGlanceEnvelope{Glance: g})
 }
 
 // ParseIslandOpenLine decodes and validates one {"open": "<issue>"} line from apps/island stdout,
 // matching apps/mac/src/platform/island.rs opened_issue() character-for-character.
-func ParseIslandOpenLine(line string) (string, bool) {
+func parseIslandOpenLineImpl(line string) (string, bool) {
 	var env islandOpenEnvelope
 	if err := json.Unmarshal([]byte(strings.TrimSpace(line)), &env); err != nil {
 		return "", false
@@ -749,34 +684,14 @@ func ParseIslandOpenLine(line string) (string, bool) {
 
 const islandHelperCloseGrace = 300 * time.Millisecond
 
-// IslandHelperProcess drives a native macOS VibeValleyIsland helper process (or injected test pipes)
-// over its JSON-lines stdin/stdout protocol using coalesced latest-frame delivery, stderr logging,
-// cmd.Wait() reaping, and a 300ms clean-EOF teardown grace window before SIGKILL.
-type IslandHelperProcess struct {
-	mu         sync.Mutex
-	cmd        *exec.Cmd
-	stdin      io.WriteCloser
-	latest     string
-	lastSent   string
-	lastGlance hostproto.HostIslandGlance
-	hasFrame   bool
-	notify     chan struct{}
-	exited     chan struct{}
-	onExit     func(error)
-	tasks      *kitcore.TaskGroup
-	cancel     context.CancelFunc
-	closed     bool
-	closeOnce  sync.Once
-}
-
 // StartIslandHelperProcess spawns the companion binary at binaryPath and wires stdout clicks to onOpen.
-func StartIslandHelperProcess(ctx context.Context, binaryPath string, onOpen func(issueID string)) (*IslandHelperProcess, error) {
-	return StartIslandHelperProcessWithExit(ctx, binaryPath, onOpen, nil)
+func startIslandHelperProcessImpl(ctx context.Context, binaryPath string, onOpen func(issueID string)) (*HelperProcess, error) {
+	return startIslandHelperProcessWithExit(ctx, binaryPath, onOpen, nil)
 }
 
 // StartIslandHelperProcessWithExit spawns the companion binary at binaryPath, captures stderr,
 // reaps the child via cmd.Wait(), and invokes onExit if the child exits unexpectedly.
-func StartIslandHelperProcessWithExit(ctx context.Context, binaryPath string, onOpen func(issueID string), onExit func(error)) (*IslandHelperProcess, error) {
+func startIslandHelperProcessWithExit(ctx context.Context, binaryPath string, onOpen func(issueID string), onExit func(error)) (*HelperProcess, error) {
 	if strings.TrimSpace(binaryPath) == "" {
 		return nil, errors.New("island helper: empty binary path")
 	}
@@ -828,16 +743,16 @@ func StartIslandHelperProcessWithExit(ctx context.Context, binaryPath string, on
 	return proc, nil
 }
 
-// NewIslandHelperFromPipes constructs an IslandHelperProcess over arbitrary stdin/stdout pipes
+// NewIslandHelperFromPipes constructs an HelperProcess over arbitrary stdin/stdout pipes
 // (used both by StartIslandHelperProcess and deterministic unit tests).
-func NewIslandHelperFromPipes(ctx context.Context, stdin io.WriteCloser, stdout io.ReadCloser, onOpen func(issueID string)) *IslandHelperProcess {
+func newIslandHelperFromPipesImpl(ctx context.Context, stdin io.WriteCloser, stdout io.ReadCloser, onOpen func(issueID string)) *HelperProcess {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	tg := kitcore.NewTaskGroup(runCtx)
 
-	p := &IslandHelperProcess{
+	p := &HelperProcess{
 		stdin:  stdin,
 		notify: make(chan struct{}, 1),
 		exited: make(chan struct{}),
@@ -855,7 +770,7 @@ func NewIslandHelperFromPipes(ctx context.Context, stdin io.WriteCloser, stdout 
 }
 
 // PID returns the OS process ID of the spawned helper, or 0 for pipe-only test helpers.
-func (p *IslandHelperProcess) PID() int {
+func (p *HelperProcess) PID() int {
 	if p == nil {
 		return 0
 	}
@@ -868,7 +783,7 @@ func (p *IslandHelperProcess) PID() int {
 }
 
 // Exited returns a channel closed once cmd.Wait() has reaped the spawned child process.
-func (p *IslandHelperProcess) Exited() <-chan struct{} {
+func (p *HelperProcess) Exited() <-chan struct{} {
 	if p == nil {
 		ch := make(chan struct{})
 		close(ch)
@@ -877,7 +792,7 @@ func (p *IslandHelperProcess) Exited() <-chan struct{} {
 	return p.exited
 }
 
-func (p *IslandHelperProcess) readStderrLoop(ctx context.Context, stderr io.ReadCloser) {
+func (p *HelperProcess) readStderrLoop(ctx context.Context, stderr io.ReadCloser) {
 	if stderr == nil {
 		return
 	}
@@ -895,7 +810,7 @@ func (p *IslandHelperProcess) readStderrLoop(ctx context.Context, stderr io.Read
 }
 
 // Show encodes glance and queues it for coalesced delivery (skipping identical frames before json.Marshal).
-func (p *IslandHelperProcess) Show(g hostproto.HostIslandGlance) {
+func (p *HelperProcess) Show(g hostproto.HostIslandGlance) {
 	if p == nil {
 		return
 	}
@@ -906,7 +821,7 @@ func (p *IslandHelperProcess) Show(g hostproto.HostIslandGlance) {
 	}
 	p.mu.Unlock()
 
-	raw, err := EncodeIslandGlanceLine(g)
+	raw, err := encodeIslandGlanceLine(g)
 	if err != nil {
 		return
 	}
@@ -933,7 +848,7 @@ func (p *IslandHelperProcess) Show(g hostproto.HostIslandGlance) {
 	}
 }
 
-func (p *IslandHelperProcess) writeLoop(ctx context.Context) {
+func (p *HelperProcess) writeLoop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -961,7 +876,7 @@ func (p *IslandHelperProcess) writeLoop(ctx context.Context) {
 	}
 }
 
-func (p *IslandHelperProcess) readLoop(ctx context.Context, stdout io.ReadCloser, onOpen func(issueID string)) {
+func (p *HelperProcess) readLoop(ctx context.Context, stdout io.ReadCloser, onOpen func(issueID string)) {
 	if stdout == nil {
 		return
 	}
@@ -980,7 +895,7 @@ func (p *IslandHelperProcess) readLoop(ctx context.Context, stdout io.ReadCloser
 
 // Close closes stdin (giving apps/island a 300ms EOF grace window before SIGKILL),
 // waits for cmd.Wait() reaping, and drains background reader/writer tasks.
-func (p *IslandHelperProcess) Close() {
+func (p *HelperProcess) Close() {
 	if p == nil {
 		return
 	}

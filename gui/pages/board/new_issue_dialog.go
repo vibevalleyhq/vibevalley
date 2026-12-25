@@ -24,23 +24,6 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// RichIssueDraft holds all fields supported by the upgraded NewIssue composer (I2).
-type RichIssueDraft struct {
-	RequestKey       string
-	Title            string
-	Description      string
-	Priority         protocol.Priority
-	Status           protocol.IssueStatus
-	Repo             string
-	Owner            *protocol.ActorRef
-	Parent           protocol.IssueId
-	Tags             []string
-	StartAt          *int64
-	DueAt            *int64
-	AcceptancePreset protocol.AcceptancePreset
-	AttachmentIDs    []string
-}
-
 // CreateRichBoardIssue creates a new issue with full metadata (priority, status, repo, owner, parent, tags, dates, template, attachments).
 func (pg *Page) CreateRichBoardIssue(s *state.App, draft RichIssueDraft) error {
 	if s == nil || s.Bridge == nil {

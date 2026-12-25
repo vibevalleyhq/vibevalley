@@ -16,7 +16,7 @@ var zhDictGz []byte
 var hmmEmitGz []byte
 
 // GoLower mirrors Go's strings.ToLower where Turkish dotted İ becomes plain i.
-func GoLower(s string) string {
+func goLower(s string) string {
 	return strings.ToLower(strings.ReplaceAll(s, "İ", "i"))
 }
 
@@ -361,7 +361,7 @@ func hmmRun(buf []rune) []string {
 }
 
 func cutDAG(input string) []string {
-	runes := []rune(GoLower(input))
+	runes := []rune(goLower(input))
 	routes := routesOf(runes)
 	var out []string
 	var buf []rune
@@ -390,7 +390,7 @@ func cutDAG(input string) []string {
 
 // CutSearch mirrors gse's CutSearch(text, true): each word preceded by the
 // 2- and 3-character dictionary words inside it.
-func CutSearch(text string) []string {
+func cutSearch(text string) []string {
 	out := make([]string, 0)
 	for _, word := range cutDAG(text) {
 		runes := []rune(word)
@@ -411,8 +411,8 @@ func CutSearch(text string) []string {
 }
 
 // CutAll mirrors gse's CutAll: every dictionary word in the text.
-func CutAll(text string) []string {
-	runes := []rune(GoLower(text))
+func cutAll(text string) []string {
+	runes := []rune(goLower(text))
 	dag := dagOf(runes)
 	out := make([]string, 0)
 	start := -1

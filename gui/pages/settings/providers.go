@@ -228,7 +228,7 @@ func (pg *Page) addProvider(s *state.App, kind protocol.ProviderKind) {
 	for n := 2; slices.ContainsFunc(existing, func(item protocol.Provider) bool { return item.Id == id }); n++ {
 		id = fmt.Sprintf("%s-%d", baseID, n)
 	}
-	name := ProviderKindName(kind)
+	name := providerKindName(kind)
 	if id != baseID {
 		name = fmt.Sprintf("%s (%s)", name, id)
 	}

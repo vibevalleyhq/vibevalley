@@ -16,7 +16,7 @@ import (
 // Dismisses any open issue detail modal so the full Kanban lanes are unobstructed for dropping.
 func (pg *Page) BeginIssueDrag(s *state.App, issueID protocol.IssueId, from protocol.IssueStatus) {
 	pg.SelectedIssueID = ""
-	pg.Drag = BoardDragState{
+	pg.Drag = DragState{
 		Phase:       DragDragging,
 		IssueID:     issueID,
 		FromStatus:  from,
@@ -37,7 +37,7 @@ func (pg *Page) HoverIssueDrag(s *state.App, targetStatus protocol.IssueStatus) 
 
 // CancelIssueDrag resets the Kanban drag FSM back to DragIdle without emitting an RPC.
 func (pg *Page) CancelIssueDrag(s *state.App) {
-	pg.Drag = BoardDragState{Phase: DragIdle}
+	pg.Drag = DragState{Phase: DragIdle}
 	pg.ensureExtra().bumpChrome(s)
 }
 
@@ -45,7 +45,7 @@ func (pg *Page) CancelIssueDrag(s *state.App) {
 // and dispatches an optimistic status move through MoveIssueStatus.
 func (pg *Page) DropIssueDrag(s *state.App, targetStatus protocol.IssueStatus) {
 	drag := pg.Drag
-	pg.Drag = BoardDragState{Phase: DragIdle}
+	pg.Drag = DragState{Phase: DragIdle}
 	if drag.Phase == DragIdle || drag.IssueID == "" {
 		pg.ensureExtra().bumpChrome(s)
 		return
@@ -66,13 +66,13 @@ func (pg *Page) MoveOrPlaceIssue(s *state.App, id protocol.IssueId, from, to pro
 func (pg *Page) setBoardPointerDragging(s *state.App, id protocol.IssueId, active bool) {
 	if active {
 		pg.SelectedIssueID = ""
-		pg.Drag = BoardDragState{
+		pg.Drag = DragState{
 			Phase:   DragDragging,
 			Pointer: true,
 			IssueID: id,
 		}
 	} else if pg.Drag.Pointer && pg.Drag.IssueID == id {
-		pg.Drag = BoardDragState{Phase: DragIdle}
+		pg.Drag = DragState{Phase: DragIdle}
 	}
 	pg.ensureExtra().bumpAll(s)
 }
@@ -120,7 +120,7 @@ func (pg *Page) setBoardPointerHoverCard(s *state.App, lane protocol.IssueStatus
 
 func (pg *Page) clearBoardPointerDrag(s *state.App) {
 	if pg.Drag.Pointer {
-		pg.Drag = BoardDragState{Phase: DragIdle}
+		pg.Drag = DragState{Phase: DragIdle}
 	}
 	pg.ensureExtra().bumpChrome(s)
 }

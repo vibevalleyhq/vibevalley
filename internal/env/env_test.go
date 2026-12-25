@@ -14,7 +14,7 @@ import (
 
 func TestEnvRegistryMatchesCanonicalVars(t *testing.T) {
 	seen := make(map[string]bool)
-	for _, spec := range EnvRegistry {
+	for _, spec := range envRegistry {
 		if spec.Name == "" || len(spec.Scopes) == 0 || spec.Description == "" {
 			t.Fatalf("malformed spec: %+v", spec)
 		}
@@ -24,7 +24,7 @@ func TestEnvRegistryMatchesCanonicalVars(t *testing.T) {
 		seen[spec.Name] = true
 	}
 	managed := make(map[string]bool)
-	for _, c := range CanonicalEnvVars {
+	for _, c := range canonicalEnvVars {
 		if strings.HasPrefix(c, "VIBEVALLEY_") || strings.HasPrefix(c, "DEEPSEEK_") || c == "GITHUB_TOKEN" {
 			if !seen[c] {
 				t.Fatalf("CanonicalEnvVars %s missing from EnvRegistry", c)
@@ -32,7 +32,7 @@ func TestEnvRegistryMatchesCanonicalVars(t *testing.T) {
 			managed[c] = true
 		}
 	}
-	for _, spec := range EnvRegistry {
+	for _, spec := range envRegistry {
 		if !managed[spec.Name] {
 			t.Fatalf("EnvRegistry %s missing from CanonicalEnvVars", spec.Name)
 		}
@@ -51,7 +51,7 @@ func TestFromLookupValidAndErrors(t *testing.T) {
 		"VIBEVALLEY_REMOTE_ALLOW_LAN":       "1",
 		"VIBEVALLEY_CHANNEL":                "alpha",
 	}
-	e, err := FromLookup(func(k string) (string, bool) {
+	e, err := fromLookup(func(k string) (string, bool) {
 		v, ok := vals[k]
 		return v, ok
 	})
@@ -82,7 +82,7 @@ func TestFromLookupValidAndErrors(t *testing.T) {
 		{"VIBEVALLEY_DEBUG", "maybe"},
 		{"VIBEVALLEY_CHANNEL", "nightly"},
 	} {
-		_, err := FromLookup(func(k string) (string, bool) {
+		_, err := fromLookup(func(k string) (string, bool) {
 			if k == tc.k {
 				return tc.v, true
 			}
@@ -102,27 +102,27 @@ func TestChannelAndPaths(t *testing.T) {
 	plistAlpha := `<plist><dict><key>CFBundleShortVersionString</key><string>0.4.0-alpha.2</string></dict></plist>`
 	plistDev := `<plist><dict><key>VibeValleyVersion</key><string>0.0.0</string></dict></plist>`
 
-	if got := ChannelFrom(nil, &appExe, &plistRel); got != ReleaseChannelRelease {
+	if got := channelFrom(nil, &appExe, &plistRel); got != ReleaseChannelRelease {
 		t.Fatalf("want release, got %s", got)
 	}
-	if got := ChannelFrom(nil, &appExe, &plistBeta); got != ReleaseChannelBeta {
+	if got := channelFrom(nil, &appExe, &plistBeta); got != ReleaseChannelBeta {
 		t.Fatalf("want beta, got %s", got)
 	}
-	if got := ChannelFrom(nil, &appExe, &plistAlpha); got != ReleaseChannelAlpha {
+	if got := channelFrom(nil, &appExe, &plistAlpha); got != ReleaseChannelAlpha {
 		t.Fatalf("want alpha, got %s", got)
 	}
-	if got := ChannelFrom(nil, &appExe, &plistDev); got != ReleaseChannelDev {
+	if got := channelFrom(nil, &appExe, &plistDev); got != ReleaseChannelDev {
 		t.Fatalf("want dev, got %s", got)
 	}
-	if got := ChannelFrom(nil, &cargoExe, &plistRel); got != ReleaseChannelDev {
+	if got := channelFrom(nil, &cargoExe, &plistRel); got != ReleaseChannelDev {
 		t.Fatalf("want dev for unpackaged, got %s", got)
 	}
 	override := "final"
-	if got := ChannelFrom(&override, &cargoExe, nil); got != ReleaseChannelRelease {
+	if got := channelFrom(&override, &cargoExe, nil); got != ReleaseChannelRelease {
 		t.Fatalf("want release for override, got %s", got)
 	}
 
-	if got := HomeFrom("", "/Users/tester", ReleaseChannelRelease); got != filepath.Join("/Users/tester", ".vibevalley") {
+	if got := homeFrom("", "/Users/tester", ReleaseChannelRelease); got != filepath.Join("/Users/tester", ".vibevalley") {
 		t.Fatalf("unexpected home: %s", got)
 	}
 	if got := WorkRootFrom("", "/Users/tester"); got != filepath.Join("/Users/tester", "vibevalley-dev") {
@@ -166,13 +166,13 @@ func TestAnnounceLockAuthAndSettings(t *testing.T) {
 	}
 
 	// Auth save/load/remove with 0600
-	cfg := AuthConfig{
+	cfg := authConfig{
 		Server:     "127.0.0.1:8787/",
 		Token:      protocol.NewSecret("vv_dev_0123456789"),
 		DeviceId:   "dev-1",
 		DeviceName: "Mac",
 	}
-	authPath, err := SaveAuth(dir, cfg)
+	authPath, err := saveAuth(dir, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,17 +185,17 @@ func TestAnnounceLockAuthAndSettings(t *testing.T) {
 			t.Fatalf("auth.json mode = %o, want 0600", mode)
 		}
 	}
-	loaded, err := LoadAuth(dir)
+	loaded, err := loadAuth(dir)
 	if err != nil || loaded == nil || loaded.Server != "http://127.0.0.1:8787" || loaded.Token.Expose() != "vv_dev_0123456789" {
 		t.Fatalf("unexpected loaded auth: %+v %v", loaded, err)
 	}
-	removed, err := RemoveAuth(dir)
+	removed, err := removeAuth(dir)
 	if err != nil || !removed {
 		t.Fatalf("expected auth removed: %v %v", removed, err)
 	}
 
 	// Pair URL
-	pair, err := ParsePairURL("vibevalley://pair?url=https://box.tail.ts.net:8788/&code=ABC123&scope=remote:default")
+	pair, err := parsePairURL("vibevalley://pair?url=https://box.tail.ts.net:8788/&code=ABC123&scope=remote:default")
 	if err != nil || pair.Server != "https://box.tail.ts.net:8788" || pair.Code != "ABC123" || pair.Scope == nil || *pair.Scope != "remote:default" {
 		t.Fatalf("unexpected pair: %+v %v", pair, err)
 	}
@@ -205,7 +205,7 @@ func TestAnnounceLockAuthAndSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AcquireLock(dir); !IsAlreadyLocked(err) {
+	if _, err := AcquireLock(dir); !isAlreadyLocked(err) {
 		t.Fatalf("expected AlreadyLocked, got %v", err)
 	}
 	_ = lock1.Close()
@@ -216,14 +216,14 @@ func TestAnnounceLockAuthAndSettings(t *testing.T) {
 	_ = lock2.Close()
 
 	// Settings
-	if SavedLocale(dir) != protocol.LocaleZh {
+	if savedLocale(dir) != protocol.LocaleZh {
 		t.Fatal("default locale should be zh")
 	}
 	_ = os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"locale":"en","deepseekApiKey":" sk-key-1 "}`), 0o600)
-	if SavedLocale(dir) != protocol.LocaleEn {
+	if savedLocale(dir) != protocol.LocaleEn {
 		t.Fatal("expected en")
 	}
-	if k, ok := SavedDeepSeekKey(dir); !ok || k != "sk-key-1" {
+	if k, ok := savedDeepSeekKey(dir); !ok || k != "sk-key-1" {
 		t.Fatalf("unexpected key: %q %v", k, ok)
 	}
 
@@ -257,7 +257,7 @@ func TestAnnounceLockAuthAndSettings(t *testing.T) {
 	stale := vdp
 	stale.Pid = 1 << 22
 	raw, _ := json.Marshal(stale)
-	_ = os.WriteFile(DebugJSONPath(dir), raw, 0o600)
+	_ = os.WriteFile(debugJSONPath(dir), raw, 0o600)
 	if _, ok := ReadDebugEndpoint(dir); ok {
 		t.Fatal("stale PID should not be read")
 	}

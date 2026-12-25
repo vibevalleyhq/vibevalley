@@ -15,11 +15,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// HomeLock is an exclusive advisory flock guard on $VIBEVALLEY_HOME/server.lock.
-type HomeLock struct {
-	file *os.File
-}
-
 func (l *HomeLock) Close() error {
 	if l == nil || l.file == nil {
 		return nil
@@ -31,11 +26,11 @@ func (l *HomeLock) Close() error {
 }
 
 // AcquireLock acquires an exclusive non-blocking flock on <home>/server.lock.
-func AcquireLock(home string) (*HomeLock, error) {
+func acquireLock(home string) (*HomeLock, error) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
-		return nil, &HomeLockError{Path: filepath.Join(home, LockFile), Cause: err}
+		return nil, &HomeLockError{Path: filepath.Join(home, lockFile), Cause: err}
 	}
-	path := filepath.Join(home, LockFile)
+	path := filepath.Join(home, lockFile)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, &HomeLockError{Path: path, Cause: err}
@@ -63,7 +58,7 @@ func AcquireLock(home string) (*HomeLock, error) {
 }
 
 // IsPIDAlive reports whether pid refers to a live process on Unix (kill(pid, 0)).
-func IsPIDAlive(pid uint32) bool {
+func isPIDAlive(pid uint32) bool {
 	if pid == 0 {
 		return false
 	}

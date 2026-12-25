@@ -22,7 +22,7 @@ type boardRenderSnap struct {
 	mode       string
 	hideClosed bool
 	selectedID protocol.IssueId
-	drag       BoardDragState
+	drag       DragState
 	filtered   []protocol.Issue
 	issueByID  map[protocol.IssueId]protocol.Issue
 }
@@ -521,7 +521,7 @@ func (pg *Page) renderBoardMainContent(
 		})
 }
 
-func (pg *Page) renderBoardDragBanner(s *state.App, p design.Palette, drag BoardDragState) {
+func (pg *Page) renderBoardDragBanner(s *state.App, p design.Palette, drag DragState) {
 	phaseText := locales.BoardDragging()
 	if drag.Phase == DragDropTarget {
 		phaseText = fmt.Sprintf("%s: %s", locales.BoardDropTarget(), issueStatusLabel(s, drag.HoverStatus))

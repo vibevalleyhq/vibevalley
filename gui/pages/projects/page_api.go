@@ -27,7 +27,7 @@ func (pg *Page) Close() {
 	repoSvc := pg.repoSvc
 	pg.repoSvc = nil
 	pg.repoSvcShell = nil
-	pg.repoSvcShellAtom.Store(nil)
+	pg.asyncBridge().repoSvcShellAtom.Store(nil)
 	var ownedStore io.Closer
 	if pg.persistOwned {
 		if c, ok := pg.persistStore.(io.Closer); ok {
@@ -41,7 +41,7 @@ func (pg *Page) Close() {
 		pg.StreamCancel = nil
 	}
 	pg.StreamSessionID = ""
-	pg.streamEnded = nil
+	pg.asyncBridge().streamEnded = nil
 	for id, h := range pg.PTYs {
 		if h != nil {
 			h.Close()

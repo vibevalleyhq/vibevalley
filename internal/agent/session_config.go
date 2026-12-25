@@ -24,7 +24,7 @@ func cleanOptConfigPtr(p *string) *string {
 
 func (a *Service) runtimeDisplayLabel(id string) string {
 	norm := NormalizeRuntimeAlias(id)
-	if label := strings.TrimSpace(RuntimeLabel(norm, "zh")); label != "" {
+	if label := strings.TrimSpace(runtimeLabel(norm, "zh")); label != "" {
 		return label
 	}
 	if norm != "" {
@@ -356,5 +356,5 @@ func (a *Service) buildSessionHandoffForTurn(ctx context.Context, sessionID, tar
 	if err != nil || len(events) == 0 {
 		return ""
 	}
-	return BuildSessionHandoff(targetRuntime, events, beforeSeq, defaultSessionHandoffMaxBytes)
+	return buildSessionHandoff(targetRuntime, events, beforeSeq, defaultSessionHandoffMaxBytes)
 }

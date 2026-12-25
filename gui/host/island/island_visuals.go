@@ -19,50 +19,50 @@ import (
 
 // Exact Dynamic Island color palette aligned with design/tokens.json & IslandVisuals.swift.
 var (
-	IslandCream       = style.RGB(0xEE, 0xDC, 0xB2)
-	IslandDim         = style.RGB(0xA8, 0x9A, 0x7A)
-	IslandAvatarPaper = style.RGB(0xFF, 0xFA, 0xF0)
-	IslandBarkDark    = style.RGB(0x2F, 0x1F, 0x13)
-	IslandLeaf        = style.RGB(0x74, 0xA0, 0x46)
-	IslandWheat       = style.RGB(0xE5, 0xA9, 0x3C)
-	IslandBerry       = style.RGB(0xC8, 0x4A, 0x3A)
-	IslandWater       = style.RGB(0x4F, 0x8F, 0xBD)
-	IslandPitchBlack  = style.RGB(0x00, 0x00, 0x00)
+	islandCream       = style.RGB(0xEE, 0xDC, 0xB2)
+	islandDim         = style.RGB(0xA8, 0x9A, 0x7A)
+	islandAvatarPaper = style.RGB(0xFF, 0xFA, 0xF0)
+	islandBarkDark    = style.RGB(0x2F, 0x1F, 0x13)
+	islandLeaf        = style.RGB(0x74, 0xA0, 0x46)
+	islandWheat       = style.RGB(0xE5, 0xA9, 0x3C)
+	islandBerry       = style.RGB(0xC8, 0x4A, 0x3A)
+	islandWater       = style.RGB(0x4F, 0x8F, 0xBD)
+	islandPitchBlack  = style.RGB(0x00, 0x00, 0x00)
 )
 
 // IslandToneColor maps working/waiting/stuck tones to Papertrails semantic pigments.
-func IslandToneColor(tone string) style.Color {
+func islandToneColor(tone string) style.Color {
 	switch tone {
 	case "waiting":
-		return IslandWheat
+		return islandWheat
 	case "stuck":
-		return IslandBerry
+		return islandBerry
 	default:
-		return IslandLeaf
+		return islandLeaf
 	}
 }
 
 // IslandRingColor resolves an optional row ringTone override ("leaf", "wheat", "berry", "water",
 // or #RRGGBB hex) before falling back to IslandToneColor(row.Tone).
-func IslandRingColor(row hostproto.HostIslandGlanceRow) style.Color {
+func islandRingColor(row hostproto.HostIslandGlanceRow) style.Color {
 	if row.RingTone != nil {
 		raw := strings.TrimSpace(*row.RingTone)
 		switch strings.ToLower(raw) {
 		case "leaf":
-			return IslandLeaf
+			return islandLeaf
 		case "wheat":
-			return IslandWheat
+			return islandWheat
 		case "berry":
-			return IslandBerry
+			return islandBerry
 		case "water":
-			return IslandWater
+			return islandWater
 		default:
 			if c, ok := parseIslandHexColor(raw); ok {
 				return c
 			}
 		}
 	}
-	return IslandToneColor(row.Tone)
+	return islandToneColor(row.Tone)
 }
 
 func parseIslandHexColor(raw string) (style.Color, bool) {
@@ -78,7 +78,7 @@ func parseIslandHexColor(raw string) (style.Color, bool) {
 }
 
 // IslandActivityIcon maps HostIslandActivityKind to a gui/design vector icon name.
-func IslandActivityIcon(kind hostproto.HostIslandActivityKind) string {
+func islandActivityIcon(kind hostproto.HostIslandActivityKind) string {
 	switch kind {
 	case hostproto.HostIslandActivityKindEditing:
 		return "edit"
@@ -102,7 +102,7 @@ func IslandActivityIcon(kind hostproto.HostIslandActivityKind) string {
 // NotchIslandPath constructs the exact organic Apple Dynamic Island silhouette with concave
 // top "liquid ears" (kEar = 0.55228) and continuous-curvature bottom corners (kBottom = 0.60),
 // matching NotchIslandShape in IslandVisuals.swift 1:1.
-func NotchIslandPath(r myui.Rect, bottomRadius, earRadius float32) *myui.Path {
+func notchIslandPathImpl(r myui.Rect, bottomRadius, earRadius float32) *myui.Path {
 	e := earRadius
 	if e < 0 {
 		e = 0
@@ -176,7 +176,7 @@ func NotchIslandPath(r myui.Rect, bottomRadius, earRadius float32) *myui.Path {
 
 // ObsidianAuraShaderSource is the cross-platform Kage fragment shader matching ObsidianAuraView:
 // keeps the top notch bezel pitch-black while softly drifting semantic warm light along the lower curve.
-const ObsidianAuraShaderSource = `//kage:unit pixels
+const obsidianAuraShaderSource = `//kage:unit pixels
 package main
 
 var Time float
@@ -218,15 +218,6 @@ func Fragment(dstPos vec4, pos vec2) vec4 {
 }
 `
 
-// ObsidianAuraShader holds the compiled Kage shader and cached uniform handles.
-type ObsidianAuraShader struct {
-	Shader    *shader.Shader
-	Time      shader.Uniform
-	Intensity shader.Uniform
-	Expanded  shader.Uniform
-	Accent    shader.Uniform
-}
-
 var (
 	auraShaderOnce sync.Once
 	auraShaderInst *ObsidianAuraShader
@@ -234,9 +225,9 @@ var (
 )
 
 // CompileObsidianAuraShader compiles (once) the cross-platform mygo/ui/shader obsidian aura shader.
-func CompileObsidianAuraShader() (*ObsidianAuraShader, error) {
+func compileObsidianAuraShaderImpl() (*ObsidianAuraShader, error) {
 	auraShaderOnce.Do(func() {
-		sh, err := shader.Compile(ObsidianAuraShaderSource)
+		sh, err := shader.Compile(obsidianAuraShaderSource)
 		if err != nil {
 			auraShaderErr = err
 			return
@@ -253,7 +244,7 @@ func CompileObsidianAuraShader() (*ObsidianAuraShader, error) {
 }
 
 // WaveformBarFractions computes the exact 3-bar harmonic amplitudes from LivingWaveformView in IslandVisuals.swift.
-func WaveformBarFractions(kind hostproto.HostIslandActivityKind, tSec float64, active, reduceMotion bool) [3]float32 {
+func waveformBarFractionsImpl(kind hostproto.HostIslandActivityKind, tSec float64, active, reduceMotion bool) [3]float32 {
 	if !active || reduceMotion {
 		return [3]float32{0.46, 0.88, 0.60}
 	}
@@ -285,7 +276,7 @@ func WaveformBarFractions(kind hostproto.HostIslandActivityKind, tSec float64, a
 }
 
 // DrawLivingWaveform paints the 3-bar organic activity equalizer directly onto a mygo/ui Painter.
-func DrawLivingWaveform(p *myui.Painter, bounds myui.Rect, kind hostproto.HostIslandActivityKind, color style.Color, tSec float64, active, reduceMotion bool) {
+func drawLivingWaveform(p *myui.Painter, bounds myui.Rect, kind hostproto.HostIslandActivityKind, color style.Color, tSec float64, active, reduceMotion bool) {
 	fracs := WaveformBarFractions(kind, tSec, active, reduceMotion)
 	const barW float32 = 2.0
 	const gap float32 = 1.8
@@ -307,7 +298,7 @@ func DrawLivingWaveform(p *myui.Painter, bounds myui.Rect, kind hostproto.HostIs
 }
 
 // DrawAlertRippleDot paints the alert dot with concentric expanding radar ripple.
-func DrawAlertRippleDot(p *myui.Painter, bounds myui.Rect, color style.Color, dotSize float32, tSec float64, active, reduceMotion bool) {
+func drawAlertRippleDot(p *myui.Painter, bounds myui.Rect, color style.Color, dotSize float32, tSec float64, active, reduceMotion bool) {
 	cx := bounds.X + bounds.W/2
 	cy := bounds.Y + bounds.H/2
 	r := dotSize / 2
@@ -376,28 +367,8 @@ func loadCachedIslandAvatar(path string) *myui.Bitmap {
 	return bmp
 }
 
-// IslandViewModel holds all visual state for rendering the pure-Go Dynamic Island.
-type IslandViewModel struct {
-	Glance       hostproto.HostIslandGlance
-	Open         bool
-	HasNotch     bool
-	NotchWidth   float32
-	StripHeight  float32
-	NowMs        int64
-	AnimTimeSec  float64
-	ReduceMotion bool
-	SnapshotMode bool
-	Pulse        GlancePulse
-}
-
-// IslandGlanceActions wires user interactions on the pure-Go Dynamic Island.
-type IslandGlanceActions struct {
-	OnStripTap  func()
-	OnOpenIssue func(issueID string)
-}
-
-// IslandGlancePrefersChinese reports whether the host-supplied strip/row text is in Chinese.
-func IslandGlancePrefersChinese(g hostproto.HostIslandGlance) bool {
+// GlancePrefersChinese reports whether the host-supplied strip/row text is in Chinese.
+func islandGlancePrefersChineseImpl(g hostproto.HostIslandGlance) bool {
 	samples := []string{g.Strip.Working, g.Strip.Waiting, g.Strip.Idle}
 	if len(g.Rows) > 0 {
 		samples = append(samples, g.Rows[0].Doing, g.Rows[0].ActivityDetail)
@@ -412,12 +383,12 @@ func IslandGlancePrefersChinese(g hostproto.HostIslandGlance) bool {
 	return false
 }
 
-// IslandRowCTALabel returns the localized action pill label for a waiting/stuck island row.
-func IslandRowCTALabel(row hostproto.HostIslandGlanceRow, g hostproto.HostIslandGlance) string {
+// RowCTALabel returns the localized action pill label for a waiting/stuck island row.
+func islandRowCTALabelImpl(row hostproto.HostIslandGlanceRow, g hostproto.HostIslandGlance) string {
 	if row.CtaLabel != nil && strings.TrimSpace(*row.CtaLabel) != "" {
 		return strings.TrimSpace(*row.CtaLabel)
 	}
-	if IslandGlancePrefersChinese(g) {
+	if GlancePrefersChinese(g) {
 		if row.Tone == "stuck" {
 			return "去处理"
 		}
@@ -429,9 +400,9 @@ func IslandRowCTALabel(row hostproto.HostIslandGlanceRow, g hostproto.HostIsland
 	return "Decide"
 }
 
-// IslandOverflowLabel returns the localized overflow footer label for items beyond IslandMaxRows.
-func IslandOverflowLabel(overflow int, g hostproto.HostIslandGlance) string {
-	if IslandGlancePrefersChinese(g) {
+// OverflowLabel returns the localized overflow footer label for items beyond IslandMaxRows.
+func islandOverflowLabelImpl(overflow int, g hostproto.HostIslandGlance) string {
+	if GlancePrefersChinese(g) {
 		return fmt.Sprintf("还有 +%d 项", overflow)
 	}
 	return fmt.Sprintf("+%d more", overflow)
@@ -440,35 +411,35 @@ func IslandOverflowLabel(overflow int, g hostproto.HostIslandGlance) string {
 func islandLeadAlertColor(g hostproto.HostIslandGlance) style.Color {
 	for _, r := range g.Rows {
 		if r.Tone == "stuck" {
-			return IslandBerry
+			return islandBerry
 		}
 	}
 	if g.Waiting > 0 {
-		return IslandWheat
+		return islandWheat
 	}
 	for _, r := range g.Rows {
 		if r.NeedsHuman || r.Tone == "waiting" {
-			return IslandWheat
+			return islandWheat
 		}
 	}
-	return IslandLeaf
+	return islandLeaf
 }
 
 // RenderIslandGlanceView renders the full-parity pure-Go Dynamic Island (concave liquid ears,
 // Kage obsidian aura shader, all 3 compact styles, living 3-bar waveforms, alert ripple dots,
 // Papertrails avatars, tactile expanded rows, overflow footer, and calm zen idle state).
-func RenderIslandGlanceView(vm IslandViewModel, actions IslandGlanceActions) myui.Element {
+func renderIslandGlanceViewImpl(vm ViewModel, actions GlanceActions) myui.Element {
 	reduce := vm.ReduceMotion || vm.SnapshotMode || design.MotionDisabled()
 	stripH := vm.StripHeight
 	if stripH < 24 {
 		stripH = 28
 	}
-	openLines := IslandOpenLines(vm.Glance)
+	openLines := islandOpenLines(vm.Glance)
 	isExpanded := vm.Open && openLines > 0
-	earR := float32(IslandClosedEarRadius)
+	earR := float32(islandClosedEarRadius)
 	bottomR := float32(14)
 	if isExpanded {
-		earR = float32(IslandOpenEarRadius)
+		earR = float32(islandOpenEarRadius)
 		bottomR = float32(22)
 	}
 
@@ -525,10 +496,10 @@ func RenderIslandGlanceView(vm IslandViewModel, actions IslandGlanceActions) myu
 			}
 			if vm.SnapshotMode {
 				// Clear canvas to pure obsidian black matching transparent-black RGBA PNG backdrop.
-				painter.Fill(bounds, IslandPitchBlack, 0)
+				painter.Fill(bounds, islandPitchBlack, 0)
 			}
 			pillPath := NotchIslandPath(pillBounds, bottomR, earR)
-			painter.FillPath(pillPath, IslandPitchBlack)
+			painter.FillPath(pillPath, islandPitchBlack)
 
 			if auraShader != nil && auraShader.Shader != nil {
 				expandedVal := float32(0.0)
@@ -548,7 +519,7 @@ func RenderIslandGlanceView(vm IslandViewModel, actions IslandGlanceActions) myu
 			if isExpanded {
 				rimAlpha = 0.20
 			}
-			painter.StrokePath(pillPath, 0.75, IslandCream.Alpha(rimAlpha))
+			painter.StrokePath(pillPath, 0.75, islandCream.Alpha(rimAlpha))
 
 			if !reduce && (vm.Glance.Working > 0 || vm.Glance.Waiting > 0) {
 				painter.AnimationFrameRate(30)

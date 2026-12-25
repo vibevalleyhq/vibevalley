@@ -6,18 +6,18 @@ import (
 	"strings"
 )
 
-type PlistValue struct {
+type plistValue struct {
 	IsBool bool
 	Str    string
 	Bool   bool
 }
 
-type PlistDict struct {
-	fields map[string]PlistValue
+type plistDict struct {
+	fields map[string]plistValue
 }
 
-func ParsePlistDict(xmlText string) PlistDict {
-	fields := make(map[string]PlistValue)
+func parsePlistDict(xmlText string) plistDict {
+	fields := make(map[string]plistValue)
 	dec := xml.NewDecoder(strings.NewReader(xmlText))
 	dictDepth := 0
 	var currentKey string
@@ -45,19 +45,19 @@ func ParsePlistDict(xmlText string) PlistDict {
 				if dictDepth <= 1 && hasKey {
 					var v string
 					if err := dec.DecodeElement(&v, &t); err == nil {
-						fields[currentKey] = PlistValue{Str: v}
+						fields[currentKey] = plistValue{Str: v}
 					}
 					hasKey = false
 				}
 			case "true":
 				if dictDepth <= 1 && hasKey {
-					fields[currentKey] = PlistValue{IsBool: true, Bool: true}
+					fields[currentKey] = plistValue{IsBool: true, Bool: true}
 					hasKey = false
 				}
 				_ = dec.Skip()
 			case "false":
 				if dictDepth <= 1 && hasKey {
-					fields[currentKey] = PlistValue{IsBool: true, Bool: false}
+					fields[currentKey] = plistValue{IsBool: true, Bool: false}
 					hasKey = false
 				}
 				_ = dec.Skip()
@@ -72,10 +72,10 @@ func ParsePlistDict(xmlText string) PlistDict {
 			}
 		}
 	}
-	return PlistDict{fields: fields}
+	return plistDict{fields: fields}
 }
 
-func (d PlistDict) String(key string) (string, bool) {
+func (d plistDict) String(key string) (string, bool) {
 	v, ok := d.fields[key]
 	if !ok || v.IsBool {
 		return "", false
@@ -83,8 +83,8 @@ func (d PlistDict) String(key string) (string, bool) {
 	return v.Str, true
 }
 
-func PlistString(xmlText, key string) (string, bool) {
-	d := ParsePlistDict(xmlText)
+func plistStringImpl(xmlText, key string) (string, bool) {
+	d := parsePlistDict(xmlText)
 	v, ok := d.String(key)
 	if !ok {
 		return "", false
@@ -92,7 +92,7 @@ func PlistString(xmlText, key string) (string, bool) {
 	return strings.TrimSpace(v), true
 }
 
-func PlistVersion(xmlText string) (string, bool) {
+func plistVersionImpl(xmlText string) (string, bool) {
 	if v, ok := PlistString(xmlText, "VibeValleyVersion"); ok {
 		return v, true
 	}

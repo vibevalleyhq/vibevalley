@@ -11,7 +11,7 @@ import (
 )
 
 // ExtractHudEditedFiles deduplicates and accumulates edited file stats across session tool calls.
-func ExtractHudEditedFiles(steps []protocol.SessionEvent) []chat.HudEditedFileItem {
+func extractHudEditedFilesImpl(steps []protocol.SessionEvent) []chat.HudEditedFileItem {
 	order := make([]string, 0)
 	byPath := make(map[string]chat.HudEditedFileItem)
 	for _, ev := range steps {
@@ -40,7 +40,7 @@ func ExtractHudEditedFiles(steps []protocol.SessionEvent) []chat.HudEditedFileIt
 }
 
 // ResolveHudIssues orders bound session issues before mentioned issue numbers.
-func ResolveHudIssues(issues []protocol.Issue, sessionID string, mentionedNumbers []int64, limit int) []chat.HudIssueItem {
+func resolveHudIssuesImpl(issues []protocol.Issue, sessionID string, mentionedNumbers []int64, limit int) []chat.HudIssueItem {
 	if limit <= 0 {
 		limit = 4
 	}
@@ -88,7 +88,7 @@ func ResolveHudIssues(issues []protocol.Issue, sessionID string, mentionedNumber
 }
 
 // SummarizeTaskHud computes aggregate counters for FloatingTaskHud.
-func SummarizeTaskHud(
+func summarizeTaskHudImpl(
 	todos *chat.TodoChecklist,
 	subagents []chat.HudSubagentItem,
 	swarm *SessionSwarmState,
@@ -142,7 +142,7 @@ func SummarizeTaskHud(
 }
 
 // ComputeChatTelemetry aggregates llm/usage token telemetry from session events.
-func ComputeChatTelemetry(steps []protocol.SessionEvent, defaultWindow int64) chat.TelemetrySummary {
+func computeChatTelemetryImpl(steps []protocol.SessionEvent, defaultWindow int64) chat.TelemetrySummary {
 	if defaultWindow <= 0 {
 		defaultWindow = 200_000
 	}
@@ -180,18 +180,6 @@ func ComputeChatTelemetry(steps []protocol.SessionEvent, defaultWindow int64) ch
 	}
 	return out
 }
-
-const (
-	ToolPreviewBash     = chat.ToolPreviewBash
-	ToolPreviewRead     = chat.ToolPreviewRead
-	ToolPreviewEdit     = chat.ToolPreviewEdit
-	ToolPreviewSearch   = chat.ToolPreviewSearch
-	ToolPreviewWeb      = chat.ToolPreviewWeb
-	ToolPreviewMCP      = chat.ToolPreviewMCP
-	ToolPreviewSubagent = chat.ToolPreviewSubagent
-	ToolPreviewTodo     = chat.ToolPreviewTodo
-	toolPreviewOther    = chat.ToolPreviewOther
-)
 
 // BuildToolCallChildren groups nested child tool calls (`ev.Under != nil`) by their parent Seq.
 func buildToolCallChildren(events []protocol.SessionEvent) map[int64][]protocol.SessionEvent {
@@ -237,7 +225,7 @@ func sessionEventToToolStepInput(ev protocol.SessionEvent) chat.ToolStepInput {
 }
 
 // BuildToolPreview classifies a `tool/call` SessionEvent into a parameter-aware chat.ToolPreviewData.
-func BuildToolPreview(ev protocol.SessionEvent) chat.ToolPreviewData {
+func buildToolPreviewImpl(ev protocol.SessionEvent) chat.ToolPreviewData {
 	return chat.BuildToolPreview(sessionEventToToolStepInput(ev))
 }
 
@@ -259,13 +247,8 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// ChatFeedEntry represents one chronological step in ChatFeed.
-type ChatFeedEntry struct {
-	Step *protocol.SessionEvent
-}
-
 // ExtractChatTurns collects user-message anchors across feed entries for TurnNavigator.
-func ExtractChatTurns(entries []ChatFeedEntry) []chat.TurnAnchor {
+func extractChatTurnsImpl(entries []ChatFeedEntry) []chat.TurnAnchor {
 	var out []chat.TurnAnchor
 	for idx, entry := range entries {
 		if entry.Step == nil || entry.Step.Type != protocol.SessionEventTypeUserMessage {
@@ -287,7 +270,7 @@ func ExtractChatTurns(entries []ChatFeedEntry) []chat.TurnAnchor {
 }
 
 // SummarizeActiveWork produces a live status label describing the currently executing tool call or thinking step.
-func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) string {
+func summarizeActiveWorkImpl(events []protocol.SessionEvent, zh bool, nowMs int64) string {
 	for _, ev := range slices.Backward(events) {
 		if ev.Type == protocol.SessionEventTypeUserMessage || ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
 			break
@@ -441,7 +424,7 @@ func defaultEffortForRuntimeModel(rt protocol.RuntimeInfo, modelID string) strin
 
 // PickPreferredRuntime selects the active runtime for /projects ChatPane.
 // Harness priority order: #1 Antigravity -> #2 Pi -> other available runtimes.
-func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userPicked bool) (runtimeID, defaultModel string) {
+func pickPreferredRuntimeImpl(runtimes []protocol.RuntimeInfo, current string, userPicked bool) (runtimeID, defaultModel string) {
 	if userPicked && strings.TrimSpace(current) != "" {
 		for _, rt := range runtimes {
 			if sameRuntimeID(rt.Id, current) {

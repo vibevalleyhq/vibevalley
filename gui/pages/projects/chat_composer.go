@@ -390,7 +390,7 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) cha
 }
 
 // ChatComposer renders the persistent multi-line composer card + footer by assembling `gui/components/chat.Composer`.
-func ChatComposer(p design.Palette, s *state.App, pg *Page) {
+func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
 	readOpts := func() chatComposerOptions {
 		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
 		if pg.domains != nil {

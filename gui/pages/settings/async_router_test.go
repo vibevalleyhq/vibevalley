@@ -87,14 +87,14 @@ func newGatedHarness(t *testing.T) (*Page, *state.App, *gatedSettingsTransport) 
 
 func TestSettingsNativeAsyncLoadingErroredRetryAndPending(t *testing.T) {
 	cases := []struct {
-		tab         string
-		op          string
-		loadingLbl  string
-		errorLbl    string
-		retryLbl    string
-		pendingLbl  string
-		panelLbl    string
-		bumpStamps  func() protocol.DomainStamps
+		tab        string
+		op         string
+		loadingLbl string
+		errorLbl   string
+		retryLbl   string
+		pendingLbl string
+		panelLbl   string
+		bumpStamps func() protocol.DomainStamps
 	}{
 		{
 			tab:        "github",

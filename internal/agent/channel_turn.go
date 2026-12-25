@@ -13,22 +13,6 @@ import (
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
-// ChannelResidentSessionSpec configures opening or reusing a channel's resident agent session.
-type ChannelResidentSessionSpec struct {
-	ExistingSessionID string
-	ChannelID         string
-	ChannelTitle      string
-	RepoName          string
-	Cwd               string
-	MachineID         string
-	Agent             protocol.Agent
-}
-
-// ChannelTurnCallbacks optionally observes live events during a channel turn.
-type ChannelTurnCallbacks struct {
-	OnPermissionRequest func(req protocol.SessionPermissionRequest)
-}
-
 func defaultChannelPermissionMode(cwd string) protocol.SessionPermissionMode {
 	if strings.TrimSpace(cwd) != "" {
 		return protocol.SessionPermissionModeAcceptEdits
@@ -44,7 +28,7 @@ func (a *Service) defaultChannelRuntime() string {
 	if rt == nil {
 		return "antigravity"
 	}
-	defaultSettings := LoadRuntimePresets("zh").DefaultSettings
+	defaultSettings := loadRuntimePresets("zh").DefaultSettings
 	for _, cand := range []string{"claude", "codex", "antigravity", "vivian"} {
 		settings := defaultSettings
 		if saved, ok := settingsSnap[cand]; ok {

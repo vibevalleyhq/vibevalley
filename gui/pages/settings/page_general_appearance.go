@@ -264,6 +264,6 @@ func (pg *Page) renderIslandAgentsSettingsPanelAsync(s *state.App, p design.Pale
 	renderAsyncPanel(pg, s, p, "island-agents", agentsAsync, func(_ []protocol.Agent) {
 		pg.syncFromIsland(s)
 	}, func(agents []protocol.Agent) {
-		IslandAgentsPanel(p, pg.buildIslandPanelProps(s, agents, false))
+		islandAgentsPanel(p, pg.buildIslandPanelProps(s, agents, false))
 	})
 }

@@ -2,21 +2,6 @@ package projects
 
 import "strings"
 
-// ImageSourceKind discriminates disk file images from in-memory session image attachments.
-type ImageSourceKind uint8
-
-const (
-	ImageSourceFile ImageSourceKind = iota + 1
-	ImageSourceAttachment
-)
-
-// ImageSourceKey is a comparable value-object key for right-pane image caches and zoom maps.
-type ImageSourceKey struct {
-	Kind         ImageSourceKind
-	Path         string
-	AttachmentID string
-}
-
 func fileImageKey(path string) ImageSourceKey {
 	return ImageSourceKey{Kind: ImageSourceFile, Path: strings.TrimSpace(path)}
 }
@@ -34,25 +19,6 @@ func (k ImageSourceKey) TabID() string {
 		return "attachment:" + k.AttachmentID
 	}
 	return k.Path
-}
-
-// SessionUIKeyKind discriminates live session UI slots from repository draft/root slots.
-type SessionUIKeyKind uint8
-
-const (
-	SessionKeyEmpty SessionUIKeyKind = iota
-	SessionKeyLive
-	SessionKeyRepoDraft
-	SessionKeyRepoRoot
-	SessionKeyDefault
-)
-
-// SessionUIKey is a comparable value-object key replacing stringly-typed "sess:...",
-// "repo:...:draft:...", and "repo:..." composite strings across Page state maps.
-type SessionUIKey struct {
-	Kind  SessionUIKeyKind
-	ID    string
-	Draft string
 }
 
 func defaultSessionKey() SessionUIKey {

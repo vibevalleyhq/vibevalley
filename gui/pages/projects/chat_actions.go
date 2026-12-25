@@ -339,28 +339,6 @@ func (pg *Page) toggleVoiceDictate(s *state.App) {
 	pg.bump(s)
 }
 
-// ChatSnapshot exposes read-only Agent ChatUI state for behavioral tests and telemetry.
-type ChatSnapshot struct {
-	ActiveSessionID string
-	ActiveRuntime   string
-	ActiveModel     string
-	ActiveEffort    string
-	PermissionMode  protocol.SessionPermissionMode
-	Draft           string
-	EventCount      int
-	AttachCount     int
-	AttachIDs       []string
-	TelemetryOpen   bool
-	TaskHudOpen     bool
-	SwarmOpen       bool
-	SwarmTab        string
-	SwarmMember     string
-	VoiceRecording  bool
-	StatusNotice    string
-	ExpandedKeys    map[string]bool
-	ResolvedCount   int
-}
-
 // SnapshotChatUI returns a snapshot of `/projects` Agent ChatUI state.
 func (pg *Page) SnapshotChatUI() ChatSnapshot {
 	if pg == nil {

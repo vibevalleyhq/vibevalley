@@ -15,15 +15,6 @@ func nextQueuedPromptID() string {
 	return fmt.Sprintf("qp-%d", n)
 }
 
-// TurnInFlightKind records the single in-flight local RPC mutation for a session (L1 client fact).
-type TurnInFlightKind uint8
-
-const (
-	InFlightNone TurnInFlightKind = iota
-	InFlightSending
-	InFlightStopping
-)
-
 // TurnPhase is Region 1 of L2 derived state: mutually exclusive execution phase of a session.
 type turnPhase uint8
 
@@ -80,23 +71,6 @@ const (
 	composerActionStop
 	composerActionBusy
 )
-
-// SessionTurnFacts holds the L1 canonical facts for one session (single source of truth).
-// No derived booleans are stored here; L2 states are purely computed via DeriveTurnState.
-type SessionTurnFacts struct {
-	// L1-A: Observed server facts
-	EventWorking bool
-	LiveActive   bool
-	HasEvents    bool
-	GatePending  bool
-
-	// L1-B: Client intent facts
-	InFlight       TurnInFlightKind
-	InFlightPrompt *chat.QueuedPrompt
-	InFlightOptID  string
-	SteerTargetID  string
-	Queue          []chat.QueuedPrompt
-}
 
 // SessionTurnState holds the L2 orthogonal finite state combination derived purely from SessionTurnFacts.
 type sessionTurnState struct {

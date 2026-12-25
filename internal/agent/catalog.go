@@ -273,7 +273,7 @@ func (a *Service) SkillDelete(ctx context.Context, id string) *protocol.ApiError
 
 func (a *Service) runtimeSettingsForLocked(id string) protocol.RuntimeSettings {
 	norm := NormalizeRuntimeAlias(id)
-	settings := LoadRuntimePresets("zh").DefaultSettings
+	settings := loadRuntimePresets("zh").DefaultSettings
 	if saved, ok := a.runtimeSettings[norm]; ok {
 		settings = saved
 	}
@@ -297,7 +297,7 @@ func (a *Service) runtimeInfoFor(id string, settings protocol.RuntimeSettings, r
 		}
 	}
 	inst := protocol.NewInstallationNotFound()
-	if id == OrchestratorRuntimeID {
+	if id == orchestratorRuntimeID {
 		ver := a.version
 		inst = protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 			Via:     protocol.ViaBundled,
@@ -309,8 +309,8 @@ func (a *Service) runtimeInfoFor(id string, settings protocol.RuntimeSettings, r
 	return protocol.RuntimeInfo{
 		Id:           id,
 		MachineId:    &localID,
-		Preset:       PresetOf(id, "zh"),
-		Support:      SupportOf(id, "zh"),
+		Preset:       presetOf(id, "zh"),
+		Support:      supportOf(id, "zh"),
 		Installation: inst,
 		Settings:     settings,
 		CheckedAt:    a.nowMS(),
@@ -330,7 +330,7 @@ func (a *Service) RuntimeList(ctx context.Context) []protocol.RuntimeInfo {
 	_ = ctx
 	a.triggerRuntimeProbe()
 
-	presets := LoadRuntimePresets("zh")
+	presets := loadRuntimePresets("zh")
 	a.mu.Lock()
 	rt := a.runtime
 	settingsSnap := a.snapshotRuntimeSettingsLocked()

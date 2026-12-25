@@ -145,6 +145,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "internal/agent"
+strict_facade = true
+max_facade_lines = 400
 public_subpackages = ["internal/agent/pool", "internal/agent/machine"]
 max_pkg_files = 34
 
@@ -179,6 +181,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "internal/env"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/engine"
@@ -189,6 +193,8 @@ max_func_cc = 45
 
 [[deep_modules]]
 path = "gui/host/island"
+strict_facade = true
+max_facade_lines = 450
 
 [[deep_modules]]
 path = "gui/host/updater"
@@ -207,9 +213,13 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/projects"
+strict_facade = true
+max_facade_lines = 700
 
 [[deep_modules]]
 path = "gui/pages/board"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/notes"
@@ -223,6 +233,8 @@ max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/settings"
+strict_facade = true
+max_facade_lines = 700
 
 [[deep_modules]]
 path = "gui/pages/farm"

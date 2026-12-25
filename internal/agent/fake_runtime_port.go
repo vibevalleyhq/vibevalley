@@ -15,19 +15,9 @@ import (
 
 var _ RuntimePort = (*ScriptedRuntimePort)(nil)
 
-// ScriptedRuntimePort implements RuntimePort for deterministic offline FakeMode and tests.
-// When an optional backing *Bridge is supplied, non-turn infrastructure (Crew delegation,
-// MachineService registry & bash execution, child transcripts) delegates to the bridge,
-// while session turns, runtime probes, and lifecycle calls stay deterministic and offline.
-type ScriptedRuntimePort struct {
-	replyFn func(prompt string) string
-	version string
-	bridge  *Bridge
-}
-
 // NewFakeRuntimePort constructs a deterministic offline RuntimePort backed by replyFn.
 // bridge is optional; when non-nil, machine registry/exec and Crew delegation delegate to it.
-func NewFakeRuntimePort(replyFn func(prompt string) string, version string, bridge *Bridge) *ScriptedRuntimePort {
+func newFakeRuntimePortImpl(replyFn func(prompt string) string, version string, bridge *Bridge) *ScriptedRuntimePort {
 	return &ScriptedRuntimePort{
 		replyFn: replyFn,
 		version: version,
@@ -48,8 +38,8 @@ func (f *ScriptedRuntimePort) CachedRuntimeInfo(id string, settings protocol.Run
 	return protocol.RuntimeInfo{
 		Id:        norm,
 		MachineId: &localID,
-		Preset:    PresetOf(norm, "zh"),
-		Support:   SupportOf(norm, "zh"),
+		Preset:    presetOf(norm, "zh"),
+		Support:   supportOf(norm, "zh"),
 		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 			Via:     protocol.ViaBundled,
 			Command: norm,
@@ -209,7 +199,7 @@ func (f *ScriptedRuntimePort) ProtocolMachines() []protocol.Machine {
 		Online:   true,
 		Platform: &p,
 		Status:   &st,
-		Runtimes: append([]string(nil), LoadRuntimePresets("zh").RuntimeIDs...),
+		Runtimes: append([]string(nil), loadRuntimePresets("zh").RuntimeIDs...),
 	}}
 }
 

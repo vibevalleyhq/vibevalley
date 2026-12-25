@@ -20,7 +20,7 @@ type goldenFile struct {
 		All    []string `json:"all"`
 		Terms  []string `json:"terms"`
 	} `json:"cuts"`
-	Memories []MemoryRow `json:"memories"`
+	Memories []memoryRow `json:"memories"`
 	Cue      struct {
 		Session *string            `json:"session"`
 		Repo    string             `json:"repo"`
@@ -50,13 +50,13 @@ func loadGolden(t *testing.T) goldenFile {
 func TestCutsAndTermsMatchGolden(t *testing.T) {
 	g := loadGolden(t)
 	for _, c := range g.Cuts {
-		if got := CutSearch(c.Text); !reflect.DeepEqual(got, c.Search) {
+		if got := cutSearch(c.Text); !reflect.DeepEqual(got, c.Search) {
 			t.Fatalf("CutSearch(%q):\n got: %v\nwant: %v", c.Text, got, c.Search)
 		}
-		if got := CutAll(c.Text); !reflect.DeepEqual(got, c.All) {
+		if got := cutAll(c.Text); !reflect.DeepEqual(got, c.All) {
 			t.Fatalf("CutAll(%q):\n got: %v\nwant: %v", c.Text, got, c.All)
 		}
-		if got := TermsList(c.Text); !reflect.DeepEqual(got, c.Terms) {
+		if got := termsList(c.Text); !reflect.DeepEqual(got, c.Terms) {
 			t.Fatalf("TermsList(%q):\n got: %v\nwant: %v", c.Text, got, c.Terms)
 		}
 	}
@@ -68,7 +68,7 @@ func TestRecallMatchesGolden(t *testing.T) {
 	for _, id := range g.Cue.Skip {
 		skip[id] = struct{}{}
 	}
-	cue := &Cue{
+	cue := &intCue{
 		Session: g.Cue.Session,
 		Repo:    g.Cue.Repo,
 		Text:    g.Cue.Text,
@@ -76,7 +76,7 @@ func TestRecallMatchesGolden(t *testing.T) {
 		Now:     g.Cue.Now,
 		Matches: g.Cue.Matches,
 	}
-	pickedRows := Pick(g.Memories, cue)
+	pickedRows := pick(g.Memories, cue)
 	picked := make([]string, len(pickedRows))
 	for i, r := range pickedRows {
 		picked[i] = r.ID
@@ -87,14 +87,14 @@ func TestRecallMatchesGolden(t *testing.T) {
 
 	lines := make([]string, len(g.Memories))
 	for i := range g.Memories {
-		lines[i] = LineOf(&g.Memories[i], "web")
+		lines[i] = lineOf(&g.Memories[i], "web")
 	}
 	if !reflect.DeepEqual(lines, g.Lines) {
 		t.Fatalf("LineOf:\n got: %v\nwant: %v", lines, g.Lines)
 	}
 
 	text := g.Cuts[0].Text
-	l := Likeness(TermsOf(text), TermsOf("修好登录页的时钟，时区按用户设置"))
+	l := likeness(termsOf(text), termsOf("修好登录页的时钟，时区按用户设置"))
 	if math.Abs(l-g.Likeness) >= 1e-12 {
 		t.Fatalf("Likeness: got %v, want %v", l, g.Likeness)
 	}
@@ -102,13 +102,13 @@ func TestRecallMatchesGolden(t *testing.T) {
 	candidates := []string{"用户喜欢简短回答", "用户喜欢简短的回答", "完全不同的一句话"}
 	isNew := make([]bool, len(candidates))
 	for i, c := range candidates {
-		isNew[i] = IsNewNote(g.Memories, c, nil)
+		isNew[i] = isNewNote(g.Memories, c, nil)
 	}
 	if !reflect.DeepEqual(isNew, g.IsNew) {
 		t.Fatalf("IsNewNote: got %v, want %v", isNew, g.IsNew)
 	}
 
-	issueTxt := IssueMemoryText(strings.Repeat("修好登录页的时钟显示", 12), "改成按用户时区", true)
+	issueTxt := issueMemoryText(strings.Repeat("修好登录页的时钟显示", 12), "改成按用户时区", true)
 	if issueTxt != g.IssueText {
 		t.Fatalf("IssueMemoryText:\n got: %q\nwant: %q", issueTxt, g.IssueText)
 	}
@@ -117,7 +117,7 @@ func TestRecallMatchesGolden(t *testing.T) {
 func TestRedactionMatchesGolden(t *testing.T) {
 	g := loadGolden(t)
 	for i, input := range g.Secrets {
-		got := Redact(input)
+		got := redact(input)
 		want := g.Redacted[i]
 		if got != want {
 			t.Fatalf("Redact(%q):\n got: %q\nwant: %q", input, got, want)
@@ -126,50 +126,50 @@ func TestRedactionMatchesGolden(t *testing.T) {
 }
 
 func TestEvictionAndSearch(t *testing.T) {
-	all := make([]MemoryRow, MemoryKeep)
-	for i := range MemoryKeep {
+	all := make([]memoryRow, memoryKeep)
+	for i := range memoryKeep {
 		var recalledAt *int64
 		if i == 0 {
 			v := int64(1000)
 			recalledAt = &v
 		}
-		all[i] = MemoryRow{
+		all[i] = memoryRow{
 			ID:         fmt.Sprintf("m%d", i),
 			Agent:      "a",
-			Kind:       MemoryKindNote,
+			Kind:       memoryKindNote,
 			Text:       fmt.Sprintf("第%d条 数据库 迁移", i),
-			Author:     ActorKindAgent,
+			Author:     actorKindAgent,
 			At:         int64(i),
 			RecalledAt: recalledAt,
 		}
 	}
-	if got := NextForgotten(all[:10], 1); len(got) != 0 {
+	if got := nextForgotten(all[:10], 1); len(got) != 0 {
 		t.Fatalf("expected no eviction, got %v", got)
 	}
-	if got := NextForgotten(all, 2); !reflect.DeepEqual(got, []string{"m1", "m2"}) {
+	if got := nextForgotten(all, 2); !reflect.DeepEqual(got, []string{"m1", "m2"}) {
 		t.Fatalf("expected [m1 m2], got %v", got)
 	}
-	if got := Search(all[:5], "", "数据库迁移", nil, 3, nil); len(got) != 3 {
+	if got := search(all[:5], "", "数据库迁移", nil, 3, nil); len(got) != 3 {
 		t.Fatalf("expected 3 results, got %d", len(got))
 	}
-	if got := Search(all[:5], "", "没有这个词", nil, 0, nil); len(got) != 0 {
+	if got := search(all[:5], "", "没有这个词", nil, 0, nil); len(got) != 0 {
 		t.Fatalf("expected 0 results, got %d", len(got))
 	}
-	if got := Search(all[:5], "", "", nil, 0, nil); len(got) != 5 {
+	if got := search(all[:5], "", "", nil, 0, nil); len(got) != 5 {
 		t.Fatalf("expected 5 results, got %d", len(got))
 	}
 }
 
 func TestSourcesInterleaveAndMerge(t *testing.T) {
-	local := []RecalledLine{
+	local := []recalledLine{
 		{ID: "1", Line: "- 登录页的时钟用用户时区", Score: 1.0},
 		{ID: "2", Line: "- 迁移放在 db/migrations", Score: 1.0},
 	}
-	other := []RecalledLine{
+	other := []recalledLine{
 		{ID: "n:a", Line: "- 登录页的时钟用用户时区", Score: 1.0},
 		{ID: "n:b", Line: "- 用户喜欢简短回答", Score: 1.0},
 	}
-	merged := MergeRecalled([][]RecalledLine{local, other})
+	merged := mergeRecalled([][]recalledLine{local, other})
 	ids := make([]string, len(merged))
 	for i, l := range merged {
 		ids[i] = l.ID
@@ -177,17 +177,17 @@ func TestSourcesInterleaveAndMerge(t *testing.T) {
 	if !reflect.DeepEqual(ids, []string{"1", "2", "n:b"}) {
 		t.Fatalf("MergeRecalled ids: got %v", ids)
 	}
-	if got := MergeRecalled([][]RecalledLine{local, nil}); !reflect.DeepEqual(got, local) {
+	if got := mergeRecalled([][]recalledLine{local, nil}); !reflect.DeepEqual(got, local) {
 		t.Fatalf("single non-empty group mismatch")
 	}
-	if SourceID(LocalSource, "7") != "7" || SourceID("nowledge", "7") != "nowledge:7" {
+	if sourceID(localSource, "7") != "7" || sourceID("nowledge", "7") != "nowledge:7" {
 		t.Fatal("SourceID mismatch")
 	}
-	src, rest := SplitSourceID([]string{"local", "nowledge"}, "nowledge:7")
+	src, rest := splitSourceID([]string{"local", "nowledge"}, "nowledge:7")
 	if src != "nowledge" || rest != "7" {
 		t.Fatalf("SplitSourceID mismatch: %q %q", src, rest)
 	}
-	src, rest = SplitSourceID([]string{"local", "nowledge"}, "other:7")
+	src, rest = splitSourceID([]string{"local", "nowledge"}, "other:7")
 	if src != "local" || rest != "other:7" {
 		t.Fatalf("SplitSourceID fallback mismatch: %q %q", src, rest)
 	}

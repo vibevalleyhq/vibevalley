@@ -613,6 +613,6 @@ func (a *Service) MachineList(ctx context.Context) []protocol.Machine {
 		JoinedAt: a.startedAt,
 		Platform: &plat,
 		Status:   &st,
-		Runtimes: append([]string(nil), LoadRuntimePresets("zh").RuntimeIDs...),
+		Runtimes: append([]string(nil), loadRuntimePresets("zh").RuntimeIDs...),
 	}}
 }

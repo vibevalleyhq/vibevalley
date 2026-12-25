@@ -11,7 +11,7 @@ func TestResolveLocalMCPTokenAndAuthHeaderCommand(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VIBEVALLEY_TOKEN", "")
 
-	if tok, ok := ResolveLocalMCPToken(home); ok || tok != "" {
+	if tok, ok := resolveLocalMCPToken(home); ok || tok != "" {
 		t.Fatalf("expected no token before announce, got (%q, %v)", tok, ok)
 	}
 
@@ -21,7 +21,7 @@ func TestResolveLocalMCPTokenAndAuthHeaderCommand(t *testing.T) {
 	}
 	defer func() { _ = ann.Close() }()
 
-	if tok, ok := ResolveLocalMCPToken(home); !ok || tok != "vv_loc_test_token_123" {
+	if tok, ok := resolveLocalMCPToken(home); !ok || tok != "vv_loc_test_token_123" {
 		t.Fatalf("ResolveLocalMCPToken = (%q, %v), want vv_loc_test_token_123", tok, ok)
 	}
 

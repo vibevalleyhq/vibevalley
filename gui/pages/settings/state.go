@@ -1,7 +1,3 @@
-// Package settings implements the desktop Settings page (general, appearance,
-// 13 AI providers, remote pairing, updates, connectors/outbox, GitHub, and MCP).
-// All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, Memos,
-// and state.Draft[T] with zero mutexes.
 package settings
 
 import (
@@ -328,23 +324,10 @@ type setupUXState struct {
 	updateNotesHighlighted bool
 }
 
-// Page owns all desktop Settings UI state, sub-panel caches, and async RPC tasks
-// on the MyGo main thread with zero mutexes.
-type Page struct {
-	RemoteURLInput   *myui.Signal[string]
-	RemoteTokenInput *myui.Signal[string]
-	remote           remoteAccess
-	rev              *myui.Signal[uint64]
-
-	extra  *settingsExtraState
-	outbox *connectorOutboxUIState
-	ux     *setupUXState
-}
-
 var settingsLogoOnce sync.Once
 
 // New constructs a Settings page initialized with defaults.
-func New() *Page {
+func newImpl() *Page {
 	settingsLogoOnce.Do(func() {
 		design.SetProviderLogoResolver(assets.ProviderIconPNG)
 		design.SetEngineLogoResolver(assets.EngineLogoPNG)

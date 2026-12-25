@@ -10,26 +10,8 @@ import (
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
-// GlancePulseKind classifies the most salient transition between two consecutive glances.
-type GlancePulseKind string
-
-const (
-	PulseNone            GlancePulseKind = "none"
-	PulseUrgentArrived   GlancePulseKind = "urgentArrived"
-	PulseWorkStarted     GlancePulseKind = "workStarted"
-	PulseActivityChanged GlancePulseKind = "activityChanged"
-	PulseAllClear        GlancePulseKind = "allClear"
-)
-
-// GlancePulse describes the micro-animation trigger emitted by DiffGlance.
-type GlancePulse struct {
-	Kind     GlancePulseKind
-	Tone     string
-	Activity hostproto.HostIslandActivityKind
-}
-
 // DiffGlance mirrors apps/island/Sources/IslandCore/Transitions.swift GlanceDiff.pulse 1:1.
-func DiffGlance(previous, next hostproto.HostIslandGlance) GlancePulse {
+func diffGlanceImpl(previous, next hostproto.HostIslandGlance) GlancePulse {
 	if reflect.DeepEqual(previous, next) {
 		return GlancePulse{Kind: PulseNone}
 	}
@@ -84,7 +66,7 @@ func DiffGlance(previous, next hostproto.HostIslandGlance) GlancePulse {
 }
 
 // FormatElapsed formats elapsed seconds compactly (e.g. "8s", "4m", "1h12m", "2h").
-func FormatElapsed(seconds int) string {
+func formatElapsedImpl(seconds int) string {
 	if seconds < 0 {
 		seconds = 0
 	}
@@ -104,7 +86,7 @@ func FormatElapsed(seconds int) string {
 }
 
 // AgentMonogram returns the first uppercase alphanumeric rune of an agent's name.
-func AgentMonogram(row hostproto.HostIslandGlanceRow) string {
+func agentMonogramImpl(row hostproto.HostIslandGlanceRow) string {
 	if row.AgentName == nil {
 		return ""
 	}
@@ -125,8 +107,8 @@ func AgentMonogram(row hostproto.HostIslandGlanceRow) string {
 }
 
 // NeedsFastTimer returns true when any visible expanded row is under 60 seconds old.
-func NeedsFastTimer(g hostproto.HostIslandGlance, nowMs int64) bool {
-	limit := min(len(g.Rows), IslandMaxRows)
+func needsFastTimer(g hostproto.HostIslandGlance, nowMs int64) bool {
+	limit := min(len(g.Rows), islandMaxRows)
 	for i := range limit {
 		since := g.Rows[i].SinceMs
 		if since == nil || *since <= 0 {
@@ -138,19 +120,6 @@ func NeedsFastTimer(g hostproto.HostIslandGlance, nowMs int64) bool {
 		}
 	}
 	return false
-}
-
-// HoverIntentState tracks hover-intent dwell (65ms), exit grace (260ms), drag guard,
-// and post-click suppression until pointer exit — matching IslandController in Island.swift.
-type HoverIntentState struct {
-	Open                       bool
-	PointerInside              bool
-	SuppressedUntilPointerExit bool
-
-	hoverEnteredAt time.Time
-	hoverArmed     bool
-	leftAt         time.Time
-	closeArmed     bool
 }
 
 // UpdatePointer evaluates pointer position against the island hit region at timestamp now.
@@ -181,7 +150,7 @@ func (h *HoverIntentState) UpdatePointer(inside bool, dragging bool, canOpen boo
 			h.hoverEnteredAt = now
 			return false
 		}
-		if now.Sub(h.hoverEnteredAt) >= IslandHoverIntentDelay {
+		if now.Sub(h.hoverEnteredAt) >= islandHoverIntentDelay {
 			h.Open = true
 			h.hoverArmed = false
 		}
@@ -198,7 +167,7 @@ func (h *HoverIntentState) UpdatePointer(inside bool, dragging bool, canOpen boo
 			h.leftAt = now
 			return false
 		}
-		if now.Sub(h.leftAt) >= IslandCloseGraceDelay {
+		if now.Sub(h.leftAt) >= islandCloseGraceDelay {
 			h.Open = false
 			h.closeArmed = false
 		}

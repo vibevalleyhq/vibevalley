@@ -32,7 +32,7 @@ type handoffTurnRecord struct {
 //
 // Events whose Seq >= beforeSeq (when beforeSeq > 0, e.g. the current in-flight user turn)
 // are excluded so the current prompt is never duplicated.
-func BuildSessionHandoff(targetRuntime string, events []protocol.SessionEvent, beforeSeq int64, maxBytes int) string {
+func buildSessionHandoff(targetRuntime string, events []protocol.SessionEvent, beforeSeq int64, maxBytes int) string {
 	if len(events) == 0 {
 		return ""
 	}

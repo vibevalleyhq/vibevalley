@@ -309,7 +309,7 @@ func (pg *Page) StartIssueInProjects(s *state.App, iss protocol.Issue) {
 		return
 	}
 	q := url.Values{}
-	q.Set("draft", BuildStartInProjectsPrompt(s, iss))
+	q.Set("draft", buildStartInProjectsPrompt(s, iss))
 	if iss.Repo != nil && strings.TrimSpace(*iss.Repo) != "" {
 		q.Set("repo", strings.TrimSpace(*iss.Repo))
 	}

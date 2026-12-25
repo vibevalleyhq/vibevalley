@@ -68,12 +68,12 @@ func (s *Shell) openIslandTargetOnMain(id string) {
 	s.Bump()
 }
 
-func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
+func (s *Shell) resolveIslandClickTarget(id string) island.ClickTarget {
 	switch id {
 	case island.ComputerDetails, island.ComputerResume:
-		return island.IslandClickTarget{Kind: island.IslandTargetComputerDetails}
+		return island.ClickTarget{Kind: island.IslandTargetComputerDetails}
 	case "inbox", "voice:active":
-		return island.IslandClickTarget{Kind: island.IslandTargetInbox}
+		return island.ClickTarget{Kind: island.IslandTargetInbox}
 	}
 	if s.Island != nil {
 		if cached, ok := s.Island.ResolveTarget(id); ok {
@@ -91,15 +91,15 @@ func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
 		if s.Store.Board != nil {
 			for _, iss := range s.Store.Board.Peek().Issues {
 				if string(iss.Id) == id || fmt.Sprintf("%d", iss.Number) == id || fmt.Sprintf("i%d", iss.Number) == id {
-					return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: string(iss.Id)}
+					return island.ClickTarget{Kind: island.IslandTargetIssue, IssueID: string(iss.Id)}
 				}
 			}
 		}
 	}
 	if strings.HasPrefix(id, "sess") || strings.Contains(id, ":") {
-		return island.IslandClickTarget{Kind: island.IslandTargetSessionRun, SessionID: id}
+		return island.ClickTarget{Kind: island.IslandTargetSessionRun, SessionID: id}
 	}
-	return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: id}
+	return island.ClickTarget{Kind: island.IslandTargetIssue, IssueID: id}
 }
 
 // SyncIsland projects the latest StateFeed slices and Voice state into the Dynamic Island controller.

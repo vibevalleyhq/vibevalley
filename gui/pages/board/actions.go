@@ -20,12 +20,12 @@ import (
 )
 
 // HandleBoardKeyInput processes keyboard navigation & action shortcuts (j/k, h/l, c, Space/Enter, e, s, p, 1..6, ?, Cmd+Z, Esc).
-func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
+func (pg *Page) HandleBoardKeyInput(s *state.App, key string) KeyResult {
 	if s == nil || s.Bridge == nil {
-		return BoardKeyResult{}
+		return KeyResult{}
 	}
 	if strings.EqualFold(strings.TrimSpace(key), "cmd+z") {
-		return BoardKeyResult{Handled: pg.UndoLastBoardAction(s)}
+		return KeyResult{Handled: pg.UndoLastBoardAction(s)}
 	}
 	board := boardSlicePeek(s)
 	issues := pg.effectiveBoardIssues(board)
@@ -35,7 +35,7 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 	if (lowKey == "escape" || lowKey == "esc") && ex.helpOpenSig != nil && ex.helpOpenSig.Peek() {
 		ex.helpOpenSig.Set(false)
 		ex.bumpAll(s)
-		return BoardKeyResult{Handled: true}
+		return KeyResult{Handled: true}
 	}
 	if trimmedKey == "?" {
 		next := !(ex.helpOpenSig != nil && ex.helpOpenSig.Peek())
@@ -43,7 +43,7 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) BoardKeyResult {
 			ex.helpOpenSig.Set(next)
 		}
 		ex.bumpAll(s)
-		return BoardKeyResult{Handled: true, ShowHelp: next}
+		return KeyResult{Handled: true, ShowHelp: next}
 	}
 
 	if ex.kb.FocusedID == "" {

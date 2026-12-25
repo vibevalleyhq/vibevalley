@@ -10,36 +10,11 @@ import (
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
-// IslandTargetKind discriminates what a Dynamic Island row click should open.
-type IslandTargetKind uint8
-
-const (
-	IslandTargetIssue IslandTargetKind = iota
-	IslandTargetInbox
-	IslandTargetWorkspaceSession
-	IslandTargetChannel
-	IslandTargetOrchestrator
-	IslandTargetSessionRun
-	IslandTargetComputerDetails
-)
-
-// IslandClickTarget describes the resolved navigation destination for a Dynamic Island row ID.
-type IslandClickTarget struct {
-	Kind      IslandTargetKind
-	IssueID   string
-	SessionID string
-	ChannelID string
-	AgentID   string
-	Repo      string
-	Cwd       string
-	Runtime   string
-}
-
 // ClickTargetForSession resolves the canonical click target for a session shown in the Dynamic Island.
-func ClickTargetForSession(sess protocol.SessionView) IslandClickTarget {
+func clickTargetForSessionImpl(sess protocol.SessionView) ClickTarget {
 	if sess.Issue != nil {
 		if issID := strings.TrimSpace(string(*sess.Issue)); issID != "" {
-			return IslandClickTarget{Kind: IslandTargetIssue, IssueID: issID}
+			return ClickTarget{Kind: IslandTargetIssue, IssueID: issID}
 		}
 	}
 	cwd := ""
@@ -55,7 +30,7 @@ func ClickTargetForSession(sess protocol.SessionView) IslandClickTarget {
 		channel = strings.TrimSpace(*sess.Channel)
 	}
 	if (cwd != "" || repo != "") && (sess.FreeUser || (!sess.Orchestrator && channel == "")) {
-		return IslandClickTarget{
+		return ClickTarget{
 			Kind:      IslandTargetWorkspaceSession,
 			SessionID: string(sess.Id),
 			Repo:      repo,
@@ -64,7 +39,7 @@ func ClickTargetForSession(sess protocol.SessionView) IslandClickTarget {
 		}
 	}
 	if channel != "" {
-		return IslandClickTarget{
+		return ClickTarget{
 			Kind:      IslandTargetChannel,
 			ChannelID: channel,
 			SessionID: string(sess.Id),
@@ -75,13 +50,13 @@ func ClickTargetForSession(sess protocol.SessionView) IslandClickTarget {
 		if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
 			agentID = strings.TrimSpace(*sess.Profile)
 		}
-		return IslandClickTarget{
+		return ClickTarget{
 			Kind:      IslandTargetOrchestrator,
 			AgentID:   agentID,
 			SessionID: string(sess.Id),
 		}
 	}
-	return IslandClickTarget{
+	return ClickTarget{
 		Kind:      IslandTargetSessionRun,
 		SessionID: string(sess.Id),
 	}
@@ -90,7 +65,7 @@ func ClickTargetForSession(sess protocol.SessionView) IslandClickTarget {
 // BuildGlanceFromSlices projects live BoardSlice, SessionsSlice, InboxSlice, and voice state
 // into a hostproto.HostIslandGlance matching apps/mac/src/platform/island_glance.rs (sorting
 // waiting/stuck rows before working rows and enforcing TriggerMode, RedactDetails, and AgentPolicies).
-func BuildGlanceFromSlices(
+func buildGlanceFromSlicesImpl(
 	board *protocol.BoardSlice,
 	sessions *protocol.SessionsSlice,
 	inbox *protocol.InboxSlice,
@@ -103,9 +78,9 @@ func BuildGlanceFromSlices(
 }
 
 // BuildGlanceAndTargetsFromSlices projects live slices into both a HostIslandGlance and a map
-// of row ID -> IslandClickTarget for accurate click routing across issues, workspace sessions,
+// of row ID -> ClickTarget for accurate click routing across issues, workspace sessions,
 // channel sessions, orchestrator chats, and inbox overflow/voice items.
-func BuildGlanceAndTargetsFromSlices(
+func buildGlanceAndTargetsFromSlicesImpl(
 	board *protocol.BoardSlice,
 	sessions *protocol.SessionsSlice,
 	inbox *protocol.InboxSlice,
@@ -113,14 +88,14 @@ func BuildGlanceAndTargetsFromSlices(
 	settings hostproto.HostIslandSettings,
 	isEnglish bool,
 	feedback ComputerFeedback,
-) (hostproto.HostIslandGlance, map[string]IslandClickTarget) {
+) (hostproto.HostIslandGlance, map[string]ClickTarget) {
 	type entry struct {
 		pinned bool
 		row    hostproto.HostIslandGlanceRow
 	}
 	var entries []entry
 	seenIssues := make(map[string]bool)
-	targets := map[string]IslandClickTarget{
+	targets := map[string]ClickTarget{
 		"inbox":        {Kind: IslandTargetInbox},
 		"voice:active": {Kind: IslandTargetInbox},
 	}
@@ -129,7 +104,7 @@ func BuildGlanceAndTargetsFromSlices(
 		for _, iss := range board.Issues {
 			issID := string(iss.Id)
 			if issID != "" {
-				targets[issID] = IslandClickTarget{Kind: IslandTargetIssue, IssueID: issID}
+				targets[issID] = ClickTarget{Kind: IslandTargetIssue, IssueID: issID}
 			}
 			tone, kind, needsHuman, ok := classifyIssueStage(iss.Stage.State)
 			if !ok {
@@ -321,7 +296,7 @@ func BuildGlanceAndTargetsFromSlices(
 	rows := make([]hostproto.HostIslandGlanceRow, 0, len(entries)+1)
 	if control := ComputerControl(inbox, feedback, isEnglish); control.Issue != "" {
 		rows = append(rows, control)
-		targets[ComputerDetails] = IslandClickTarget{Kind: IslandTargetComputerDetails}
+		targets[ComputerDetails] = ClickTarget{Kind: IslandTargetComputerDetails}
 	}
 	working, waiting := 0, 0
 	for _, e := range entries {

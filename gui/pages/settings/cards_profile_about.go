@@ -10,48 +10,14 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// AvatarPresets lists the 15 selectable user avatar presets ("user" is the owner portrait; the
-// other 14 are the role portraits). "monogram" and uploads are handled separately.
-var AvatarPresets = []string{
-	"user", "architect", "backend", "collector", "designer", "docs", "frontend", "fullstack",
-	"orchestrator", "pages", "product", "reviewer", "scout", "slides", "tester",
-}
-
 // Monogram returns the uppercase initial used by the monogram avatar for name (or "U" when empty).
-func Monogram(name string) string {
+func monogramImpl(name string) string {
 	for _, r := range strings.TrimSpace(name) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return strings.ToUpper(string(r))
 		}
 	}
 	return "U"
-}
-
-// ProfilePanelProps configures the pure Profile settings panel.
-type ProfilePanelProps struct {
-	Zh bool
-
-	// Drafts are caller-owned signals; the preview reads them live.
-	DisplayName *myui.Signal[string]
-	Tagline     *myui.Signal[string]
-
-	AvatarPreset       string // draft preset: "user" | role name | "monogram"
-	AvatarAttachmentID string // uploaded custom avatar attachment id ("" = none)
-	AvatarPNG          []byte // resolved bytes of the custom avatar for display, when known
-
-	CanUpload bool // the host can pick a local file
-	Uploading bool
-
-	Dirty  bool
-	Busy   bool
-	Error  string
-	Notice string
-
-	OnSelectPreset func(preset string)
-	OnUpload       func()
-	OnClearCustom  func()
-	OnSave         func()
-	OnUndo         func()
 }
 
 // profileAvatar renders the user avatar for the current draft: upload first, then monogram, then preset.
@@ -72,10 +38,10 @@ func profileAvatar(p design.Palette, props ProfilePanelProps, name string, size 
 
 // CompactProfileCard renders a single-card inline profile bar for the converged `通用偏好` pane:
 // clickable avatar (with preset popover), Display Name, and Tagline.
-func CompactProfileCard(p design.Palette, props ProfilePanelProps, avatarOpen *myui.Signal[bool]) {
-	Group(p, tr(props.Zh, "Profile", "个人资料"), locales.ProfileSaveHint(), func() {
+func compactProfileCard(p design.Palette, props ProfilePanelProps, avatarOpen *myui.Signal[bool]) {
+	group(p, tr(props.Zh, "Profile", "个人资料"), locales.ProfileSaveHint(), func() {
 		if props.Error != "" && !props.Dirty {
-			Row(p, props.Error, "", false, nil)
+			intRow(p, props.Error, "", false, nil)
 		}
 		myui.Row().
 			Label("settings-profile-panel").
@@ -183,18 +149,18 @@ func CompactProfileCard(p design.Palette, props ProfilePanelProps, avatarOpen *m
 }
 
 // StoragePanel renders the dedicated `系统关于 / 本地存储` sub-pane.
-func StoragePanel(p design.Palette, props DataAboutExtrasProps) {
+func storagePanel(p design.Palette, props DataAboutExtrasProps) {
 	myui.Column().
 		Label("settings-storage-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			Group(p, tr(props.Zh, "Storage", "存储引擎"), "", func() {
-				Row(p, tr(props.Zh, "Backend", "存储后端"), tr(props.Zh, "Single local SQLite WAL store; API keys stay local", "单一本地 SQLite WAL 存储；密钥仅存本机"), true, func() {
+			group(p, tr(props.Zh, "Storage", "存储引擎"), "", func() {
+				intRow(p, tr(props.Zh, "Backend", "存储后端"), tr(props.Zh, "Single local SQLite WAL store; API keys stay local", "单一本地 SQLite WAL 存储；密钥仅存本机"), true, func() {
 					design.TagWithIcon("folder", backendLabel(props.Zh, props.StorageBackend), design.TagToneNeutral, p).Label("data-storage-backend")
 				})
 			})
 			if len(props.Paths) > 0 {
-				Group(p, tr(props.Zh, "Directories", "本地目录"), "", func() {
+				group(p, tr(props.Zh, "Directories", "本地目录"), "", func() {
 					for i, dp := range props.Paths {
 						pathRow(p, props, dp, i == len(props.Paths)-1)
 					}
@@ -204,14 +170,14 @@ func StoragePanel(p design.Palette, props DataAboutExtrasProps) {
 }
 
 // VersionCLIPanel renders the concise CLI & version block inside `系统关于 / 版本更新`.
-func VersionCLIPanel(p design.Palette, props DataAboutExtrasProps) {
+func versionCLIPanel(p design.Palette, props DataAboutExtrasProps) {
 	myui.Column().
 		Label("settings-updates-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			Group(p, tr(props.Zh, "Command Line", "终端工具"), "", func() {
+			group(p, tr(props.Zh, "Command Line", "终端工具"), "", func() {
 				cliShown := props.CLI.Supported
-				Row(p, tr(props.Zh, "Build version", "当前版本"), tr(props.Zh, "Pure Go CGO_ENABLED=0 native build", "纯 Go 无 CGo 原生构建"), !cliShown, func() {
+				intRow(p, tr(props.Zh, "Build version", "当前版本"), tr(props.Zh, "Pure Go CGO_ENABLED=0 native build", "纯 Go 无 CGo 原生构建"), !cliShown, func() {
 					myui.Box().
 						Style(style.PaddingX(8), style.PaddingY(2), style.Radius(design.DefaultRadii.MD), style.BorderWidth(1), style.BorderColor(p.Line), style.Background(p.Side)).
 						Children(func() { mono(p, props.Version, 12, p.Ink).Label("about-version") })
@@ -224,7 +190,7 @@ func VersionCLIPanel(p design.Palette, props DataAboutExtrasProps) {
 }
 
 // inputs and an avatar grid (monogram, 15 presets, upload tile, clear-custom action).
-func ProfilePanel(p design.Palette, props ProfilePanelProps) {
+func profilePanelImpl(p design.Palette, props ProfilePanelProps) {
 	myui.Column().
 		Label("settings-profile-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
@@ -232,7 +198,7 @@ func ProfilePanel(p design.Palette, props ProfilePanelProps) {
 			if props.Error != "" {
 				design.NoticeStrip("warn", props.Error, "", design.TagToneBad, nil, p).Label("profile-error")
 			}
-			Group(p, tr(props.Zh, "Preview", "预览"), "", func() {
+			group(p, tr(props.Zh, "Preview", "预览"), "", func() {
 				myui.Dynamic(func() {
 					name, line := "", ""
 					if props.DisplayName != nil {
@@ -266,14 +232,14 @@ func ProfilePanel(p design.Palette, props ProfilePanelProps) {
 				})
 			})
 
-			Group(p, tr(props.Zh, "Identity", "身份"), "", func() {
-				Row(p, tr(props.Zh, "Display name", "显示名称"), tr(props.Zh, "Shown in chats, comments and the island", "显示在聊天、评论与灵动岛中"), false, func() {
+			group(p, tr(props.Zh, "Identity", "身份"), "", func() {
+				intRow(p, tr(props.Zh, "Display name", "显示名称"), tr(props.Zh, "Shown in chats, comments and the island", "显示在聊天、评论与灵动岛中"), false, func() {
 					if props.DisplayName != nil {
 						design.TextField(props.DisplayName, tr(props.Zh, "How agents address you", "Agent 如何称呼你"), p).
 							Label("profile-display-name").Style(style.Width(260))
 					}
 				})
-				Row(p, tr(props.Zh, "Tagline", "签名"), tr(props.Zh, "One line about you or how you like to work", "一句话介绍你或你的协作偏好"), true, func() {
+				intRow(p, tr(props.Zh, "Tagline", "签名"), tr(props.Zh, "One line about you or how you like to work", "一句话介绍你或你的协作偏好"), true, func() {
 					if props.Tagline != nil {
 						design.TextField(props.Tagline, tr(props.Zh, "e.g. Ship small, ship often", "例如：小步快跑"), p).
 							Label("profile-tagline").Style(style.Width(260))
@@ -281,7 +247,7 @@ func ProfilePanel(p design.Palette, props ProfilePanelProps) {
 				})
 			})
 
-			Group(p, tr(props.Zh, "Avatar", "头像"), "", func() {
+			group(p, tr(props.Zh, "Avatar", "头像"), "", func() {
 				myui.Column().Label("profile-avatar").Style(style.Width(style.Percent(100)), style.Padding(12, 16, 14, 16), style.Gap(10)).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						caption(p, tr(props.Zh, "Choose a portrait, a monogram, or upload your own", "选一个肖像、字母头像，或上传自己的图片"), 12, 400, p.Muted)
@@ -364,42 +330,6 @@ func avatarTile(p design.Palette, props ProfilePanelProps, preset, tip string, b
 		Children(body)
 }
 
-// CommandLineState describes the installed `vibevalley` CLI shim.
-type CommandLineState struct {
-	Supported bool   // the platform can install the shim
-	Installed bool   // a shim exists on PATH
-	Outdated  bool   // the shim points at another build ("replace" is offered)
-	Path      string // where the shim lives
-	Busy      bool
-	Error     string
-}
-
-// DataPath is one labeled filesystem location shown with Copy / Reveal actions.
-type DataPath struct {
-	Key   string // stable id used in test labels, e.g. "home"
-	Label string
-	Hint  string
-	Path  string
-}
-
-// DataAboutExtrasProps configures the Data & About body.
-type DataAboutExtrasProps struct {
-	Zh bool
-
-	Version string
-	// RenderUpdateRow is an optional host slot rendered under Version (the self-updater UI is host-owned).
-	RenderUpdateRow func()
-
-	CLI            CommandLineState
-	OnCLIInstall   func()
-	OnCLIRemove    func()
-	OnCLIReplace   func()
-	StorageBackend string // "localFs" | "s3" | "memory" | ""
-	Paths          []DataPath
-	OnCopy         func(path string)
-	OnReveal       func(path string) // nil hides the Reveal buttons
-}
-
 func backendLabel(zh bool, backend string) string {
 	switch backend {
 	case "s3":
@@ -413,14 +343,14 @@ func backendLabel(zh bool, backend string) string {
 
 // DataAboutExtras renders `settings-updates-panel`: Version, the `vibevalley` CLI install /
 // replace / remove row, the storage backend and every data path with Copy & Reveal callbacks.
-func DataAboutExtras(p design.Palette, props DataAboutExtrasProps) {
+func dataAboutExtrasImpl(p design.Palette, props DataAboutExtrasProps) {
 	myui.Column().
 		Label("settings-updates-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			Group(p, locales.SettingsDataAbout(), "", func() {
+			group(p, locales.SettingsDataAbout(), "", func() {
 				cliShown := props.CLI.Supported
-				Row(p, tr(props.Zh, "Version", "版本"), tr(props.Zh, "The build you are running", "当前运行的版本"), props.RenderUpdateRow == nil && !cliShown, func() {
+				intRow(p, tr(props.Zh, "Version", "版本"), tr(props.Zh, "The build you are running", "当前运行的版本"), props.RenderUpdateRow == nil && !cliShown, func() {
 					myui.Box().
 						Style(style.PaddingX(8), style.PaddingY(2), style.Radius(design.DefaultRadii.MD), style.BorderWidth(1), style.BorderColor(p.Line), style.Background(p.Side)).
 						Children(func() { mono(p, props.Version, 12, p.Ink).Label("about-version") })
@@ -432,13 +362,13 @@ func DataAboutExtras(p design.Palette, props DataAboutExtrasProps) {
 					cliRow(p, props)
 				}
 			})
-			Group(p, tr(props.Zh, "Storage", "存储"), "", func() {
-				Row(p, tr(props.Zh, "Backend", "后端"), tr(props.Zh, "Where notes and attachments are persisted", "笔记与附件的持久化位置"), true, func() {
+			group(p, tr(props.Zh, "Storage", "存储"), "", func() {
+				intRow(p, tr(props.Zh, "Backend", "后端"), tr(props.Zh, "Where notes and attachments are persisted", "笔记与附件的持久化位置"), true, func() {
 					design.TagWithIcon("folder", backendLabel(props.Zh, props.StorageBackend), design.TagToneNeutral, p).Label("data-storage-backend")
 				})
 			})
 			if len(props.Paths) > 0 {
-				Group(p, tr(props.Zh, "Files", "文件"), "", func() {
+				group(p, tr(props.Zh, "Files", "文件"), "", func() {
 					for i, dp := range props.Paths {
 						pathRow(p, props, dp, i == len(props.Paths)-1)
 					}
@@ -455,7 +385,7 @@ func cliRow(p design.Palette, props DataAboutExtrasProps) {
 	} else if cli.Installed && cli.Path != "" {
 		hint = cli.Path
 	}
-	Row(p, tr(props.Zh, "Command line", "命令行工具"), hint, true, func() {
+	intRow(p, tr(props.Zh, "Command line", "命令行工具"), hint, true, func() {
 		myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			call := func(fn func()) func() {
 				return func() {
@@ -486,7 +416,7 @@ func pathRow(p design.Palette, props DataAboutExtrasProps, dp DataPath, last boo
 	if key == "" {
 		key = dp.Label
 	}
-	Row(p, dp.Label, dp.Hint, last, func() {
+	intRow(p, dp.Label, dp.Hint, last, func() {
 		myui.Row().Style(style.Gap(6), style.Align(style.Center), style.MaxWidth(420), style.MinWidth(0)).Children(func() {
 			myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				design.MiddlePathText(dp.Path,

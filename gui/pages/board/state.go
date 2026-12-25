@@ -1,8 +1,3 @@
-// Package board implements the desktop Board & Issues page (Kanban, List,
-// Schedule, and Calendar modes, pointer & keyboard drag-and-drop, optimistic
-// mutations with undo, backlog triage, and the centered issue detail modal).
-// All UI state lives on the MyGo main thread using Solid-2 Stores, Signals, and Memos
-// with zero mutexes.
 package board
 
 import (
@@ -18,25 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
-
-// DragPhase models the explicit finite-state machine for Kanban card drag-and-drop.
-type DragPhase uint8
-
-const (
-	DragIdle DragPhase = iota
-	DragDragging
-	DragDropTarget
-)
-
-// BoardDragState is the single canonical Kanban drag state machine (covering both keyboard and pointer drag).
-type BoardDragState struct {
-	Phase         DragPhase
-	Pointer       bool
-	IssueID       protocol.IssueId
-	FromStatus    protocol.IssueStatus
-	HoverStatus   protocol.IssueStatus
-	HoverBeforeID protocol.IssueId
-}
 
 type boardStatusColumn struct {
 	Status  protocol.IssueStatus
@@ -153,7 +129,7 @@ type boardExtraState struct {
 	confirmDeleteID   protocol.IssueId
 	statusNotice      string
 	reviews           map[protocol.IssueId]*reviewSubmission
-	kb                BoardKeyboardState
+	kb                KeyboardState
 	commentsLoaded    map[protocol.IssueId]bool
 	commentsLoading   map[protocol.IssueId]bool
 	localComments     map[protocol.IssueId][]boardCommentItem
@@ -165,21 +141,6 @@ type boardExtraState struct {
 	triageReloadRev   *myui.Signal[uint64]
 	ux                *boardUXState
 	ext               *boardExtState
-}
-
-// Page owns all desktop Board & Issues UI state, optimistic caches, and async RPC tasks
-// on the MyGo main thread with zero mutexes.
-type Page struct {
-	Filter          *myui.Signal[string]
-	Mode            string // "kanban" | "list" | "schedule" | "calendar"
-	Scope           string // "all" | "active" | "backlog" | "closed"
-	RepoFilter      string
-	HideClosed      bool
-	SelectedIssueID protocol.IssueId
-	Drag            BoardDragState
-
-	nextOpSeq int64
-	extra     *boardExtraState
 }
 
 func (pg *Page) openSession(s *state.App, sessionID string) {
@@ -202,7 +163,7 @@ func (pg *Page) ActiveSessionIDForIssue(s *state.App, issueID protocol.IssueId) 
 }
 
 // New constructs a Board page initialized with Kanban mode and "all" scope.
-func New() *Page {
+func newImpl() *Page {
 	return &Page{
 		Filter: myui.NewSignal(""),
 		Mode:   "kanban",
@@ -231,7 +192,7 @@ func newBoardExtraState() *boardExtraState {
 		splitDraft:        myui.NewSignal(""),
 		commentPending:    make(map[protocol.IssueId]pendingComment),
 		commentDrafts:     make(map[protocol.IssueId]*bizboard.CommentDraft),
-		kb:                BoardKeyboardState{Overlay: InitialIssueOverlay()},
+		kb:                KeyboardState{Overlay: InitialIssueOverlay()},
 		commentsLoaded:    make(map[protocol.IssueId]bool),
 		commentsLoading:   make(map[protocol.IssueId]bool),
 		localComments:     make(map[protocol.IssueId][]boardCommentItem),
@@ -364,7 +325,7 @@ func (pg *Page) SetDisplayOptions(filterOpen, hideClosed bool) {
 }
 
 // KeyboardState returns a snapshot of the board keyboard FSM state.
-func (pg *Page) KeyboardState() BoardKeyboardState {
+func (pg *Page) KeyboardState() KeyboardState {
 	return pg.ensureExtra().kb
 }
 
@@ -455,7 +416,7 @@ func (ex *boardExtraState) bumpAll(s *state.App) {
 func uxText(s *state.App, zh, en string) string { return s.Text(zh, en) }
 
 // BuildStartInProjectsPrompt formats the prefilled prompt passed to Projects when starting an issue.
-func BuildStartInProjectsPrompt(s *state.App, iss protocol.Issue) string {
+func buildStartInProjectsPrompt(s *state.App, iss protocol.Issue) string {
 	repoName := ""
 	if iss.Repo != nil {
 		repoName = strings.TrimSpace(*iss.Repo)
@@ -578,7 +539,7 @@ func filterBoardIssuesScoped(issues []protocol.Issue, query, scope, repoFilter s
 }
 
 // FindIssueByID returns a pointer to the issue matching id inside issues, or nil.
-func FindIssueByID(issues []protocol.Issue, id protocol.IssueId) *protocol.Issue {
+func findIssueByIDImpl(issues []protocol.Issue, id protocol.IssueId) *protocol.Issue {
 	for i := range issues {
 		if issues[i].Id == id {
 			return &issues[i]

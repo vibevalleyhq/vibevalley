@@ -8,13 +8,13 @@ import (
 )
 
 // Group renders a titled Settings section card using the canonical design.SectionGroup.
-func Group(p design.Palette, title, note string, body func()) {
+func group(p design.Palette, title, note string, body func()) {
 	design.SectionGroup(title, note, p, body)
 }
 
 // Row stacks its controls when the remaining column would force hints into
 // very narrow lines. Keep the controls mounted through zoom and resize.
-func Row(p design.Palette, title, hint string, last bool, control func()) {
+func intRow(p design.Palette, title, hint string, last bool, control func()) {
 	row := design.SettingRow(title, hint, last, p, control)
 	size := row.Size()
 	row.Style(style.When(func() bool {
@@ -33,7 +33,7 @@ func groupContainsTab(g NavGroup, activeTab string) bool {
 
 // Sidebar renders the 216px two-level indented Settings navigation tree:
 // 5 top-level mental domains with collapsible indented sub-items along a crisp vertical guide rail.
-func Sidebar(p design.Palette, props SidebarProps) {
+func sidebarImpl(p design.Palette, props SidebarProps) {
 	myui.Column().
 		Label("settings-sidebar").
 		Style(

@@ -694,7 +694,7 @@ func attachSessionToRepoLayout(entry *RepoEntry, sess protocol.SessionView) bool
 }
 
 // BuildRepoEntry constructs a RepoEntry for a local repository directory and merges live sessions.
-func BuildRepoEntry(name, repoPath string, branchHint *string, sessions []protocol.SessionView) *RepoEntry {
+func buildRepoEntryImpl(name, repoPath string, branchHint *string, sessions []protocol.SessionView) *RepoEntry {
 	return buildRepoEntry(name, repoPath, branchHint, sessions, false)
 }
 

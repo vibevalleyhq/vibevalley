@@ -18,11 +18,6 @@ func tr(zh bool, en, cn string) string {
 	return en
 }
 
-// FieldSource resolves a stable, caller-owned draft signal for a keyed form field.
-// Panels with a dynamic number of inputs (provider connections, skills, ...) call it
-// during render; the owner must return the same signal for the same key every frame.
-type FieldSource func(key string) *myui.Signal[string]
-
 // Bind resolves key through fs, returning nil when fs is nil.
 func (fs FieldSource) Bind(key string) *myui.Signal[string] {
 	if fs == nil {
@@ -30,9 +25,6 @@ func (fs FieldSource) Bind(key string) *myui.Signal[string] {
 	}
 	return fs(key)
 }
-
-// BoolSource is the bool counterpart of FieldSource.
-type BoolSource func(key string) *myui.Signal[bool]
 
 // Bind resolves key through bs, returning nil when bs is nil.
 func (bs BoolSource) Bind(key string) *myui.Signal[bool] {
@@ -61,7 +53,7 @@ func mono(p design.Palette, text string, size float32, c style.Color) myui.Eleme
 }
 
 // FormBlock renders a padded vertical block (title, optional hint, then body) inside a Group card.
-func FormBlock(p design.Palette, title, hint string, last bool, body func()) {
+func formBlock(p design.Palette, title, hint string, last bool, body func()) {
 	attrs := []style.Attr{
 		style.Width(style.Percent(100)),
 		style.Padding(12, 16, 12, 16),
@@ -84,8 +76,8 @@ func FormBlock(p design.Palette, title, hint string, last bool, body func()) {
 }
 
 // InputRow renders a labeled single-line text field bound to a caller-owned signal.
-func InputRow(p design.Palette, title, hint, placeholder, testID string, value *myui.Signal[string], last bool) {
-	FormBlock(p, title, hint, last, func() {
+func inputRow(p design.Palette, title, hint, placeholder, testID string, value *myui.Signal[string], last bool) {
+	formBlock(p, title, hint, last, func() {
 		if value == nil {
 			return
 		}
@@ -97,21 +89,9 @@ func InputRow(p design.Palette, title, hint, placeholder, testID string, value *
 	})
 }
 
-// SaveBarProps configures the sticky dirty/save/undo bar shared by every form panel.
-type SaveBarProps struct {
-	Zh     bool
-	Dirty  bool
-	Busy   bool
-	Error  string // shown in berry on the left; keeps the bar visible
-	Notice string // shown in leaf on the left once a save lands
-	TestID string // label prefix; defaults to "settings"
-	OnSave func()
-	OnUndo func()
-}
-
 // SaveBar renders `<TestID>-savebar` with `<TestID>-save` / `<TestID>-undo` buttons.
 // It renders nothing when the form is clean and there is no message to show.
-func SaveBar(p design.Palette, props SaveBarProps) {
+func saveBarImpl(p design.Palette, props SaveBarProps) {
 	if !props.Dirty && props.Error == "" && props.Notice == "" {
 		return
 	}
@@ -169,30 +149,15 @@ func SaveBar(p design.Palette, props SaveBarProps) {
 		})
 }
 
-// KeyRowProps configures one secret-key field (provider key, GitHub token, memory key ...).
-type KeyRowProps struct {
-	AutoFocus   bool
-	Zh          bool
-	Title       string
-	Hint        string
-	Status      protocol.KeyStatus
-	Draft       *myui.Signal[string]
-	Placeholder string
-	TestID      string // input label; defaults to "settings-key"
-	Removing    bool   // saved key staged for removal
-	OnRemove    func(removing bool)
-	Last        bool
-}
-
 // KeyRow renders the saved-key status chip, a password input for a replacement key and
 // a stage/undo removal button. Real secrets never travel back to the UI; only KeyStatus does.
-func KeyRow(p design.Palette, props KeyRowProps) {
+func keyRowImpl(p design.Palette, props KeyRowProps) {
 	id := props.TestID
 	if id == "" {
 		id = "settings-key"
 	}
 	has := props.Status.Source != nil
-	FormBlock(p, "", "", props.Last, func() {
+	formBlock(p, "", "", props.Last, func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if props.Title != "" {
 				caption(p, props.Title, 13, design.FontWeightRegular, p.Ink)
@@ -239,18 +204,8 @@ func KeyRow(p design.Palette, props KeyRowProps) {
 	})
 }
 
-// ReadinessCardProps configures the per-page "what works / what is missing" card.
-type ReadinessCardProps struct {
-	Zh                 bool
-	Features           []protocol.Feature
-	All                map[protocol.Feature]protocol.Readiness
-	CollapseSameReason bool
-	SelfTab            string // fix links that point at this tab are hidden
-	OnFix              func(tab string, missing protocol.Missing)
-}
-
 // FeatureLabel returns the human label of a readiness feature.
-func FeatureLabel(zh bool, f protocol.Feature) string {
+func featureLabel(zh bool, f protocol.Feature) string {
 	switch f {
 	case protocol.FeatureOrchestrator:
 		return tr(zh, "Orchestrator", "编排器")
@@ -278,7 +233,7 @@ func FeatureLabel(zh bool, f protocol.Feature) string {
 }
 
 // MissingWords explains what is missing for a not-ready feature.
-func MissingWords(zh bool, m protocol.Missing) string {
+func missingWords(zh bool, m protocol.Missing) string {
 	switch m {
 	case protocol.MissingDeepseekKey:
 		return tr(zh, "a DeepSeek API key", "需要 DeepSeek API 密钥")
@@ -296,7 +251,7 @@ func MissingWords(zh bool, m protocol.Missing) string {
 }
 
 // FixTab maps a missing prerequisite to the Settings nav item that resolves it.
-func FixTab(m protocol.Missing) string {
+func fixTab(m protocol.Missing) string {
 	if m == protocol.MissingBinding {
 		return "models"
 	}
@@ -317,7 +272,7 @@ func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 		return tr(props.Zh, names+" ready", names+" 已就绪")
 	}
 	lacksText := func(names string, m protocol.Missing) string {
-		return tr(props.Zh, names+" needs "+MissingWords(false, m), names+" "+MissingWords(true, m))
+		return tr(props.Zh, names+" needs "+missingWords(false, m), names+" "+missingWords(true, m))
 	}
 	if props.CollapseSameReason {
 		var readyNames []string
@@ -329,7 +284,7 @@ func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 				continue
 			}
 			if st.Ready {
-				readyNames = append(readyNames, FeatureLabel(props.Zh, f))
+				readyNames = append(readyNames, featureLabel(props.Zh, f))
 				continue
 			}
 			m := protocol.MissingDeepseekKey
@@ -339,13 +294,13 @@ func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 			if _, seen := lacking[m]; !seen {
 				order = append(order, m)
 			}
-			lacking[m] = append(lacking[m], FeatureLabel(props.Zh, f))
+			lacking[m] = append(lacking[m], featureLabel(props.Zh, f))
 		}
 		if len(readyNames) > 0 {
 			rows = append(rows, readinessRow{key: "ready:" + strings.Join(readyNames, ","), ready: true, text: readyText(strings.Join(readyNames, ", "))})
 		}
 		for _, m := range order {
-			rows = append(rows, readinessRow{key: "lacks:" + string(m), text: lacksText(strings.Join(lacking[m], ", "), m), tab: FixTab(m), miss: m})
+			rows = append(rows, readinessRow{key: "lacks:" + string(m), text: lacksText(strings.Join(lacking[m], ", "), m), tab: fixTab(m), miss: m})
 		}
 		return rows
 	}
@@ -354,7 +309,7 @@ func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 		if !ok {
 			continue
 		}
-		name := FeatureLabel(props.Zh, f)
+		name := featureLabel(props.Zh, f)
 		if st.Ready {
 			rows = append(rows, readinessRow{key: "ready:" + string(f), ready: true, text: readyText(name)})
 			continue
@@ -363,14 +318,14 @@ func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 		if st.Missing != nil {
 			m = *st.Missing
 		}
-		rows = append(rows, readinessRow{key: "lacks:" + string(f), text: lacksText(name, m), tab: FixTab(m), miss: m})
+		rows = append(rows, readinessRow{key: "lacks:" + string(f), text: lacksText(name, m), tab: fixTab(m), miss: m})
 	}
 	return rows
 }
 
 // ReadinessCard renders `readiness` with one `readiness-row-ready` / `readiness-row-lacking`
 // row per feature (or per shared missing reason) and a `readiness-fix` jump link.
-func ReadinessCard(p design.Palette, props ReadinessCardProps) {
+func readinessCardImpl(p design.Palette, props ReadinessCardProps) {
 	rows := buildReadinessRows(props)
 	if len(rows) == 0 {
 		return
@@ -412,18 +367,8 @@ func ReadinessCard(p design.Palette, props ReadinessCardProps) {
 		})
 }
 
-// UnsavedSwitchDialogProps configures the guard shown when leaving a dirty panel.
-type UnsavedSwitchDialogProps struct {
-	Zh          bool
-	Open        *myui.Signal[bool]
-	TargetLabel string // destination panel name, shown in the body
-	OnSave      func() // save, then switch
-	OnDiscard   func() // drop edits, then switch
-	OnStay      func() // close and stay
-}
-
 // UnsavedSwitchDialog renders the `settings-unsaved-switch` modal with save / discard / stay actions.
-func UnsavedSwitchDialog(p design.Palette, props UnsavedSwitchDialogProps) {
+func unsavedSwitchDialogImpl(p design.Palette, props UnsavedSwitchDialogProps) {
 	if props.Open == nil {
 		return
 	}

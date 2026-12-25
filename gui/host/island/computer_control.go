@@ -9,27 +9,9 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// ComputerFeedback is transient RPC feedback. Only InboxSlice can confirm a stop.
-type ComputerFeedback uint8
-
-const (
-	ComputerIdle ComputerFeedback = iota
-	ComputerStopping
-	ComputerResetting
-	ComputerChecking
-	ComputerStopUnknown
-	ComputerStateUnknown
-)
-
-const (
-	ComputerStop    = "computer:stop"
-	ComputerResume  = "computer:resume"
-	ComputerDetails = "computer:details"
-)
-
 // ComputerControl shares a localized presentation between the main window,
 // native island and MyGo flyout. Never display keys, coordinates or raw reasons.
-func ComputerControl(inbox *protocol.InboxSlice, feedback ComputerFeedback, en bool) hostproto.HostIslandGlanceRow {
+func computerControlImpl(inbox *protocol.InboxSlice, feedback ComputerFeedback, en bool) hostproto.HostIslandGlanceRow {
 	msg := locales.In("zh-Hans")
 	if en {
 		msg = locales.In("en")
@@ -85,9 +67,9 @@ func isComputerControl(row hostproto.HostIslandGlanceRow) bool {
 
 // Keep the two hit areas separate, including in compact mode. Expanding the
 // island or viewing a row must never arm or clear the emergency stop.
-func renderComputerControl(row hostproto.HostIslandGlanceRow, vm IslandViewModel, actions IslandGlanceActions, height float32, compact bool) {
+func renderComputerControl(row hostproto.HostIslandGlanceRow, vm ViewModel, actions GlanceActions, height float32, compact bool) {
 	msg := locales.In("en")
-	if IslandGlancePrefersChinese(vm.Glance) {
+	if GlancePrefersChinese(vm.Glance) {
 		msg = locales.In("zh-Hans")
 	}
 	open := func(id string) {
@@ -100,7 +82,7 @@ func renderComputerControl(row hostproto.HostIslandGlanceRow, vm IslandViewModel
 		if compact {
 			label = row.Title
 		}
-		myui.ButtonBase().Label(label).Style(style.Grow(1), style.MinWidth(0), style.Height(height), style.Justify(style.Center), style.Direction(style.Vertical), style.Radius(6), style.Hover(style.Background(IslandCream.Alpha(0.08))), style.FocusVisible(style.Background(IslandCream.Alpha(0.14)))).OnClick(func() {
+		myui.ButtonBase().Label(label).Style(style.Grow(1), style.MinWidth(0), style.Height(height), style.Justify(style.Center), style.Direction(style.Vertical), style.Radius(6), style.Hover(style.Background(islandCream.Alpha(0.08))), style.FocusVisible(style.Background(islandCream.Alpha(0.14)))).OnClick(func() {
 			if compact && actions.OnStripTap != nil {
 				actions.OnStripTap()
 				return
@@ -112,27 +94,27 @@ func renderComputerControl(row hostproto.HostIslandGlanceRow, vm IslandViewModel
 				if row.CtaLabel == nil && !vm.Open {
 					value = row.Title
 				}
-				myui.Text(value).Style(design.FontSans(), style.FontSize(11), style.TextColor(IslandCream), style.SingleLine(true))
+				myui.Text(value).Style(design.FontSans(), style.FontSize(11), style.TextColor(islandCream), style.SingleLine(true))
 				return
 			}
-			myui.Text(row.Title).Style(design.FontSans(), style.FontSize(12), style.TextColor(IslandCream), style.SingleLine(true))
-			myui.Text(row.ActivityDetail).Style(design.FontSans(), style.FontSize(11), style.TextColor(IslandDim), style.SingleLine(true))
+			myui.Text(row.Title).Style(design.FontSans(), style.FontSize(12), style.TextColor(islandCream), style.SingleLine(true))
+			myui.Text(row.ActivityDetail).Style(design.FontSans(), style.FontSize(11), style.TextColor(islandDim), style.SingleLine(true))
 		})
 		if !compact || row.CtaLabel == nil {
 			return
 		}
 		caption := *row.CtaLabel
-		tone, ink := IslandBerry, style.RGB(255, 255, 255)
+		tone, ink := islandBerry, style.RGB(255, 255, 255)
 		if !vm.Open {
 			caption = msg.ComputerControlStopShort()
 		}
 		if row.Issue == ComputerResume {
-			tone, ink = IslandCream, IslandBarkDark
+			tone, ink = islandCream, islandBarkDark
 			if !vm.Open {
 				caption = msg.ComputerControlClearShort()
 			}
 		}
-		myui.ButtonBase().Label(*row.CtaLabel).Style(style.Height(24), style.NoShrink(true), style.Justify(style.Center), style.PaddingX(8), style.Radius(6), style.Background(tone), style.Hover(style.Opacity(0.9)), style.FocusVisible(style.BorderWidth(1), style.BorderColor(IslandCream))).OnClick(func() { open(row.Issue) }).Children(func() {
+		myui.ButtonBase().Label(*row.CtaLabel).Style(style.Height(24), style.NoShrink(true), style.Justify(style.Center), style.PaddingX(8), style.Radius(6), style.Background(tone), style.Hover(style.Opacity(0.9)), style.FocusVisible(style.BorderWidth(1), style.BorderColor(islandCream))).OnClick(func() { open(row.Issue) }).Children(func() {
 			myui.Text(caption).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(ink), style.SingleLine(true))
 		})
 	})

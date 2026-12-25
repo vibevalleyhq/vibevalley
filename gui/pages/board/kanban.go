@@ -75,7 +75,7 @@ func boardLaneWidth(availableWidth float32, laneCount int) float32 {
 }
 
 // LaneStats computes total and blocked/stuck issue counts for a Kanban lane (#007).
-func LaneStats(issues []protocol.Issue, status protocol.IssueStatus) (total int, blocked int) {
+func laneStatsImpl(issues []protocol.Issue, status protocol.IssueStatus) (total int, blocked int) {
 	for _, iss := range issues {
 		if normalizeBoardStatus(iss.Status) != status {
 			continue
@@ -89,7 +89,7 @@ func LaneStats(issues []protocol.Issue, status protocol.IssueStatus) (total int,
 }
 
 // LaneRuleTooltip formats the flow rule tooltip with total and blocked counts for a Kanban lane (#007).
-func LaneRuleTooltip(s *state.App, status protocol.IssueStatus, total, blocked int) string {
+func laneRuleTooltipImpl(s *state.App, status protocol.IssueStatus, total, blocked int) string {
 	var rule string
 	switch status {
 	case protocol.IssueStatusBacklog:

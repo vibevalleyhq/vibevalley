@@ -2,36 +2,10 @@ package projects
 
 import (
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/design"
 )
-
-// DomainMask selects which fine-grained Projects UI domains should invalidate.
-type DomainMask uint8
-
-const (
-	DomainNav DomainMask = 1 << iota
-	DomainFeed
-	DomainComposer
-	DomainRightHub
-	DomainAll = DomainNav | DomainFeed | DomainComposer | DomainRightHub
-)
-
-// DomainSignals holds the four independent domain revision signals and five
-// atomic selection/layout signals for the Projects page.
-type DomainSignals struct {
-	NavRev          *myui.Signal[uint64]
-	FeedRev         *myui.Signal[uint64]
-	ComposerRev     *myui.Signal[uint64]
-	RightHubRev     *myui.Signal[uint64]
-	ActiveSession   *myui.Signal[string]
-	SessionMenuOpen *myui.Signal[string]
-	SidebarVisible  *myui.Signal[bool]
-	RightPaneOpen   *myui.Signal[bool]
-	ActiveRightTab  *myui.Signal[string]
-}
 
 // NewDomainSignals allocates all domain and atomic signals with initial layout defaults.
-func NewDomainSignals(sidebarVisible, rightPaneOpen bool, activeRightTab string) *DomainSignals {
+func newDomainSignalsImpl(sidebarVisible, rightPaneOpen bool, activeRightTab string) *DomainSignals {
 	return &DomainSignals{
 		NavRev:          myui.NewSignal(uint64(0)),
 		FeedRev:         myui.NewSignal(uint64(0)),
@@ -86,45 +60,8 @@ func (d *DomainSignals) Bump(mask DomainMask) {
 	}
 }
 
-// RightHubFingerprint is a comparable snapshot of RightHub-visible state used
-// to skip rightHubRev bumps when switching sessions with identical right-pane state.
-type RightHubFingerprint struct {
-	ActiveRepoID       string
-	ActiveWorktree     string
-	RightPaneOpen      bool
-	ActiveRightTab     string
-	ActiveOpenFile     string
-	OpenFilesSig       uint64
-	ActiveRightTermID  string
-	RightTermsSig      uint64
-	SelectedDiffPath   string
-	SelectedDiffStaged bool
-	SelectedFilePath   string
-	SelectedCommitHash string
-	DiffMode           design.DiffMode
-	TrajectorySession  string
-}
-
-// RightHubFingerprintInput supplies raw fields to ComputeRightHubFingerprint.
-type RightHubFingerprintInput struct {
-	ActiveRepoID       string
-	ActiveWorktree     string
-	RightPaneOpen      bool
-	ActiveRightTab     string
-	ActiveOpenFile     string
-	OpenFilePaths      []string
-	ActiveRightTermID  string
-	RightTermIDs       []string
-	SelectedDiffPath   string
-	SelectedDiffStaged bool
-	SelectedFilePath   string
-	SelectedCommitHash string
-	DiffMode           design.DiffMode
-	TrajectorySession  string
-}
-
 // ComputeRightHubFingerprint computes a strictly comparable RightHub fingerprint.
-func ComputeRightHubFingerprint(in RightHubFingerprintInput) RightHubFingerprint {
+func computeRightHubFingerprintImpl(in RightHubFingerprintInput) RightHubFingerprint {
 	var openSig uint64 = 14695981039346656037
 	for _, fp := range in.OpenFilePaths {
 		openSig = fnvMixStr(openSig, fp)

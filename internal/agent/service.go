@@ -1,5 +1,3 @@
-// Package agent implements the deep stateful agent domain engine: teammate profiles,
-// memory extraction/recall, remote machine registry, OAR runtime bridge, skills, MCP, and sessions.
 package agent
 
 import (
@@ -9,14 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"cmp"
 	"slices"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
@@ -36,57 +32,6 @@ type templateAgentJSON struct {
 	PersonaMode protocol.PersonaMode       `json:"personaMode"`
 	Look        protocol.Look              `json:"look"`
 	Skills      []string                   `json:"skills"`
-}
-
-// Deps declares the explicit, immutable dependencies of the Agent service.
-type Deps struct {
-	SessionRepo        *store.SessionRepo
-	MemoryRepo         *store.MemoryRepo
-	KVRepo             *store.KVRepo
-	StorageRepo        *store.StorageRepo
-	ReadAttachment     func(ctx context.Context, id string) ([]byte, bool, error)
-	DefaultMCPPort     uint16
-	MCPAuthHeader      func(home string) string
-	InteractivePrompt  string
-	Clock              core.Clock
-	Home               string
-	Version            string
-	Tasks              *core.TaskGroup
-	BumpDomain         func(...protocol.DomainStampKind)
-	MarkDirty          func(protocol.SliceMask)
-	NotifySessionEvent func(sessionID string)
-	Runtime            RuntimePort
-	MCPURL             func() string
-}
-
-// Service owns agent profiles, templates, skills, runtimes, host MCP config,
-// SQL-backed memories, SQL-backed sessions/events, approvals, and evals.
-type Service struct {
-	mu                sync.Mutex
-	sessionRepo       *store.SessionRepo
-	memoryRepo        *store.MemoryRepo
-	kvRepo            *store.KVRepo
-	storageRepo       *store.StorageRepo
-	readAttachment    func(ctx context.Context, id string) ([]byte, bool, error)
-	defaultMCPPortVal uint16
-	mcpAuthHeader     func(home string) string
-	interactivePrompt string
-	clock             core.Clock
-	home              string
-	version           string
-	tasks             *core.TaskGroup
-	bumpDomainFn      func(...protocol.DomainStampKind)
-	markDirtyFn       func(protocol.SliceMask)
-	notifySessionEvFn func(sessionID string)
-	runtime           RuntimePort
-	mcpURL            func() string
-	startedAt         int64
-
-	runtimeSettings map[string]protocol.RuntimeSettings
-	probedAll       bool
-	probingAll      bool
-	addedTemplates  map[string]protocol.AgentTemplate
-	liveStreams     liveStreamRegistry
 }
 
 func (a *Service) runtimePort() RuntimePort {
@@ -179,7 +124,7 @@ func (a *Service) RefreshVivianStatus(hasKey bool) {
 }
 
 // Open initializes Agent Service, loads embedded presets/templates/skills, and reconciles SQL sessions.
-func Open(ctx context.Context, deps Deps) *Service {
+func openImpl(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = core.SystemClock{}

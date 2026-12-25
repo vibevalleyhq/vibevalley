@@ -11,34 +11,14 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-// DefaultMonoFonts is the curated monospace preset order (also the fallback list).
-var DefaultMonoFonts = []string{
-	"Maple Mono NF CN",
-	"JetBrainsMono Nerd Font",
-	"JetBrains Maple Mono",
-	"Sarasa Mono SC",
-	"JetBrains Mono",
-	"SF Mono",
-	"Menlo",
-	"IBM Plex Mono",
-	"Fira Code",
-	"Monaco",
-}
-
 // TerminalFontSizes are the selectable terminal font sizes (pt).
-var TerminalFontSizes = []int{11, 12, 13, 14, 15, 16, 18, 20}
+var terminalFontSizes = []int{11, 12, 13, 14, 15, 16, 18, 20}
 
 // UIScales are the selectable UI scale percentages.
-var UIScales = []int{90, 100, 110, 125}
-
-// MonoFontOption is one row in the searchable monospace font picker.
-type MonoFontOption struct {
-	Value     string
-	Installed bool
-}
+var uiScales = []int{90, 100, 110, 125}
 
 // FontFamilyStack appends CJK and monospace fallbacks so every family renders Latin and Chinese cleanly.
-func FontFamilyStack(family string) string {
+func fontFamilyStack(family string) string {
 	family = strings.TrimSpace(family)
 	if family == "" {
 		return "PingFang SC, Menlo, monospace"
@@ -48,7 +28,7 @@ func FontFamilyStack(family string) string {
 
 // BuildMonoFontOptions puts genuinely installed fonts first (curated order, then alphabetical)
 // followed by uninstalled preset fallbacks. Without a host font list only presets are returned.
-func BuildMonoFontOptions(hostFonts []string, current string) []MonoFontOption {
+func buildMonoFontOptionsImpl(hostFonts []string, current string) []MonoFontOption {
 	installed := map[string]bool{}
 	var uniq []string
 	for _, raw := range hostFonts {
@@ -103,7 +83,7 @@ func BuildMonoFontOptions(hostFonts []string, current string) []MonoFontOption {
 }
 
 // FilterMonoFonts keeps options whose name contains query (case-insensitive, whitespace-insensitive).
-func FilterMonoFonts(opts []MonoFontOption, query string) []MonoFontOption {
+func filterMonoFontsImpl(opts []MonoFontOption, query string) []MonoFontOption {
 	q := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(query), " ", ""))
 	if q == "" {
 		return opts
@@ -120,7 +100,7 @@ func FilterMonoFonts(opts []MonoFontOption, query string) []MonoFontOption {
 // MonoFontPicker renders the font row control: `mono-font-trigger` opens an anchored Popover with
 // `mono-font-search` and `mono-font-option-<family>` rows. Focusing an option (keyboard navigation) previews it live
 // through props.PreviewFont (consumed by the specimen card) before it is chosen.
-func MonoFontPicker(p design.Palette, props AppearancePanelProps) {
+func monoFontPicker(p design.Palette, props AppearancePanelProps) {
 	if props.FontPickerOpen == nil {
 		return
 	}
@@ -151,7 +131,7 @@ func MonoFontPicker(p design.Palette, props AppearancePanelProps) {
 		OnClick(func() { props.FontPickerOpen.Set(!props.FontPickerOpen.Peek()) }).
 		Children(func() {
 			myui.Text(cur).Style(
-				style.Font(FontFamilyStack(cur)),
+				style.Font(fontFamilyStack(cur)),
 				style.FontSize(13),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
@@ -240,7 +220,7 @@ func monoFontOptionRow(p design.Palette, props AppearancePanelProps, o MonoFontO
 		}).
 		Children(func() {
 			myui.Text(o.Value).Style(
-				style.Font(FontFamilyStack(o.Value)),
+				style.Font(fontFamilyStack(o.Value)),
 				style.FontSize(13),
 				style.TextColor(fg),
 				style.SingleLine(true),
@@ -259,7 +239,7 @@ func monoFontOptionRow(p design.Palette, props AppearancePanelProps, o MonoFontO
 // FontSpecimen renders `appearance-specimen`: a live UI text sample at the chosen scale and a
 // monospace card (bilingual comment + the `0O1lI` confusables line) in the previewed or
 // selected font at the terminal size.
-func FontSpecimen(p design.Palette, props AppearancePanelProps) {
+func fontSpecimen(p design.Palette, props AppearancePanelProps) {
 	scale := props.UIScale
 	if scale <= 0 {
 		scale = 100
@@ -292,7 +272,7 @@ func FontSpecimen(p design.Palette, props AppearancePanelProps) {
 					if font == "" {
 						font = DefaultMonoFonts[0]
 					}
-					fam := FontFamilyStack(font)
+					fam := fontFamilyStack(font)
 					sz := float32(term)
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 						caption(p, tr(props.Zh, "Code", "代码"), 11, design.FontWeightRegular, p.Faint)

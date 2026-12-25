@@ -36,7 +36,7 @@ func repoTargetDirLocked(repo *RepoEntry) string {
 func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchService[repoDiskSnapshot] {
 	if s != nil {
 		pg.repoSvcShell = s
-		pg.repoSvcShellAtom.Store(s)
+		pg.asyncBridge().repoSvcShellAtom.Store(s)
 	}
 	if pg.repoSvc != nil {
 		return pg.repoSvc
@@ -56,7 +56,7 @@ func (pg *Page) ensureRepoServiceLocked(s *state.App) *workspace.RepoWatchServic
 func (pg *Page) inspectWorkspaceDir(canonicalDir string) repoDiskSnapshot {
 	gitSnap := git.Open(canonicalDir).Inspect()
 	var expanded map[string]bool
-	if raw, ok := pg.expandedDirsByDir.Load(canonicalDir); ok {
+	if raw, ok := pg.asyncBridge().expandedDirsByDir.Load(canonicalDir); ok {
 		if dirs, ok := raw.([]string); ok && len(dirs) > 0 {
 			expanded = make(map[string]bool, len(dirs))
 			for _, d := range dirs {
@@ -74,7 +74,7 @@ func (pg *Page) inspectWorkspaceDir(canonicalDir string) repoDiskSnapshot {
 }
 
 func (pg *Page) applyRepoDiskSnapshot(canonicalDir string, snap repoDiskSnapshot) {
-	sh := pg.repoSvcShellAtom.Load()
+	sh := pg.asyncBridge().repoSvcShellAtom.Load()
 	apply := func() {
 		tree := snap.Tree
 		loadedDirs := snap.LoadedDirs

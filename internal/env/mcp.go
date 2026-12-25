@@ -9,7 +9,7 @@ import (
 
 // ResolveLocalMCPToken reads the active local Bearer token from $VIBEVALLEY_TOKEN
 // or, when unset, from <homeDir>/server.json while that server process is alive.
-func ResolveLocalMCPToken(homeDir string) (string, bool) {
+func resolveLocalMCPToken(homeDir string) (string, bool) {
 	if tok := strings.TrimSpace(os.Getenv("VIBEVALLEY_TOKEN")); tok != "" {
 		return tok, true
 	}
@@ -30,11 +30,11 @@ func ResolveLocalMCPToken(homeDir string) (string, bool) {
 // MCPAuthHeaderCommand returns a Pi-compatible `!command` header expression that
 // resolves the local VibeValley Bearer token dynamically from $VIBEVALLEY_TOKEN
 // or <homeDir>/server.json without writing plaintext secrets into mcp.json.
-func MCPAuthHeaderCommand(homeDir string) string {
+func mCPAuthHeaderCommandImpl(homeDir string) string {
 	if strings.TrimSpace(homeDir) == "" {
 		homeDir = Home()
 	}
-	serverPath := compactHomePath(filepath.Join(homeDir, ServerFile))
+	serverPath := compactHomePath(filepath.Join(homeDir, serverFile))
 	escaped := strings.ReplaceAll(serverPath, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
 	escaped = strings.ReplaceAll(escaped, `'`, `'\''`)

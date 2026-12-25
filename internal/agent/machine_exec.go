@@ -136,7 +136,7 @@ func (a *Service) recordMachineExecSessionEvents(ctx context.Context, sessionID 
 }
 
 // FormatMachineExecOutput formats a MachineExecResult into readable terminal output.
-func FormatMachineExecOutput(res protocol.MachineExecResult) string {
+func formatMachineExecOutputImpl(res protocol.MachineExecResult) string {
 	var b strings.Builder
 	if out := strings.TrimRight(res.Stdout, "\n"); out != "" {
 		b.WriteString(out)

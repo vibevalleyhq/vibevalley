@@ -251,7 +251,7 @@ func (w *Workbench) Bind(s *Shell) {
 	s.OnOpenFile = func(path string, _ int) {
 		w.split.OpenFile(s, path)
 	}
-	s.OnOpenIslandTarget = func(target island.IslandClickTarget) {
+	s.OnOpenIslandTarget = func(target island.ClickTarget) {
 		w.openIslandTarget(s, target)
 	}
 }
@@ -417,7 +417,7 @@ func (w *Workbench) RenderRouterPage(s *Shell, r *myui.Route) {
 	}
 }
 
-func (w *Workbench) openIslandTarget(s *Shell, target island.IslandClickTarget) {
+func (w *Workbench) openIslandTarget(s *Shell, target island.ClickTarget) {
 	if w == nil || s == nil {
 		return
 	}
