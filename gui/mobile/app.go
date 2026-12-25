@@ -220,7 +220,7 @@ func (a *App) RedeemPairCodeAsync(serverURL, code, deviceName string) {
 		res, err := bridge.ExchangePairCode(reqCtx, serverURL, code, deviceName, device.CurrentPlatform())
 		if err != nil {
 			slog.Warn("mobile pair code exchange failed", "server", serverURL, "err", err)
-			//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+			//cse:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
 			a.UpdateOnMain(func() {
 				a.PairingBusy.Set(false)
 				a.PairingNotice.Set(err.Error())
@@ -240,7 +240,7 @@ func (a *App) RedeemPairCodeAsync(serverURL, code, deviceName string) {
 		} else {
 			slog.Info("mobile workstation paired and hydrated", "server", serverURL, "device", res.Device.Id)
 		}
-		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		//cse:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
 		a.UpdateOnMain(func() {
 			a.PairingBusy.Set(false)
 			a.rememberPair(serverURL, res.Token, res.ServerName)
@@ -281,7 +281,7 @@ func (a *App) ConnectWithTokenAsync(serverURL, token, serverName string) {
 				DeviceName: deviceName,
 			})
 		}
-		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		//cse:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
 		a.UpdateOnMain(func() {
 			a.PairingBusy.Set(false)
 			if err != nil {

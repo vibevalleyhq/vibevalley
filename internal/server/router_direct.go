@@ -57,7 +57,7 @@ func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, o
 	var started time.Time
 	if !isDebug && r.d.meta != nil && r.d.meta.Observer != nil {
 		obs = r.d.meta.Observer
-		started = time.Now() //ward:allow time-now
+		started = time.Now() //cse:allow time-now
 		var raw json.RawMessage
 		if req != nil {
 			raw, _ = json.Marshal(req)

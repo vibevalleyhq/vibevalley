@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 type remoteAccess struct {
@@ -169,7 +170,7 @@ func (pg *Page) renderRemoteAccess(s *state.App, p design.Palette) {
 		code := tr(zh, "Not generated yet", "尚未生成")
 		if r.pair.Code != "" && r.pair.ExpiresAt > now.UnixMilli() {
 			exp := time.UnixMilli(r.pair.ExpiresAt)
-			code = r.pair.Code + tr(zh, " · Expires ", " · 有效期至 ") + exp.Format("01-02 15:04:05")
+			code = r.pair.Code + tr(zh, " · Expires ", " · 有效期至 ") + date.FormatDateTimeSeconds(r.pair.ExpiresAt)
 			myui.OnCleanup(myui.Current().After(exp.Sub(now), func() {
 				if pg.remote.pair.Code == r.pair.Code && pg.remote.pair.ExpiresAt == r.pair.ExpiresAt {
 					pg.remote.pair = protocol.RemotePairCode{}

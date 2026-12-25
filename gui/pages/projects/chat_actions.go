@@ -1,11 +1,15 @@
 package projects
 
 import (
+	"context"
 	"fmt"
+	myui "github.com/egoist/mygo/ui"
 	"maps"
+	"os"
 	"strings"
-
+	"time"
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -392,4 +396,427 @@ func (pg *Page) SnapshotChatUI() ProjectsChatSnapshot {
 		ExpandedKeys:    exp,
 		ResolvedCount:   len(pg.ResolvedRequests),
 	}
+}
+
+type clearedDraftSnapshot struct {
+	SessionKey             SessionUIKey
+	Draft                  string
+	AttachIDs, AttachNames []string
+	Queued                 []chat.QueuedPrompt
+	Snippets               []chat.PastedSnippet
+}
+
+type archivedSessionSnapshot struct {
+	RepoID, SessionID, Runtime, CWD, Title string
+	TabIndex                               int
+	UI                                     *SessionUIState
+	Events                                 []protocol.SessionEvent
+}
+
+type discardFileSnapshot struct {
+	RepoID, Worktree, RelPath string
+	Existed, Untracked        bool
+	Content                   []byte
+	Mode                      os.FileMode
+}
+
+type projectsUXState struct {
+	SentMessageCount    int
+	ShortcutHintOpen    bool
+	CompactedSessionID  string
+	ChangeGroupExpanded map[string]bool
+	FileFocusPath       string
+	FileFocusLine       int
+	RightHubScrolls     map[string]*myui.ScrollState
+	LocalPromptHistory  map[RepoSessionKey][]string
+	ComposerInputRef    *myui.TextAreaElement
+	EscStopArmedUntil   time.Time
+	LastNonSlashDraft   string
+	LastClearedDraft    *clearedDraftSnapshot
+	LastArchivedSession *archivedSessionSnapshot
+	DiscardUndoStack    []discardFileSnapshot
+	PastedSnippets      map[SessionUIKey][]chat.PastedSnippet
+	NextSnippetSeq      int
+}
+
+func chatPermissionTriggerTooltip(mode protocol.SessionPermissionMode, zh bool) string {
+	return chat.PermissionTriggerTooltip(string(mode), zh)
+}
+
+func chatThoughtLevelMeta(effort string, zh bool) (label, shortDesc, fullTip string) {
+	return chat.ThoughtLevelMeta(effort, zh)
+}
+
+func chatModelTriggerTooltip(modelLabel, effort string, zh bool) string {
+	return chat.ModelTriggerTooltip(modelLabel, effort, zh)
+}
+
+func (pg *Page) composerSentCount(opts ChatComposerOptions) int {
+	local := pg.ux.SentMessageCount
+	return max(local, opts.Telemetry.Turns)
+}
+
+func renderComposerShortcutHint(p design.Palette, s *state.App, pg *Page, opts ChatComposerOptions, zh bool) {
+	hintOpen := pg.ux.ShortcutHintOpen
+	chat.ShortcutHint(p, opts.Working, pg.composerSentCount(opts), hintOpen, nil, zh, func() {
+		pg.ux.ShortcutHintOpen = !pg.ux.ShortcutHintOpen
+		pg.bump(s)
+	})
+}
+
+func rankMentionFilesGitFirst(treeFiles []chat.MentionFileItem, openTabs []chat.MentionTabHint, changes []GitChange, agents []protocol.Agent) ([]chat.MentionFileItem, map[string]string) {
+	gitChanges := make([]chat.GitChangeItem, 0, len(changes))
+	for _, ch := range changes {
+		gitChanges = append(gitChanges, chat.GitChangeItem{
+			Path:    ch.Path,
+			Status:  ch.Status,
+			Added:   ch.Added,
+			Removed: ch.Removed,
+			Staged:  ch.Staged,
+		})
+	}
+	agentNames := make([]string, 0, len(agents))
+	for _, ag := range agents {
+		name := strings.TrimSpace(ag.Name)
+		if name == "" {
+			name = ag.Id
+		}
+		agentNames = append(agentNames, name)
+	}
+	return chat.RankMentionFilesGitFirst(treeFiles, openTabs, gitChanges, agentNames)
+}
+
+func (pg *Page) activeSnippetKeyLocked() SessionUIKey {
+	if !pg.ActiveSessionUIKey.IsEmpty() {
+		return pg.ActiveSessionUIKey
+	}
+	if key := pg.activeSessionKeyLocked(); !key.IsEmpty() {
+		return key
+	}
+	return DefaultSessionKey()
+}
+
+func (pg *Page) appendSnippetLocked(item chat.PastedSnippet) {
+	if pg.ux.PastedSnippets == nil {
+		pg.ux.PastedSnippets = make(map[SessionUIKey][]chat.PastedSnippet)
+	}
+	pg.ux.NextSnippetSeq++
+	item.ID = fmt.Sprintf("snip-%d", pg.ux.NextSnippetSeq)
+	key := pg.activeSnippetKeyLocked()
+	pg.ux.PastedSnippets[key] = append(pg.ux.PastedSnippets[key], item)
+}
+
+func (pg *Page) handleSmartPaste(s *state.App, pastedText string) bool {
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	if kind, title, url, ok := chat.ParseGitHubPRIssueURL(pastedText); ok {
+		pg.appendSnippetLocked(chat.PastedSnippet{Kind: kind, Title: title, Preview: url, Content: url, URL: url, Lines: 1})
+		pg.bump(s)
+		return true
+	}
+	if kind, lineCount, preview, ok := chat.ClassifyPastedCodeOrStack(pastedText); ok {
+		title := fmt.Sprintf("Code snippet · %d lines", lineCount)
+		if kind == "stack" {
+			title = fmt.Sprintf("Stack trace · %d lines", lineCount)
+		}
+		if zh {
+			if kind == "stack" {
+				title = fmt.Sprintf("报错堆栈 · %d 行", lineCount)
+			} else {
+				title = fmt.Sprintf("代码片段 · %d 行", lineCount)
+			}
+		}
+		pg.appendSnippetLocked(chat.PastedSnippet{Kind: kind, Title: title, Preview: preview, Content: pastedText, Lines: lineCount})
+		pg.bump(s)
+		return true
+	}
+	return false
+}
+
+func (pg *Page) activePastedSnippets() []chat.PastedSnippet {
+	return append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[pg.activeSnippetKeyLocked()]...)
+}
+
+func (pg *Page) recordLocalPromptHistoryLocked(repo *RepoEntry, sid, text string) {
+	clean := strings.TrimSpace(text)
+	if clean == "" {
+		return
+	}
+	key := sessionDraftKey(repo, sid)
+	if pg.ux.LocalPromptHistory == nil {
+		pg.ux.LocalPromptHistory = make(map[RepoSessionKey][]string)
+	}
+	list := pg.ux.LocalPromptHistory[key]
+	if len(list) == 0 || list[len(list)-1] != clean {
+		list = append(list, clean)
+		if len(list) > 50 {
+			list = list[len(list)-50:]
+		}
+		pg.ux.LocalPromptHistory[key] = list
+	}
+}
+
+func (pg *Page) collectSessionPromptHistoryLocked(repo *RepoEntry, sid string) []string {
+	var out []string
+	for _, sev := range pg.SessionEvents[sid] {
+		if sev.Type == protocol.SessionEventTypeUserMessage && strings.TrimSpace(sev.Text) != "" {
+			out = append(out, sev.Text)
+		}
+	}
+	for _, item := range pg.ux.LocalPromptHistory[sessionDraftKey(repo, sid)] {
+		if len(out) == 0 || out[len(out)-1] != item {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (pg *Page) handleComposerHistoryKey(inp *myui.TextAreaElement, ev myui.TextKey, draft string, opts ChatComposerOptions) bool {
+	if (ev.Key != myui.KeyUp && ev.Key != myui.KeyDown) || ev.Mods != 0 {
+		return false
+	}
+	_, caret := inp.TextSelection()
+	caret = max(0, min(caret, len(draft)))
+	onFirstLine := !strings.Contains(draft[:caret], "\n")
+	onLastLine := !strings.Contains(draft[caret:], "\n")
+
+	ui := pg.activeUI()
+	histActive := ui.HistoryIdx > 0 && draft == pg.HistoryRecalled
+	if ui.HistoryIdx > 0 && draft != pg.HistoryRecalled {
+		ui.HistoryIdx, pg.HistoryRecalled = 0, ""
+	}
+	userMsgs := pg.collectSessionPromptHistoryLocked(opts.Repo, opts.SessionID)
+	if len(userMsgs) == 0 || (strings.TrimSpace(draft) != "" && !histActive) {
+		return false
+	}
+	var val string
+	changed := false
+	if ev.Key == myui.KeyUp && (onFirstLine || histActive) {
+		if ui.HistoryIdx == 0 {
+			ui.HistorySavedDraft = draft
+		}
+		if ui.HistoryIdx < len(userMsgs) {
+			ui.HistoryIdx++
+			val = userMsgs[len(userMsgs)-ui.HistoryIdx]
+			pg.HistoryRecalled, changed = val, true
+		}
+	} else if ev.Key == myui.KeyDown && ui.HistoryIdx > 0 && (onLastLine || histActive) {
+		ui.HistoryIdx--
+		if ui.HistoryIdx == 0 {
+			val, ui.HistorySavedDraft, pg.HistoryRecalled = ui.HistorySavedDraft, "", ""
+		} else {
+			val = userMsgs[len(userMsgs)-ui.HistoryIdx]
+			pg.HistoryRecalled = val
+		}
+		changed = true
+	}
+	if changed {
+		ui.Draft = val
+		pg.ChatDraft.Set(val)
+		return true
+	}
+	return false
+}
+
+func (pg *Page) focusComposerInput() {
+	el := pg.ux.ComposerInputRef
+	if el != nil && el.Valid() {
+		el.Focus()
+	}
+}
+
+func (pg *Page) isComposerFocused() bool {
+	if pg == nil || pg.ComposerFocusedSig == nil {
+		return false
+	}
+	return pg.ComposerFocusedSig.Peek()
+}
+
+func (pg *Page) isEscStopArmed() bool {
+	return !pg.ux.EscStopArmedUntil.IsZero() && time.Now().Before(pg.ux.EscStopArmedUntil)
+}
+
+func (pg *Page) handleComposerEscapeStop(s *state.App) bool {
+	opts := pg.snapshotComposerOptions(s)
+	if !opts.Working || opts.SessionID == "" {
+		return false
+	}
+	now := time.Now()
+	if !pg.ux.EscStopArmedUntil.IsZero() && now.Before(pg.ux.EscStopArmedUntil) {
+		pg.ux.EscStopArmedUntil = time.Time{}
+		pg.stopSessionRPC(s, opts.SessionID)
+		return true
+	}
+	pg.ux.EscStopArmedUntil = now.Add(1500 * time.Millisecond)
+	pg.bump(s)
+	if s != nil && s.IsLiveUI() {
+		s.Tasks().Go("esc-stop-disarm", func(ctx context.Context) {
+			timer := time.NewTimer(1600 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+			case <-timer.C:
+				pg.onMain(s, func() {
+					expired := !pg.ux.EscStopArmedUntil.IsZero() && !time.Now().Before(pg.ux.EscStopArmedUntil)
+					if expired {
+						pg.ux.EscStopArmedUntil = time.Time{}
+						pg.bump(s)
+					}
+				})
+			}
+		})
+	}
+	return true
+}
+
+func (pg *Page) cyclePermissionModeUX(s *state.App) {
+	modes := []protocol.SessionPermissionMode{
+		protocol.SessionPermissionModeBypass,
+		protocol.SessionPermissionModeAcceptEdits,
+		protocol.SessionPermissionModeAsk,
+		protocol.SessionPermissionModePlan,
+	}
+	opts := pg.snapshotComposerOptions(s)
+	nextIdx := 0
+	for i, m := range modes {
+		if m == opts.PermissionMode {
+			nextIdx = (i + 1) % len(modes)
+			break
+		}
+	}
+	pg.selectPermissionModeRPC(s, opts.SessionID, modes[nextIdx])
+}
+
+func (pg *Page) submitComposerWithUX(s *state.App, repo *RepoEntry, sessionID string) {
+	rawDraft := strings.TrimSpace(pg.ChatDraft.Peek())
+	if sq, ok := chat.SlashQuery(rawDraft); ok && sq != "" {
+		cmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
+		matches := SlashItems(cmds, sq)
+		if len(matches) > 0 && strings.EqualFold(matches[0].Name, sq) && matches[0].Action != "" {
+			pg.executeSlashItemWithUX(s, repo, sessionID, matches[0])
+			return
+		}
+	}
+	if pg.trySubmitCrewSteer(s, sessionID, rawDraft) {
+		return
+	}
+	key := pg.activeSnippetKeyLocked()
+	snips := append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[key]...)
+	if len(snips) > 0 {
+		delete(pg.ux.PastedSnippets, key)
+	}
+
+	quoteText, quoteSource := consumeComposerQuote(pg, sessionID)
+	if quoteText != "" {
+		quoted := "> " + strings.ReplaceAll(quoteText, "\n", "\n> ")
+		if quoteSource != "" {
+			quoted = fmt.Sprintf("> [%s]\n%s", quoteSource, quoted)
+		}
+		if rawDraft != "" {
+			rawDraft = quoted + "\n\n" + rawDraft
+		} else {
+			rawDraft = quoted
+		}
+		pg.ChatDraft.Set(rawDraft)
+	}
+
+	if len(snips) > 0 {
+		var b strings.Builder
+		if rawDraft != "" {
+			b.WriteString(rawDraft)
+			b.WriteString("\n\n")
+		}
+		for _, sn := range snips {
+			if sn.Kind == "link" {
+				fmt.Fprintf(&b, "[%s](%s)\n", sn.Title, sn.URL)
+			} else {
+				fmt.Fprintf(&b, "```text\n%s\n```\n", strings.TrimRight(sn.Content, "\n"))
+			}
+		}
+		pg.ChatDraft.Set(strings.TrimSpace(b.String()))
+	}
+
+	if finalDraft := strings.TrimSpace(pg.ChatDraft.Peek()); finalDraft != "" {
+		pg.recordLocalPromptHistoryLocked(repo, sessionID, finalDraft)
+		pg.ux.SentMessageCount++
+		pg.ux.LastNonSlashDraft = ""
+	}
+	pg.submitChatComposer(s, repo, sessionID)
+}
+
+func (pg *Page) executeSlashItemWithUX(s *state.App, repo *RepoEntry, sessionID string, item chat.SlashItem) {
+	if item.Action == SlashActionClear {
+		pg.clearDraftWithUndo(s, repo)
+		return
+	}
+	pg.executeSlashItem(s, repo, sessionID, item)
+}
+
+func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
+	curDraft := pg.ChatDraft.Peek()
+	savedDraft := curDraft
+	if strings.HasPrefix(strings.TrimSpace(savedDraft), "/") && pg.ux.LastNonSlashDraft != "" {
+		savedDraft = pg.ux.LastNonSlashDraft
+	}
+	activeKey := pg.activeSnippetKeyLocked()
+	ui := pg.activeUI()
+	snap := clearedDraftSnapshot{
+		SessionKey:  activeKey,
+		Draft:       savedDraft,
+		AttachIDs:   append([]string(nil), ui.PendingAttachments...),
+		AttachNames: append([]string(nil), ui.PendingAttachNames...),
+		Queued:      pg.queuedPromptsForKeyLocked(activeKey),
+		Snippets:    append([]chat.PastedSnippet(nil), pg.ux.PastedSnippets[activeKey]...),
+	}
+	hasContent := strings.TrimSpace(snap.Draft) != "" || len(snap.AttachIDs) > 0 || len(snap.Queued) > 0 || len(snap.Snippets) > 0
+	if hasContent {
+		pg.ux.LastClearedDraft = &snap
+	}
+	_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
+	pg.ux.LastNonSlashDraft = ""
+	delete(pg.ux.PastedSnippets, activeKey)
+	ui.Draft, ui.PendingAttachments, ui.PendingAttachNames = "", nil, nil
+	ui.EditingSeq, ui.EditingPreview = 0, ""
+	pg.SessionStatusNotice = locales.ChatClearedDraft()
+	clearComposerQuote(pg)
+
+	pg.ChatDraft.Set("")
+	if hasContent && s != nil {
+		title := "Draft cleared"
+		if s.Locale == protocol.LocaleZh {
+			title = "已清空草稿"
+		}
+		body := design.TruncateRunes(strings.ReplaceAll(strings.TrimSpace(snap.Draft), "\n", " "), 42)
+		captured := snap
+		s.NotifyUndo(title, body, "", 5*time.Second, func() { pg.restoreClearedDraft(s, captured) })
+	}
+	pg.bump(s)
+}
+
+func (pg *Page) restoreClearedDraft(s *state.App, snap clearedDraftSnapshot) {
+	var ui *SessionUIState
+	if !snap.SessionKey.IsEmpty() && pg.SessionUI != nil && pg.SessionUI[snap.SessionKey] != nil {
+		ui = pg.SessionUI[snap.SessionKey]
+	} else {
+		ui = pg.activeUI()
+	}
+	ui.Draft = snap.Draft
+	ui.PendingAttachments = append([]string(nil), snap.AttachIDs...)
+	ui.PendingAttachNames = append([]string(nil), snap.AttachNames...)
+	if !snap.SessionKey.IsEmpty() {
+		pg.ensureTurnFactsMapLocked()
+		f := pg.TurnFacts[snap.SessionKey]
+		f.Queue = cloneQueuedPromptSlice(snap.Queued)
+		pg.TurnFacts[snap.SessionKey] = f
+	}
+	if len(snap.Snippets) > 0 {
+		if pg.ux.PastedSnippets == nil {
+			pg.ux.PastedSnippets = make(map[SessionUIKey][]chat.PastedSnippet)
+		}
+		pg.ux.PastedSnippets[snap.SessionKey] = append([]chat.PastedSnippet(nil), snap.Snippets...)
+	}
+	pg.SessionStatusNotice = ""
+	if pg.ChatDraft != nil {
+		pg.ChatDraft.Set(snap.Draft)
+	}
+	pg.bump(s)
 }

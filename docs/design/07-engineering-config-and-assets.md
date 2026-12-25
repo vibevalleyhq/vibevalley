@@ -20,7 +20,7 @@
 | 品牌与托盘图标 | `assets/icons/`、`assets/brand/` | 应用图标与通道托盘图标，由 `gui/host/platform/appicon*.go` 加载 |
 | 头像与引擎徽标 | `assets/avatars/`、`assets/engines/` | 角色/助手头像与环境徽标，由 `gui/design/{avatar,engine_logo}.go` 渲染 |
 | 工作台线条图标 | `gui/design/{icons,icons_data}.go` | 编译期内置矢量路径数据，零磁盘 I/O |
-| 设计令牌与静态护栏 | `design/tokens.json`、`gui/design/tokens.go`、`cmd/ward/` | 语义色阶、圆角与字号常量；`go run ./cmd/ward guard` 守卫桌面视图与包边界 |
+| 设计令牌与静态护栏 | `design/tokens.json`、`gui/design/tokens.go`、`cmd/cse/` | 语义色阶、圆角与字号常量；`go run ./cmd/cse guard` 守卫桌面视图与包边界 |
 
 ## 7.3 自动化验收管线
 

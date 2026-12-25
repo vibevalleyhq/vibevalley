@@ -15,7 +15,7 @@
 
 ## 1.2 表面体系与色彩阶梯
 
-`design/tokens.json` 与 `gui/design/tokens.go` 定义全工作台语义色阶、圆角、字号与动效常量；`cmd/ward guard` 扫描 `gui/desktop/` 与 `gui/design/`，拦截违规硬编码样式与边界破坏。
+`design/tokens.json` 与 `gui/design/tokens.go` 定义全工作台语义色阶、圆角、字号与动效常量；`cmd/cse guard` 扫描 `gui/desktop/` 与 `gui/design/`，拦截违规硬编码样式与边界破坏。
 
 ### 工作台双主题令牌（`gui/design/tokens.go`）
 

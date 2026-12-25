@@ -338,7 +338,7 @@ func (pg *Page) renderChannelListItem(
 			preview = ch.Last.Text
 		}
 		if ch.Last.At > 0 {
-			timeLabel = channelPreviewTime(ch.Last.At)
+			timeLabel = channelPreviewTime(ch.Last.At, isChannelZh(s))
 		}
 	}
 

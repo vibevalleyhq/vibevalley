@@ -17,6 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // --- #083: Broken / Missing Local Image Placeholder Card ---
@@ -447,7 +448,7 @@ func (st *Page) openNotesShareCardStudio(s *state.App, noteTitle, text string) {
 		Text:        body,
 		SourceLabel: strings.TrimSpace(noteTitle),
 		AuthorLabel: "Notes",
-		Timestamp:   time.Now().Format("2006.01.02 15:04"),
+		Timestamp:   date.FormatDateTime(time.Now().UnixMilli()),
 	})
 }
 

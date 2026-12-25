@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
@@ -14,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
@@ -68,10 +68,7 @@ func buildChatMessageShareRequest(
 		author = RuntimeDisplayName(nil, opts.ActiveRuntime)
 		model = RuntimeDisplayName(nil, opts.ActiveRuntime)
 	}
-	ts := ""
-	if ev.Time > 0 {
-		ts = time.UnixMilli(ev.Time).Format("2006.01.02 15:04")
-	}
+	ts := date.FormatDateTime(ev.Time)
 	return state.ShareCardRequest{
 		Text:        text,
 		ImageRaw:    imageRaw,

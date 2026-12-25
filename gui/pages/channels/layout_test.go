@@ -90,7 +90,7 @@ func TestChannelLayoutFitsRichRepliesAndPanel(t *testing.T) {
 func TestChannelContextUsesLocalCalendarAndAvailableMessages(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 1, 0, 0, time.Local)
 	today, yesterday := now.UnixMilli(), now.Add(-2*time.Minute).UnixMilli()
-	if dayHeading(now, today, today-1) != "" || dayHeading(now, today, yesterday) == "" || dayHeading(now, yesterday, 0) == dayHeading(now, today, 0) {
+	if dayHeading(now, today, today-1, true) != "" || dayHeading(now, today, yesterday, true) == "" || dayHeading(now, yesterday, 0, true) == dayHeading(now, today, 0, true) {
 		t.Fatal("expected a single local date boundary at midnight")
 	}
 	first := int64(42)

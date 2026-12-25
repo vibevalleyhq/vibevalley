@@ -470,7 +470,7 @@ func RunRPC(
 	caller.TraceID = trimmedTrace
 	ctx = core.WithTraceID(ctx, trimmedTrace)
 
-	started := time.Now() //ward:allow time-now
+	started := time.Now() //cse:allow time-now
 	isDebug := strings.HasPrefix(op, "debug.")
 
 	var obs InvokeObserver

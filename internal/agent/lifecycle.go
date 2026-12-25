@@ -286,7 +286,7 @@ func (b *Bridge) AuthLoginRuntime(
 	if b.tasks != nil {
 		b.tasks.Go("runtime-login-"+norm, run)
 	} else {
-		go run(flowCtx) //ward:allow bare-go
+		go run(flowCtx) //cse:allow bare-go
 	}
 
 	// Wait briefly for the first auth_url/device_code challenge or immediate completion.

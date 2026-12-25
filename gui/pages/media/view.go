@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -12,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // Render mounts the Media Library route view inside the desktop Shell.
@@ -401,7 +401,7 @@ func (pg *Page) renderListStore(p design.Palette, s *state.App, rowsMemo *myui.M
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							design.Text(cur.metadata(), design.RoleMuted, p)
 							if cur.CreatedAt > 0 {
-								design.Text(time.UnixMilli(cur.CreatedAt).Format("2006-01-02"), design.RoleMuted, p)
+								design.Text(date.FormatDate(cur.CreatedAt), design.RoleMuted, p)
 							}
 							if !cur.isLibraryFile() {
 								design.Tag(statusDisplay(badgeText), badgeTone, p)
@@ -444,7 +444,7 @@ func (pg *Page) renderInspector(p design.Palette, s *state.App, selected *jobVie
 			}
 			if selected.isLibraryFile() {
 				if selected.CreatedAt > 0 {
-					design.Text(time.UnixMilli(selected.CreatedAt).Format("2006-01-02 15:04"), design.RoleMuted, p)
+					design.Text(date.FormatDateTime(selected.CreatedAt), design.RoleMuted, p)
 				}
 				if !s.Disconnected() {
 					pg.renderJobActions(s, p, *selected)

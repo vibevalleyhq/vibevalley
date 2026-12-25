@@ -10,6 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/core/trajectory"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // SubagentProgressProps configures the nested subagent thread list of one run.
@@ -74,7 +75,7 @@ func SubagentProgress(p design.Palette, props SubagentProgressProps) {
 			design.CountPill(fmt.Sprintf("%d", len(view.Threads)), false, p)
 		})
 		if at := props.Progress.DisconnectedAt; at != nil {
-			subagentBanner(p, "subagent-disconnected", "warn", fmt.Sprintf("Disconnected %s", design.FormatRelativeTime(*at, props.NowMs, design.RelativeTimeOptions{IncludeSeconds: true})), p.WarnSoft, p.WarnInk)
+			subagentBanner(p, "subagent-disconnected", "warn", fmt.Sprintf("Disconnected %s", date.FormatRelativeTime(*at, props.NowMs, date.RelativeTimeOptions{Locale: date.LocaleEn, IncludeSeconds: true})), p.WarnSoft, p.WarnInk)
 		}
 		for _, w := range view.Waits {
 			subagentBanner(p, "subagent-wait", "wait", w.Text, p.InfoSoft, p.Water)
@@ -131,7 +132,7 @@ func subagentThread(p design.Palette, props SubagentProgressProps, view Subagent
 					label(fmt.Sprintf("%d/%d", th.StepsDone, th.StepsTotal), 10, 400, p.Muted).Label("subagent-progress-" + id)
 				}
 				pill(th.Status.Label(), toneBg(p, tone), toneFg(p, tone)).Label("subagent-status-" + id)
-				label(design.FormatRelativeTime(th.Thread.UpdatedAt, props.NowMs, design.RelativeTimeOptions{IncludeSeconds: true}), 10, 400, p.Faint)
+				label(date.FormatRelativeTime(th.Thread.UpdatedAt, props.NowMs, date.RelativeTimeOptions{Locale: date.LocaleEn, IncludeSeconds: true}), 10, 400, p.Faint)
 			})
 			if th.Activity != "" || th.Parent != "" {
 				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingLeft(22), style.Gap(2)).Children(func() {
@@ -358,7 +359,7 @@ func runFold(p design.Palette, props WorkLogProps, run protocol.TrajectoryRunVie
 			}
 			labelGrow(tail, 10, 400, col).Label("run-summary-" + id)
 			if run.Asked != nil {
-				label(design.FormatRelativeTime(run.Asked.Time, props.NowMs, design.RelativeTimeOptions{IncludeSeconds: true}), 10, 400, p.Faint)
+				label(date.FormatRelativeTime(run.Asked.Time, props.NowMs, date.RelativeTimeOptions{Locale: date.LocaleEn, IncludeSeconds: true}), 10, 400, p.Faint)
 			}
 		})
 		if run.Asked != nil {

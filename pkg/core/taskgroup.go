@@ -76,7 +76,7 @@ func (g *TaskGroup) Go(name string, fn func(ctx context.Context)) bool {
 	}
 	g.wg.Add(1)
 	g.active.Add(1)
-	go func() { //ward:allow bare-go
+	go func() { //cse:allow bare-go
 		defer func() {
 			if r := recover(); r != nil {
 				stack := debug.Stack()
@@ -189,7 +189,7 @@ func (g *TaskGroup) Shutdown(grace time.Duration) bool {
 	g.cancel()
 
 	done := make(chan struct{})
-	go func() { //ward:allow bare-go
+	go func() { //cse:allow bare-go
 		g.wg.Wait()
 		close(done)
 	}()

@@ -8,6 +8,7 @@ import (
 	bizt "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 func sp(s string) *string { return &s }
@@ -350,8 +351,8 @@ func TestTextHelpers(t *testing.T) {
 	if bizt.ResolveTargetPath("x.go", "") != "x.go" {
 		t.Fatalf("no cwd leaves path alone")
 	}
-	opts := design.RelativeTimeOptions{IncludeSeconds: true}
-	if design.FormatRelativeTime(9_000, 10_000, opts) != "just now" || design.FormatRelativeTime(10_000, 130_000, opts) != "2m ago" || design.FormatRelativeTime(100_000, 7_300_000, opts) != "2h ago" {
+	opts := date.RelativeTimeOptions{IncludeSeconds: true}
+	if date.FormatRelativeTime(9_000, 10_000, opts) != "just now" || date.FormatRelativeTime(10_000, 130_000, opts) != "2m ago" || date.FormatRelativeTime(100_000, 7_300_000, opts) != "2h ago" {
 		t.Fatalf("FormatRelativeTime wrong")
 	}
 }

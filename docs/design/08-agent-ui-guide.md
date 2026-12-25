@@ -19,7 +19,7 @@
 
 ## 8.3 状态、键盘与多语言
 
-- **状态只读与显式模型**：`gui/pages/` 与 `gui/desktop/` 禁止直接导入 `internal/server` 或 `internal/store`（由 `cmd/ward guard` 拦截），不推算工单阶段、作物状态或排队位置；缺字段在 `internal/protocol/` 与 `internal/core/` 补齐。复杂交互抽为纯状态机（如 `gui/pages/board/fsm.go`），写操作带 `requestKey`/`sendKey` 防重放，不硬编码 `time.Sleep`。
+- **状态只读与显式模型**：`gui/pages/` 与 `gui/desktop/` 禁止直接导入 `internal/server` 或 `internal/store`（由 `cmd/cse guard` 拦截），不推算工单阶段、作物状态或排队位置；缺字段在 `internal/protocol/` 与 `internal/core/` 补齐。复杂交互抽为纯状态机（如 `gui/pages/board/fsm.go`），写操作带 `requestKey`/`sendKey` 防重放，不硬编码 `time.Sleep`。
 - **键盘与词典**：可点击元素配键盘焦点与快捷键；新增文案同步写到 `locales/zh-Hans.json` 和 `locales/en.json`，用 `make i18n-gen` 更新访问器。读屏标签描述操作和对象，测试定位键单独设置。
 
 - **空白与反馈**　首次使用给一个直接动作，筛选无结果提供清除入口。断线保留可读内容，由外壳提供重试。待验收与等待答复用等待色，失败才用错误色。查看详情不提交操作，成功反馈只在服务确认后出现。
@@ -27,7 +27,7 @@
 
 ## 8.4 提交前自查清单
 
-- [ ] **静态护栏与测试**：跑 `make check`（覆盖 `go vet`、`mygo vet`、`ward all --strict`、`go test ./...`）与受影响包窄测试 `go test ./gui/design/... ./gui/desktop/...`。
+- [ ] **静态护栏与测试**：跑 `make check`（覆盖 `go vet`、`mygo vet`、`cse all --strict`、`go test ./...`）与受影响包窄测试 `go test ./gui/design/... ./gui/desktop/...`。
 - [ ] **构建与灵动岛**：跑 `make build`；改灵动岛同步跑 `make island-build` 与 `make island-test`。
-- [ ] **文档核对**：行为或视觉规则变更同步更新 `docs/subsystems/` 与 `docs/design/`，跑 `go run ./cmd/ward docs`。
+- [ ] **文档核对**：行为或视觉规则变更同步更新 `docs/subsystems/` 与 `docs/design/`，跑 `go run ./cmd/cse docs`。
 - [ ] **双主题 VDP 截图**：按 [应用验收](../../.agents/skills/vv-acceptance/references/app.md) 在隔离实例跑 VDP 截图，核验浅/深双主题与窄窗无截断、遮挡或表面失真。

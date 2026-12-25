@@ -43,11 +43,11 @@ jobs:
           /tmp/vv-ci-tools/mygo vet .
           /tmp/vv-ci-tools/mygo vet cmd/vibevalley-mobile
 
-      - name: ward guard, modernize, docs & doctor
+      - name: cse 7-dimension self-examination
         run: |
           mkdir -p /tmp/vv-ci-tools
-          go build -o /tmp/vv-ci-tools/ward ./cmd/ward
-          /tmp/vv-ci-tools/ward all --strict
+          go build -o /tmp/vv-ci-tools/cse ./cmd/cse
+          /tmp/vv-ci-tools/cse all --strict
 
       - name: go build
         run: go build ./cmd/...

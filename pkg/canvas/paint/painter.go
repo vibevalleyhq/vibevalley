@@ -1,11 +1,10 @@
 package paint
 
 import (
-	"math"
-	"vibevalley.dev/vibevalley/pkg/canvas"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"math"
+	"vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 // LayerPaintInput configures static whiteboard layer painting onto a *ui.Painter.
@@ -352,4 +351,35 @@ func (r *TextRun) LineBox(m TextRunMetrics) canvas.ScreenRect {
 		W: width,
 		H: ascent + descent,
 	}
+}
+
+func clampF32(v, lo, hi float32) float32 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func clampF64(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func f32Or(p *float32, fallback float32) float32 {
+	if p == nil {
+		return fallback
+	}
+	return *p
+}
+
+func isFinite(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
 }

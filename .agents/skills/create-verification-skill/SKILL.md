@@ -11,7 +11,7 @@ description: 为 VibeValley 一类尚无现成实机验收流程的改动编写 
 
 能通过以下手段解决的，直接做，不写分册：
 1. **改类型/边界**让错误无法编译；
-2. **补自动化测试/检查**进 `make check`（Go 单测与集成测试、`-race` 测试、`cmd/ward` 门禁或 `apps/island` Swift 测试）。
+2. **补自动化测试/检查**进 `make check`（Go 单测与集成测试、`-race` 测试、`cmd/cse` 门禁或 `apps/island` Swift 测试）。
 
 仅在需启动真实程序观察画面、交互或真实外部行为时才写分册；已有分册能覆盖的直接改那份。
 
@@ -36,4 +36,4 @@ description: 为 VibeValley 一类尚无现成实机验收流程的改动编写 
 
 1. 用干净上下文按新分册复跑一次，补齐卡点。
 2. 在 [vv-acceptance/SKILL.md](../vv-acceptance/SKILL.md)「什么时候用」表中加一行，并更新其 `description`。
-3. 运行 `go run ./cmd/ward docs` 确认链接与字节预算（单篇 `SKILL.md` ≤ 5 KB，全目录 ≤ 25 KB）通过。
+3. 运行 `go run ./cmd/cse docs` 确认链接与字节预算（单篇 `SKILL.md` ≤ 5 KB，全目录 ≤ 25 KB）通过。

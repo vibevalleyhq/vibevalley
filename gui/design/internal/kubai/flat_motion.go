@@ -7,7 +7,7 @@ package kubai
 import "math"
 
 type layers map[string]pose
-type spec map[string]any //ward:allow map-any upstream Kubai JSON motion schema
+type spec map[string]any //cse:allow map-any upstream Kubai JSON motion schema
 type pose map[string]float64
 
 func (p spec) g(k string, d float64) float64 {
@@ -111,7 +111,7 @@ func (d *scene) duo(t float64, from layers, on bool) layers {
 		if a := array(p["o"]); len(a) > 0 {
 			v["ox"], v["oy"] = a[0], a[1]
 		}
-		r, _ := p["rest"].(map[string]any) //ward:allow map-any upstream Kubai JSON motion schema
+		r, _ := p["rest"].(map[string]any) //cse:allow map-any upstream Kubai JSON motion schema
 		for k, h := range rest {
 			home := spec(r).g(k, h)
 			if p[k] == nil && r[k] == nil {

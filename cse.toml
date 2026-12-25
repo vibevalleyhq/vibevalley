@@ -1,0 +1,110 @@
+# CSE (Code Self-Examination) declarative anti-entropy configuration for VibeValley.
+
+module_prefix = "vibevalley.dev/vibevalley"
+
+[thresholds]
+max_file_lines = 1500
+max_pkg_lines = 15000
+max_pkg_files = 30
+max_receiver_files = 10
+max_func_cc = 25
+max_func_nesting = 5
+max_pkg_fanout = 14
+high_blast_ratio = 0.30
+
+[budgets]
+agents_md_max_bytes = 5120
+docs_agents_md_max_bytes = 3072
+skill_md_max_bytes = 5120
+skills_total_max_bytes = 25600
+subsystem_doc_max_bytes = 8192
+doc_max_bytes = 15360
+
+[docs]
+index_file = "docs/README.md"
+skip_dirs = ["docs/reports"]
+exempt_orphans = ["docs/README.md", "docs/AGENTS.md", "docs/subsystems/README.md"]
+check_orphans = true
+check_package_mapping = true
+
+[layers]
+ring0_kit = ["pkg/", "gui/design", "gui/engine"]
+l0_pure = ["internal/protocol", "internal/game", "internal/core"]
+l1_leaves = ["internal/env", "internal/note", "internal/agent/pool", "internal/media/storage"]
+l2_storage = ["internal/store"]
+l3_domains = ["internal/agent", "internal/note/engine", "internal/media", "internal/connector", "internal/setting"]
+l3_clients = ["internal/client", "internal/cli", "gui/components", "gui/state", "gui/host", "gui/pages", "gui/desktop", "gui/mobile"]
+l4_entrypoints = ["internal/server", "cmd/vibevalley", "cmd/vibevalley-mobile", "cmd/vibevalley-server", "cmd/vibevalley-cli", "cmd/cse"]
+
+[package_docs]
+# Code Self-Examination (CSE)
+"pkg/cse" = "docs/subsystems/cse.md"
+"cmd/cse" = "docs/subsystems/cse.md"
+
+# Foundation & Ring-0 primitives
+"pkg/core" = "docs/subsystems/foundation.md"
+"pkg/nativeabi" = "docs/subsystems/foundation.md"
+"pkg/db" = "docs/subsystems/foundation.md"
+"pkg/net" = "docs/subsystems/foundation.md"
+"pkg/cache" = "docs/subsystems/foundation.md"
+"pkg/vfs" = "docs/subsystems/foundation.md"
+"pkg/js" = "docs/subsystems/foundation.md"
+"pkg/telemetry" = "docs/subsystems/foundation.md"
+"pkg/pinyin" = "docs/subsystems/foundation.md"
+"pkg/shiki" = "docs/subsystems/foundation.md"
+"pkg/markdown" = "docs/subsystems/foundation.md"
+"pkg/pele" = "docs/subsystems/foundation.md"
+"pkg/chart" = "docs/subsystems/foundation.md"
+"pkg/genui" = "docs/subsystems/foundation.md"
+"pkg/gfx" = "docs/subsystems/foundation.md"
+"pkg/x/date" = "docs/subsystems/foundation.md"
+"internal/protocol" = "docs/subsystems/foundation.md"
+"internal/env" = "docs/subsystems/foundation.md"
+"internal/store" = "docs/subsystems/foundation.md"
+
+# Core state, slices, settings, providers & gateway
+"internal/core" = "docs/subsystems/core.md"
+"internal/setting" = "docs/subsystems/core.md"
+"internal/server" = "docs/subsystems/core.md"
+"cmd/vibevalley-server" = "docs/subsystems/core.md"
+
+# Native clients (desktop, mobile, CLI, Dynamic Island bridge)
+"internal/client" = "docs/subsystems/app.md"
+"internal/cli" = "docs/subsystems/app.md"
+"gui/design" = "docs/subsystems/app.md"
+"gui/components" = "docs/subsystems/app.md"
+"gui/state" = "docs/subsystems/app.md"
+"gui/host" = "docs/subsystems/app.md"
+"gui/pages" = "docs/subsystems/app.md"
+"gui/desktop" = "docs/subsystems/app.md"
+"gui/mobile" = "docs/subsystems/app.md"
+"gui/testkit" = "docs/subsystems/app.md"
+"cmd/vibevalley" = "docs/subsystems/app.md"
+"cmd/vibevalley-mobile" = "docs/subsystems/app.md"
+"cmd/vibevalley-cli" = "docs/subsystems/app.md"
+
+# Vivian agent, 2-tool progressive plugin gateway, Browser Use & Computer Use
+"pkg/agent" = "docs/subsystems/vivian.md"
+"pkg/agent/plugin" = "docs/subsystems/plugin.md"
+"pkg/browser" = "docs/subsystems/browser.md"
+"pkg/computer" = "docs/subsystems/computer.md"
+
+# Execution sessions, OAR runtimes, teammate profiles, memories & machines
+"pkg/sessionmodel" = "docs/subsystems/session.md"
+"pkg/oar" = "docs/subsystems/session.md"
+"internal/agent" = "docs/subsystems/session.md"
+"internal/agent/pool" = "docs/subsystems/session.md"
+
+# Domain subsystems (notes, channels, media, farm)
+"pkg/crdt" = "docs/subsystems/note.md"
+"pkg/canvas" = "docs/subsystems/note.md"
+"internal/note" = "docs/subsystems/note.md"
+"internal/note/engine" = "docs/subsystems/note.md"
+"internal/connector" = "docs/subsystems/channel.md"
+"pkg/audio" = "docs/subsystems/media.md"
+"pkg/voiceio" = "docs/subsystems/media.md"
+"pkg/motion" = "docs/subsystems/media.md"
+"internal/media" = "docs/subsystems/media.md"
+"internal/media/storage" = "docs/subsystems/media.md"
+"internal/game" = "docs/subsystems/farm.md"
+"gui/engine" = "docs/subsystems/farm.md"

@@ -305,9 +305,9 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 	loadAll := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RuntimeInfo, []protocol.AgentTemplate) {
 		ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 		defer cancel()
-		loadedAgents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})            //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
-		loadedRuntimes, _ := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})        //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
-		loadedTemplates, _ := s.Bridge.Call(ctx, protocol.OpAgentTemplateList, protocol.NoInput{}) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		loadedAgents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})            //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		loadedRuntimes, _ := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})        //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		loadedTemplates, _ := s.Bridge.Call(ctx, protocol.OpAgentTemplateList, protocol.NoInput{}) //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
 		return loadedAgents, loadedRuntimes, loadedTemplates
 	}
 

@@ -62,4 +62,4 @@ flowchart LR
 ## 怎么验证
 
 - `go test ./internal/core/... ./internal/store/... ./internal/server/... ./gui/pages/board/...`
-- `go run ./cmd/ward all`
+- `go run ./cmd/cse all`

@@ -255,7 +255,7 @@ func (s *Store) DispatchUI(fn func()) {
 }
 
 func (s *Store) onBridgeWake(mask protocol.SliceMask) {
-	//ward:allow off-thread-signal dispatched onto MyGo main thread via DispatchUI / win.Update
+	//cse:allow off-thread-signal dispatched onto MyGo main thread via DispatchUI / win.Update
 	s.DispatchUI(func() {
 		s.SyncSignalsFromBridge(mask)
 	})

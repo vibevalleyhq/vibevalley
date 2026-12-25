@@ -532,6 +532,16 @@ func renderChatAssistantMessage(
 		}
 		return turnDurationMs
 	}
+	liveTime := func() int64 {
+		if feedSnap != nil {
+			if snap := feedSnap.Get(); snap != nil {
+				if t := snap.assistantTimeByKey[rowKey]; t > 0 {
+					return t
+				}
+			}
+		}
+		return ev.Time
+	}
 	latestEvent := func() protocol.SessionEvent {
 		if feedSnap != nil {
 			if snap := feedSnap.Peek(); snap != nil {
@@ -552,6 +562,7 @@ func renderChatAssistantMessage(
 		TextFunc:         liveText,
 		StreamingFunc:    liveStreaming,
 		TurnDurationFunc: liveDuration,
+		TimeFunc:         liveTime,
 		Copied:           opts.CopiedKeys[copyKey],
 		HasWorkspace:     repo != nil,
 		CanRetry:         lastUserEv != nil,

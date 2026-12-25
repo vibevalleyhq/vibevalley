@@ -5,11 +5,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 // quietTriggerStyle returns the shared Papertrails borderless-at-rest trigger styling for inspector rows.
@@ -426,7 +428,7 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 				Children(func() {
 					if props.Value != nil {
 						day := time.UnixMilli(*props.Value).UTC()
-						display := day.Format(locales.BoardDateFormat())
+						display := date.FormatFullDateIn(*props.Value, i18n.Locale(), time.UTC)
 						if day.Year() != myui.Current().Now().Year() {
 							display = FormatISODate(*props.Value)
 						}

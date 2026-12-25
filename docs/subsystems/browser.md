@@ -45,4 +45,4 @@ flowchart LR
 ## 怎么验证
 
 - `go test -race ./pkg/browser/... ./pkg/agent/plugin/...`
-- `go run ./cmd/ward all --strict`
+- `go run ./cmd/cse all --strict`

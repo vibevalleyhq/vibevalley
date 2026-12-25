@@ -67,7 +67,7 @@ func pairingFilePath(configDir string) string {
 
 // LoadPairedWorkstation loads the saved workstation profile from configDir (if present).
 func LoadPairedWorkstation(configDir string) (PairedWorkstation, bool) {
-	raw, err := os.ReadFile(pairingFilePath(configDir)) //ward:allow ui-io one-shot boot config load outside render
+	raw, err := os.ReadFile(pairingFilePath(configDir)) // one-shot boot config load outside render
 	if err != nil || len(raw) == 0 {
 		return PairedWorkstation{}, false
 	}

@@ -16,7 +16,7 @@
 | 位置 | 职责 |
 |---|---|
 | `internal/game/`、`internal/server/domain_game.go` | 纯函数账本/等级/连胜/每日任务/小摊/`FarmFrame` 计算，仅依赖 `store.KVService` 与 `StateFeed` 的游戏处理 |
-| `gui/engine/`（`math3d`、`mesh`、`render`、`input`） | 零 `internal/` 依赖的纯 Go 3D Low-Poly 引擎内核（`cmd/ward` 拦截反向依赖） |
+| `gui/engine/`（`math3d`、`mesh`、`render`、`input`） | 零 `internal/` 依赖的纯 Go 3D Low-Poly 引擎内核（`cmd/cse` 拦截反向依赖） |
 | `gui/components/rich/farm_canvas.go`、`gui/pages/farm/` | 只读切片到 `engine.World` 同步投影、MyGo GPU 矢量画布挂载、HUD 与交互路由 |
 | `pkg/audio/` | 零外部音频文件依赖的实时程序化 WAV 合成器与 DSP 混音 |
 
@@ -58,4 +58,4 @@ flowchart LR
 ## 怎么验证
 
 - `go test ./internal/game/... ./internal/server/... ./gui/components/rich ./gui/engine/... ./gui/pages/farm/... ./pkg/audio/...`
-- `go run ./cmd/ward all`
+- `go run ./cmd/cse all`

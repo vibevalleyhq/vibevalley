@@ -57,7 +57,7 @@ func TestAutomationClientRoundTripAndErrors(t *testing.T) {
 	defer serverConn.Close()
 
 	done := make(chan struct{})
-	go func() { //ward:allow bare-go
+	go func() { //cse:allow bare-go
 		defer close(done)
 		r := bufio.NewReader(serverConn)
 		for {

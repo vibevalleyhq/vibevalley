@@ -96,7 +96,7 @@ func (b *AppletBridge) Start(ctx context.Context) error {
 	b.ln = ln
 	b.mu.Unlock()
 
-	//ward:allow bare-go
+	//cse:allow bare-go
 	go func() {
 		defer func() { _ = ln.Close() }()
 		for {
@@ -104,7 +104,7 @@ func (b *AppletBridge) Start(ctx context.Context) error {
 			if err != nil {
 				return
 			}
-			//ward:allow bare-go
+			//cse:allow bare-go
 			go b.serveConn(ctx, conn)
 		}
 	}()

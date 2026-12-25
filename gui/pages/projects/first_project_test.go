@@ -5,11 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 func TestBlankProjectFromEmptyStateAndDraftOnly(t *testing.T) {
@@ -118,7 +120,7 @@ func TestTreeCountAndGitCommitTimestamp(t *testing.T) {
 	if len(commits) != 1 || commits[0].Author != "Tester" || commits[0].ShortHash == "" || commits[0].Hash == "" {
 		t.Fatalf("expected commit: %+v", commits)
 	}
-	if got := design.RelativeAgo(commits[0].CommittedAtMs, time.Now().UnixMilli()); got != locales.DashboardJustNow() {
+	if got := date.RelativeAgo(commits[0].CommittedAtMs, time.Now().UnixMilli(), i18n.Locale()); got != locales.DashboardJustNow() {
 		t.Fatalf("relative age=%q", got)
 	}
 }

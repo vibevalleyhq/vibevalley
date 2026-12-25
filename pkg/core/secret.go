@@ -307,8 +307,8 @@ func (r *Redactor) redactSensitiveAny(v any, count *int) any {
 			out[i] = r.redactSensitiveAny(item, count)
 		}
 		return out
-	case map[string]any: //ward:allow map-any
-		out := make(map[string]any, len(val)) //ward:allow map-any
+	case map[string]any: //cse:allow map-any
+		out := make(map[string]any, len(val)) //cse:allow map-any
 		for k, item := range val {
 			out[k] = r.redactSensitiveAny(item, count)
 		}
@@ -331,8 +331,8 @@ func (r *Redactor) redactAny(v any, count *int) any {
 			out[i] = r.redactAny(item, count)
 		}
 		return out
-	case map[string]any: //ward:allow map-any
-		out := make(map[string]any, len(val)) //ward:allow map-any
+	case map[string]any: //cse:allow map-any
+		out := make(map[string]any, len(val)) //cse:allow map-any
 		for k, item := range val {
 			if IsSensitiveKey(k) {
 				out[k] = r.redactSensitiveAny(item, count)

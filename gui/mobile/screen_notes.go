@@ -15,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 type noteDetailKey struct {
@@ -283,7 +284,7 @@ func parseMobileDocBlocks(raw string) []protocol.DocBlock {
 func noteSummary(n protocol.Note) string {
 	var parts []string
 	if updated := max(n.Updated, n.At); updated > 0 {
-		parts = append(parts, locales.MobileNoteUpdated(time.UnixMilli(updated).Local().Format("2006-01-02 15:04")))
+		parts = append(parts, locales.MobileNoteUpdated(date.FormatDateTime(updated)))
 	}
 	if n.Preview != nil && n.Preview.Doc != nil {
 		if text := strings.Join(strings.Fields(n.Preview.Doc.Excerpt), " "); text != "" {

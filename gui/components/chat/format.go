@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/gui/design"
@@ -196,14 +195,6 @@ func FormatByteSize(n int) string {
 		return ""
 	}
 	return design.FormatHumanBytes(int64(n))
-}
-
-// FormatEventClock formats a Unix-millisecond timestamp into `15:04`.
-func FormatEventClock(ms int64) string {
-	if ms <= 0 {
-		return ""
-	}
-	return time.UnixMilli(ms).Format("15:04")
 }
 
 // StripANSI removes terminal ANSI color/cursor escape sequences.

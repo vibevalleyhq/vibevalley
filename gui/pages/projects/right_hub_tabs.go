@@ -15,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 func renderRightFilesTab(p design.Palette, s *state.App, pg *Page, repo *RepoEntry) {
@@ -184,7 +185,7 @@ func renderRightCommitsTab(p design.Palette, s *state.App, pg *Page, repo *RepoE
 			ShortHash: c.ShortHash,
 			Subject:   c.Subject,
 			Author:    c.Author,
-			RelTime:   design.RelativeAgo(c.CommittedAtMs, nowMs),
+			RelTime:   date.RelativeAgo(c.CommittedAtMs, nowMs, s.LocaleCode()),
 		}
 	}
 

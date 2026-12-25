@@ -175,7 +175,7 @@ func (d *actionDraft) submit(app *App, iss protocol.Issue, act protocol.IssueAct
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		err := runAction(ctx, app.Bridge, sessions, iss, a, text)
-		//ward:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
+		//cse:allow off-thread-signal dispatched onto UI loop via UpdateOnMain
 		app.UpdateOnMain(func() {
 			d.busy.Set(false)
 			if err != nil {

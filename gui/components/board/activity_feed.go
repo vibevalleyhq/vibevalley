@@ -3,12 +3,12 @@ package board
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -151,13 +151,6 @@ func actorDisplayName(actor protocol.ActorRef, names map[string]string) string {
 	return string(actor.Kind)
 }
 
-func formatShortTime(ms int64) string {
-	if ms <= 0 {
-		return ""
-	}
-	return time.UnixMilli(ms).UTC().Format("Jan 02 15:04")
-}
-
 // IssueActivityFeed renders typed activity payload rows and comment cards with delete callbacks.
 func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 	myui.Column().
@@ -222,7 +215,7 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 							style.Grow(1),
 							style.MinWidth(0),
 						)
-						if ts := formatShortTime(r.CreatedAt); ts != "" {
+						if ts := date.FormatDateTime(r.CreatedAt); ts != "" {
 							myui.Text(ts).Style(
 								design.FontMono(),
 								style.FontSize(10),
@@ -259,7 +252,7 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(p.Ink),
 								)
-								if ts := formatShortTime(c.CreatedAt); ts != "" {
+								if ts := date.FormatDateTime(c.CreatedAt); ts != "" {
 									myui.Text(ts).Style(
 										design.FontMono(),
 										style.FontSize(10),

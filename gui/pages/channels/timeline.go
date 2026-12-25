@@ -305,7 +305,7 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 									firstUnread := activeCh != nil && activeCh.Read != nil && *activeCh.Read > 0 &&
 										msg.Number > *activeCh.Read && (i == 0 || chanMsgs[i-1].Number <= *activeCh.Read)
 									rows = append(rows, chanTimelineRow{
-										day:         dayHeading(now, msg.At, previousAt),
+										day:         dayHeading(now, msg.At, previousAt, isChannelZh(s)),
 										firstUnread: firstUnread,
 										key:         key,
 										kind:        chanRowMessage,

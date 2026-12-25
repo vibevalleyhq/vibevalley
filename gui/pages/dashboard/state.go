@@ -18,6 +18,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
 type dashboardUXState struct {
@@ -512,7 +513,7 @@ func repoHealthDetailText(s *state.App, rh protocol.RepoHealth, nowMs int64) str
 		return strings.Join(parts, "、")
 	}
 	if rh.LastCommitAt != nil && *rh.LastCommitAt > 0 {
-		return locales.DashboardLastCommit() + design.RelativeAgo(*rh.LastCommitAt, nowMs)
+		return locales.DashboardLastCommit() + date.RelativeAgo(*rh.LastCommitAt, nowMs, s.LocaleCode())
 	}
 	return fmt.Sprintf(locales.DashboardDActiveDIn(), rh.InProgressIssues, rh.InReviewIssues)
 }

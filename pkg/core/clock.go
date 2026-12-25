@@ -19,12 +19,12 @@ type SystemClock struct{}
 
 // Now returns the current UTC time.
 func (SystemClock) Now() time.Time {
-	return time.Now().UTC() //ward:allow time-now
+	return time.Now().UTC() //cse:allow time-now
 }
 
 // NowMS returns the current Unix epoch timestamp in milliseconds.
 func (SystemClock) NowMS() int64 {
-	return time.Now().UnixMilli() //ward:allow time-now
+	return time.Now().UnixMilli() //cse:allow time-now
 }
 
 var defaultSystemClock Clock = SystemClock{}

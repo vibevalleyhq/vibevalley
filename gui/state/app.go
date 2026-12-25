@@ -646,7 +646,7 @@ func (a *App) CallOp[Req, Resp any](
 	}
 	if !a.IsLiveUI() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		resp, err := a.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc headless test mode only; live app dispatches off-thread below
+		resp, err := a.Bridge.Call(ctx, op, req) //cse:allow sync-ui-rpc headless test mode only; live app dispatches off-thread below
 		cancel()
 		if onDone != nil {
 			onDone(resp, err)
@@ -655,7 +655,7 @@ func (a *App) CallOp[Req, Resp any](
 	}
 	a.Tasks().Go(name, func(parentCtx context.Context) {
 		ctx, cancel := context.WithTimeout(parentCtx, timeout)
-		resp, err := a.Bridge.Call(ctx, op, req) //ward:allow sync-ui-rpc executed on background TaskGroup goroutine
+		resp, err := a.Bridge.Call(ctx, op, req) //cse:allow sync-ui-rpc executed on background TaskGroup goroutine
 		cancel()
 		if onDone != nil {
 			a.UpdateOnMain(func() {

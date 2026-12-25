@@ -23,7 +23,7 @@
 
 ## 选词与禁用空词
 
-业务用业务词（`Issue`、`Session`、`Note`、`Channel`），技术机制用直白工程词（`App`、`Router`、`Projector`、`TaskGroup`、`Outbox`、`StateFeed`、`Storage`、`Bridge`、`Gate`）。避免 `utils.go`、`helpers.go`、`common.go`、`misc.go`、`XManager` 等空洞命名，按所管对象或职责直接命名。
+业务用业务词（`Issue`、`Session`、`Note`、`Channel`），技术机制用直白工程词（`App`、`Router`、`Projector`、`TaskGroup`、`Outbox`、`StateFeed`、`Storage`、`Bridge`、`Gate`）；跨层纯无状态工具统一放入 `pkg/x/<name>`（如 `pkg/x/date`）。严禁 `utils.go`、`helpers.go`、`common.go`、`misc.go`、`*_extra.go`、`*_more.go`、`*_polish.go`、`*2.go`、`XManager` 等伪分片或空洞命名（由 `cse` `[no-shard-filename]` 零容忍拦截），按所管对象或正交职责直接命名。
 
 ## 单数和复数
 

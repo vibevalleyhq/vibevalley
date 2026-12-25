@@ -226,7 +226,7 @@ func BuildChannelHashRefCandidates(issues []protocol.Issue) []ChannelNameable {
 }
 
 // QuickReactions mirrors apps/mac/ui/features/channel/views/EmojiPicker.tsx:16.
-var QuickReactions = []string{"👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🤔"} //ward:allow ui-glyph emoji reaction picker
+var QuickReactions = []string{"👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🤔"} //cse:allow ui-glyph emoji reaction picker
 
 // EmojiGroup groups emojis by category inside EmojiPicker.
 type EmojiGroup struct {
@@ -254,7 +254,7 @@ func emojiGroupLabel(id string) string {
 var ChannelEmojiGroups = []EmojiGroup{
 	{ID: "faces", Label: "faces", Items: []string{"😀", "😄", "😅", "😂", "🙂", "😉", "😊", "🥰", "🤔", "😎", "🥳", "🤯"}},
 	{ID: "hands", Label: "hands", Items: []string{"👍", "👎", "👏", "🙌", "🤝", "🙏", "👌", "✌️", "💪", "🫡"}},
-	{ID: "work", Label: "work", Items: []string{"🚀", "🔥", "⚡", "✨", "🐛", "🔧", "📌", "📝", "✅", "❌", "⚠️", "👀"}}, //ward:allow ui-glyph emoji reaction picker
+	{ID: "work", Label: "work", Items: []string{"🚀", "🔥", "⚡", "✨", "🐛", "🔧", "📌", "📝", "✅", "❌", "⚠️", "👀"}}, //cse:allow ui-glyph emoji reaction picker
 	{ID: "celebrate", Label: "celebrate", Items: []string{"🎉", "🎊", "🏆", "🥇", "❤️", "💚", "🌟", "💡"}},
 }
 

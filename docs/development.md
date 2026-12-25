@@ -23,9 +23,10 @@ make island-test                            # 运行 macOS Swift 灵动岛单元
 
 ```bash
 go test ./internal/<pkg>/...                # 单跑受影响 Go 包测试
-make check                                  # lint（go vet + mygo i18n/vet + ward all）+ go test ./...
+make check                                  # lint（go vet + mygo i18n/vet + cse all --strict）+ go test ./...
 make lint                                   # 仅跑静态检查（不跑单测）
-go run ./cmd/ward docs                      # 校验文档链接、锚点、AGENTS.md 目录、Skill 预算与遗留词
+go run ./cmd/cse metrics                    # 查看七维反熵增健康度大盘（圈复杂度、扇出、爆炸半径、假接口等）
+go run ./cmd/cse docs                       # 校验文档链接、锚点、AGENTS.md 目录、上下文预算与包归属
 make race                                   # CGO_ENABLED=1 go test -race ./...
 make build                                  # CGO_ENABLED=0 编译全部 Go 二进制
 make island-build && make island-test       # 构建与测试 macOS Swift 灵动岛
@@ -35,9 +36,10 @@ make island-build && make island-test       # 构建与测试 macOS Swift 灵动
 |---|---|
 | `go vet ./...` & `mygo vet .` | Go 静态分析与 MyGo UI 信号/视图规则检查 |
 | `mygo i18n check -generated .` | 校验 `locales/{en,zh-Hans}.json` 与 `locales/catalog_gen.go` 同步（修改词典后跑 `make i18n-gen`） |
-| `go run ./cmd/ward guard` | 分层无环 DAG、`CGO_ENABLED=0`、边界强类型等架构护栏 |
-| `go run ./cmd/ward modernize` | Go 现代化写法检查（`strings.CutSuffix`、`maps.Copy`、`strings.SplitSeq` 等） |
-| `go run ./cmd/ward docs` | 本地 Markdown 断链与 `#anchor`、`AGENTS.md` 目录准确性、Skill 字节预算与文档遗留栈词禁令 |
+| `go run ./cmd/cse guard` | 分层无环 DAG、`CGO_ENABLED=0`、术语围栏、边界强类型与 MyGo 单轨护栏 |
+| `go run ./cmd/cse modernize` | Go 1.27 现代化语法、跨平台构建标签与跨包 `Deprecated:` 检查 |
+| `go run ./cmd/cse doctor --strict` | 函数圈复杂度/嵌套、包扇出、高波及导出面、假接口与文档字节的 `cse.lock` 单向棘轮 |
+| `go run ./cmd/cse docs` | 本地 Markdown 断链与 `#anchor`、`AGENTS.md` 目录、四级预算、孤儿文档与包归属检查 |
 | `make race` & CI 矩阵 | `CGO_ENABLED=1 go test -race ./...`、`GOOS=linux go build ./...`、`govulncheck`（见 [ci.yml](../.github/workflows/ci.yml)） |
 
 - **Worktree 自举脚本**：新开隔离 worktree 运行 [`.vibevalley/setup`](../.vibevalley/setup)（`go mod download`），交付前运行 [`.vibevalley/check`](../.vibevalley/check)（清理宿主机环境变量后执行 `make check && make island-test`）。
