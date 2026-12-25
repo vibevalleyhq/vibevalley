@@ -10,6 +10,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
 const defaultRepoWatchDebounce = 250 * time.Millisecond
@@ -440,4 +441,21 @@ func readRepoFile(repoRoot, relPath string) (string, error) {
 		return string(data[:64*1024]) + "\n// ... truncated at 64 KiB ...", nil
 	}
 	return string(data), nil
+}
+
+func listRepoDir(repoRoot, relDir string) ([]RepoDirEntry, error) {
+	entries, err := vfs.ListDir(repoRoot, relDir, false)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RepoDirEntry, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, RepoDirEntry{
+			Name:      e.Name,
+			Path:      e.Path,
+			IsDir:     e.Kind == vfs.EntryDir,
+			IsSymlink: e.Kind == vfs.EntrySymlink,
+		})
+	}
+	return out, nil
 }

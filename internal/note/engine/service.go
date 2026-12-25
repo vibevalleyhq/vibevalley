@@ -15,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/canvas"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // Actor identifies the caller for inline comments and live presence attribution.
@@ -357,7 +358,7 @@ func (n *Service) CanvasApplyTemplate(ctx context.Context, req protocol.NoteCanv
 			Title:  z,
 			Width:  &w,
 			Height: &h,
-		}, core.PrefixedID("frame"))
+		}, xid.Prefixed("frame"))
 		if err != nil {
 			return protocol.NoteCanvasApplyTemplateResult{}, note.AsApiError(err)
 		}

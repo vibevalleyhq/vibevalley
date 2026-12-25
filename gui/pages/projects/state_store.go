@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -67,11 +65,7 @@ func (pg *Page) AttachPersistence(ctx context.Context, store workspace.Persisten
 }
 
 func openDefaultPersistenceStore() workspace.Persistence {
-	dbPath := filepath.Join(env.Home(), "shell", "state.db")
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-		return nil
-	}
-	opened, err := workspace.OpenStore(context.Background(), dbPath)
+	opened, err := workspace.OpenDefaultStore(context.Background())
 	if err != nil {
 		return nil
 	}

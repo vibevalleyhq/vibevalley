@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const (
@@ -228,10 +229,10 @@ func TraceIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		traceID := strings.TrimSpace(r.Header.Get("X-Trace-Id"))
 		if traceID == "" {
-			traceID = core.NewID()
+			traceID = xid.New()
 		}
 		w.Header().Set("X-Trace-Id", traceID)
-		ctx := core.WithTraceID(r.Context(), traceID)
+		ctx := xid.WithTrace(r.Context(), traceID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

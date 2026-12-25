@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/git"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func (s *issueService) CommentList(ctx context.Context, issueID string) ([]protocol.IssueComment, *protocol.ApiError) {
@@ -41,7 +42,7 @@ func (s *issueService) CommentCreate(ctx context.Context, req protocol.IssueComm
 		return protocol.Applied{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "comment text is required")
 	}
 	_, _, err := s.issueRepo.CreateComment(ctx, store.NewIssueComment{
-		ID:        kitcore.PrefixedID("icm"),
+		ID:        xid.Prefixed("icm"),
 		IssueID:   iss.Id,
 		Author:    ActorFrom(ctx).ActorRef(),
 		Body:      strings.TrimSpace(req.Text),
@@ -234,7 +235,7 @@ func (s *issueService) TriageSuggest(ctx context.Context, req protocol.BacklogTr
 		summary = strings.TrimSpace(*req.Summary)
 	}
 	item := protocol.BacklogTriageSuggestion{
-		Id:          kitcore.PrefixedID("trg"),
+		Id:          xid.Prefixed("trg"),
 		IssueId:     iss.Id,
 		IssueNumber: iss.Number,
 		IssueTitle:  iss.Title,
@@ -290,7 +291,7 @@ func (s *issueService) TriageDismiss(_ context.Context, id string) *protocol.Api
 func (s *issueService) recordActivities(ctx context.Context, was, now protocol.Issue) {
 	actCtx := ActorFrom(ctx)
 	acts := core.DiffIssueActivities(was, now, actCtx.ActorRef(), s.nowMS(), func() string {
-		return kitcore.PrefixedID("act")
+		return xid.Prefixed("act")
 	})
 	if len(acts) == 0 {
 		return

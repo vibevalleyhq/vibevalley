@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/assets"
-	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type templateAgentJSON struct {
@@ -43,7 +43,10 @@ type Deps struct {
 	MemoryRepo         *store.MemoryRepo
 	KVRepo             *store.KVRepo
 	StorageRepo        *store.StorageRepo
-	Storage            storage.Backend
+	ReadAttachment     func(ctx context.Context, id string) ([]byte, bool, error)
+	DefaultMCPPort     uint16
+	MCPAuthHeader      func(home string) string
+	InteractivePrompt  string
 	Clock              core.Clock
 	Home               string
 	Version            string
@@ -63,7 +66,10 @@ type Service struct {
 	memoryRepo        *store.MemoryRepo
 	kvRepo            *store.KVRepo
 	storageRepo       *store.StorageRepo
-	storage           storage.Backend
+	readAttachment    func(ctx context.Context, id string) ([]byte, bool, error)
+	defaultMCPPortVal uint16
+	mcpAuthHeader     func(home string) string
+	interactivePrompt string
 	clock             core.Clock
 	home              string
 	version           string
@@ -182,7 +188,10 @@ func Open(ctx context.Context, deps Deps) *Service {
 		memoryRepo:        deps.MemoryRepo,
 		kvRepo:            deps.KVRepo,
 		storageRepo:       deps.StorageRepo,
-		storage:           deps.Storage,
+		readAttachment:    deps.ReadAttachment,
+		defaultMCPPortVal: deps.DefaultMCPPort,
+		mcpAuthHeader:     deps.MCPAuthHeader,
+		interactivePrompt: deps.InteractivePrompt,
 		clock:             clk,
 		home:              deps.Home,
 		version:           deps.Version,
@@ -404,7 +413,7 @@ func (a *Service) Create(ctx context.Context, req protocol.Agent) (protocol.Agen
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = core.PrefixedID("ag")
+		req.Id = xid.Prefixed("ag")
 	}
 	if !safeAgentFileID(req.Id) {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid agent id")

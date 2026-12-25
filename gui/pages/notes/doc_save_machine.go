@@ -1,26 +1,5 @@
 package notes
 
-// DocSavePhase is the L2 mutually exclusive document persistence phase derived from DocSaveMachine L1 facts.
-type DocSavePhase uint8
-
-const (
-	DocSaveClean DocSavePhase = iota
-	DocSaveDirty
-	DocSaveSaving
-	DocSaveFailed
-)
-
-// DocSaveMachine holds the L1 monotonic revision and active-RPC facts for Notes document persistence.
-// L2 flags (Dirty, Saving, Phase) are purely derived so concurrent edits or cancellations while an RPC
-// is in flight can never leak a stuck "Saving..." state or prematurely clear newer unsaved edits.
-type DocSaveMachine struct {
-	LocalRev uint64
-	CleanRev uint64
-	SavedSeq uint64
-	InFlight int
-	LastErr  string
-}
-
 // Dirty reports whether local working blocks are ahead of the last persisted/reverted baseline.
 func (m DocSaveMachine) Dirty() bool {
 	return m.LocalRev > m.CleanRev

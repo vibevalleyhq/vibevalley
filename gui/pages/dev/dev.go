@@ -1,6 +1,3 @@
-// Package dev implements the desktop DevTools inspector page (6 slices, LayerStack,
-// LayoutCache, VDP endpoints, and RPC diagnostic probes).
-// All UI state lives on the MyGo main thread with zero mutexes.
 package dev
 
 import (
@@ -28,19 +25,7 @@ var (
 	opMediaInputFile       = protocol.OpNativeMediaInputFile
 )
 
-// Page owns UI state for the DevTools inspector route on the MyGo main thread.
-type Page struct {
-	rev         *myui.Signal[uint64]
-	Tab         string // "slices" | "layers" | "cache" | "vdp" | "rpc"
-	targetID    *myui.Signal[string]
-	pathInput   *myui.Signal[string]
-	lastOutput  string
-	rpcDelayMS  uint32
-	sliceDelayM uint32
-}
-
-// New constructs a DevTools page defaulted to the 6-slice tab.
-func New() *Page {
+func newPage() *Page {
 	return &Page{
 		rev:       myui.NewSignal(uint64(0)),
 		Tab:       "slices",

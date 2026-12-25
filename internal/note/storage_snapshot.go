@@ -14,6 +14,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func (s *NoteStorage) openNoteRoot(noteID string) (*os.Root, string, error) {
@@ -51,7 +52,7 @@ func writeRootAtomic(root *os.Root, rel string, data []byte) error {
 			return err
 		}
 	}
-	tmpRel := ".tmp-" + core.NewID()
+	tmpRel := ".tmp-" + xid.New()
 	if dir != "." && dir != "" {
 		tmpRel = filepath.Join(dir, tmpRel)
 	}
@@ -395,7 +396,7 @@ func (s *NoteStorage) SnapshotVersion(noteID string) (storageID string, totalByt
 	}
 	defer srcRoot.Close()
 
-	storageID = core.NewID()
+	storageID = xid.New()
 	dstDir, err := s.SnapshotDir(noteID, storageID)
 	if err != nil {
 		return "", 0, err

@@ -15,16 +15,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent/machine"
 	"vibevalley.dev/vibevalley/internal/agent/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/agent"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/plugin"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	kitnet "vibevalley.dev/vibevalley/pkg/net"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
@@ -32,8 +31,6 @@ import (
 
 const (
 	defaultServerVersion = "0.1.0"
-	wsMaxFrameBytes      = 16 << 20
-	wsChannelBuffer      = 64
 )
 
 // Options configures OpenBridge.
@@ -122,7 +119,7 @@ type Bridge struct {
 	Store           *store.Store
 	DurableStore    *durable.Store
 	Execution       *agent.SharedExecution
-	Machines        *MachineService
+	Machines        *machine.Service
 	MachineRegistry *pool.MachineRegistry
 
 	vivian      *agent.VibeValleyRuntime
@@ -260,7 +257,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		attachRead: opts.AttachmentReader,
 		onChange:   opts.OnMachineChange,
 	}
-	machines := OpenMachineService(host, registryProvider{reg: reg}, serverVersion)
+	machines := machine.Open(host, registryProvider{reg: reg}, serverVersion)
 
 	bridge := &Bridge{
 		Registry:          reg,
@@ -557,102 +554,9 @@ func protocolMemoryToRow(m protocol.Memory) MemoryRow {
 	}
 }
 
-func extractBearerToken(r *http.Request) string {
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
-		return strings.TrimSpace(auth[7:])
-	}
-	return ""
-}
-
-// MachineTokenAuth validates a paired remote device bearer token and reports
-// whether it authenticated and whether it carries the remote machine scope.
-type MachineTokenAuth func(ctx context.Context, token string) (authed bool, machineScope bool)
-
-// MachineWSHandler returns an http.Handler for `/api/v1/machine/ws` that
-// authenticates paired remote device tokens, strictly enforces machine scope,
-// upgrades to WebSocket via kit/net.AcceptWS, and bridges bidirectional
-// MachineWireFrame messages into Bridge.Machines.
-func (b *Bridge) MachineWSHandler(auth MachineTokenAuth) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if auth == nil {
-			http.Error(w, "remote machine authentication unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if strings.TrimSpace(r.URL.Query().Get("token")) != "" {
-			http.Error(w, "query string tokens are not permitted; use Authorization: Bearer", http.StatusUnauthorized)
-			return
-		}
-		token := extractBearerToken(r)
-		if token == "" {
-			http.Error(w, "missing bearer token", http.StatusUnauthorized)
-			return
-		}
-		authed, machineScope := auth(r.Context(), token)
-		if !authed {
-			http.Error(w, "invalid device token", http.StatusUnauthorized)
-			return
-		}
-		if !machineScope {
-			http.Error(w, "machine scope required", http.StatusForbidden)
-			return
-		}
-
-		ws, err := kitnet.AcceptWS(w, r, &kitnet.WSAcceptOptions{
-			ReadLimit: wsMaxFrameBytes,
-		})
-		if err != nil {
-			return
-		}
-		defer func() {
-			_ = ws.CloseNormal("machine link closed")
-		}()
-
-		connCtx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-
-		incoming := make(chan machineproto.MachineWireFrame, wsChannelBuffer)
-		outgoing := make(chan machineproto.MachineWireFrame, wsChannelBuffer)
-		b.Machines.AcceptConnection(incoming, outgoing)
-
-		writeDone := make(chan struct{})
-		b.tasks.Go("runtimebridge.machine_ws.writer", func(taskCtx context.Context) {
-			defer close(writeDone)
-			for {
-				select {
-				case <-connCtx.Done():
-					return
-				case <-taskCtx.Done():
-					cancel()
-					return
-				case frame, ok := <-outgoing:
-					if !ok {
-						return
-					}
-					if err := ws.WriteJSON(connCtx, frame); err != nil {
-						cancel()
-						return
-					}
-				}
-			}
-		})
-
-		for {
-			var frame machineproto.MachineWireFrame
-			if err := ws.ReadJSON(connCtx, &frame); err != nil {
-				break
-			}
-			select {
-			case incoming <- frame:
-			case <-connCtx.Done():
-				break
-			}
-		}
-
-		close(incoming)
-		cancel()
-		<-writeDone
-	})
+// MachineWSHandler returns an http.Handler for `/api/v1/machine/ws` backed by Bridge.Machines.
+func (b *Bridge) MachineWSHandler(auth machine.TokenAuth) http.Handler {
+	return b.Machines.WSHandler(auth)
 }
 
 // Close shuts down the machine service, execution harness, built-in runtime,

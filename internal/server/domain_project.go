@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // projectDeps declares the explicit, immutable dependencies of the Project service.
@@ -161,7 +162,7 @@ func (p *projectService) Create(ctx context.Context, req protocol.ProjectCreateI
 	if name == "" {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "project name is required")
 	}
-	id := kitcore.PrefixedID("proj")
+	id := xid.Prefixed("proj")
 	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
 		id = strings.TrimSpace(*req.Id)
 	}

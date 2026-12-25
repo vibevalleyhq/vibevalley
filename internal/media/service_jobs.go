@@ -10,12 +10,12 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func ensureMediaJobID(id string) string {
 	if strings.TrimSpace(id) == "" {
-		return kitcore.PrefixedID("mjob")
+		return xid.Prefixed("mjob")
 	}
 	return id
 }

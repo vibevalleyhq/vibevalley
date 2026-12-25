@@ -1,4 +1,4 @@
-package core
+package frontmatter
 
 import (
 	"fmt"
@@ -8,10 +8,10 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-// SplitFrontMatter splits a Markdown document beginning with a `---` YAML front
+// Split splits a Markdown document beginning with a `---` YAML front
 // matter fence into (yamlHeader, body, true). If no valid front matter envelope
 // exists, it returns ("", text, false).
-func SplitFrontMatter(text string) (header string, body string, ok bool) {
+func Split(text string) (header string, body string, ok bool) {
 	normalized := strings.ReplaceAll(text, "\r\n", "\n")
 	rest, hasOpen := strings.CutPrefix(normalized, "---\n")
 	if !hasOpen {
@@ -32,10 +32,10 @@ func SplitFrontMatter(text string) (header string, body string, ok bool) {
 	return "", normalized, false
 }
 
-// ParseFrontMatterMap decodes a YAML front matter block into a flat string map
+// ParseMap decodes a YAML front matter block into a flat string map
 // using goccy/go-yaml (ordered MapSlice, zero map[string]any). String values
 // are trimmed of surrounding whitespace/newlines.
-func ParseFrontMatterMap(yamlHeader string) map[string]string {
+func ParseMap(yamlHeader string) map[string]string {
 	out := make(map[string]string)
 	if strings.TrimSpace(yamlHeader) == "" {
 		return out

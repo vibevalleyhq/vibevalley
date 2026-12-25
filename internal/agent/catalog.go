@@ -15,6 +15,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/x/frontmatter"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func (a *Service) TemplateList(ctx context.Context) []protocol.AgentTemplate {
@@ -78,7 +80,7 @@ func (a *Service) TemplateInstall(ctx context.Context, req protocol.AgentTemplat
 	}
 	id := tpl.Id
 	if _, exists := a.getAgentLocked(id); exists {
-		id = core.PrefixedID(tpl.Id)
+		id = xid.Prefixed(tpl.Id)
 	}
 	ag := protocol.Agent{
 		Id:          id,
@@ -118,7 +120,7 @@ func parseSkillDocument(id string, raw string, builtIn bool) protocol.Skill {
 	name := id
 	desc := ""
 	body := raw
-	if header, rest, ok := core.SplitFrontMatter(raw); ok {
+	if header, rest, ok := frontmatter.Split(raw); ok {
 		body = strings.TrimLeft(rest, "\r\n")
 		var fm skillDocFrontMatter
 		if err := yaml.Unmarshal([]byte(header), &fm); err == nil {
@@ -200,7 +202,7 @@ func (a *Service) SkillCreate(ctx context.Context, req protocol.Skill) (protocol
 	_ = ctx
 	id := strings.TrimSpace(req.Id)
 	if id == "" {
-		id = core.PrefixedID("skill")
+		id = xid.Prefixed("skill")
 	}
 	if !safeAgentFileID(id) {
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid skill id")
@@ -480,7 +482,7 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 		importance = *req.Importance
 	}
 	now := a.nowMS()
-	id := core.PrefixedID("mem")
+	id := xid.Prefixed("mem")
 	entry := store.NewMemory{
 		ID:         id,
 		Agent:      strings.TrimSpace(req.Agent),

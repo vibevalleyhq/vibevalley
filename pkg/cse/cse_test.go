@@ -354,7 +354,9 @@ func Touch() { globalMu.Lock(); _ = registry["k"]; globalMu.Unlock() }
 		t.Fatalf("expected 2 mutable globals in pkg/core, got %+v", comp.MutableGlobals)
 	}
 
-	// 3. GlobalUtilityPrefixes exempts pkg/x/date from HighBlast while retaining pkg/core.
+	// 3. GlobalUtilityPrefixes exempts pkg/x/date from HighBlast and HighFanOut coupling counts while retaining pkg/core.
+	cfg.Topology.CompositionRoots = []string{"cmd/app"}
+	cfg.Thresholds.MaxPkgFanOut = 1
 	seams := cse.AnalyzeSeams(snap, graph, comp, cfg)
 	for _, hb := range seams.HighBlast {
 		if hb.Package == "pkg/x/date" {
@@ -363,6 +365,9 @@ func Touch() { globalMu.Lock(); _ = registry["k"]; globalMu.Unlock() }
 	}
 	if !slices.ContainsFunc(seams.HighBlast, func(m cse.PackageSeamMetric) bool { return m.Package == "pkg/core" }) {
 		t.Fatalf("expected non-pkg/x pkg/core in HighBlast, got %+v", seams.HighBlast)
+	}
+	if len(seams.HighFanOut) != 0 {
+		t.Fatalf("pkg/x/date must not count toward HighFanOut coupling alarm, got %+v", seams.HighFanOut)
 	}
 
 	// 4. Ratchet catches pkg-files, receiver-scatter, mutable-globals, and high-blast-exports against an empty lock.

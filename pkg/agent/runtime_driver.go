@@ -9,8 +9,8 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type trackedToolCall struct {
@@ -382,7 +382,7 @@ func (d *workerDriver) StartTurn(ctx context.Context, content []oarcore.ContentB
 	span := d.core.SpanID()
 	key := span
 	if !strings.HasPrefix(key, "work:") {
-		key = kitcore.NewID()
+		key = xid.New()
 	}
 	_, task, _, err := d.execution.Harness.Submit(ctx, Request{
 		Conversation: d.conversation,
@@ -402,7 +402,7 @@ func (d *workerDriver) StartTurn(ctx context.Context, content []oarcore.ContentB
 
 func (d *workerDriver) Steer(ctx context.Context, content []oarcore.ContentBlock) error {
 	prompt := oarcore.RenderText(content)
-	key := kitcore.NewID()
+	key := xid.New()
 	if err := d.execution.Store().Write(ctx, func(tx *durable.Tx) error {
 		_, _, err := SubmitSteer(tx, d.conversation, key, prompt)
 		return err

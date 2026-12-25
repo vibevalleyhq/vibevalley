@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const liveVoiceOwnerID = "server-moss-live"
@@ -267,7 +268,7 @@ func (p *mossLivePort) MossLine() (media.LiveVoiceLine, error) {
 	}
 	p.activeLine = line
 	if p.actionSess == "" {
-		p.actionSess = kitcore.PrefixedID("voice-act")
+		p.actionSess = xid.Prefixed("voice-act")
 	}
 	p.mu.Unlock()
 	return line, nil

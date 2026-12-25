@@ -157,6 +157,26 @@ type ResolvedTerminalFile struct {
 func ReadRepoFile(repoRoot, relPath string) (string, error) {
 	return readRepoFile(repoRoot, relPath)
 }
+
+// RepoDirEntry describes one direct gitignore-filtered entry inside a repository directory.
+type RepoDirEntry struct {
+	Name      string
+	Path      string
+	IsDir     bool
+	IsSymlink bool
+}
+
+// ListRepoDir lists direct gitignore-filtered children of relDir inside repoRoot.
+func ListRepoDir(repoRoot, relDir string) ([]RepoDirEntry, error) {
+	return listRepoDir(repoRoot, relDir)
+}
+
+// OpenDefaultStore opens ~/.vibevalley/shell/state.db (respecting env.Home()).
+func OpenDefaultStore(ctx context.Context) (*Store, error) {
+	return openDefaultStore(ctx)
+}
+
+// OpenStore opens or creates the workspace state.db at path.
 func OpenStore(ctx context.Context, path string) (*Store, error) {
 	return openStore(ctx, path)
 }

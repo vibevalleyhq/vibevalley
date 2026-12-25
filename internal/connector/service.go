@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const (
@@ -329,7 +330,7 @@ func (c *Service) Login(ctx context.Context, req protocol.ConnectorLoginInput) (
 		c.mu.Unlock()
 		return c.statusOf(ctx, id), nil
 	}
-	code := strings.ToUpper(core.PrefixedID("")[:6])
+	code := strings.ToUpper(xid.Prefixed("")[:6])
 	c.mu.Lock()
 	c.pairCodes[id] = code
 	c.mu.Unlock()

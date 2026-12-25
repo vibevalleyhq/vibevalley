@@ -1,4 +1,4 @@
-package agent
+package machine
 
 import (
 	"context"
@@ -79,28 +79,28 @@ type emptyLocalProvider struct{}
 func (emptyLocalProvider) Get(string) oarcore.Runtime { return nil }
 func (emptyLocalProvider) List() []oarcore.Runtime    { return nil }
 
-func TestValidRemoteMachineID(t *testing.T) {
+func TestValidRemoteID(t *testing.T) {
 	for _, good := range []string{"mac-mini", "sandbox_01", "host.east:1"} {
-		if !ValidRemoteMachineID(good) {
+		if !ValidRemoteID(good) {
 			t.Fatalf("expected %q to be valid", good)
 		}
 	}
-	for _, bad := range []string{"", "   ", LocalMachineID, "a/b", "bad id"} {
-		if ValidRemoteMachineID(bad) {
+	for _, bad := range []string{"", "   ", LocalID, "a/b", "bad id"} {
+		if ValidRemoteID(bad) {
 			t.Fatalf("expected %q to be invalid", bad)
 		}
 	}
 }
 
-func TestMachineServiceHelloInventoryAttachmentAndDisconnect(t *testing.T) {
+func TestServiceHelloInventoryAttachmentAndDisconnect(t *testing.T) {
 	tg := kitcore.NewTaskGroup(context.Background())
 	defer tg.Shutdown(time.Second)
 
 	host := newStubMachineHost(tg)
-	svc := OpenMachineService(host, emptyLocalProvider{}, "0.1.0-test")
+	svc := Open(host, emptyLocalProvider{}, "0.1.0-test")
 	defer svc.Close()
 
-	if list := svc.List(); len(list) != 1 || list[0].Id != LocalMachineID {
+	if list := svc.List(); len(list) != 1 || list[0].Id != LocalID {
 		t.Fatalf("expected only local machine initially, got %+v", list)
 	}
 
@@ -108,7 +108,6 @@ func TestMachineServiceHelloInventoryAttachmentAndDisconnect(t *testing.T) {
 	outgoing := make(chan machineproto.MachineWireFrame, 8)
 	svc.AcceptConnection(incoming, outgoing)
 
-	// Send Hello for an ephemeral remote machine.
 	incoming <- machineproto.MachineWireFrame{
 		Type: machineproto.MachineWireFrameTypeMachineHello,
 		MachineHello: &machineproto.MachineHello{
@@ -135,7 +134,6 @@ func TestMachineServiceHelloInventoryAttachmentAndDisconnect(t *testing.T) {
 		t.Fatal("expected remote-1 to be registered after hello")
 	}
 
-	// Send AttachmentFetch request and verify base64 payload reply.
 	incoming <- machineproto.MachineWireFrame{
 		Type: machineproto.MachineWireFrameTypeMachineAttachmentFetch,
 		MachineAttachmentFetch: &machineproto.MachineAttachmentFetch{
@@ -160,7 +158,6 @@ func TestMachineServiceHelloInventoryAttachmentAndDisconnect(t *testing.T) {
 		t.Fatal("timed out waiting for attachment result")
 	}
 
-	// Closing incoming disconnects the ephemeral machine and removes it from registry.
 	close(incoming)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {

@@ -252,36 +252,3 @@ func TestAtomicFSAndRootedPath(t *testing.T) {
 		t.Fatalf("unexpected safe join: %q %v", safe, err)
 	}
 }
-
-func TestProcessAndGit(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("unix sh test")
-	}
-	out, err := Command("sh", "-c", "printf '0123456789'").MaxOutputBytes(4).Output(context.Background())
-	if err != nil || !out.Success() || string(out.Stdout) != "0123" || !out.StdoutTruncated {
-		t.Fatalf("unexpected capped output: %+v %v", out, err)
-	}
-
-	_, err = Command("sh", "-c", "sleep 5").ProcessGroup(true).Timeout(40 * time.Millisecond).Output(context.Background())
-	var pe *ProcessError
-	if !errors.As(err, &pe) || !pe.IsTimeout() {
-		t.Fatalf("expected ProcessErrTimeout, got %v", err)
-	}
-
-	// Process trapping SIGTERM in a process group is still reaped via WaitDelay + SIGKILL.
-	_, err = Command("sh", "-c", "trap '' TERM; sleep 5").ProcessGroup(true).Timeout(40 * time.Millisecond).Output(context.Background())
-	if !errors.As(err, &pe) || !pe.IsTimeout() {
-		t.Fatalf("expected ProcessErrTimeout for SIGTERM-trapping child, got %v", err)
-	}
-
-	// Context cancellation returns ProcessErrCancelled.
-	cancelCtx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(30 * time.Millisecond)
-		cancel()
-	}()
-	_, err = Command("sh", "-c", "sleep 5").ProcessGroup(true).Output(cancelCtx)
-	if !errors.As(err, &pe) || !pe.IsCancelled() {
-		t.Fatalf("expected ProcessErrCancelled, got %v", err)
-	}
-}

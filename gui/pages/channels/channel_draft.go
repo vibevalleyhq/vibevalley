@@ -16,8 +16,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/x/date"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // Each channel owns a draft with its own canonical reactive text signal.
@@ -98,7 +98,7 @@ func (pg *Page) SendChannelMessage(s *state.App, channelID, body, noteCardID str
 	}
 	intent := d.intent(text, note)
 	if d.sendKey == "" || d.retry != intent {
-		d.sendKey = kitcore.NewToken()
+		d.sendKey = xid.Token()
 		d.retry = intent
 	}
 	key := d.sendKey

@@ -13,6 +13,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const (
@@ -328,7 +329,7 @@ func (m *RemoteManager) ExchangePairCode(ctx context.Context, caller CallerConte
 	tokenHash := core.SHA256Hex([]byte(token))
 
 	rec := RemoteDeviceRecord{
-		ID:          "dev_" + strings.ReplaceAll(core.NewID(), "-", ""),
+		ID:          "dev_" + strings.ReplaceAll(xid.New(), "-", ""),
 		Name:        name,
 		Platform:    req.Platform,
 		Scope:       string(effectiveScope),

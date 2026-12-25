@@ -7,7 +7,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func (n *Service) resolveCommentAuthor(ctx context.Context, explicitID, explicitName *string, explicitKind *protocol.ActorRefKind) (id, name string, kind protocol.ActorRefKind) {
@@ -107,7 +107,7 @@ func (n *Service) CommentCreate(ctx context.Context, req protocol.NoteCommentCre
 	}
 	authorID, authorName, authorKind := n.resolveCommentAuthor(ctx, req.AuthorId, req.AuthorName, req.AuthorKind)
 	now := n.nowMS()
-	commentID := core.PrefixedID("ncm")
+	commentID := xid.Prefixed("ncm")
 	row := store.NoteCommentRow{
 		ID:          commentID,
 		NoteID:      noteID,
@@ -158,7 +158,7 @@ func (n *Service) CommentReply(ctx context.Context, req protocol.NoteCommentRepl
 	authorID, authorName, authorKind := n.resolveCommentAuthor(ctx, req.AuthorId, req.AuthorName, req.AuthorKind)
 	now := n.nowMS()
 	replyRow := store.NoteCommentRow{
-		ID:         core.PrefixedID("ncr"),
+		ID:         xid.Prefixed("ncr"),
 		NoteID:     noteID,
 		ParentID:   &parentID,
 		BlockID:    parent.BlockID,

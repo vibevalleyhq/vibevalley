@@ -15,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type destination struct{ server, channel string }
@@ -228,7 +228,7 @@ func (d *composer) send(a *App, dest destination) {
 		return
 	}
 	if d.submitted != text || d.sendKey == "" {
-		d.sendKey = kitcore.PrefixedID("mobile")
+		d.sendKey = xid.Prefixed("mobile")
 		d.submitted = text
 	}
 	key := d.sendKey

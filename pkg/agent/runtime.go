@@ -11,9 +11,9 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // ID is the canonical OAR runtime identifier for VibeValley's built-in agent runtime.
@@ -348,7 +348,7 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oarcore.SessionOption
 		}
 	}
 
-	sessionID := "vv-" + kitcore.NewToken()
+	sessionID := "vv-" + xid.Token()
 	if opts.Resume != nil {
 		sessionID = *opts.Resume
 	}

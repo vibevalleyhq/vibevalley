@@ -7,7 +7,6 @@ import (
 	"maps"
 	"strings"
 
-	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
@@ -15,8 +14,11 @@ import (
 
 const mcpServerName = "vibevalley"
 
-func defaultServerMCPPort() uint16 {
-	return uint16(env.DefaultPort())
+func (a *Service) defaultMCPPort() uint16 {
+	if a.defaultMCPPortVal > 0 {
+		return a.defaultMCPPortVal
+	}
+	return 4317
 }
 
 func toOarMcpHostID(id protocol.McpHostId) oar.McpHostId {
@@ -167,20 +169,19 @@ func (a *Service) mcpHTTPURL() string {
 			return u
 		}
 	}
-	return fmt.Sprintf("http://127.0.0.1:%d/mcp", defaultServerMCPPort())
+	return fmt.Sprintf("http://127.0.0.1:%d/mcp", a.defaultMCPPort())
 }
 
 func (a *Service) mcpHomeDir() string {
-	if strings.TrimSpace(a.home) != "" {
-		return a.home
-	}
-	return env.Home()
+	return strings.TrimSpace(a.home)
 }
 
 func (a *Service) mcpHTTPConfigForHost(host oar.McpHostId) oarmcp.McpServerConfig {
 	cfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, a.mcpHTTPURL(), true)
-	if host == oar.McpHostPi {
-		cfg = cfg.WithHeader("Authorization", env.MCPAuthHeaderCommand(a.mcpHomeDir()))
+	if host == oar.McpHostPi && a.mcpAuthHeader != nil {
+		if hdr := a.mcpAuthHeader(a.mcpHomeDir()); hdr != "" {
+			cfg = cfg.WithHeader("Authorization", hdr)
+		}
 	}
 	return cfg
 }

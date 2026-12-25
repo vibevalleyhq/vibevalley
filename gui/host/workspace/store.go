@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	clientstore "vibevalley.dev/vibevalley/internal/store/client"
 )
 
@@ -37,6 +38,14 @@ func mapErr(err error) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+func openDefaultStore(ctx context.Context) (*Store, error) {
+	dbPath := filepath.Join(env.Home(), "shell", "state.db")
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		return nil, err
+	}
+	return openStore(ctx, dbPath)
 }
 
 func openStore(ctx context.Context, path string) (*Store, error) {

@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/crdt"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // NoteUserOrigin is the canonical origin/author string for local human edits.
@@ -379,7 +380,7 @@ func (m *NoteManager) issueIDForRef(ctx context.Context, issueRef string) (strin
 }
 
 func newPrefixedID(prefix string) string {
-	return prefix + "_" + core.NewID()
+	return prefix + "_" + xid.New()
 }
 
 func (m *NoteManager) presenceHubFor(noteID protocol.NoteId) *PresenceHub {

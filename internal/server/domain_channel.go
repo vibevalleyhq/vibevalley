@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const localUserParticipant = "user:self"
@@ -246,7 +247,7 @@ func (c *channelService) Create(ctx context.Context, req protocol.ChannelRequest
 	}
 	caller := ActorFrom(ctx)
 	now := c.nowMS()
-	id := kitcore.PrefixedID("ch")
+	id := xid.Prefixed("ch")
 	isPrivate := req.Visibility != nil && *req.Visibility == protocol.ChannelVisibilityPrivate
 	participants := []store.ParticipantRow{{
 		ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
@@ -480,7 +481,7 @@ func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if req.FromName != nil && strings.TrimSpace(*req.FromName) != "" {
 		senderName = strings.TrimSpace(*req.FromName)
 	}
-	msgID := kitcore.PrefixedID("msg")
+	msgID := xid.Prefixed("msg")
 	targets, apiErr := c.mentionTargets(ctx, text)
 	if apiErr != nil {
 		return protocol.ChatMessage{}, apiErr

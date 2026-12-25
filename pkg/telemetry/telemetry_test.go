@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func TestMetricsRegistry(t *testing.T) {
@@ -107,7 +108,7 @@ func TestRedactingHandlerAndTimelineHandler(t *testing.T) {
 	th := NewTimelineHandler(tl, "app")
 	logger := slog.New(NewMultiHandler(rh, th))
 
-	ctx := core.WithTraceID(context.Background(), "tr-42")
+	ctx := xid.WithTrace(context.Background(), "tr-42")
 	logger.InfoContext(ctx, "auth check with live-secret-987654",
 		slog.String("api_key", "sk-secretvalue123"),
 		slog.Int("inputTokens", 500),

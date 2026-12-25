@@ -8,6 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // cronDeps declares the explicit, immutable dependencies of the Cron service.
@@ -58,7 +59,7 @@ func (s *cronService) Create(ctx context.Context, req protocol.CronRequest) (pro
 		tz = strings.TrimSpace(*req.Tz)
 	}
 	cron := protocol.Cron{
-		Id:      kitcore.PrefixedID("cron"),
+		Id:      xid.Prefixed("cron"),
 		Name:    strings.TrimSpace(req.Name),
 		Text:    strings.TrimSpace(req.Text),
 		Channel: ch,

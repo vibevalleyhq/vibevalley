@@ -10,10 +10,10 @@ import (
 
 func TestInteractiveInstructions(t *testing.T) {
 	profile := &protocol.Agent{Persona: "Reviewer"}
-	if sessionInstructions(nil, false) != nil || *sessionInstructions(profile, false) != profile.Persona {
+	if sessionInstructions(nil, false, genui.InteractivePrompt()) != nil || *sessionInstructions(profile, false, genui.InteractivePrompt()) != profile.Persona {
 		t.Fatal("changed non-interactive session")
 	}
-	prompt := *sessionInstructions(profile, true)
+	prompt := *sessionInstructions(profile, true, genui.InteractivePrompt())
 	if !strings.HasPrefix(prompt, "Reviewer\n\n") {
 		t.Fatal("missing persona")
 	}

@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/media/storage"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
@@ -739,7 +738,7 @@ func (a *Service) updateSessionTitleFromRuntime(ctx context.Context, sessionID, 
 }
 
 func (a *Service) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {
-	if len(ids) == 0 || a.storageRepo == nil || a.storage == nil {
+	if len(ids) == 0 || a.storageRepo == nil || a.readAttachment == nil {
 		return nil
 	}
 	cacheDir := filepath.Join(os.TempDir(), "vibevalley-turn-attachments")
@@ -757,7 +756,7 @@ func (a *Service) resolveLiveAttachments(ctx context.Context, ids []string) []Li
 		if err != nil || att == nil {
 			continue
 		}
-		data, _, ok, err := a.storage.Get(ctx, storage.AttachmentKey(id))
+		data, ok, err := a.readAttachment(ctx, id)
 		if err != nil || !ok || len(data) == 0 {
 			continue
 		}

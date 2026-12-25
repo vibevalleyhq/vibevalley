@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // issueDeps declares the explicit, immutable dependencies of the Issue service.
@@ -111,7 +112,7 @@ func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "issue title is required")
 	}
 	now := s.nowMS()
-	id := kitcore.PrefixedID("iss")
+	id := xid.Prefixed("iss")
 	num := s.nextNum.Add(1)
 	desc := ""
 	if req.Description != nil {
@@ -543,7 +544,7 @@ func (s *issueService) Review(ctx context.Context, req protocol.IssueReviewInput
 			}
 			cleanFindings = append(cleanFindings, trimmed)
 			iss.Findings = append(iss.Findings, protocol.Finding{
-				Id:   kitcore.PrefixedID("fnd"),
+				Id:   xid.Prefixed("fnd"),
 				Text: trimmed,
 				At:   now,
 			})
@@ -570,7 +571,7 @@ func (s *issueService) Review(ctx context.Context, req protocol.IssueReviewInput
 	}
 	if len(cleanFindings) > 0 && iss.Status != protocol.IssueStatusDone && iss.Status != protocol.IssueStatusCanceled {
 		_, _, _ = s.issueRepo.CreateComment(ctx, store.NewIssueComment{
-			ID:        kitcore.PrefixedID("icm"),
+			ID:        xid.Prefixed("icm"),
 			IssueID:   iss.Id,
 			Author:    ActorFrom(ctx).ActorRef(),
 			Body:      "Review findings:\n- " + strings.Join(cleanFindings, "\n- "),

@@ -128,11 +128,6 @@ type SpeechClaim struct {
 	Gone func()
 }
 
-// SpeechStreams allows voice/HTTP hosts to claim an active streamed speech job.
-type SpeechStreams interface {
-	Claim(id string) (*SpeechClaim, error)
-}
-
 // Stop is a cooperative cancellation token for vendor and download tasks.
 type Stop struct {
 	ctx     context.Context

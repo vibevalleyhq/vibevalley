@@ -12,6 +12,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+// ProjectTrajectory projects raw session events into structured trajectory runs.
+func ProjectTrajectory(events []protocol.SessionEvent, nowMs int64) protocol.SessionTrajectoryProjection {
+	return trajectory.ProjectTrajectory(events, nowMs)
+}
+
 // StepFilter narrows the step list by semantic kind.
 type StepFilter string
 

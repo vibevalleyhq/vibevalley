@@ -14,7 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/git"
-	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
 type repoDiskSnapshot struct {
@@ -356,7 +355,7 @@ func scanRealRepoFileTree(rootPath string, expandedDirs map[string]bool) ([]desi
 // scanRepoDirChildren lists the direct, gitignore-filtered children of relDir
 // inside repoRoot without capping total repo size or nesting depth.
 func scanRepoDirChildren(repoRoot, relDir string) []design.TreeItemNode {
-	entries, err := vfs.ListDir(repoRoot, relDir, false)
+	entries, err := workspace.ListRepoDir(repoRoot, relDir)
 	if err != nil || len(entries) == 0 {
 		return nil
 	}
@@ -367,10 +366,10 @@ func scanRepoDirChildren(repoRoot, relDir string) []design.TreeItemNode {
 			relPath = relDir + "/" + e.Name
 		}
 		icon := "file"
-		switch e.Kind {
-		case vfs.EntryDir:
+		switch {
+		case e.IsDir:
 			icon = "folder"
-		case vfs.EntrySymlink:
+		case e.IsSymlink:
 			if info, statErr := os.Stat(e.Path); statErr == nil && info.IsDir() {
 				icon = "folder"
 			}

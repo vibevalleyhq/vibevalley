@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/agent/machine"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/store"
@@ -16,7 +17,7 @@ import (
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
-func stubMachineAuth(tokens map[string]string) MachineTokenAuth {
+func stubMachineAuth(tokens map[string]string) machine.TokenAuth {
 	return func(_ context.Context, token string) (bool, bool) {
 		scope, ok := tokens[token]
 		if !ok {

@@ -133,8 +133,13 @@ path = "pkg/voiceio"
 
 [[deep_modules]]
 path = "internal/agent"
-public_subpackages = ["internal/agent/pool"]
+public_subpackages = ["internal/agent/pool", "internal/agent/machine"]
 max_pkg_files = 34
+
+[[deep_modules]]
+path = "internal/agent/machine"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "internal/note"
@@ -179,6 +184,8 @@ path = "gui/host/platform"
 
 [[deep_modules]]
 path = "gui/host/device"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/projects"
@@ -188,6 +195,8 @@ path = "gui/pages/board"
 
 [[deep_modules]]
 path = "gui/pages/notes"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/channels"
@@ -210,18 +219,26 @@ path = "gui/pages/agents"
 
 [[deep_modules]]
 path = "gui/pages/dashboard"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/inbox"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/runtimes"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/story"
 
 [[deep_modules]]
 path = "gui/pages/dev"
+strict_facade = true
+max_facade_lines = 400
 
 [package_docs]
 # Code Self-Examination (CSE)
@@ -246,6 +263,8 @@ path = "gui/pages/dev"
 "pkg/genui" = "docs/subsystems/foundation.md"
 "pkg/gfx" = "docs/subsystems/foundation.md"
 "pkg/x/date" = "docs/subsystems/foundation.md"
+"pkg/x/frontmatter" = "docs/subsystems/foundation.md"
+"pkg/x/id" = "docs/subsystems/foundation.md"
 "internal/protocol" = "docs/subsystems/foundation.md"
 "internal/env" = "docs/subsystems/foundation.md"
 "internal/store" = "docs/subsystems/foundation.md"
@@ -282,6 +301,7 @@ path = "gui/pages/dev"
 "pkg/oar" = "docs/subsystems/session.md"
 "internal/agent" = "docs/subsystems/session.md"
 "internal/agent/pool" = "docs/subsystems/session.md"
+"internal/agent/machine" = "docs/subsystems/session.md"
 
 # Domain subsystems (notes, channels, media, farm)
 "pkg/crdt" = "docs/subsystems/note.md"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,7 +15,6 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type scriptedReply struct {
@@ -278,7 +278,9 @@ func TestEngineUnsafeToolCrashNonReplayWithGitStatus(t *testing.T) {
 	ctx := context.Background()
 	ws := t.TempDir()
 	// Init a git repo with an untracked file so GitStatusSummary returns output.
-	if _, err := kitcore.Command("git", "init").Dir(ws).Run(ctx); err != nil {
+	cmd := exec.CommandContext(ctx, "git", "init")
+	cmd.Dir = ws
+	if err := cmd.Run(); err != nil {
 		t.Skipf("git unavailable: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(ws, "dirty.txt"), []byte("hi"), 0o644); err != nil {

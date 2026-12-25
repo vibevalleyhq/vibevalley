@@ -15,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 type actionDraft struct {
@@ -223,7 +223,7 @@ func runAction(ctx context.Context, b *bridge.Bridge, sessions []protocol.Sessio
 		}
 		return nil
 	}
-	key := kitcore.PrefixedID("mobile")
+	key := xid.Prefixed("mobile")
 	if a.Does == protocol.IssueActionDoesMove && a.Status != nil {
 		req := protocol.IssueStatusUpdateInput{Id: iss.Id, Status: *a.Status, RequestKey: &key}
 		if words != "" {

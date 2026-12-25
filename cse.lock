@@ -12,24 +12,18 @@
   "ratchets": {
     "deep_non_facade_exports": {
       "gui/engine": 67,
-      "gui/host/device": 10,
       "gui/host/island": 107,
       "gui/host/platform": 83,
       "gui/host/updater": 37,
       "gui/pages/agents": 4,
       "gui/pages/board": 50,
       "gui/pages/channels": 36,
-      "gui/pages/dashboard": 5,
-      "gui/pages/dev": 2,
-      "gui/pages/inbox": 2,
-      "gui/pages/notes": 8,
       "gui/pages/projects": 187,
-      "gui/pages/runtimes": 3,
       "gui/pages/settings": 85,
       "gui/pages/story": 58,
-      "internal/agent": 79,
+      "internal/agent": 69,
       "internal/env": 122,
-      "internal/media": 447,
+      "internal/media": 446,
       "internal/note": 391,
       "internal/store": 112,
       "pkg/agent": 323,
@@ -212,7 +206,6 @@
       "internal/agent/live_sessions.go:Bridge.getOrOpenManagedSession": 41,
       "internal/agent/live_sessions.go:Bridge.pumpLiveSession": 48,
       "internal/agent/live_stream_state.go:Service.overlayLiveStreamEvents": 27,
-      "internal/agent/machine_service.go:MachineService.driveConnection": 35,
       "internal/agent/preset.go:MoneyStop": 29,
       "internal/agent/session_config.go:Service.SessionSetConfig": 46,
       "internal/agent/sessions.go:Service.SessionRespondInteraction": 26,
@@ -394,11 +387,9 @@
     "high_blast_exports": {
       "internal/protocol": 3111,
       "pkg/cache": 34,
-      "pkg/canvas": 761,
-      "pkg/core": 122,
+      "pkg/core": 89,
       "pkg/net": 92,
-      "pkg/sessionmodel": 131,
-      "pkg/shiki": 103
+      "pkg/sessionmodel": 131
     },
     "legacy_sort_slice": {
       "gui/components/board": 1,
@@ -409,7 +400,7 @@
       "gui/host/platform": 2,
       "gui/pages/notes": 1,
       "gui/pages/settings": 1,
-      "internal/agent": 7,
+      "internal/agent": 5,
       "internal/agent/pool": 1,
       "internal/core": 6,
       "internal/note": 8,
@@ -446,21 +437,17 @@
       "pkg/pele": 6,
       "pkg/voiceio": 3
     },
-    "pkg_fanout": {
-      "gui/pages/notes": 15,
-      "gui/pages/projects": 16,
-      "internal/agent": 18
-    },
     "pkg_files": {
       "gui/components/chat": 36,
       "gui/design": 41,
+      "gui/pages/notes": 32,
       "gui/pages/projects": 50,
       "internal/protocol": 51,
       "internal/server": 39
     },
     "pkg_lines": {
       "gui/components/chat": 16037,
-      "gui/pages/projects": 18159,
+      "gui/pages/projects": 18151,
       "internal/protocol": 15999
     },
     "receiver_scatter": {
@@ -476,11 +463,11 @@
     },
     "single_impl_interfaces": {
       "gui/host/workspace": 1,
-      "internal/agent": 1,
+      "internal/agent/machine": 1,
       "internal/connector": 1,
-      "internal/media": 14,
+      "internal/media": 13,
       "internal/note": 2,
-      "internal/server/gateway": 9
+      "internal/server/gateway": 8
     },
     "uber_naming": {
       "gui/components/blockeditor": 3,

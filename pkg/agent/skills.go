@@ -10,7 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/agent/tools"
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
-	pkgcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/x/frontmatter"
 )
 
 // SkillInfo describes a discovered or inline agent skill.
@@ -51,16 +51,16 @@ func DefaultSkillDirs(cwd string) []string {
 
 // FrontMatter parses YAML front matter lines using goccy/go-yaml.
 func FrontMatter(text string) map[string]string {
-	header, _, ok := pkgcore.SplitFrontMatter(text)
+	header, _, ok := frontmatter.Split(text)
 	if !ok {
 		return make(map[string]string)
 	}
-	return pkgcore.ParseFrontMatterMap(header)
+	return frontmatter.ParseMap(header)
 }
 
 // SkillBody returns the markdown body after YAML front matter, trimmed.
 func SkillBody(text string) string {
-	_, body, ok := pkgcore.SplitFrontMatter(text)
+	_, body, ok := frontmatter.Split(text)
 	if !ok {
 		return strings.TrimSpace(text)
 	}

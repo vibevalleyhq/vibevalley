@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,7 +15,6 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/durable"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -1309,7 +1309,9 @@ func TestOarRunPlanVsBypassAndTreeSpend(t *testing.T) {
 func TestOarRunCrashAfterTurnStartedReturnsInterrupted(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	if _, err := kitcore.Command("git", "init", "-q").Dir(dir).Run(ctx); err != nil {
+	cmd := exec.CommandContext(ctx, "git", "init", "-q")
+	cmd.Dir = dir
+	if err := cmd.Run(); err != nil {
 		t.Skipf("git unavailable: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "dirty_oar.txt"), []byte("wip\n"), 0o644); err != nil {

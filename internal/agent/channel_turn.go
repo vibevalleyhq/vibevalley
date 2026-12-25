@@ -9,8 +9,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // ChannelResidentSessionSpec configures opening or reusing a channel's resident agent session.
@@ -255,7 +255,7 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 		}
 	}
 
-	id := core.PrefixedID("sess")
+	id := xid.Prefixed("sess")
 	role := spec.Agent.Role
 	if role == "" {
 		role = protocol.AgentRoleWorker
@@ -344,7 +344,7 @@ func (a *Service) RunChannelTurnSync(
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	now := a.nowMS()
-	runID := core.PrefixedID("run")
+	runID := xid.Prefixed("run")
 	nextSeq := maxSeq + 1
 	userEv := protocol.NewSessionEvent(nextSeq, 1, now, protocol.SessionEventTypeUserMessage, prompt)
 	userEv.Run = &runID

@@ -40,7 +40,7 @@ func (rt *VoiceRuntime) SpeechState(owner string) SpeechAudioState {
 }
 
 // StartSpeech claims a streamed speech job and plays it with 5-second backpressure and 100ms slicing.
-func (rt *VoiceRuntime) StartSpeech(streams SpeechStreams, id string) (SpeechAudioState, error) {
+func (rt *VoiceRuntime) StartSpeech(streams *Media, id string) (SpeechAudioState, error) {
 	var claimed *SpeechClaim
 	return rt.speech.TryStart(
 		"voice.speech.play",

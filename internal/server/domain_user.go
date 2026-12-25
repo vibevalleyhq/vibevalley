@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // userDeps declares the explicit, immutable dependencies of the User service.
@@ -203,7 +204,7 @@ func (u *userService) Bootstrap(ctx context.Context, req protocol.AuthBootstrapR
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	user := store.UserRow{
-		ID:           kitcore.PrefixedID("usr"),
+		ID:           xid.Prefixed("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),
@@ -214,7 +215,7 @@ func (u *userService) Bootstrap(ctx context.Context, req protocol.AuthBootstrapR
 		UpdatedAt:    now,
 	}
 	tok := store.UserTokenRow{
-		ID:          kitcore.PrefixedID("tok"),
+		ID:          xid.Prefixed("tok"),
 		UserID:      user.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "bootstrap"),
@@ -261,7 +262,7 @@ func (u *userService) Login(ctx context.Context, req protocol.AuthLoginRequest) 
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	tok := store.UserTokenRow{
-		ID:          kitcore.PrefixedID("tok"),
+		ID:          xid.Prefixed("tok"),
 		UserID:      row.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "session"),
@@ -312,7 +313,7 @@ func (u *userService) Register(ctx context.Context, req protocol.AuthRegisterReq
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	user := store.UserRow{
-		ID:           kitcore.PrefixedID("usr"),
+		ID:           xid.Prefixed("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),
@@ -323,7 +324,7 @@ func (u *userService) Register(ctx context.Context, req protocol.AuthRegisterReq
 		UpdatedAt:    now,
 	}
 	tok := store.UserTokenRow{
-		ID:          kitcore.PrefixedID("tok"),
+		ID:          xid.Prefixed("tok"),
 		UserID:      user.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "session"),
@@ -432,7 +433,7 @@ func (u *userService) TokenCreate(ctx context.Context, req protocol.UserTokenCre
 		return protocol.UserTokenCreateResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	tok := store.UserTokenRow{
-		ID:          kitcore.PrefixedID("tok"),
+		ID:          xid.Prefixed("tok"),
 		UserID:      caller.UserID,
 		Kind:        protocol.UserTokenKindPat,
 		Name:        name,
@@ -556,7 +557,7 @@ func (u *userService) Create(ctx context.Context, req protocol.UserCreateRequest
 	}
 	now := u.nowMS()
 	row := store.UserRow{
-		ID:           kitcore.PrefixedID("usr"),
+		ID:           xid.Prefixed("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),

@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 // SessionID returns VibeValley's persisted session ID (or "" for an unmaterialized draft slot).
@@ -178,7 +178,7 @@ func (l *Layout) OpenChatSession(sessionID, runtimeName, cwd string, title *stri
 	}
 	draftKey := ""
 	if sessionID == "" {
-		draftKey = core.PrefixedID("draft")
+		draftKey = xid.Prefixed("draft")
 	}
 	sw := SessionWorkspace{
 		ID:         sessionID,
@@ -257,7 +257,7 @@ func (l *Layout) BindDraftSession(draftKey, sessionID, runtimeName, cwd string, 
 func (l *Layout) EnsureSession(defaultCWD string) string {
 	if s := l.ActiveSessionPtr(); s != nil {
 		if s.ID == "" && s.DraftKey == "" {
-			s.DraftKey = core.PrefixedID("draft")
+			s.DraftKey = xid.Prefixed("draft")
 		}
 		return s.Key()
 	}
@@ -323,7 +323,7 @@ func (l *Layout) normalize() {
 			s.DraftKey = ""
 		} else {
 			if s.DraftKey == "" || seenDrafts[s.DraftKey] {
-				s.DraftKey = core.PrefixedID("draft")
+				s.DraftKey = xid.Prefixed("draft")
 			}
 			seenDrafts[s.DraftKey] = true
 		}

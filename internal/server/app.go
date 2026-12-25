@@ -29,6 +29,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
 	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/genui"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
@@ -97,6 +98,16 @@ func (a *App) SQL() *store.Store { return a.sql }
 
 // Ports returns the assembled non-RPC gateway ports (MCP, RemoteAuth, Media, Storage).
 func (a *App) Ports() gateway.GatewayPorts { return a.ports }
+
+func storageAttachmentReader(backend storage.Backend) func(context.Context, string) ([]byte, bool, error) {
+	return func(ctx context.Context, id string) ([]byte, bool, error) {
+		if backend == nil {
+			return nil, false, nil
+		}
+		data, _, ok, err := backend.Get(ctx, storage.AttachmentKey(id))
+		return data, ok, err
+	}
+}
 
 // RuntimeBridge returns the integrated OAR / Vivian / Durable / MachineBus bridge.
 func (a *App) RuntimeBridge() *agent.Bridge { return a.runtimeBridge }
@@ -531,7 +542,10 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		MemoryRepo:         sqlSvc.Memory,
 		KVRepo:             sqlSvc.KV,
 		StorageRepo:        sqlSvc.Storage,
-		Storage:            backend,
+		ReadAttachment:     storageAttachmentReader(backend),
+		DefaultMCPPort:     uint16(env.DefaultPort()),
+		MCPAuthHeader:      env.MCPAuthHeaderCommand,
+		InteractivePrompt:  genui.InteractivePrompt(),
 		Clock:              clock,
 		Home:               cfg.Home,
 		Version:            cfg.Version,

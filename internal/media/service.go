@@ -20,6 +20,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const (
@@ -121,8 +122,8 @@ func (m *Service) Close() {
 	}
 }
 
-// SpeechStreams returns the SpeechStreams port backed by the active Media engine.
-func (m *Service) SpeechStreams() SpeechStreams {
+// SpeechStreams returns the active Media engine for claiming streamed speech jobs.
+func (m *Service) SpeechStreams() *Media {
 	if m == nil {
 		return nil
 	}
@@ -320,7 +321,7 @@ func (m *Service) InputCreate(ctx context.Context, req protocol.MediaInputReques
 		return protocol.MediaInput{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "media input size out of bounds")
 	}
 	now := m.nowMS()
-	id := kitcore.PrefixedID("min")
+	id := xid.Prefixed("min")
 	inp, err := m.storageRepo.ReserveMediaInput(ctx, id, req, now, now+mediaInputTTLMS, maxMediaInputsCount, maxMediaInputsBytes)
 	if err != nil {
 		return protocol.MediaInput{}, protocol.NewApiError(protocol.BizCodeMediaRefused, err.Error())
@@ -336,7 +337,7 @@ func (m *Service) InputCreate(ctx context.Context, req protocol.MediaInputReques
 
 func (m *Service) stageMediaInputBytes(ctx context.Context, kind protocol.MediaInputKind, name, mimeType string, data []byte) (protocol.MediaInputReference, *protocol.ApiError) {
 	now := m.nowMS()
-	id := kitcore.PrefixedID("min")
+	id := xid.Prefixed("min")
 	if strings.TrimSpace(name) == "" {
 		name = "input"
 	}

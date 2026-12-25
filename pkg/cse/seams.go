@@ -26,6 +26,12 @@ func analyzeSeamsCore(snap *Snapshot, graph DepGraph, comp ComplexitySummary, cf
 		pkgLines[ps.Package] = ps.Lines
 	}
 	exportsByPkg := countExportedDeclsByPkg(snap)
+	couplingOut := make(map[string]int, len(graph.Nodes))
+	for _, e := range graph.Edges {
+		if !matchesAnyPrefix(e.To, cfg.Topology.GlobalUtilityPrefixes) {
+			couplingOut[e.From]++
+		}
+	}
 
 	var out SeamSummary
 	for _, node := range graph.Nodes {
@@ -33,9 +39,10 @@ func analyzeSeamsCore(snap *Snapshot, graph DepGraph, comp ComplexitySummary, cf
 		lines := pkgLines[node]
 		exports := exportsByPkg[node]
 		isComp := matchesAnyPrefix(node, cfg.Topology.CompositionRoots)
+		fanOut := couplingOut[node]
 		instab := 0.0
-		if gm.FanIn+gm.FanOut > 0 {
-			instab = float64(gm.FanOut) / float64(gm.FanIn+gm.FanOut)
+		if gm.FanIn+fanOut > 0 {
+			instab = float64(fanOut) / float64(gm.FanIn+fanOut)
 		}
 		depth := float64(lines) / float64(max(1, exports))
 		pm := PackageSeamMetric{
@@ -45,7 +52,7 @@ func analyzeSeamsCore(snap *Snapshot, graph DepGraph, comp ComplexitySummary, cf
 			ExportedDecls: exports,
 			DepthRatio:    depth,
 			FanIn:         gm.FanIn,
-			FanOut:        gm.FanOut,
+			FanOut:        fanOut,
 			Instability:   instab,
 			BlastCount:    gm.BlastCount,
 			BlastRatio:    gm.BlastRatio,
