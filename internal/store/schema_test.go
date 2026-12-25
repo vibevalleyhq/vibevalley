@@ -60,7 +60,7 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 	defer func() { _ = database.Close() }()
 
 	// Verify exact table count in ExpectedFullSchema (37 business + 2 kit + 6 durable = 45).
-	expected := store.ExpectedFullSchema()
+	expected := store.ExportExpectedFullSchema()
 	if len(expected) != 45 {
 		t.Fatalf("expected 45 tables in ExpectedFullSchema, got %d", len(expected))
 	}
@@ -76,7 +76,7 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 		t.Fatalf("unmarshal schema_manifest.json: %v", err)
 	}
 
-	pool := database.Pool()
+	pool := store.ExportDatabasePool(database)
 	ftsPrefixes := []string{"channel_message_fts", "memory_fts", "attachment_fts"}
 	existing, err := db.ListExistingTables(ctx, pool, ftsPrefixes)
 	if err != nil {
@@ -237,7 +237,7 @@ func TestMountSeededDatabaseZeroDrift(t *testing.T) {
 		_ = initDB.Close()
 		t.Fatalf("read server_seed.sql: %v", err)
 	}
-	if err := initDB.Pool().ExecScript(ctx, string(seedSQL)); err != nil {
+	if err := store.ExportDatabasePool(initDB).ExecScript(ctx, string(seedSQL)); err != nil {
 		_ = initDB.Close()
 		t.Fatalf("apply server_seed.sql: %v", err)
 	}
@@ -251,9 +251,9 @@ func TestMountSeededDatabaseZeroDrift(t *testing.T) {
 	defer func() { _ = database.Close() }()
 
 	var noteCount, issueCount, durableTaskCount int64
-	_ = database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM note`).Scan(&noteCount)
-	_ = database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM issue`).Scan(&issueCount)
-	_ = database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM durable_task`).Scan(&durableTaskCount)
+	_ = store.ExportDatabasePool(database).Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM note`).Scan(&noteCount)
+	_ = store.ExportDatabasePool(database).Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM issue`).Scan(&issueCount)
+	_ = store.ExportDatabasePool(database).Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM durable_task`).Scan(&durableTaskCount)
 	if noteCount == 0 || issueCount == 0 || durableTaskCount == 0 {
 		t.Fatalf("expected non-zero seeded rows, got note=%d issue=%d durable_task=%d", noteCount, issueCount, durableTaskCount)
 	}
@@ -282,7 +282,7 @@ func TestVerifySchemaRejectsDriftAndAheadOfBinaryMigrations(t *testing.T) {
 	_ = raw1.Close()
 
 	_, err = store.OpenAt(ctx, dbPath1)
-	rep := store.SchemaMismatch(err)
+	rep := store.ExportSchemaMismatch(err)
 	if rep == nil {
 		t.Fatalf("expected SchemaMismatch error, got %v", err)
 	}
@@ -313,7 +313,7 @@ func TestVerifySchemaRejectsDriftAndAheadOfBinaryMigrations(t *testing.T) {
 	_ = raw2.Close()
 
 	_, err = store.OpenAt(ctx, dbPath2)
-	rep2 := store.SchemaMismatch(err)
+	rep2 := store.ExportSchemaMismatch(err)
 	if rep2 == nil || len(rep2.Drifts) != 1 || rep2.Drifts[0].Table != "issue_comment" || !rep2.Drifts[0].MissingTable {
 		t.Fatalf("expected missing issue_comment drift, got %v (%+v)", err, rep2)
 	}
@@ -337,7 +337,7 @@ func TestVerifySchemaRejectsDriftAndAheadOfBinaryMigrations(t *testing.T) {
 	_ = raw3.Close()
 
 	_, err = store.OpenAt(ctx, dbPath3)
-	rep3 := store.SchemaMismatch(err)
+	rep3 := store.ExportSchemaMismatch(err)
 	if rep3 == nil || len(rep3.UnknownMigrations) != 1 || rep3.UnknownMigrations[0] != "0099_future_feature" {
 		t.Fatalf("expected ahead-of-binary SchemaMismatch, got %v (%+v)", err, rep3)
 	}
@@ -357,7 +357,7 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenAt: %v", err)
 	}
-	if err := d.Pool().ExecScript(ctx, `
+	if err := store.ExportDatabasePool(d).ExecScript(ctx, `
 		CREATE TABLE channel_agent_binding (
 			channel_id TEXT NOT NULL PRIMARY KEY REFERENCES channel (id) ON DELETE CASCADE,
 			agent_id TEXT NOT NULL,
@@ -394,7 +394,7 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 	defer func() { _ = upgraded.Close() }()
 
 	// Verify schema_migrations adopted 0001_init and ran 0002 + 0003, dropping channel_agent_binding and seaql_*.
-	verRows, err := upgraded.Pool().Reader().QueryVal(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
+	verRows, err := store.ExportDatabasePool(upgraded).Reader().QueryVal(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	if err != nil {
 		t.Fatalf("query schema_migrations: %v", err)
 	}
@@ -410,11 +410,11 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 		t.Fatalf("expected %v in schema_migrations, got %v", wantVersions, gotVersions)
 	}
 	var legacyCnt int
-	if err := upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('seaql_server_migrations', 'seaql_migrations', 'channel_agent_binding')`).Scan(&legacyCnt); err != nil || legacyCnt != 0 {
+	if err := store.ExportDatabasePool(upgraded).Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('seaql_server_migrations', 'seaql_migrations', 'channel_agent_binding')`).Scan(&legacyCnt); err != nil || legacyCnt != 0 {
 		t.Fatalf("expected legacy seaql tables and channel_agent_binding dropped, got %d (err=%v)", legacyCnt, err)
 	}
 	var chName string
-	if err := upgraded.Pool().Reader().QueryRowVal(ctx, `SELECT name FROM channel WHERE id='general'`).Scan(&chName); err != nil || chName != "general" {
+	if err := store.ExportDatabasePool(upgraded).Reader().QueryRowVal(ctx, `SELECT name FROM channel WHERE id='general'`).Scan(&chName); err != nil || chName != "general" {
 		t.Fatalf("expected channel preserved, got %q (err=%v)", chName, err)
 	}
 
@@ -441,7 +441,7 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenAt ahead setup: %v", err)
 	}
-	if err := dAhead.Pool().ExecScript(ctx, `
+	if err := store.ExportDatabasePool(dAhead).ExecScript(ctx, `
 		DROP TABLE schema_migrations;
 		CREATE TABLE seaql_server_migrations (version TEXT NOT NULL PRIMARY KEY, applied_at BIGINT NOT NULL);
 		INSERT INTO seaql_server_migrations VALUES ('m20261216_000002_full_structural_upgrade', 1700000001);
@@ -453,7 +453,7 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 	_ = dAhead.Close()
 
 	_, err = store.OpenAt(ctx, aheadPath)
-	rep := store.SchemaMismatch(err)
+	rep := store.ExportSchemaMismatch(err)
 	if rep == nil || len(rep.UnknownMigrations) != 1 || rep.UnknownMigrations[0] != "m20261225_000001_future_seaql_migration" {
 		t.Fatalf("expected ahead legacy seaql rejection, got %v (%+v)", err, rep)
 	}
@@ -470,12 +470,12 @@ func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 	defer func() { _ = database.Close() }()
 
 	// Seed channel row, hold BEGIN IMMEDIATE write tx, verify 6 concurrent readers don't block.
-	if err := database.Pool().ExecScript(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c1', 'channel', 1, 100, 'general');`); err != nil {
+	if err := store.ExportDatabasePool(database).ExecScript(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c1', 'channel', 1, 100, 'general');`); err != nil {
 		t.Fatalf("seed channel: %v", err)
 	}
-	if err := database.WriteTx(ctx, 0, nil, func(wtx *db.Tx) error {
+	if _, _, err := db.RunTx(ctx, store.ExportDatabasePool(database), func(wtx *db.Tx) (struct{}, error) {
 		if _, err := wtx.ExecVal(ctx, `INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('c2', 'channel', 0, 200, 'pending')`); err != nil {
-			return err
+			return struct{}{}, err
 		}
 		start := time.Now()
 		var wg sync.WaitGroup
@@ -483,7 +483,7 @@ func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 		for range 6 {
 			wg.Go(func() {
 				var cnt int64
-				if err := database.Pool().Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM channel`).Scan(&cnt); err != nil {
+				if err := store.ExportDatabasePool(database).Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM channel`).Scan(&cnt); err != nil {
 					errs <- err
 					return
 				}
@@ -495,12 +495,12 @@ func TestDatabaseWALConcurrencyAndDurableStore(t *testing.T) {
 		wg.Wait()
 		close(errs)
 		for err := range errs {
-			return err
+			return struct{}{}, err
 		}
 		if time.Since(start) > time.Second {
-			return fmt.Errorf("WAL readers stalled: %v", time.Since(start))
+			return struct{}{}, fmt.Errorf("WAL readers stalled: %v", time.Since(start))
 		}
-		return nil
+		return struct{}{}, nil
 	}); err != nil {
 		t.Fatalf("WAL write/read concurrency: %v", err)
 	}
@@ -533,7 +533,7 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 	}
 
 	ftsPrefixes := []string{"channel_message_fts", "memory_fts", "attachment_fts"}
-	migTables, err := db.ListExistingTables(ctx, migDB.Pool(), ftsPrefixes)
+	migTables, err := db.ListExistingTables(ctx, store.ExportDatabasePool(migDB), ftsPrefixes)
 	if err != nil {
 		t.Fatalf("ListExistingTables(mig): %v", err)
 	}
@@ -546,7 +546,7 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 	if len(migTables) != len(sqlcTables) {
 		t.Fatalf("table count mismatch: migrated=%d schema.sql=%d", len(migTables), len(sqlcTables))
 	}
-	migCols, err := db.LoadActualColumns(ctx, migDB.Pool(), migTables)
+	migCols, err := db.LoadActualColumns(ctx, store.ExportDatabasePool(migDB), migTables)
 	if err != nil {
 		t.Fatalf("LoadActualColumns(mig): %v", err)
 	}

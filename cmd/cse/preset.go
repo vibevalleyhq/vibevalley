@@ -260,6 +260,14 @@ func defaultForbiddenEdges() []cse.ForbiddenEdgeRule {
 		},
 		{
 			Rule:            "deep-capability-bypass",
+			FromPrefixes:    []string{"internal/server"},
+			ToPrefixes:      []string{"pkg/db"},
+			ExternalImports: []string{"database/sql"},
+			Message:         "internal/server must access SQL persistence exclusively through internal/store",
+			Fix:             "Use internal/store (*store.Tx, store.Store, *Repo) instead of importing pkg/db or database/sql in internal/server.",
+		},
+		{
+			Rule:            "deep-capability-bypass",
 			FromPrefixes:    []string{"gui/design", "gui/components", "gui/pages"},
 			ExternalImports: []string{"os/exec", "database/sql", "github.com/fsnotify/fsnotify"},
 			Message:         "UI package must not bypass gui/host/* to invoke OS subprocesses, SQL, or fsnotify directly",

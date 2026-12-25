@@ -164,9 +164,9 @@ func decodePlacedRows[T any](rows []T, conv func(T) channelPlacedRow) ([]PlacedR
 	return out, nil
 }
 
-func (s *ChannelRepo) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg NewMessage) (int64, error) {
+func (s *ChannelRepo) InsertMessageInTx(ctx context.Context, tx *Tx, msg NewMessage) (int64, error) {
 	hasFile, hasImage := metaAttachmentFlags(msg.Meta)
-	num, err := sqliteQ(tx).ChannelInsertMessage(ctx, sqlitegen.ChannelInsertMessageParams{
+	num, err := sqliteQ(tx.raw).ChannelInsertMessage(ctx, sqlitegen.ChannelInsertMessageParams{
 		ID:          msg.ID,
 		ChannelID:   msg.ChannelID,
 		SenderID:    msg.Sender,
@@ -192,8 +192,8 @@ func (s *ChannelRepo) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg NewM
 	return num, nil
 }
 
-func (s *ChannelRepo) MessageBySendKeyInTx(ctx context.Context, tx *db.Tx, sender, key string) (*MsgRow, error) {
-	row, err := sqliteQ(tx).ChannelGetMessageBySendKey(ctx, sqlitegen.ChannelGetMessageBySendKeyParams{
+func (s *ChannelRepo) MessageBySendKeyInTx(ctx context.Context, tx *Tx, sender, key string) (*MsgRow, error) {
+	row, err := sqliteQ(tx.raw).ChannelGetMessageBySendKey(ctx, sqlitegen.ChannelGetMessageBySendKeyParams{
 		SenderID: sender,
 		SendKey:  sql.NullString{String: key, Valid: true},
 	})
@@ -210,8 +210,8 @@ func (s *ChannelRepo) MessageBySendKeyInTx(ctx context.Context, tx *db.Tx, sende
 	return &m, nil
 }
 
-func (s *ChannelRepo) EditMessageInTx(ctx context.Context, tx *db.Tx, id, body string, at, revision int64) error {
-	err := sqliteQ(tx).ChannelEditMessage(ctx, sqlitegen.ChannelEditMessageParams{
+func (s *ChannelRepo) EditMessageInTx(ctx context.Context, tx *Tx, id, body string, at, revision int64) error {
+	err := sqliteQ(tx.raw).ChannelEditMessage(ctx, sqlitegen.ChannelEditMessageParams{
 		Body:     body,
 		HasLink:  bodyHasLink(body),
 		EditedAt: sql.NullInt64{Int64: at, Valid: true},
@@ -225,8 +225,8 @@ func (s *ChannelRepo) EditMessageInTx(ctx context.Context, tx *db.Tx, id, body s
 	return nil
 }
 
-func (s *ChannelRepo) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id string, at, revision int64) error {
-	q := sqliteQ(tx)
+func (s *ChannelRepo) DeleteMessageInTx(ctx context.Context, tx *Tx, id string, at, revision int64) error {
+	q := sqliteQ(tx.raw)
 	chID, err := q.ChannelGetActiveMessageChannelID(ctx, id)
 	hasCh := false
 	if err == nil {
@@ -251,8 +251,8 @@ func (s *ChannelRepo) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id strin
 	return nil
 }
 
-func (s *ChannelRepo) SetReactionsInTx(ctx context.Context, tx *db.Tx, id string, reactions *string, revision int64) error {
-	err := sqliteQ(tx).ChannelSetMessageReactions(ctx, sqlitegen.ChannelSetMessageReactionsParams{
+func (s *ChannelRepo) SetReactionsInTx(ctx context.Context, tx *Tx, id string, reactions *string, revision int64) error {
+	err := sqliteQ(tx.raw).ChannelSetMessageReactions(ctx, sqlitegen.ChannelSetMessageReactionsParams{
 		Reactions: nullString(reactions),
 		Revision:  revision,
 		ID:        id,
@@ -264,8 +264,8 @@ func (s *ChannelRepo) SetReactionsInTx(ctx context.Context, tx *db.Tx, id string
 	return nil
 }
 
-func (s *ChannelRepo) SetPinnedInTx(ctx context.Context, tx *db.Tx, id string, at *int64, revision int64) error {
-	err := sqliteQ(tx).ChannelSetMessagePinned(ctx, sqlitegen.ChannelSetMessagePinnedParams{
+func (s *ChannelRepo) SetPinnedInTx(ctx context.Context, tx *Tx, id string, at *int64, revision int64) error {
+	err := sqliteQ(tx.raw).ChannelSetMessagePinned(ctx, sqlitegen.ChannelSetMessagePinnedParams{
 		PinnedAt: nullInt64(at),
 		Revision: revision,
 		ID:       id,

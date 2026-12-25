@@ -223,8 +223,8 @@ func newEntityLinkRepo(d *Database) *EntityLinkRepo {
 
 func (s *EntityLinkRepo) Upsert(ctx context.Context, link domaincore.CanonicalLink) (protocol.EntityLink, error) {
 	var res protocol.EntityLink
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		v, err := upsertLinkExec(ctx, tx, link)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		v, err := upsertLinkExec(ctx, tx.raw, link)
 		if err != nil {
 			return err
 		}
@@ -239,8 +239,8 @@ func (s *EntityLinkRepo) Delete(ctx context.Context, source protocol.EntityRef, 
 	if kind.IsSymmetric() {
 		src, dst = domaincore.NormalizeEntityPair(src, dst)
 	}
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		err := sqliteQ(tx).LinkDelete(ctx, sqlitegen.LinkDeleteParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).LinkDelete(ctx, sqlitegen.LinkDeleteParams{
 			SourceKind: string(src.Kind), SourceID: src.ID,
 			Kind: string(kind), TargetKind: string(dst.Kind), TargetID: dst.ID,
 		})
@@ -249,13 +249,13 @@ func (s *EntityLinkRepo) Delete(ctx context.Context, source protocol.EntityRef, 
 }
 
 func (s *EntityLinkRepo) ReplaceParsedLinks(ctx context.Context, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return replaceParsedLinksConn(ctx, tx, source, links, createdBy, createdAt)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		return replaceParsedLinksConn(ctx, tx.raw, source, links, createdBy, createdAt)
 	})
 }
 
 func (s *EntityLinkRepo) ReplaceIssueRelations(ctx context.Context, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return replaceIssueRelationsConn(ctx, tx, issueID, relations, createdBy, at)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		return replaceIssueRelationsConn(ctx, tx.raw, issueID, relations, createdBy, at)
 	})
 }

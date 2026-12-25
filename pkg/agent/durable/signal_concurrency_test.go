@@ -45,7 +45,7 @@ func TestInsertSignalConcurrentContiguousSeq(t *testing.T) {
 		t.Fatalf("concurrent SendSignal errors: %v", errs)
 	}
 
-	rows, err := store.Pool().Reader().QueryVal(ctx, `SELECT "insert_seq" FROM "durable_signal" ORDER BY "insert_seq" ASC`)
+	rows, err := store.rawPool().Reader().QueryVal(ctx, `SELECT "insert_seq" FROM "durable_signal" ORDER BY "insert_seq" ASC`)
 	if err != nil {
 		t.Fatalf("query insert_seq: %v", err)
 	}

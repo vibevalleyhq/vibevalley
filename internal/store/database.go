@@ -109,7 +109,7 @@ func backupSQLiteBeforeMigration(ctx context.Context, pool *db.SqlPool, dbPath s
 	if err != nil || !hasTables {
 		return "", err
 	}
-	pending, err := HasPendingMigrations(ctx, pool)
+	pending, err := hasPendingMigrations(ctx, pool)
 	if err != nil || !pending {
 		return "", err
 	}
@@ -135,7 +135,7 @@ func backupSQLiteBeforeMigration(ctx context.Context, pool *db.SqlPool, dbPath s
 
 func runMigrationsAndVerify(ctx context.Context, pool *db.SqlPool, dbPath string) error {
 	if err := checkUnknownMigrations(ctx, pool, dbPath); err != nil {
-		if rep := SchemaMismatch(err); rep != nil {
+		if rep := schemaMismatch(err); rep != nil {
 			slog.Error("database migration check failed",
 				slog.String("backend", pool.Backend().String()),
 				slog.String("detail", rep.FormatDetail()),
@@ -149,8 +149,8 @@ func runMigrationsAndVerify(ctx context.Context, pool *db.SqlPool, dbPath string
 		}
 	}
 
-	if _, err := MigrationUp(ctx, pool, dbPath); err != nil {
-		if rep := SchemaMismatch(err); rep != nil {
+	if _, err := migrationUp(ctx, pool, dbPath); err != nil {
+		if rep := schemaMismatch(err); rep != nil {
 			slog.Error("database migration check failed",
 				slog.String("backend", pool.Backend().String()),
 				slog.String("detail", rep.FormatDetail()),
@@ -158,8 +158,8 @@ func runMigrationsAndVerify(ctx context.Context, pool *db.SqlPool, dbPath string
 		}
 		return err
 	}
-	if err := VerifySchema(ctx, pool, dbPath); err != nil {
-		if rep := SchemaMismatch(err); rep != nil {
+	if err := verifySchema(ctx, pool, dbPath); err != nil {
+		if rep := schemaMismatch(err); rep != nil {
 			slog.Error("post-migration database schema verification failed",
 				slog.String("backend", pool.Backend().String()),
 				slog.String("detail", rep.FormatDetail()),
@@ -178,7 +178,7 @@ func Open(ctx context.Context, home string) (*Database, error) {
 
 // OpenAt opens a SQLite database at path with split read/write pools, runs migrations, and verifies schema.
 func OpenAt(ctx context.Context, path string) (*Database, error) {
-	return OpenConfig(ctx, db.SQLiteDatabaseConfig(path))
+	return openConfig(ctx, db.SQLiteDatabaseConfig(path))
 }
 
 // OpenURL opens a SQLite database from a URL (`sqlite:...`).
@@ -187,7 +187,7 @@ func OpenURL(ctx context.Context, rawURL string) (*Database, error) {
 	if err != nil {
 		return nil, wrapErr("parse database url", err)
 	}
-	return OpenConfig(ctx, cfg)
+	return openConfig(ctx, cfg)
 }
 
 var (
@@ -260,8 +260,20 @@ func loadTestTemplateBytes() []byte {
 	return testTemplateBytes
 }
 
-// OpenConfig opens a SQLite (split pools) database, runs all migrations, and verifies all 38 tables.
-func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
+// Tx is an opaque write-transaction handle owned by internal/store.
+// Callers never depend on pkg/db or database/sql directly.
+type Tx struct {
+	raw *db.Tx
+}
+
+// OnCommit registers fn to run strictly after the enclosing transaction commits.
+func (t *Tx) OnCommit(fn func()) {
+	if t != nil && t.raw != nil {
+		t.raw.OnCommit(fn)
+	}
+}
+
+func openConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 	var pool *db.SqlPool
 	var err error
 	var dbPath string
@@ -340,10 +352,10 @@ func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 	return d, nil
 }
 
-func (d *Database) Pool() *db.SqlPool         { return d.pool }
-func (d *Database) Backend() db.Backend       { return d.pool.Backend() }
-func (d *Database) Config() db.DatabaseConfig { return d.config }
-func (d *Database) Path() string              { return d.pool.Path() }
+func (d *Database) rawPool() *db.SqlPool        { return d.pool }
+func (d *Database) backend() db.Backend         { return d.pool.Backend() }
+func (d *Database) dbConfig() db.DatabaseConfig { return d.config }
+func (d *Database) Path() string                { return d.pool.Path() }
 
 func (d *Database) reader() db.Executor { return d.pool.Reader() }
 
@@ -365,12 +377,13 @@ func (d *Database) notifyDomainDirty(mask protocol.SliceMask, stamps ...protocol
 	}
 }
 
-func (d *Database) markTxDirty(tx *db.Tx, mask protocol.SliceMask, stamps ...protocol.DomainStampKind) {
-	if tx == nil || (mask == 0 && len(stamps) == 0) {
+func (d *Database) markTxDirty(tx *Tx, mask protocol.SliceMask, stamps ...protocol.DomainStampKind) {
+	if tx == nil || tx.raw == nil || (mask == 0 && len(stamps) == 0) {
 		return
 	}
+	rawTx := tx.raw
 	d.txDirtyMu.Lock()
-	acc := d.txDirty[tx]
+	acc := d.txDirty[rawTx]
 	if acc != nil {
 		acc.add(mask, stamps...)
 		d.txDirtyMu.Unlock()
@@ -378,21 +391,21 @@ func (d *Database) markTxDirty(tx *db.Tx, mask protocol.SliceMask, stamps ...pro
 	}
 	d.txDirtyMu.Unlock()
 	cp := append([]protocol.DomainStampKind(nil), stamps...)
-	tx.OnCommit(func() { d.notifyDomainDirty(mask, cp...) })
+	rawTx.OnCommit(func() { d.notifyDomainDirty(mask, cp...) })
 }
 
-func (d *Database) runTrackedWriteTx(tx *db.Tx, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+func (d *Database) runTrackedWriteTx(rawTx *db.Tx, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *Tx) error) error {
 	acc := &txDirtyAcc{}
 	acc.add(mask, stamps...)
 	d.txDirtyMu.Lock()
-	d.txDirty[tx] = acc
+	d.txDirty[rawTx] = acc
 	d.txDirtyMu.Unlock()
 	defer func() {
 		d.txDirtyMu.Lock()
-		delete(d.txDirty, tx)
+		delete(d.txDirty, rawTx)
 		d.txDirtyMu.Unlock()
 	}()
-	if err := fn(tx); err != nil {
+	if err := fn(&Tx{raw: rawTx}); err != nil {
 		return err
 	}
 	d.txDirtyMu.Lock()
@@ -400,14 +413,14 @@ func (d *Database) runTrackedWriteTx(tx *db.Tx, mask protocol.SliceMask, stamps 
 	finalStamps := append([]protocol.DomainStampKind(nil), acc.stamps...)
 	d.txDirtyMu.Unlock()
 	if finalMask != 0 || len(finalStamps) > 0 {
-		tx.OnCommit(func() { d.notifyDomainDirty(finalMask, finalStamps...) })
+		rawTx.OnCommit(func() { d.notifyDomainDirty(finalMask, finalStamps...) })
 	}
 	return nil
 }
 
 // WriteTx executes fn inside a write transaction and emits the unioned dirty mask and deduplicated
 // stamps via OnDomainDirty strictly once after Commit succeeds. Rolled-back transactions never fire.
-func (d *Database) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+func (d *Database) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *Tx) error) error {
 	_, _, err := db.RunTx(ctx, d.pool, func(tx *db.Tx) (struct{}, error) {
 		return struct{}{}, d.runTrackedWriteTx(tx, mask, stamps, fn)
 	})
@@ -416,7 +429,7 @@ func (d *Database) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps 
 
 // WriteTxRetry executes fn inside a CAS revision-retry write transaction and emits the unioned dirty
 // mask and deduplicated stamps via OnDomainDirty strictly once after the winning attempt commits.
-func (d *Database) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+func (d *Database) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *Tx) error) error {
 	_, _, err := db.RunTxRetry(ctx, d.pool, db.TxOptions{
 		MaxAttempts: DefaultCASAttempts,
 		IsRetryable: IsRevisionConflict,
@@ -426,8 +439,7 @@ func (d *Database) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, st
 	return err
 }
 
-// BeginReadTx starts a consistent read-only snapshot transaction on the read pool.
-func (d *Database) BeginReadTx(ctx context.Context) (*db.Tx, error) {
+func (d *Database) beginReadTx(ctx context.Context) (*db.Tx, error) {
 	tx, err := d.pool.BeginRead(ctx)
 	if err != nil {
 		return nil, wrapErr("begin read tx", err)

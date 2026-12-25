@@ -33,10 +33,7 @@ func listAppliedMigrations(ctx context.Context, pool *db.SqlPool, existing map[s
 	return versions, rows.Err()
 }
 
-// VerifySchema performs boot-time full column-level verification across all tables
-// declared in internal/store/sqlite/schema.sql, rejecting unknown ahead-of-binary
-// migrations, missing tables, missing columns, or unexpected NOT NULL columns without defaults.
-func VerifySchema(ctx context.Context, pool *db.SqlPool, dbPath string) error {
+func verifySchema(ctx context.Context, pool *db.SqlPool, dbPath string) error {
 	existing, err := db.ListExistingTables(ctx, pool, sqliteFTSPrefixes)
 	if err != nil {
 		return wrapErr("list existing tables", err)
@@ -45,7 +42,7 @@ func VerifySchema(ctx context.Context, pool *db.SqlPool, dbPath string) error {
 	if err != nil {
 		return wrapErr("list applied migrations", err)
 	}
-	if unknown, err := db.UnknownAppliedMigrations(ctx, pool, MigrationsTable, Migrations); err != nil {
+	if unknown, err := db.UnknownAppliedMigrations(ctx, pool, MigrationsTable, migrations); err != nil {
 		return wrapErr("check unknown migrations", err)
 	} else if len(unknown) > 0 {
 		return errSchemaMismatch(&db.SchemaMismatchReport{
@@ -60,7 +57,7 @@ func VerifySchema(ctx context.Context, pool *db.SqlPool, dbPath string) error {
 	if err != nil {
 		return wrapErr("load actual columns", err)
 	}
-	drifts := db.CollectDrifts(ExpectedFullSchema(), nil, existing, actualCols)
+	drifts := db.CollectDrifts(expectedFullSchema(), nil, existing, actualCols)
 	if len(drifts) == 0 {
 		return nil
 	}

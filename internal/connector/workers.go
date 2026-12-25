@@ -328,7 +328,7 @@ func (c *Service) drainWeixinInbox(ctx context.Context) error {
 				}
 			}
 			sendKey := "conn:weixin:" + core.SHA256Hex([]byte("weixin:"+m.ID))
-			deliveredID, replyText, hErr := host.HandleInbound(ctx, ConnectorInboundDispatch{
+			deliveredID, replyText, hErr := host.HandleInbound(ctx, InboundDispatch{
 				Connector:       protocol.ConnectorIDWeixin,
 				InboundID:       m.ID,
 				Text:            m.Text,

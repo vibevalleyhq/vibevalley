@@ -10,7 +10,7 @@ import (
 )
 
 // SetChannelVisibilityInTx persists public/private visibility for a channel inside tx.
-func (s *UserRepo) SetChannelVisibilityInTx(ctx context.Context, tx *db.Tx, channelID string, vis protocol.ChannelVisibility, createdBy string, nowMS int64) error {
+func (s *UserRepo) SetChannelVisibilityInTx(ctx context.Context, tx *Tx, channelID string, vis protocol.ChannelVisibility, createdBy string, nowMS int64) error {
 	arg := sqlitegen.ChannelPolicyUpsertParams{
 		ChannelID:  channelID,
 		Visibility: string(vis),
@@ -18,7 +18,7 @@ func (s *UserRepo) SetChannelVisibilityInTx(ctx context.Context, tx *db.Tx, chan
 		CreatedAt:  nowMS,
 		UpdatedAt:  nowMS,
 	}
-	if err := sqliteQ(tx).ChannelPolicyUpsert(ctx, arg); err != nil {
+	if err := sqliteQ(tx.raw).ChannelPolicyUpsert(ctx, arg); err != nil {
 		return wrapErr("channel_policy.upsert", err)
 	}
 	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
@@ -27,7 +27,7 @@ func (s *UserRepo) SetChannelVisibilityInTx(ctx context.Context, tx *db.Tx, chan
 
 // SetChannelVisibility persists public/private visibility for a channel.
 func (s *UserRepo) SetChannelVisibility(ctx context.Context, channelID string, vis protocol.ChannelVisibility, createdBy string, nowMS int64) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
 		return s.SetChannelVisibilityInTx(ctx, tx, channelID, vis, createdBy, nowMS)
 	})
 }
@@ -105,8 +105,8 @@ func (s *UserRepo) ActiveChannelsForParticipant(ctx context.Context, participant
 // RemoveChannelMember sets left_at on an active channel_participant row.
 func (s *UserRepo) RemoveChannelMember(ctx context.Context, channelID, participantID string, nowMS int64) (bool, error) {
 	var removed bool
-	err := s.db.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
-		n, err := sqliteQ(tx).ChannelParticipantLeave(ctx, sqlitegen.ChannelParticipantLeaveParams{
+	err := s.db.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).ChannelParticipantLeave(ctx, sqlitegen.ChannelParticipantLeaveParams{
 			LeftAt:        sql.NullInt64{Int64: nowMS, Valid: true},
 			ChannelID:     channelID,
 			ParticipantID: participantID,

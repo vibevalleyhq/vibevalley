@@ -44,8 +44,8 @@ func (s *KVRepo) Put(ctx context.Context, namespace, key, valueJSON string, upda
 
 // PutDirty upserts (namespace, key) and emits mask/stamps via OnDomainDirty after commit.
 func (s *KVRepo) PutDirty(ctx context.Context, namespace, key, valueJSON string, updatedAt int64, mask protocol.SliceMask, stamps ...protocol.DomainStampKind) error {
-	return s.db.WriteTx(ctx, mask, stamps, func(tx *db.Tx) error {
-		err := sqliteQ(tx).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
+	return s.db.WriteTx(ctx, mask, stamps, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
 			Namespace: namespace,
 			Key:       key,
 			ValueJson: valueJSON,
@@ -62,8 +62,8 @@ func (s *KVRepo) Delete(ctx context.Context, namespace, key string) error {
 
 // DeleteDirty removes (namespace, key) and emits mask/stamps via OnDomainDirty after commit.
 func (s *KVRepo) DeleteDirty(ctx context.Context, namespace, key string, mask protocol.SliceMask, stamps ...protocol.DomainStampKind) error {
-	return s.db.WriteTx(ctx, mask, stamps, func(tx *db.Tx) error {
-		err := sqliteQ(tx).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
+	return s.db.WriteTx(ctx, mask, stamps, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
 			Namespace: namespace,
 			Key:       key,
 		})

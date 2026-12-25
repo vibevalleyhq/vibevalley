@@ -9,8 +9,39 @@ import (
 // DefaultOutboxLeaseMs is the default crash-recovery lease duration for claimed outbox_item rows (5 minutes).
 const DefaultOutboxLeaseMs int64 = 5 * 60 * 1000
 
-// OutboxItem aliases kit/db.OutboxItem for callers using store.
-type OutboxItem = db.OutboxItem
+// OutboxItem represents a single persisted row in outbox_item.
+type OutboxItem struct {
+	ID          int64
+	Topic       string
+	PayloadJSON string
+	Status      string
+	Attempts    int64
+	AvailableAt int64
+	CreatedAt   int64
+	LastError   *string
+	LockedUntil *int64
+}
+
+func outboxItemsFromDB(rows []db.OutboxItem) []OutboxItem {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]OutboxItem, len(rows))
+	for i, r := range rows {
+		out[i] = OutboxItem{
+			ID:          r.ID,
+			Topic:       r.Topic,
+			PayloadJSON: r.PayloadJSON,
+			Status:      r.Status,
+			Attempts:    r.Attempts,
+			AvailableAt: r.AvailableAt,
+			CreatedAt:   r.CreatedAt,
+			LastError:   r.LastError,
+			LockedUntil: r.LockedUntil,
+		}
+	}
+	return out
+}
 
 // OutboxRepo provides dual-backend persistence for transactional outbox rows (`outbox_item`).
 type OutboxRepo struct {
@@ -39,13 +70,13 @@ func (s *OutboxRepo) ReclaimExpiredLeases(ctx context.Context, nowMs int64) (int
 func (s *OutboxRepo) ClaimPending(ctx context.Context, nowMs int64, limit int) ([]OutboxItem, error) {
 	lease := DefaultOutboxLeaseMs
 	items, err := s.db.outbox.ClaimWithLease(ctx, nowMs, limit, &lease)
-	return items, wrapErr("outbox.claim_pending", err)
+	return outboxItemsFromDB(items), wrapErr("outbox.claim_pending", err)
 }
 
 func (s *OutboxRepo) ClaimPendingByTopic(ctx context.Context, topic string, nowMs int64, limit int) ([]OutboxItem, error) {
 	lease := DefaultOutboxLeaseMs
 	items, err := s.db.outbox.ClaimWithLeaseByTopic(ctx, topic, nowMs, limit, &lease)
-	return items, wrapErr("outbox.claim_pending_by_topic", err)
+	return outboxItemsFromDB(items), wrapErr("outbox.claim_pending_by_topic", err)
 }
 
 func (s *OutboxRepo) Complete(ctx context.Context, id int64) error {
@@ -67,5 +98,5 @@ func (s *OutboxRepo) PruneDoneBatch(ctx context.Context, beforeMs int64, limit i
 
 func (s *OutboxRepo) List(ctx context.Context) ([]OutboxItem, error) {
 	items, err := s.db.outbox.ListAll(ctx)
-	return items, wrapErr("outbox.list", err)
+	return outboxItemsFromDB(items), wrapErr("outbox.list", err)
 }

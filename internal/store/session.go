@@ -276,16 +276,16 @@ func (s *SessionRepo) All(ctx context.Context) ([]protocol.Session, error) {
 	return allSessionsImpl(ctx, s.db.reader(), s.subagentCache)
 }
 
-func (s *SessionRepo) AllInTx(ctx context.Context, tx *db.Tx) ([]protocol.Session, error) {
-	return allSessionsImpl(ctx, tx, nil)
+func (s *SessionRepo) AllInTx(ctx context.Context, tx *Tx) ([]protocol.Session, error) {
+	return allSessionsImpl(ctx, tx.raw, nil)
 }
 
 func (s *SessionRepo) Get(ctx context.Context, id string) (*protocol.Session, error) {
 	return findSessionByDepartedImpl(ctx, s.db.reader(), id, false, s.subagentCache)
 }
 
-func (s *SessionRepo) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Session, error) {
-	return findSessionByDepartedImpl(ctx, tx, id, false, nil)
+func (s *SessionRepo) GetInTx(ctx context.Context, tx *Tx, id string) (*protocol.Session, error) {
+	return findSessionByDepartedImpl(ctx, tx.raw, id, false, nil)
 }
 
 func (s *SessionRepo) GetMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
@@ -293,13 +293,13 @@ func (s *SessionRepo) GetMany(ctx context.Context, ids []string) ([]protocol.Ses
 }
 
 func (s *SessionRepo) Put(ctx context.Context, sess *protocol.Session, departed bool) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		return putSessionImpl(ctx, tx, sess, departed)
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *Tx) error {
+		return putSessionImpl(ctx, tx.raw, sess, departed)
 	})
 }
 
-func (s *SessionRepo) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Session, departed bool) error {
-	if err := putSessionImpl(ctx, tx, sess, departed); err != nil {
+func (s *SessionRepo) PutInTx(ctx context.Context, tx *Tx, sess *protocol.Session, departed bool) error {
+	if err := putSessionImpl(ctx, tx.raw, sess, departed); err != nil {
 		return err
 	}
 	s.db.markTxDirty(tx, protocol.SliceMaskSessions)
@@ -308,8 +308,8 @@ func (s *SessionRepo) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Ses
 
 // SetArchived marks or clears the archived_at timestamp on a session and dirties SessionsSlice.
 func (s *SessionRepo) SetArchived(ctx context.Context, sessionID string, archivedAt *int64) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		if err := sqliteQ(tx).SessionSetArchived(ctx, sqlitegen.SessionSetArchivedParams{
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *Tx) error {
+		if err := sqliteQ(tx.raw).SessionSetArchived(ctx, sqlitegen.SessionSetArchivedParams{
 			ArchivedAt: nullInt64(archivedAt),
 			ID:         sessionID,
 		}); err != nil {
@@ -418,8 +418,8 @@ func (s *SessionRepo) PutConfig(ctx context.Context, id string, cfg SessionConfi
 		v := string(*cfg.PermissionMode)
 		pmStr = &v
 	}
-	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		err := sqliteQ(tx).SessionPutConfig(ctx, sqlitegen.SessionPutConfigParams{
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).SessionPutConfig(ctx, sqlitegen.SessionPutConfigParams{
 			Title: nullString(cfg.Title), Model: nullString(cfg.Model),
 			Effort: nullString(cfg.Effort), PermissionMode: nullString(pmStr), UserQuestions: nullBool(cfg.UserQuestions), ID: id,
 		})
@@ -453,8 +453,8 @@ func (s *SessionRepo) PutCrew(ctx context.Context, id string, snap *protocol.Ses
 		}
 		raw = sql.NullString{String: encoded, Valid: true}
 	}
-	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		if err := sqliteQ(tx).SessionPutCrewState(ctx, sqlitegen.SessionPutCrewStateParams{
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *Tx) error {
+		if err := sqliteQ(tx.raw).SessionPutCrewState(ctx, sqlitegen.SessionPutCrewStateParams{
 			CrewState: raw,
 			ID:        id,
 		}); err != nil {
@@ -472,8 +472,8 @@ func putExtraImpl(ctx context.Context, exec db.Executor, sessionID string, extra
 }
 
 func (s *SessionRepo) PutExtra(ctx context.Context, sessionID string, extra SessionExtra) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		return putExtraImpl(ctx, tx, sessionID, extra)
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *Tx) error {
+		return putExtraImpl(ctx, tx.raw, sessionID, extra)
 	})
 }
 
@@ -482,8 +482,8 @@ func removeExtraImpl(ctx context.Context, exec db.Executor, sessionID string) er
 }
 
 func (s *SessionRepo) RemoveExtra(ctx context.Context, sessionID string) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		return removeExtraImpl(ctx, tx, sessionID)
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *Tx) error {
+		return removeExtraImpl(ctx, tx.raw, sessionID)
 	})
 }
 
@@ -537,8 +537,8 @@ func (s *SessionRepo) EnqueueMailbox(ctx context.Context, sessionID, idempotency
 		Payload: payload, CreatedAt: at, UpdatedAt: at,
 	}
 	var entry MailboxEntry
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		q := sqliteQ(tx)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		q := sqliteQ(tx.raw)
 		if err := q.SessionInsertMailboxDoNothing(ctx, p); err != nil {
 			return wrapErr("session.enqueue_mailbox", err)
 		}
@@ -564,8 +564,8 @@ func (s *SessionRepo) ClaimNextMailbox(ctx context.Context, sessionID string, at
 		At: at, LockedUntil: sql.NullInt64{Int64: at + DefaultMailboxLeaseMs, Valid: true}, RecipientID: sessionID,
 	}
 	var entry *MailboxEntry
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		r, err := sqliteQ(tx).SessionClaimNextMailbox(ctx, p)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		r, err := sqliteQ(tx.raw).SessionClaimNextMailbox(ctx, p)
 		if db.IsNotFound(err) {
 			return nil
 		}
@@ -588,8 +588,8 @@ func (s *SessionRepo) SettleMailbox(ctx context.Context, id int64, ok bool, resu
 		status = MailboxStatusDone
 	}
 	p := sqlitegen.SessionSettleMailboxParams{Status: string(status), Result: nullString(result), UpdatedAt: at, ID: id}
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return wrapErr("session.settle_mailbox", sqliteQ(tx).SessionSettleMailbox(ctx, p))
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		return wrapErr("session.settle_mailbox", sqliteQ(tx.raw).SessionSettleMailbox(ctx, p))
 	})
 }
 
@@ -598,8 +598,8 @@ func (s *SessionRepo) PruneSettledInboxBatch(ctx context.Context, beforeMs, limi
 		return 0, nil
 	}
 	var total int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		ids, err := sqliteQ(tx).SessionListPrunableSettledInboxIDs(ctx, sqlitegen.SessionListPrunableSettledInboxIDsParams{
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		ids, err := sqliteQ(tx.raw).SessionListPrunableSettledInboxIDs(ctx, sqlitegen.SessionListPrunableSettledInboxIDsParams{
 			UpdatedAt: beforeMs, Limit: limit,
 		})
 		if err != nil {
@@ -610,7 +610,7 @@ func (s *SessionRepo) PruneSettledInboxBatch(ctx context.Context, beforeMs, limi
 		}
 		for start := 0; start < len(ids); start += defaultInChunkSize {
 			chunk := ids[start:min(start+defaultInChunkSize, len(ids))]
-			n, err := sqliteQ(tx).SessionDeleteInboxByIDs(ctx, chunk)
+			n, err := sqliteQ(tx.raw).SessionDeleteInboxByIDs(ctx, chunk)
 			if err != nil {
 				return wrapErr("session.prune_settled_inbox.delete", err)
 			}

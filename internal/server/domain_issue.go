@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // issueDeps declares the explicit, immutable dependencies of the Issue service.
@@ -434,7 +433,7 @@ func (s *issueService) placeIssueInLane(ctx context.Context, target *protocol.Is
 		if len(dirtyIdx) == 0 {
 			return nil
 		}
-		return s.issueRepo.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+		return s.issueRepo.WriteTx(ctx, 0, nil, func(tx *store.Tx) error {
 			for i := range siblings {
 				if !dirtyIdx[i] {
 					continue

@@ -580,13 +580,13 @@ func (s *IssueRepo) ListBoardWindow(ctx context.Context, keepClosed int, include
 
 // BoardProjectionSnapshot reads active sessions and the board issue window inside one consistent read transaction.
 func (s *IssueRepo) BoardProjectionSnapshot(ctx context.Context, sessions *SessionRepo, keepClosed int) (BoardProjectionSnapshot, error) {
-	tx, err := s.db.BeginReadTx(ctx)
+	tx, err := s.db.beginReadTx(ctx)
 	if err != nil {
 		return BoardProjectionSnapshot{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	sessList, err := sessions.AllInTx(ctx, tx)
+	sessList, err := sessions.AllInTx(ctx, &Tx{raw: tx})
 	if err != nil {
 		return BoardProjectionSnapshot{}, err
 	}
@@ -625,8 +625,8 @@ func (s *IssueRepo) ResolveIDOrNumber(ctx context.Context, rawRef string) (*stri
 	return &id, nil
 }
 
-func (s *IssueRepo) FindByBodyNoteIDInTx(ctx context.Context, tx *db.Tx, noteID string) (*protocol.Issue, error) {
-	r, err := sqliteQ(tx).IssueFindByBodyNoteID(ctx, noteID)
+func (s *IssueRepo) FindByBodyNoteIDInTx(ctx context.Context, tx *Tx, noteID string) (*protocol.Issue, error) {
+	r, err := sqliteQ(tx.raw).IssueFindByBodyNoteID(ctx, noteID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -679,8 +679,8 @@ func (s *IssueRepo) CountByEffectiveStatus(ctx context.Context) (map[protocol.Is
 // delivered/canceled/closed_at metadata drifted from status.
 func (s *IssueRepo) RepairDriftedStatus(ctx context.Context) (int64, error) {
 	var n int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		cnt, err := sqliteQ(tx).IssueRepairDriftedStatus(ctx)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		cnt, err := sqliteQ(tx.raw).IssueRepairDriftedStatus(ctx)
 		if err != nil {
 			return wrapErr("issue.repair_drifted_status", err)
 		}

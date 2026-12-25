@@ -128,13 +128,13 @@ type Bridge struct {
 	vivian      *agent.VibeValleyRuntime
 	chatRouting *agent.ChatRouting
 	gateway     *plugin.GatewayExtension
-	clock     kitcore.Clock
-	tasks     *kitcore.TaskGroup
-	ownsTasks bool
-	ownsStore bool
-	fakeMode  bool
-	locale    string
-	closeOnce sync.Once
+	clock       kitcore.Clock
+	tasks       *kitcore.TaskGroup
+	ownsTasks   bool
+	ownsStore   bool
+	fakeMode    bool
+	locale      string
+	closeOnce   sync.Once
 
 	mcpProvMu         sync.RWMutex
 	mcpServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
@@ -212,8 +212,8 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		}
 	}
 
-	// Share the real 6 durable_* tables in server.db via store.Store.Pool().
-	durStore, err := durable.OpenPoolStoreWithClock(ctx, storeSvc.Pool(), func() int64 {
+	// Share the real 6 durable_* tables in server.db via store.Store.OpenDurableStore.
+	durStore, err := storeSvc.OpenDurableStore(ctx, func() int64 {
 		return clock.Now().UnixMilli()
 	})
 	if err != nil {

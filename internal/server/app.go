@@ -41,7 +41,7 @@ type TestOverrides struct {
 	VoicePort        media.VoiceCallPort
 	FakeRuntime      *servertest.FakeRuntime
 	Runtime          agent.RuntimePort
-	ConnectorOptions *connector.ConnectorOptions
+	ConnectorOptions *connector.Options
 	Browser          *browser.Engine
 	Computer         *computer.Engine
 	MediaHTTP        media.Fetcher
@@ -323,7 +323,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:         clock,
 		ResolveHandle: userSvc.ResolveHandle,
 	})
-	connOpts := connector.DefaultConnectorOptions()
+	connOpts := connector.DefaultOptions()
 	if cfg.WeixinBaseURL != "" {
 		connOpts.WeixinBaseURL = cfg.WeixinBaseURL
 	}

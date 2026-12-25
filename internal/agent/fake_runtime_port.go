@@ -60,7 +60,7 @@ func (f *ScriptedRuntimePort) CachedRuntimeInfo(id string, settings protocol.Run
 }
 
 func (f *ScriptedRuntimePort) SetCachedProbe(string, protocol.RuntimeInfo) {}
-func (f *ScriptedRuntimePort) InvalidateRuntimeProbe(string)             {}
+func (f *ScriptedRuntimePort) InvalidateRuntimeProbe(string)               {}
 func (f *ScriptedRuntimePort) BumpCredentialGen() uint64                   { return 0 }
 
 func (f *ScriptedRuntimePort) ProbeRuntime(_ context.Context, id string, settings protocol.RuntimeSettings, _ bool) (protocol.RuntimeInfo, bool) {

@@ -132,8 +132,7 @@ func OpenPoolStoreWithClock(ctx context.Context, pool *db.SqlPool, clock func() 
 	return newStoreFromPool(pool, false, false, clock), nil
 }
 
-// Pool returns the underlying *db.SqlPool, or nil if closed.
-func (s *Store) Pool() *db.SqlPool {
+func (s *Store) rawPool() *db.SqlPool {
 	s.poolMu.RLock()
 	defer s.poolMu.RUnlock()
 	return s.pool
@@ -300,7 +299,7 @@ func (tx *Tx) recordTelemetry(ev TelemetryEvent) {
 	tx.telemetryEvents = append(tx.telemetryEvents, ev)
 }
 
-func (tx *Tx) DBTx() *db.Tx { return tx.dbTx }
+func (tx *Tx) rawDBTx() *db.Tx { return tx.dbTx }
 
 // PutDocument upserts a versioned JSON document and stages a post-commit DocumentEvent.
 func (tx *Tx) PutDocument(scope, id, kind string, state json.RawMessage) (Document, error) {

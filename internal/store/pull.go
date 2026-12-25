@@ -132,8 +132,8 @@ func pullRowsToRecords(rows []pullRow) ([]PullRecord, error) {
 func (s *PullRepo) Upsert(ctx context.Context, input UpsertPullInput) (PullRecord, error) {
 	id := newUUIDv7()
 	var row pullRow
-	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *db.Tx) error {
-		r, err := sqliteQ(tx).PullUpsert(ctx, sqlitegen.PullUpsertParams{
+	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *Tx) error {
+		r, err := sqliteQ(tx.raw).PullUpsert(ctx, sqlitegen.PullUpsertParams{
 			ID:        id,
 			Platform:  string(input.Platform),
 			Repo:      input.Repo,
@@ -163,8 +163,8 @@ func (s *PullRepo) Upsert(ctx context.Context, input UpsertPullInput) (PullRecor
 
 func (s *PullRepo) SetState(ctx context.Context, id string, state protocol.PullRequestState, at int64) (PullRecord, error) {
 	var row pullRow
-	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *db.Tx) error {
-		r, err := sqliteQ(tx).PullSetState(ctx, sqlitegen.PullSetStateParams{
+	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *Tx) error {
+		r, err := sqliteQ(tx.raw).PullSetState(ctx, sqlitegen.PullSetStateParams{
 			State:     string(state),
 			UpdatedAt: at,
 			ID:        id,
@@ -260,8 +260,8 @@ func (s *PullRepo) KnownEvents(ctx context.Context, pullID string) ([]KnownPullE
 }
 
 func (s *PullRepo) KeepEvent(ctx context.Context, pullID, key string, botRoundKey *string, botRound *int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		raw, err := sqliteQ(tx).PullGetKnownEvents(ctx, pullID)
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		raw, err := sqliteQ(tx.raw).PullGetKnownEvents(ctx, pullID)
 		if db.IsNotFound(err) {
 			return nil
 		}
@@ -286,7 +286,7 @@ func (s *PullRepo) KeepEvent(ctx context.Context, pullID, key string, botRoundKe
 		if err != nil {
 			return wrapErr("pull.keep_event.encode", err)
 		}
-		err = sqliteQ(tx).PullSetKnownEvents(ctx, sqlitegen.PullSetKnownEventsParams{
+		err = sqliteQ(tx.raw).PullSetKnownEvents(ctx, sqlitegen.PullSetKnownEventsParams{
 			KnownEvents: encoded,
 			ID:          pullID,
 		})

@@ -62,8 +62,8 @@ func (r remoteDeviceRow) toSummary() (protocol.RemoteDeviceSummary, error) {
 }
 
 func (s *RemoteRepo) InsertDevice(ctx context.Context, device protocol.RemoteDeviceSummary, tokenHash string) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		err := sqliteQ(tx).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
 			ID:         device.Id,
 			Name:       device.Name,
 			Platform:   string(device.Platform),
@@ -153,8 +153,8 @@ func (s *RemoteRepo) ListDevices(ctx context.Context) ([]protocol.RemoteDeviceSu
 
 func (s *RemoteRepo) TouchDeviceLastSeen(ctx context.Context, id string, at int64) error {
 	ts := sql.NullInt64{Int64: at, Valid: true}
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		err := sqliteQ(tx).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
 			LastSeenAt: ts,
 			ID:         id,
 		})
@@ -164,14 +164,14 @@ func (s *RemoteRepo) TouchDeviceLastSeen(ctx context.Context, id string, at int6
 
 func (s *RemoteRepo) RotateDeviceToken(ctx context.Context, id, newTokenHash string, newExpiresAt, at int64) (*protocol.RemoteDeviceSummary, error) {
 	var res *protocol.RemoteDeviceSummary
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		device, err := findRemoteDeviceByID(ctx, tx, id)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		device, err := findRemoteDeviceByID(ctx, tx.raw, id)
 		if err != nil || device == nil || device.RevokedAt != nil {
 			return err
 		}
 		exp := sql.NullInt64{Int64: newExpiresAt, Valid: true}
 		seen := sql.NullInt64{Int64: at, Valid: true}
-		if err := sqliteQ(tx).RemoteRotateDeviceToken(ctx, sqlitegen.RemoteRotateDeviceTokenParams{
+		if err := sqliteQ(tx.raw).RemoteRotateDeviceToken(ctx, sqlitegen.RemoteRotateDeviceTokenParams{
 			TokenHash:  newTokenHash,
 			ExpiresAt:  exp,
 			LastSeenAt: seen,
@@ -179,7 +179,7 @@ func (s *RemoteRepo) RotateDeviceToken(ctx context.Context, id, newTokenHash str
 		}); err != nil {
 			return wrapErr("remote.rotate_token", err)
 		}
-		updated, err := findRemoteDeviceByID(ctx, tx, id)
+		updated, err := findRemoteDeviceByID(ctx, tx.raw, id)
 		if err != nil {
 			return err
 		}
@@ -191,14 +191,14 @@ func (s *RemoteRepo) RotateDeviceToken(ctx context.Context, id, newTokenHash str
 
 func (s *RemoteRepo) RevokeDevice(ctx context.Context, id string, at int64) (bool, error) {
 	var found bool
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		device, err := findRemoteDeviceByID(ctx, tx, id)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		device, err := findRemoteDeviceByID(ctx, tx.raw, id)
 		if err != nil || device == nil {
 			return err
 		}
 		if device.RevokedAt == nil {
 			revoked := sql.NullInt64{Int64: at, Valid: true}
-			if err := sqliteQ(tx).RemoteRevokeDevice(ctx, sqlitegen.RemoteRevokeDeviceParams{
+			if err := sqliteQ(tx.raw).RemoteRevokeDevice(ctx, sqlitegen.RemoteRevokeDeviceParams{
 				RevokedAt: revoked,
 				ID:        id,
 			}); err != nil {

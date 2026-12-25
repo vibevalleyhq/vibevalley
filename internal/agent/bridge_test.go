@@ -48,7 +48,7 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 	defer func() { _ = bridge.Close(ctx) }()
 
 	// VerifySchema must report zero drift after durable.SqlStorage attaches to server.db.
-	if err := store.VerifySchema(ctx, storeSvc.Pool(), storeSvc.Path()); err != nil {
+	if err := storeSvc.VerifySchema(ctx); err != nil {
 		t.Fatalf("VerifySchema after OpenBridge: %v", err)
 	}
 

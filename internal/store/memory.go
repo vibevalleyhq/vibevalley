@@ -223,8 +223,8 @@ var memoryDirtyStamps = []protocol.DomainStampKind{protocol.StampMemory}
 // with replaced_by = entry.ID inside a single write transaction.
 func (s *MemoryRepo) InsertSuperseding(ctx context.Context, entry NewMemory, overlaps func(protocol.Memory) bool) ([]string, error) {
 	var superseded []string
-	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, memoryDirtyStamps, func(tx *db.Tx) error {
-		candidates, err := listActiveScopeImpl(ctx, tx, entry.Agent, entry.Kind, entry.Scope, entry.Repo)
+	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, memoryDirtyStamps, func(tx *Tx) error {
+		candidates, err := listActiveScopeImpl(ctx, tx.raw, entry.Agent, entry.Kind, entry.Scope, entry.Repo)
 		if err != nil {
 			return err
 		}
@@ -234,11 +234,11 @@ func (s *MemoryRepo) InsertSuperseding(ctx context.Context, entry NewMemory, ove
 				superseded = append(superseded, c.Id)
 			}
 		}
-		if err := memoryInsertImpl(ctx, tx, entry, entry.Kind); err != nil {
+		if err := memoryInsertImpl(ctx, tx.raw, entry, entry.Kind); err != nil {
 			return wrapErr("memory.insert", err)
 		}
 		if len(superseded) > 0 {
-			if _, err := markReplacedByImpl(ctx, tx, superseded, entry.ID, entry.CreatedAt); err != nil {
+			if _, err := markReplacedByImpl(ctx, tx.raw, superseded, entry.ID, entry.CreatedAt); err != nil {
 				return err
 			}
 		}
@@ -249,12 +249,12 @@ func (s *MemoryRepo) InsertSuperseding(ctx context.Context, entry NewMemory, ove
 
 // RewriteAgentNotes atomically replaces all non-user notes for agent with notes.
 func (s *MemoryRepo) RewriteAgentNotes(ctx context.Context, agent string, notes []NewMemory) (int, error) {
-	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, memoryDirtyStamps, func(tx *db.Tx) error {
-		if err := sqliteQ(tx).MemoryDeleteNonUserNotes(ctx, agent); err != nil {
+	err := s.db.WriteTx(ctx, protocol.SliceMaskOps, memoryDirtyStamps, func(tx *Tx) error {
+		if err := sqliteQ(tx.raw).MemoryDeleteNonUserNotes(ctx, agent); err != nil {
 			return wrapErr("memory.delete_agent_notes", err)
 		}
 		for _, e := range notes {
-			if err := memoryInsertImpl(ctx, tx, e, e.Kind); err != nil {
+			if err := memoryInsertImpl(ctx, tx.raw, e, e.Kind); err != nil {
 				return wrapErr("memory.insert_many", err)
 			}
 		}
@@ -273,10 +273,10 @@ func (s *MemoryRepo) RecordRecalled(ctx context.Context, ids []string, at int64)
 	var affected int64
 	chunkSize := MaxSQLBindParams - 4
 	recAt := sql.NullInt64{Int64: at, Valid: true}
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		for start := 0; start < len(ids); start += chunkSize {
 			end := min(start+chunkSize, len(ids))
-			n, err := sqliteQ(tx).MemoryRecordRecalled(ctx, sqlitegen.MemoryRecordRecalledParams{
+			n, err := sqliteQ(tx.raw).MemoryRecordRecalled(ctx, sqlitegen.MemoryRecordRecalledParams{
 				RecalledAt: recAt,
 				Ids:        ids[start:end],
 			})
@@ -323,8 +323,8 @@ func (s *MemoryRepo) Search(ctx context.Context, agent, text string, limit int64
 
 func (s *MemoryRepo) Delete(ctx context.Context, agent, id string) (int64, error) {
 	var n int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		deleted, err := sqliteQ(tx).MemoryDelete(ctx, sqlitegen.MemoryDeleteParams{
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		deleted, err := sqliteQ(tx.raw).MemoryDelete(ctx, sqlitegen.MemoryDeleteParams{
 			Agent: agent,
 			ID:    id,
 		})

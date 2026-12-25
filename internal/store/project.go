@@ -91,8 +91,8 @@ func (r *ProjectRepo) Get(ctx context.Context, id protocol.ProjectId) (*protocol
 
 // Upsert inserts or updates a logical Project and emits (SliceMaskSessions|SliceMaskOps, StampProjects) on commit.
 func (r *ProjectRepo) Upsert(ctx context.Context, proj protocol.Project) error {
-	return r.db.WriteTx(ctx, projectDirtyMask, projectDirtyStamps, func(tx *db.Tx) error {
-		return projectUpsertOn(ctx, tx, proj)
+	return r.db.WriteTx(ctx, projectDirtyMask, projectDirtyStamps, func(tx *Tx) error {
+		return projectUpsertOn(ctx, tx.raw, proj)
 	})
 }
 
@@ -101,9 +101,9 @@ func (r *ProjectRepo) UpsertBatch(ctx context.Context, projects []protocol.Proje
 	if len(projects) == 0 {
 		return nil
 	}
-	return r.db.WriteTx(ctx, projectDirtyMask, projectDirtyStamps, func(tx *db.Tx) error {
+	return r.db.WriteTx(ctx, projectDirtyMask, projectDirtyStamps, func(tx *Tx) error {
 		for _, proj := range projects {
-			if err := projectUpsertOn(ctx, tx, proj); err != nil {
+			if err := projectUpsertOn(ctx, tx.raw, proj); err != nil {
 				return err
 			}
 		}
@@ -114,8 +114,8 @@ func (r *ProjectRepo) UpsertBatch(ctx context.Context, projects []protocol.Proje
 // Delete removes a logical Project by ID and returns whether a row was deleted.
 func (r *ProjectRepo) Delete(ctx context.Context, id protocol.ProjectId) (bool, error) {
 	var deleted bool
-	err := r.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		n, err := sqliteQ(tx).ProjectDelete(ctx, id)
+	err := r.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).ProjectDelete(ctx, id)
 		if err != nil {
 			return wrapErr("project.delete", err)
 		}

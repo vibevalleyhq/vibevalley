@@ -10,7 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
@@ -32,7 +31,7 @@ func TestSidebarPreviewsRespectVisibilityAndOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := st.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *db.Tx) error {
+	if err := st.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		return st.Channel.PlaceChannelInTx(ctx, tx, "manual", 1)
 	}); err != nil {
 		t.Fatal(err)

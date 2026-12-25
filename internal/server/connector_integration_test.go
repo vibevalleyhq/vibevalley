@@ -91,7 +91,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 	ctx := context.Background()
 	cfg := ConfigForTest(t.TempDir())
 	app, err := CreateAppWithOverrides(ctx, cfg, TestOverrides{
-		ConnectorOptions: &connector.ConnectorOptions{
+		ConnectorOptions: &connector.Options{
 			WeixinBaseURL: srv.URL,
 			Moment:        200 * time.Millisecond,
 			Reconnect:     40 * time.Millisecond,

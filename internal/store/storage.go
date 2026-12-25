@@ -143,8 +143,8 @@ func mediaInputQuotaImpl(ctx context.Context, exec db.Executor) (MediaInputQuota
 }
 
 func (s *StorageRepo) InsertAttachment(ctx context.Context, id, name, contentType string, size, createdAt int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		err := sqliteQ(tx).StorageInsertAttachment(ctx, sqlitegen.StorageInsertAttachmentParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).StorageInsertAttachment(ctx, sqlitegen.StorageInsertAttachmentParams{
 			ID:        id,
 			Name:      name,
 			Type:      contentType,
@@ -198,7 +198,7 @@ func (s *StorageRepo) FindMediaInput(ctx context.Context, id string) (*protocol.
 }
 
 func (s *StorageRepo) FindMediaInputWrite(ctx context.Context, id string) (*protocol.MediaInput, error) {
-	return findMediaInputImpl(ctx, s.db.Pool().Writer(), id)
+	return findMediaInputImpl(ctx, s.db.rawPool().Writer(), id)
 }
 
 func (s *StorageRepo) ListMediaInputs(ctx context.Context) ([]protocol.MediaInput, error) {
@@ -209,8 +209,8 @@ func (s *StorageRepo) ListMediaInputs(ctx context.Context) ([]protocol.MediaInpu
 // and inserts a reserved media_input row. Returns (nil, nil) if quota would be exceeded.
 func (s *StorageRepo) ReserveMediaInput(ctx context.Context, id string, req protocol.MediaInputRequest, createdAt, expiresAt, maxEntries, maxBytes int64) (*protocol.MediaInput, error) {
 	var res *protocol.MediaInput
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		quota, err := mediaInputQuotaImpl(ctx, tx)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		quota, err := mediaInputQuotaImpl(ctx, tx.raw)
 		if err != nil {
 			return err
 		}
@@ -221,7 +221,7 @@ func (s *StorageRepo) ReserveMediaInput(ctx context.Context, id string, req prot
 		if err != nil {
 			return wrapErr("storage.reserve_media_input.insert", err)
 		}
-		if err := sqliteQ(tx).StorageInsertMediaInput(ctx, sqlitegen.StorageInsertMediaInputParams{
+		if err := sqliteQ(tx.raw).StorageInsertMediaInput(ctx, sqlitegen.StorageInsertMediaInputParams{
 			ID:        id,
 			Metadata:  metaJSON,
 			Size:      req.Size,
@@ -231,7 +231,7 @@ func (s *StorageRepo) ReserveMediaInput(ctx context.Context, id string, req prot
 		}); err != nil {
 			return wrapErr("storage.reserve_media_input.insert", err)
 		}
-		mi, err := findMediaInputImpl(ctx, tx, id)
+		mi, err := findMediaInputImpl(ctx, tx.raw, id)
 		if err != nil {
 			return err
 		}
@@ -245,8 +245,8 @@ func (s *StorageRepo) ReserveMediaInput(ctx context.Context, id string, req prot
 }
 
 func (s *StorageRepo) SetMediaInputPhase(ctx context.Context, id string, phase protocol.MediaInputPhase) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		err := sqliteQ(tx).StorageSetMediaInputPhase(ctx, sqlitegen.StorageSetMediaInputPhaseParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).StorageSetMediaInputPhase(ctx, sqlitegen.StorageSetMediaInputPhaseParams{
 			Phase: string(phase),
 			ID:    id,
 		})
@@ -256,8 +256,8 @@ func (s *StorageRepo) SetMediaInputPhase(ctx context.Context, id string, phase p
 
 func (s *StorageRepo) SetMediaInputHash(ctx context.Context, id, hash string) error {
 	ns := sql.NullString{String: hash, Valid: true}
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		err := sqliteQ(tx).StorageSetMediaInputHash(ctx, sqlitegen.StorageSetMediaInputHashParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).StorageSetMediaInputHash(ctx, sqlitegen.StorageSetMediaInputHashParams{
 			Hash: ns,
 			ID:   id,
 		})
@@ -266,8 +266,8 @@ func (s *StorageRepo) SetMediaInputHash(ctx context.Context, id, hash string) er
 }
 
 func (s *StorageRepo) MarkMediaInputReady(ctx context.Context, id string, expiresAt int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		err := sqliteQ(tx).StorageMarkMediaInputReady(ctx, sqlitegen.StorageMarkMediaInputReadyParams{
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		err := sqliteQ(tx.raw).StorageMarkMediaInputReady(ctx, sqlitegen.StorageMarkMediaInputReadyParams{
 			ExpiresAt: expiresAt,
 			ID:        id,
 		})
@@ -277,8 +277,8 @@ func (s *StorageRepo) MarkMediaInputReady(ctx context.Context, id string, expire
 
 func (s *StorageRepo) FailUploadingMediaInputs(ctx context.Context) (int64, error) {
 	var n int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		cnt, err := sqliteQ(tx).StorageFailUploadingMediaInputs(ctx)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		cnt, err := sqliteQ(tx.raw).StorageFailUploadingMediaInputs(ctx)
 		if err != nil {
 			return wrapErr("storage.fail_uploading_media_inputs", err)
 		}
@@ -290,8 +290,8 @@ func (s *StorageRepo) FailUploadingMediaInputs(ctx context.Context) (int64, erro
 
 func (s *StorageRepo) MarkMediaInputDeletingIfUnpinned(ctx context.Context, id string) (bool, error) {
 	var marked bool
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		n, err := sqliteQ(tx).StorageMarkMediaInputDeletingIfUnpinned(ctx, id)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).StorageMarkMediaInputDeletingIfUnpinned(ctx, id)
 		if err != nil {
 			return wrapErr("storage.mark_media_input_deleting", err)
 		}
@@ -302,24 +302,24 @@ func (s *StorageRepo) MarkMediaInputDeletingIfUnpinned(ctx context.Context, id s
 }
 
 func (s *StorageRepo) DeleteMediaInput(ctx context.Context, id string) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		return wrapErr("delete media_input", sqliteQ(tx).StorageDeleteMediaInput(ctx, id))
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		return wrapErr("delete media_input", sqliteQ(tx.raw).StorageDeleteMediaInput(ctx, id))
 	})
 }
 
 func (s *StorageRepo) ListSweepableMediaInputIDs(ctx context.Context, nowMs int64) ([]string, error) {
-	ids, err := sqliteQ(s.db.Pool().Writer()).StorageListSweepableMediaInputIDs(ctx, nowMs)
+	ids, err := sqliteQ(s.db.rawPool().Writer()).StorageListSweepableMediaInputIDs(ctx, nowMs)
 	return ids, wrapErr("storage.list_sweepable_media_input_ids", err)
 }
 
 func (s *StorageRepo) PinMediaInput(ctx context.Context, inputID, holder string) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		return s.PinMediaInputInTx(ctx, tx, inputID, holder)
 	})
 }
 
-func (s *StorageRepo) PinMediaInputInTx(ctx context.Context, tx *db.Tx, inputID, holder string) error {
-	err := sqliteQ(tx).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
+func (s *StorageRepo) PinMediaInputInTx(ctx context.Context, tx *Tx, inputID, holder string) error {
+	err := sqliteQ(tx.raw).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
 		InputID: inputID,
 		Holder:  holder,
 	})
@@ -328,8 +328,8 @@ func (s *StorageRepo) PinMediaInputInTx(ctx context.Context, tx *db.Tx, inputID,
 
 func (s *StorageRepo) ReleaseMediaInputPins(ctx context.Context, holder string) (int64, error) {
 	var n int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		cnt, err := sqliteQ(tx).StorageReleaseMediaInputPins(ctx, holder)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		cnt, err := sqliteQ(tx.raw).StorageReleaseMediaInputPins(ctx, holder)
 		if err != nil {
 			return wrapErr("storage.release_media_input_pins", err)
 		}
@@ -480,15 +480,15 @@ func (s *StorageRepo) DeleteAttachmentsBatch(ctx context.Context, ids []string) 
 		return 0, nil
 	}
 	var total int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		for start := 0; start < len(ids); start += defaultInChunkSize {
 			end := min(start+defaultInChunkSize, len(ids))
 			// Once the bytes expire, an old import path must not follow a future upload
 			// of identical bytes. Generated rows still prevent jobs from being recorded twice.
-			if err := sqliteQ(tx).StorageDeleteRemovedLibraryImports(ctx, ids[start:end]); err != nil {
+			if err := sqliteQ(tx.raw).StorageDeleteRemovedLibraryImports(ctx, ids[start:end]); err != nil {
 				return wrapErr("storage.delete_removed_library_imports", err)
 			}
-			n, err := sqliteQ(tx).StorageDeleteAttachmentsByIDs(ctx, ids[start:end])
+			n, err := sqliteQ(tx.raw).StorageDeleteAttachmentsByIDs(ctx, ids[start:end])
 			if err != nil {
 				return wrapErr("delete chunked attachment", err)
 			}

@@ -24,7 +24,7 @@ type DbError struct {
 	Kind           DbErrorKind
 	Msg            string
 	Cause          error
-	SchemaReport   *db.SchemaMismatchReport
+	schemaReport   *db.SchemaMismatchReport
 	ConflictEntity string
 	ConflictID     string
 	ExpectedRev    int64
@@ -32,8 +32,8 @@ type DbError struct {
 }
 
 func (e *DbError) Error() string {
-	if e.SchemaReport != nil {
-		return e.SchemaReport.Error()
+	if e.schemaReport != nil {
+		return e.schemaReport.Error()
 	}
 	if e.Kind == DbErrRevisionConflict {
 		actual := "none"
@@ -89,19 +89,28 @@ func errRefused(msg string) *DbError {
 }
 
 func errSchemaMismatch(report *db.SchemaMismatchReport) *DbError {
-	return &DbError{Kind: DbErrSchemaMismatch, SchemaReport: report}
+	return &DbError{Kind: DbErrSchemaMismatch, schemaReport: report}
 }
 
-// SchemaMismatch extracts the SchemaMismatchReport from err if present.
-func SchemaMismatch(err error) *db.SchemaMismatchReport {
+func schemaMismatch(err error) *db.SchemaMismatchReport {
 	var de *DbError
-	if errors.As(err, &de) && de.SchemaReport != nil {
-		return de.SchemaReport
+	if errors.As(err, &de) && de.schemaReport != nil {
+		return de.schemaReport
 	}
 	if rep, ok := errors.AsType[*db.SchemaMismatchReport](err); ok {
 		return rep
 	}
 	return nil
+}
+
+// SchemaMismatchMessage returns the formatted schema mismatch error text when err
+// reports missing/incompatible tables or columns.
+func SchemaMismatchMessage(err error) (string, bool) {
+	rep := schemaMismatch(err)
+	if rep == nil {
+		return "", false
+	}
+	return rep.Error(), true
 }
 
 // IsRevisionConflict reports whether err is an optimistic-locking CAS revision conflict.

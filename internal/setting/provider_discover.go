@@ -20,9 +20,6 @@ const (
 	modelDiscoverMaxBytes = 4 * 1024 * 1024
 )
 
-// ModelDiscoverer probes a provider's upstream endpoint to verify credentials and list models.
-type ModelDiscoverer func(ctx context.Context, kind protocol.ProviderKind, baseURL, apiKey string) ([]protocol.ProviderModel, error)
-
 type discoverHTTPError struct {
 	Status int
 	Body   string

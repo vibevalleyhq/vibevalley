@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/agent/durable"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
@@ -85,15 +86,23 @@ func (s *Store) Close() error { return s.Database.Close() }
 func (s *Store) SetOnDomainDirty(fn func(protocol.SliceMask, []protocol.DomainStampKind)) {
 	s.Database.SetOnDomainDirty(fn)
 }
-func (s *Store) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+func (s *Store) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *Tx) error) error {
 	return s.Database.WriteTx(ctx, mask, stamps, fn)
 }
-func (s *Store) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+func (s *Store) WriteTxRetry(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *Tx) error) error {
 	return s.Database.WriteTxRetry(ctx, mask, stamps, fn)
 }
-func (s *Store) Pool() *db.SqlPool   { return s.Database.Pool() }
-func (s *Store) Backend() db.Backend { return s.Database.Backend() }
-func (s *Store) Path() string        { return s.Database.Path() }
+func (s *Store) Path() string { return s.Database.Path() }
+
+// VerifySchema runs boot-time column-level schema verification against canonical schema.sql.
+func (s *Store) VerifySchema(ctx context.Context) error {
+	return verifySchema(ctx, s.Database.rawPool(), s.Database.Path())
+}
+
+// OpenDurableStore opens the shared durable_* execution store over this Store's SQL pool.
+func (s *Store) OpenDurableStore(ctx context.Context, nowMS func() int64) (*durable.Store, error) {
+	return durable.OpenPoolStoreWithClock(ctx, s.Database.rawPool(), nowMS)
+}
 
 func (s *Store) NextSeq(ctx context.Context, name string, atLeast int64) (int64, error) {
 	return s.Database.NextSeq(ctx, name, atLeast)
@@ -101,8 +110,8 @@ func (s *Store) NextSeq(ctx context.Context, name string, atLeast int64) (int64,
 
 // --- Cross-service atomic transactions ---
 
-func (s *Store) syncNoteLinksInTx(ctx context.Context, tx *db.Tx, noteID string, ty protocol.NoteType, links []protocol.NoteLinkRef, preview *protocol.NotePreview, acceptance *protocol.AcceptanceProgress, actor string, at int64) (bool, error) {
-	if err := replaceParsedLinksConn(ctx, tx, protocol.EntityRef{Kind: protocol.EntityKindNote, ID: noteID}, links, actor, at); err != nil {
+func (s *Store) syncNoteLinksInTx(ctx context.Context, tx *Tx, noteID string, ty protocol.NoteType, links []protocol.NoteLinkRef, preview *protocol.NotePreview, acceptance *protocol.AcceptanceProgress, actor string, at int64) (bool, error) {
+	if err := replaceParsedLinksConn(ctx, tx.raw, protocol.EntityRef{Kind: protocol.EntityKindNote, ID: noteID}, links, actor, at); err != nil {
 		return false, err
 	}
 	if preview != nil {
@@ -125,7 +134,7 @@ func (s *Store) syncNoteLinksInTx(ctx context.Context, tx *db.Tx, noteID string,
 			return false, err
 		}
 		if owningIssue != nil {
-			if err := replaceParsedLinksConn(ctx, tx, protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: owningIssue.Id}, links, actor, at); err != nil {
+			if err := replaceParsedLinksConn(ctx, tx.raw, protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: owningIssue.Id}, links, actor, at); err != nil {
 				return false, err
 			}
 			return true, nil
@@ -137,32 +146,32 @@ func (s *Store) syncNoteLinksInTx(ctx context.Context, tx *db.Tx, noteID string,
 // CreateNoteCommit atomically creates a note, initial version, collab snapshot, seq=1 change log,
 // explicit issue/channel links, and parsed links.
 func (s *Store) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit) error {
-	return s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+	return s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *Tx) error {
 		noteID := commit.Note.ID
 		ty := commit.Note.NoteType
-		if err := addNoteImpl(ctx, tx, commit.Note); err != nil {
+		if err := addNoteImpl(ctx, tx.raw, commit.Note); err != nil {
 			return err
 		}
-		if err := addNoteVersionImpl(ctx, tx, commit.Version); err != nil {
+		if err := addNoteVersionImpl(ctx, tx.raw, commit.Version); err != nil {
 			return err
 		}
-		if err := upsertCollabSnapshotImpl(ctx, tx, noteID, commit.DocSnapshot, commit.At); err != nil {
+		if err := upsertCollabSnapshotImpl(ctx, tx.raw, noteID, commit.DocSnapshot, commit.At); err != nil {
 			return err
 		}
-		if err := setNoteSeqExec(ctx, tx, noteID, 1, commit.At); err != nil {
+		if err := setNoteSeqExec(ctx, tx.raw, noteID, 1, commit.At); err != nil {
 			return err
 		}
 		if commit.IssueID != nil {
-			if err := setExplicitNoteOwner(ctx, tx, protocol.EntityKindIssue, commit.IssueID, noteID, commit.Actor, commit.At); err != nil {
+			if err := setExplicitNoteOwner(ctx, tx.raw, protocol.EntityKindIssue, commit.IssueID, noteID, commit.Actor, commit.At); err != nil {
 				return err
 			}
 		}
 		if commit.ChannelID != nil && *commit.ChannelID != "" {
-			if err := setExplicitNoteOwner(ctx, tx, protocol.EntityKindChannel, commit.ChannelID, noteID, commit.Actor, commit.At); err != nil {
+			if err := setExplicitNoteOwner(ctx, tx.raw, protocol.EntityKindChannel, commit.ChannelID, noteID, commit.Actor, commit.At); err != nil {
 				return err
 			}
 		}
-		if err := addFileChangeImpl(ctx, tx, noteID, 1, commit.Actor, commit.Frontiers, commit.Paths, nil, commit.At); err != nil {
+		if err := addFileChangeImpl(ctx, tx.raw, noteID, 1, commit.Actor, commit.Frontiers, commit.Paths, nil, commit.At); err != nil {
 			return err
 		}
 		if _, err := s.syncNoteLinksInTx(ctx, tx, noteID, ty, commit.ParsedLinks, commit.SyncPreview, nil, commit.Actor, commit.At); err != nil {
@@ -176,28 +185,28 @@ func (s *Store) CreateNoteCommit(ctx context.Context, commit NoteCreateCommit) e
 // file change log, optional accepted suggestion, parsed links, preview, and acceptance progress).
 func (s *Store) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (bool, error) {
 	var issueTouched bool
-	err := s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
-		if err := upsertCollabSnapshotImpl(ctx, tx, commit.NoteID, commit.DocSnapshot, commit.At); err != nil {
+	err := s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *Tx) error {
+		if err := upsertCollabSnapshotImpl(ctx, tx.raw, commit.NoteID, commit.DocSnapshot, commit.At); err != nil {
 			return err
 		}
 		if commit.NewTitle != nil {
-			if err := setNoteTitleExec(ctx, tx, commit.NoteID, *commit.NewTitle, commit.At); err != nil {
+			if err := setNoteTitleExec(ctx, tx.raw, commit.NoteID, *commit.NewTitle, commit.At); err != nil {
 				return err
 			}
 		}
-		if err := setNoteSeqExec(ctx, tx, commit.NoteID, commit.NewSeq, commit.At); err != nil {
+		if err := setNoteSeqExec(ctx, tx.raw, commit.NoteID, commit.NewSeq, commit.At); err != nil {
 			return err
 		}
 		if commit.RecordHumanTouched {
-			if err := recordHumanTouchedPathsConn(ctx, tx, commit.NoteID, commit.WrittenPaths); err != nil {
+			if err := recordHumanTouchedPathsConn(ctx, tx.raw, commit.NoteID, commit.WrittenPaths); err != nil {
 				return err
 			}
 		}
-		if err := addFileChangeImpl(ctx, tx, commit.NoteID, commit.NewSeq, commit.Actor, commit.Frontiers, commit.WrittenPaths, commit.DeletedPaths, commit.At); err != nil {
+		if err := addFileChangeImpl(ctx, tx.raw, commit.NoteID, commit.NewSeq, commit.Actor, commit.Frontiers, commit.WrittenPaths, commit.DeletedPaths, commit.At); err != nil {
 			return err
 		}
 		if commit.AcceptedSuggestion != nil {
-			if err := resolveSuggestionImpl(ctx, tx, commit.AcceptedSuggestion.SuggestionID, protocol.SuggestionStatusAccepted, commit.At, commit.AcceptedSuggestion.Resolver); err != nil {
+			if err := resolveSuggestionImpl(ctx, tx.raw, commit.AcceptedSuggestion.SuggestionID, protocol.SuggestionStatusAccepted, commit.At, commit.AcceptedSuggestion.Resolver); err != nil {
 				return err
 			}
 		}
@@ -224,11 +233,11 @@ func (s *Store) CommitNoteEdit(ctx context.Context, commit NoteCommitInput) (boo
 
 // AddNoteVersion atomically inserts a note_version row and advances note.version.
 func (s *Store) AddNoteVersion(ctx context.Context, ver NewVersion) error {
-	return s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
-		if err := addNoteVersionImpl(ctx, tx, ver); err != nil {
+	return s.Database.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *Tx) error {
+		if err := addNoteVersionImpl(ctx, tx.raw, ver); err != nil {
 			return err
 		}
-		return setNoteVersionExec(ctx, tx, ver.NoteID, ver.Version, ver.CreatedAt)
+		return setNoteVersionExec(ctx, tx.raw, ver.NoteID, ver.Version, ver.CreatedAt)
 	})
 }
 
@@ -237,24 +246,24 @@ func (s *Store) AddNoteVersion(ctx context.Context, ver NewVersion) error {
 func (s *Store) UpdateNoteMeta(ctx context.Context, update NoteMetaUpdate) error {
 	unlock := s.Note.locks.Lock(update.NoteID)
 	defer unlock()
-	return s.Database.WriteTxRetry(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *db.Tx) error {
+	return s.Database.WriteTxRetry(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampNotes}, func(tx *Tx) error {
 		if update.NewTitle != nil {
-			if err := setNoteTitleExec(ctx, tx, update.NoteID, *update.NewTitle, update.At); err != nil {
+			if err := setNoteTitleExec(ctx, tx.raw, update.NoteID, *update.NewTitle, update.At); err != nil {
 				return err
 			}
 		}
 		if update.InTree != nil {
-			if err := setNoteInTreeExec(ctx, tx, update.NoteID, *update.InTree, update.At); err != nil {
+			if err := setNoteInTreeExec(ctx, tx.raw, update.NoteID, *update.InTree, update.At); err != nil {
 				return err
 			}
 		}
 		if update.TreeOrder != nil {
-			if err := setNoteParentOrderConn(ctx, tx, update.NoteID, update.TreeOrder.ParentID, update.TreeOrder.SortOrder, update.At); err != nil {
+			if err := setNoteParentOrderConn(ctx, tx.raw, update.NoteID, update.TreeOrder.ParentID, update.TreeOrder.SortOrder, update.At); err != nil {
 				return err
 			}
 		}
 		if update.ExplicitIssue != nil {
-			if err := setExplicitNoteOwner(ctx, tx, protocol.EntityKindIssue, *update.ExplicitIssue, update.NoteID, "user:self", update.At); err != nil {
+			if err := setExplicitNoteOwner(ctx, tx.raw, protocol.EntityKindIssue, *update.ExplicitIssue, update.NoteID, "user:self", update.At); err != nil {
 				return err
 			}
 		}

@@ -333,16 +333,16 @@ func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issu
 var issueDirtyStamps = []protocol.DomainStampKind{protocol.StampIssues}
 
 // WriteTx executes fn inside a tracked write transaction on the shared database pool.
-func (s *IssueRepo) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *db.Tx) error) error {
+func (s *IssueRepo) WriteTx(ctx context.Context, mask protocol.SliceMask, stamps []protocol.DomainStampKind, fn func(tx *Tx) error) error {
 	return s.db.WriteTx(ctx, mask, stamps, fn)
 }
 
-func (s *IssueRepo) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx, noteID string, progress protocol.AcceptanceProgress) (bool, error) {
+func (s *IssueRepo) SetAcceptanceProgressInTx(ctx context.Context, tx *Tx, noteID string, progress protocol.AcceptanceProgress) (bool, error) {
 	raw, err := db.EncodeJSON(progress)
 	if err != nil {
 		return false, wrapErr("issue.set_acceptance_progress.encode", err)
 	}
-	n, err := sqliteQ(tx).IssueSetAcceptanceProgress(ctx, sqlitegen.IssueSetAcceptanceProgressParams{
+	n, err := sqliteQ(tx.raw).IssueSetAcceptanceProgress(ctx, sqlitegen.IssueSetAcceptanceProgressParams{
 		Acceptance:       sql.NullString{String: raw, Valid: true},
 		AcceptanceNoteID: sql.NullString{String: noteID, Valid: true},
 	})
@@ -353,13 +353,13 @@ func (s *IssueRepo) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx, no
 }
 
 func (s *IssueRepo) Put(ctx context.Context, iss *protocol.Issue) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
-		return putIssueImpl(ctx, tx, iss)
+	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *Tx) error {
+		return putIssueImpl(ctx, tx.raw, iss)
 	})
 }
 
-func (s *IssueRepo) PutInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue) error {
-	if err := putIssueImpl(ctx, tx, iss); err != nil {
+func (s *IssueRepo) PutInTx(ctx context.Context, tx *Tx, iss *protocol.Issue) error {
+	if err := putIssueImpl(ctx, tx.raw, iss); err != nil {
 		return err
 	}
 	s.db.markTxDirty(tx, protocol.SliceMaskBoard, protocol.StampIssues)
@@ -368,8 +368,8 @@ func (s *IssueRepo) PutInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue)
 
 func (s *IssueRepo) PutChecked(ctx context.Context, iss *protocol.Issue, expectedRevision int64) (int64, error) {
 	var rev int64
-	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
-		r, err := putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
+	err := s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *Tx) error {
+		r, err := putIssueCheckedImpl(ctx, tx.raw, iss, expectedRevision)
 		if err != nil {
 			return err
 		}
@@ -383,7 +383,7 @@ func (s *IssueRepo) PutBatch(ctx context.Context, issues []protocol.Issue) error
 	if len(issues) == 0 {
 		return nil
 	}
-	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
+	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *Tx) error {
 		// Deduplicate by id (last-write-wins) so each issue is upserted once per batch.
 		indexByID := make(map[string]int, len(issues))
 		deduped := make([]*protocol.Issue, 0, len(issues))
@@ -396,10 +396,10 @@ func (s *IssueRepo) PutBatch(ctx context.Context, issues []protocol.Issue) error
 				deduped = append(deduped, &cp)
 			}
 		}
-		if err := ensureIssueBodyNotesImpl(ctx, tx, deduped); err != nil {
+		if err := ensureIssueBodyNotesImpl(ctx, tx.raw, deduped); err != nil {
 			return err
 		}
-		q := sqliteQ(tx)
+		q := sqliteQ(tx.raw)
 		for _, item := range deduped {
 			params, err := issueBuildUpsertParams(item)
 			if err != nil {
@@ -414,7 +414,7 @@ func (s *IssueRepo) PutBatch(ctx context.Context, issues []protocol.Issue) error
 }
 
 func (s *IssueRepo) Remove(ctx context.Context, id string) error {
-	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *db.Tx) error {
-		return wrapErr("delete issue", sqliteQ(tx).IssueDelete(ctx, id))
+	return s.db.WriteTx(ctx, protocol.SliceMaskBoard, issueDirtyStamps, func(tx *Tx) error {
+		return wrapErr("delete issue", sqliteQ(tx.raw).IssueDelete(ctx, id))
 	})
 }

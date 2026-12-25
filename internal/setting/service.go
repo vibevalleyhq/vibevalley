@@ -1,5 +1,3 @@
-// Package setting implements the isolated settings.json and provider configuration service.
-// It depends solely on filesystem persistence under Home and kit/core.Clock — zero SQL tables.
 package setting
 
 import (
@@ -8,26 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
-
-// Deps declares the explicit, immutable dependencies of the Setting service.
-type Deps struct {
-	Home               string
-	WorkRoot           string
-	Version            string
-	Clock              core.Clock
-	EnvDeepSeekKey     string
-	EnvDeepSeekBaseURL string
-	EnvMossKey         string
-	EnvGitHubToken     string
-	StorageBackendID   string
-	BumpDomain         func(...protocol.DomainStampKind)
-}
 
 type persistedMemorySource struct {
 	Kind       protocol.MemorySourceKind `json:"kind"`
@@ -50,25 +33,7 @@ type persistedSettings struct {
 	ConnectorOutbox protocol.ConnectorOutboxSettings `json:"connectorOutbox,omitzero"`
 }
 
-// Service owns settings.json persistence and feature readiness computation.
-type Service struct {
-	mu                 sync.RWMutex
-	home               string
-	workRoot           string
-	version            string
-	clock              core.Clock
-	filePath           string
-	envDeepSeekKey     string
-	envDeepSeekBaseURL string
-	envMossKey         string
-	envGitHubToken     string
-	storageBackendID   string
-	bumpDomain         func(...protocol.DomainStampKind)
-	data               persistedSettings
-}
-
-// Open loads (or initializes) settings.json under deps.Home.
-func Open(_ context.Context, deps Deps) *Service {
+func openService(_ context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = core.SystemClock{}
@@ -107,8 +72,7 @@ func defaultVoiceSettings() protocol.VoiceSettings {
 	}
 }
 
-// DefaultConnectorOutboxSettings returns the canonical default connector outbox cleanup settings.
-func DefaultConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
+func defaultConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
 	return protocol.ConnectorOutboxSettings{
 		AutoDropExcess: false,
 		MaxPending:     50,
@@ -116,8 +80,7 @@ func DefaultConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
 	}
 }
 
-// NormalizeConnectorOutboxSettings clamps connector outbox cleanup limits to canonical bounds.
-func NormalizeConnectorOutboxSettings(in protocol.ConnectorOutboxSettings) protocol.ConnectorOutboxSettings {
+func normalizeConnectorOutboxSettings(in protocol.ConnectorOutboxSettings) protocol.ConnectorOutboxSettings {
 	if in.MaxPending <= 0 {
 		in.MaxPending = 50
 	} else if in.MaxPending > 5000 {
@@ -533,8 +496,7 @@ func (s *Service) statusLocked() protocol.SettingsStatus {
 	}
 }
 
-// MaskSecretHint returns a safe redacted key hint without leaking secret material.
-func MaskSecretHint(raw string) *string {
+func maskSecretHint(raw string) *string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return nil
@@ -547,8 +509,7 @@ func MaskSecretHint(raw string) *string {
 	return &h
 }
 
-// KeyStatusFor builds a redacted KeyStatus from settings and fallback env keys.
-func KeyStatusFor(settingsKey, configKey string) protocol.KeyStatus {
+func keyStatusFor(settingsKey, configKey string) protocol.KeyStatus {
 	if k := strings.TrimSpace(settingsKey); k != "" {
 		src := protocol.KeySourceSettings
 		return protocol.KeyStatus{Source: &src, Hint: MaskSecretHint(k)}

@@ -21,7 +21,7 @@ type SessionEventBatch struct {
 // A nil session and nil error means this send was already accepted.
 func (s *SessionRepo) AppendTurn(ctx context.Context, id, sendKey string, prepare func(*protocol.Session, int64) ([]protocol.SessionEvent, error)) (*protocol.Session, error) {
 	var session *protocol.Session
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		sess, err := s.GetInTx(ctx, tx, id)
 		if err != nil {
 			return err
@@ -29,7 +29,7 @@ func (s *SessionRepo) AppendTurn(ctx context.Context, id, sendKey string, prepar
 		if sess == nil {
 			return errNotFound("session not found")
 		}
-		q := sqliteQ(tx)
+		q := sqliteQ(tx.raw)
 		if sendKey != "" {
 			seen, err := q.SessionHasSendKey(ctx, sqlitegen.SessionHasSendKeyParams{SessionID: id, SendKey: sendKey})
 			if err != nil {
@@ -116,8 +116,8 @@ func (s *SessionRepo) UpsertEventsBatch(ctx context.Context, writes []SessionEve
 		}
 	}
 
-	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *db.Tx) error {
-		q := sqliteQ(tx)
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *Tx) error {
+		q := sqliteQ(tx.raw)
 		for _, r := range rows {
 			if err := q.SessionUpsertEvent(ctx, r); err != nil {
 				return wrapErr("session.upsert_events", err)
@@ -336,8 +336,8 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 		return 0, nil
 	}
 	var deleted int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
-		q := sqliteQ(tx)
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		q := sqliteQ(tx.raw)
 		departed, err := q.SessionListDepartedHiredAt(ctx)
 		if err != nil {
 			return wrapErr("session.prune_departed.select", err)
@@ -349,7 +349,7 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 		for i, d := range departed {
 			depIDs[i] = d.ID
 		}
-		latestEnded, err := latestRunEndedBySession(ctx, tx, depIDs)
+		latestEnded, err := latestRunEndedBySession(ctx, tx.raw, depIDs)
 		if err != nil {
 			return err
 		}
@@ -388,7 +388,7 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 		}
 		var total int64
 		for sid, seqs := range bySession {
-			sidDel, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_departed.delete")
+			sidDel, err := deleteEventsBySeqsChunked(ctx, tx.raw, sid, seqs, "session.prune_departed.delete")
 			if err != nil {
 				return err
 			}
@@ -408,9 +408,9 @@ func (s *SessionRepo) PruneExcessActiveEventsBatch(ctx context.Context, keepPerS
 		return 0, nil
 	}
 	var deleted int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *db.Tx) error {
+	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		bySession := make(map[string][]int64)
-		rows, err := sqliteQ(tx).SessionListExcessEventKeys(ctx, sqlitegen.SessionListExcessEventKeysParams{
+		rows, err := sqliteQ(tx.raw).SessionListExcessEventKeys(ctx, sqlitegen.SessionListExcessEventKeysParams{
 			KeepPerSession: keepPerSession, BatchLimit: limit,
 		})
 		if err != nil {
@@ -421,7 +421,7 @@ func (s *SessionRepo) PruneExcessActiveEventsBatch(ctx context.Context, keepPerS
 		}
 		var total int64
 		for sid, seqs := range bySession {
-			n, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_excess.delete")
+			n, err := deleteEventsBySeqsChunked(ctx, tx.raw, sid, seqs, "session.prune_excess.delete")
 			if err != nil {
 				return err
 			}

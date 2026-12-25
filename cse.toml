@@ -97,9 +97,13 @@ max_pkg_files = 38
 
 [[deep_modules]]
 path = "pkg/browser"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "pkg/computer"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "pkg/crdt"
@@ -121,6 +125,8 @@ path = "pkg/genui"
 
 [[deep_modules]]
 path = "pkg/nativeabi"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "pkg/voiceio"
@@ -146,9 +152,13 @@ max_pkg_files = 40
 
 [[deep_modules]]
 path = "internal/connector"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "internal/setting"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "internal/env"
@@ -187,9 +197,13 @@ path = "gui/pages/settings"
 
 [[deep_modules]]
 path = "gui/pages/farm"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/media"
+strict_facade = true
+max_facade_lines = 400
 
 [[deep_modules]]
 path = "gui/pages/agents"

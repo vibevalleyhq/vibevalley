@@ -16,9 +16,6 @@ import (
 )
 
 const (
-	// WeixinDefaultBaseURL is the default WeChat iLink bot endpoint.
-	WeixinDefaultBaseURL = "https://ilinkai.weixin.qq.com"
-
 	weixinVersionMajor       = 2
 	weixinVersionMinor       = 4
 	weixinVersionPatch       = 10
@@ -291,10 +288,10 @@ func (c *weixinClient) validateRequestURL(raw string) error {
 func newWeixinClient(baseURL string, httpClient *http.Client) *weixinClient {
 	cleanBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if cleanBase == "" {
-		cleanBase = WeixinDefaultBaseURL
+		cleanBase = DefaultWeixinBaseURL
 	}
 	var testBasePrefix string
-	if cleanBase != WeixinDefaultBaseURL && isLoopbackTestURL(cleanBase) {
+	if cleanBase != DefaultWeixinBaseURL && isLoopbackTestURL(cleanBase) {
 		testBasePrefix = cleanBase
 	}
 	var clientCopy http.Client

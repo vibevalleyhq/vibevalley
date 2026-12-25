@@ -1,5 +1,3 @@
-// Package farm implements the desktop 3D Low-Poly Jiangnan Server-Room Farm page.
-// All UI state lives on the MyGo main thread using Solid-2 Stores and Signals with zero mutexes.
 package farm
 
 import (
@@ -19,34 +17,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Page partitions the 3D Low-Poly Farm page into Three Tracks on the MyGo main thread:
-//   - Track 1 (1-layer leaf `*myui.Signal[bool]`): ShopOpen overlay visibility.
-//   - Track 2 (page-scoped `hudRev` via `App.BumpLocal`): shop catalog, repo templates, and sky/HUD notices.
-//   - Track 3 (retained `stageEl` + `world`/`surface`): 30Hz/6Hz 3D diorama never wrapped in Dynamic.
-type Page struct {
-	hudRev         *myui.Signal[uint64]
-	ShopOpen       *myui.Signal[bool]
-	Paused         bool
-	AudioEnabled   bool
-	selectedWorker string
-
-	stageEl       myui.Element
-	world         *engine.World
-	surface       *engine.Surface
-	lastFrame     *protocol.FarmFrame
-	hover         string
-	focus         engine.Plot
-	focusIssueID  protocol.IssueId
-	callout       myui.Rect
-	lastMsg       string
-	shopScroll    *myui.ScrollState
-	shopView      protocol.FarmShopView
-	shopBusy      bool
-	repoTemplates []string
-}
-
-// New constructs a Farm page initialized with an empty courtyard and GPU surface.
-func New() *Page {
+func newPage() *Page {
 	return &Page{
 		hudRev:       myui.NewSignal(uint64(0)),
 		ShopOpen:     myui.NewSignal(false),
