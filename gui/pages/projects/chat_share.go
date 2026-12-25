@@ -3,7 +3,6 @@ package projects
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	myui "github.com/egoist/mygo/ui"
@@ -189,11 +188,6 @@ func (pg *Page) handleMarkdownLink(s *state.App, repo *RepoEntry, rawURL string)
 		}
 		if pg != nil && repo != nil {
 			target := parsed.Path
-			if repo.Path != "" {
-				if r, err := filepath.Rel(repo.Path, parsed.Path); err == nil && !strings.HasPrefix(r, "..") {
-					target = r
-				}
-			}
 			if line > 0 {
 				target = fmt.Sprintf("%s:%d", target, line)
 			}

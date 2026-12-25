@@ -258,7 +258,7 @@ func stories08Artifacts() []Spec {
 	}
 }
 
-func intelligentUI5KStory() StorySpec {
+func intelligentUI5KStory() Spec {
 	speeds := []string{"0.5x", "1x", "2x"}
 	declare := func(k *Knobs) {
 		k.Enum("speed", "Token Speed", "1x", speeds...)
@@ -280,7 +280,7 @@ func intelligentUI5KStory() StorySpec {
 			},
 		)
 	}
-	return StorySpec{
+	return Spec{
 		ID: "intelligent-ui-5k", Title: "Intelligent UI · 5K Run Chart (moejs)", Group: GroupArtifacts, Ring: 2,
 		GoPath: "gui/components/rich.VvStreamingMarkdown",
 		Status: StatusReady, Summary: "OpenAI-style Card-first progressive token-streaming moejs TSX Intelligent UI: outer Card shell appears immediately, followed by header, KPI metrics, live clickable GPU chart, slider, and data table.",

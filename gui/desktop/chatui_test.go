@@ -2126,6 +2126,56 @@ func TestChatUIAndTerminalImageClicksOpenRightCompanionImageViewer(t *testing.T)
 	if !tester.HasText("160×90") {
 		t.Fatalf("expected 160×90 badge for terminal image, got texts=%v", tester.Texts())
 	}
+
+	// 3. An image Read tool call (even outside repo root with binary placeholder output) suppresses
+	//    the meaningless 1-line binary preview block and opens the image in the right companion pane.
+	readImg := filepath.Join(extDir, "02_chart_click_run3_hover_run6.png")
+	writeTestPNG(readImg, 240, 150, color.RGBA{R: 56, G: 168, B: 120, A: 255})
+	wb.Projects.SetRightPaneOpen(false)
+	wb.Projects.Bump(sh.App)
+	tester.Frame()
+
+	readEvents := []protocol.SessionEvent{
+		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeUserMessage, Text: "Inspect rendered chart screenshot"},
+		{
+			Seq:    2,
+			Time:   1_500,
+			Type:   protocol.SessionEventTypeToolCall,
+			Tool:   new("read_file"),
+			Input:  new(`{"Path":"` + readImg + `"}`),
+			Output: new("Showing binary file of type image/png (MediaResolution=high)"),
+			Ok:     new(true),
+		},
+		{Seq: 3, Time: 2_000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Verified chart hover and click state."},
+	}
+	wb.Projects.InjectChatStateForTest(sh.App, "sess-ux-1", readEvents, nil, nil)
+	tester.Frame()
+
+	if tester.HasText("Showing binary file") {
+		t.Fatalf("expected image Read binary output block to be suppressed, got texts=%v", tester.Texts())
+	}
+	if err := tester.Click("chat-tool-toggle-2"); err != nil {
+		t.Fatalf("click image Read row chat-tool-toggle-2: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("projects-image-bitmap"); !ok {
+		t.Fatalf("expected projects-image-bitmap after clicking image Read tool row")
+	}
+	if !tester.HasText("240×150") {
+		t.Fatalf("expected 240×150 badge for Read tool image, got texts=%v", tester.Texts())
+	}
+
+	// Closing the right pane and clicking the dedicated trailing panel button re-opens the image viewer.
+	wb.Projects.SetRightPaneOpen(false)
+	wb.Projects.Bump(sh.App)
+	tester.Frame()
+	if err := tester.Click("chat-tool-open-image-2"); err != nil {
+		t.Fatalf("click image Read action chat-tool-open-image-2: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("projects-image-bitmap"); !ok {
+		t.Fatalf("expected projects-image-bitmap after clicking chat-tool-open-image-2")
+	}
 }
 
 func TestBuildChatFeedEntriesDeduplicatesFailedRunEndAfterRunError(t *testing.T) {
