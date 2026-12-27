@@ -562,10 +562,7 @@ func (pg *Page) softDeleteChannelMessage(s *state.App, msg MessageView) {
 		return
 	}
 
-	title, undoLabel := "已删除消息", "撤销"
-	if !isChannelZh(s) {
-		title, undoLabel = "Message deleted", "Undo"
-	}
+	title, undoLabel := "Message deleted", "Undo"
 	s.NotifyUndo(title, truncateDisplayCols(strings.TrimSpace(msg.Text), 48), undoLabel, channelUndoDeleteDelay, func() {
 		if token.cancelled {
 			return

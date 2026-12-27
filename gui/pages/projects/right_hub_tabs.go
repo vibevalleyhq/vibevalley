@@ -13,7 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
-	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/git"
 	"vibevalley.dev/vibevalley/pkg/x/date"
@@ -253,8 +252,6 @@ func renderCompanionGitDiff(
 		renderNonGitEmptyState(p, s, pg, repo, "projects-companion-diff", gitErr)
 		return
 	}
-	zh := s != nil && s.Locale == protocol.LocaleZh
-
 	changeItems := make([]ide.ChangeItem, len(changes))
 	for i, c := range changes {
 		changeItems[i] = ide.ChangeItem{
@@ -270,7 +267,6 @@ func renderCompanionGitDiff(
 	}
 
 	ide.ChangesPane(p, ide.ChangesPaneProps{
-		Zh:                 zh,
 		CommitMsg:          pg.CommitMsg,
 		ListWidth:          pg.ChangesListWidth,
 		ListScroll:         pg.rightHubScrollState(s, "projects:changes:list:"+repo.ID),
@@ -287,20 +283,12 @@ func renderCompanionGitDiff(
 		OnGenerateCommitMsg: func() {
 			summary := generateCommitMessageFromChanges(changes)
 			if summary == "" {
-				if zh {
-					pg.CommitNotice = "暂无可用于生成摘要的改动"
-				} else {
-					pg.CommitNotice = "No changes available to summarize"
-				}
+				pg.CommitNotice = locales.ProjectsCommitNothingToSummarize()
 				pg.bumpDomains(s, DomainRightHub)
 				return
 			}
 			pg.CommitMsg.Set(summary)
-			if zh {
-				pg.CommitNotice = "已根据改动生成 Commit 摘要"
-			} else {
-				pg.CommitNotice = "Generated commit summary from changes"
-			}
+			pg.CommitNotice = locales.ProjectsCommitSummaryGenerated()
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnCommit: func(msg string, stagedCount int) {
@@ -341,7 +329,7 @@ func renderCompanionGitDiff(
 			pg.bumpDomains(s, DomainRightHub)
 		},
 		OnAIReview: func() {
-			prompt := buildGitDiffReviewPrompt(wt, changes, zh)
+			prompt := buildGitDiffReviewPrompt(wt, changes)
 			pg.jumpChatFeedToLatest()
 			pg.sendSessionPromptRPC(s, repo, prompt)
 		},

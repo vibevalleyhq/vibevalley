@@ -5,6 +5,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func (s *Shell) renderReturn(p design.Palette) {
@@ -23,15 +24,9 @@ func (s *Shell) renderReturn(p design.Palette) {
 
 func (s *Shell) NewLabel() string {
 	if s.CurrentRoute() == state.RouteNotes {
-		if s.LocaleCode() == "en" {
-			return "New Note"
-		}
-		return "新建笔记"
+		return locales.ShellNewNote()
 	}
-	if s.LocaleCode() == "en" {
-		return "New Chat"
-	}
-	return "新建对话"
+	return locales.ShellNewChat()
 }
 
 func (s *Shell) NewItem() {

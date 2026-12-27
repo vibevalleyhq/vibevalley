@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 var (
@@ -23,14 +24,14 @@ var (
 )
 
 var builtInSlashItems = []SlashItem{
-	{Name: "compact", Description: "压缩当前会话上下文", Action: SlashActionCompact},
-	{Name: "clear", Description: "清空当前草稿并开始新对话", Action: SlashActionClear},
-	{Name: "model", Description: "切换运行时与模型", Action: SlashActionModel},
-	{Name: "plan", Description: "切换 Plan 规划模式", Action: SlashActionPlan},
-	{Name: "stop", Description: "停止当前正在执行的轮次", Action: SlashActionStop},
-	{Name: "effort", Description: "切换推理强度 (low/medium/high)", Action: SlashActionEffort},
-	{Name: "review", Description: "审查当前工作区 Git 变更", Action: SlashActionReview},
-	{Name: "crew", Description: "跨引擎异构混编（协同 Codex / Claude / MiniMax / Pi 等队友）", Action: SlashActionCrew},
+	{Name: "compact", Description: locales.ChatSlashCompactDesc(), Action: SlashActionCompact},
+	{Name: "clear", Description: locales.ChatSlashClearDesc(), Action: SlashActionClear},
+	{Name: "model", Description: locales.ChatSlashModelDesc(), Action: SlashActionModel},
+	{Name: "plan", Description: locales.ChatSlashPlanDesc(), Action: SlashActionPlan},
+	{Name: "stop", Description: locales.ChatSlashStopDesc(), Action: SlashActionStop},
+	{Name: "effort", Description: locales.ChatSlashEffortDesc(), Action: SlashActionEffort},
+	{Name: "review", Description: locales.ChatSlashReviewDesc(), Action: SlashActionReview},
+	{Name: "crew", Description: locales.ChatSlashCrewDesc(), Action: SlashActionCrew},
 }
 
 // SlashQuery reads a lone `/word` token when the composer holds only a slash command query.

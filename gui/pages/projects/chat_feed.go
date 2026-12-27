@@ -112,7 +112,7 @@ func chatFeedImpl(p design.Palette, s *state.App, pg *Page) {
 					design.ScrollContainer(p, func() {
 						myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
 							myui.Column().Style(style.Padding(16, 20, 20, 20), style.PaddingBottom(func() float32 { return max(120, reserveSig.Get()) }), style.Width(style.Percent(100)), style.MaxWidth(840)).Children(func() {
-								chat.LoadingSkeleton(p, s != nil && s.Locale == protocol.LocaleZh)
+								chat.LoadingSkeleton(p)
 							})
 						})
 					}).Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Grow(1), style.MinHeight(0))
@@ -172,7 +172,7 @@ func chatFeedImpl(p design.Palette, s *state.App, pg *Page) {
 							return false
 						}
 						return chat.ShouldShowJumpToLatest(feedScroll.MaxY(), feedScroll.Y())
-					}, s != nil && s.Locale == protocol.LocaleZh, func() {
+					}, func() {
 						pg.jumpChatFeedToLatest()
 					})
 				}
@@ -232,7 +232,6 @@ func usableProjectRuntime(runtimes []protocol.RuntimeInfo, active string, hasPro
 }
 
 func renderChatFeedEmptyState(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, activeRuntime string) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
 	runtimes := pg.Runtimes
 	if len(issues) == 0 && s != nil {
@@ -245,7 +244,7 @@ func renderChatFeedEmptyState(p design.Palette, s *state.App, pg *Page, repo *Re
 	}
 	hasProvider := s != nil && s.Store != nil && s.Store.Ops != nil && s.Store.Ops.Get().ChatProviderReady
 	ready := usableProjectRuntime(runtimes, activeRuntime, hasProvider)
-	starters := buildContextStarterPrompts(repo, issues, zh)
+	starters := buildContextStarterPrompts(repo, issues)
 	chat.WelcomePrompts(p, chat.WelcomePromptsProps{
 		RepoName:     repoName,
 		Branch:       branch,
@@ -262,8 +261,8 @@ func renderChatFeedEmptyState(p design.Palette, s *state.App, pg *Page, repo *Re
 				myui.Box().Label("no-provider-onboarding-banner").Style(style.Width(style.Percent(100))).Children(func() {
 					design.NoticeStrip(
 						"key",
-						design.PickLocale(zh, "尚无可用于对话的模型服务，请配置 API Key 或启用本机 CLI。", "No chat provider is ready. Configure an API key or enable a local CLI."),
-						design.PickLocale(zh, "配置 API Key", "Configure API Key"),
+						locales.ProjectsNoChatProviderIsReady(),
+						locales.SettingsConfigureAPIKey(),
 						design.TagToneWarn,
 						func() {
 							if s != nil {
@@ -291,7 +290,6 @@ func renderChatFeedStep(
 	spine chat.TreeSpineProps,
 	feedSnap *myui.Memo[*chatFeedPayloadCache],
 ) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	switch ev.Type {
 	case protocol.SessionEventTypeUserMessage:
 		renderChatUserBubble(p, s, pg, opts, ev)
@@ -303,7 +301,6 @@ func renderChatFeedStep(
 				Seq:      ev.Seq,
 				Report:   *ev.SubagentReport,
 				Expanded: opts.ExpandedKeys[foldKey],
-				Zh:       zh,
 				OnToggle: func() { pg.toggleChatExpandedKey(s, foldKey) },
 			})
 		}
@@ -366,7 +363,7 @@ func renderChatFeedStep(
 				detail = note
 			}
 		}
-		chat.PermissionResolvedRow(p, ev.Seq, approved, detail, zh)
+		chat.PermissionResolvedRow(p, ev.Seq, approved, detail)
 
 	case protocol.SessionEventTypeInteractionResolved:
 		accepted := ev.Ok == nil || *ev.Ok
@@ -377,7 +374,7 @@ func renderChatFeedStep(
 				choice = strings.TrimSpace(*ev.InteractionResolution.Choice)
 			}
 		}
-		chat.InteractionResolvedRow(p, ev.Seq, accepted, choice, zh)
+		chat.InteractionResolvedRow(p, ev.Seq, accepted, choice)
 
 	case protocol.SessionEventTypeRunEnd:
 		if ev.IsFailure() {
@@ -387,7 +384,6 @@ func renderChatFeedStep(
 }
 
 func renderChatUserBubble(p design.Palette, s *state.App, pg *Page, opts chatFeedOptions, ev protocol.SessionEvent) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	foldKey := fmt.Sprintf("user-fold:%d", ev.Seq)
 	repo := opts.Repo
 	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
@@ -423,7 +419,6 @@ func renderChatUserBubble(p design.Palette, s *state.App, pg *Page, opts chatFee
 		Attachments:  attViews,
 		Expanded:     opts.ExpandedKeys[foldKey],
 		Copied:       opts.CopiedKeys[copyKey],
-		Zh:           zh,
 		OnToggleFold: func() { pg.toggleChatExpandedKey(s, foldKey) },
 		OnCopyText: func() {
 			platform.ClipboardWrite(ev.Text)
@@ -482,7 +477,6 @@ func renderChatAssistantMessage(
 ) {
 	repo := opts.Repo
 	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	baseDir := ""
 	if repo != nil {
 		baseDir = repo.Path
@@ -566,8 +560,7 @@ func renderChatAssistantMessage(
 		Copied:           opts.CopiedKeys[copyKey],
 		HasWorkspace:     repo != nil,
 		CanRetry:         lastUserEv != nil,
-		Zh:               zh,
-		ShareLabel:       shareMenuLabel(s),
+		ShareLabel:       shareMenuLabel(),
 		RenderMarkdown: func(_ string, _ bool) {
 			rich.VvStreamingMarkdownFunc(p, liveText, liveStreaming, rich.VvMarkdownProps{
 				Size:               rich.MarkdownSizeBase,
@@ -641,7 +634,6 @@ func renderThinkingBlock(
 	trailing bool,
 	spine chat.TreeSpineProps,
 ) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	streaming := trailing && opts.Working
 	key := fmt.Sprintf("think:%d", ev.Seq)
 	open, hasManual := opts.ExpandedKeys[key]
@@ -656,7 +648,6 @@ func renderThinkingBlock(
 		Streaming:  streaming,
 		Open:       open,
 		Copied:     opts.CopiedKeys[copyKey],
-		Zh:         zh,
 		Spine:      spine,
 		OnToggle:   func() { pg.toggleChatExpandedKey(s, key) },
 		OnCopy: func(body string) {

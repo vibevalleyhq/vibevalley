@@ -6,9 +6,9 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type runtimeOarLifecycle struct {
@@ -72,13 +72,13 @@ func applyRuntimeUpdate(st *Page, updated *protocol.RuntimeInfo) {
 	}
 }
 
-func runOarInstallAsync(s *state.App, st *Page, rtID string, zh bool) {
+func runOarInstallAsync(s *state.App, st *Page, rtID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(rtID) == "" {
 		return
 	}
 	updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 		l.busyAction = "install"
-		l.message = design.PickLocale(zh, "正在执行官方安装…", "Running vendor installer…")
+		l.message = locales.RuntimesRunningVendorInstaller()
 		l.isError = false
 	})
 	st.bump(s)
@@ -98,10 +98,10 @@ func runOarInstallAsync(s *state.App, st *Page, rtID string, zh bool) {
 			l.busyAction = ""
 			switch res.Kind {
 			case "installed":
-				l.message = design.PickLocale(zh, "安装完成并已就绪", "Installed and ready")
+				l.message = locales.RuntimesInstalledAndReady()
 				l.isError = false
 			case "already_installed":
-				l.message = design.PickLocale(zh, "已安装，无需重复安装", "Already installed")
+				l.message = locales.RuntimesAlreadyInstalled()
 				l.isError = false
 			default:
 				msg := strings.TrimSpace(res.Detail)
@@ -109,7 +109,7 @@ func runOarInstallAsync(s *state.App, st *Page, rtID string, zh bool) {
 					msg = strings.TrimSpace(res.Output)
 				}
 				if msg == "" {
-					msg = design.PickLocale(zh, "安装失败: ", "Install failed: ") + res.Kind
+					msg = locales.RuntimesInstallFailed() + res.Kind
 				}
 				l.message = msg
 				l.isError = true
@@ -119,13 +119,13 @@ func runOarInstallAsync(s *state.App, st *Page, rtID string, zh bool) {
 	})
 }
 
-func runOarUpgradeAsync(s *state.App, st *Page, rtID string, zh bool) {
+func runOarUpgradeAsync(s *state.App, st *Page, rtID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(rtID) == "" {
 		return
 	}
 	updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 		l.busyAction = "upgrade"
-		l.message = design.PickLocale(zh, "正在升级 CLI…", "Upgrading runtime CLI…")
+		l.message = locales.RuntimesUpgradingRuntimeCLI()
 		l.isError = false
 	})
 	st.bump(s)
@@ -150,18 +150,18 @@ func runOarUpgradeAsync(s *state.App, st *Page, rtID string, zh bool) {
 					ver = strings.TrimSpace(res.Version)
 				}
 				if ver != "" {
-					l.message = design.PickLocale(zh, "已升级至 ", "Upgraded to ") + ver
+					l.message = locales.RuntimesUpgradedTo() + ver
 				} else {
-					l.message = design.PickLocale(zh, "升级完成", "Upgrade complete")
+					l.message = locales.RuntimesUpgradeComplete()
 				}
 				l.isError = false
 			case "current", "unchanged":
-				l.message = design.PickLocale(zh, "已是最新版本", "Already up to date")
+				l.message = locales.RuntimesAlreadyUpToDate()
 				l.isError = false
 			default:
 				msg := strings.TrimSpace(res.Detail)
 				if msg == "" {
-					msg = design.PickLocale(zh, "升级失败: ", "Upgrade failed: ") + res.Kind
+					msg = locales.RuntimesUpgradeFailed() + res.Kind
 				}
 				l.message = msg
 				l.isError = true
@@ -171,13 +171,13 @@ func runOarUpgradeAsync(s *state.App, st *Page, rtID string, zh bool) {
 	})
 }
 
-func startOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
+func startOarLoginAsync(s *state.App, st *Page, rtID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(rtID) == "" {
 		return
 	}
 	updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 		l.busyAction = "login"
-		l.message = design.PickLocale(zh, "正在拉起登录流程…", "Starting sign-in flow…")
+		l.message = locales.RuntimesStartingSignInFlow()
 		l.isError = false
 	})
 	st.bump(s)
@@ -185,20 +185,20 @@ func startOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
 	openBrowser := true
 	req := protocol.RuntimeAuthLoginInput{Id: rtID, Action: "start", OpenBrowser: &openBrowser}
 	s.CallOp("runtimes-login-start-"+rtID, 15*time.Second, protocol.OpRuntimeAuthLogin, req, func(res protocol.RuntimeAuthLoginResult, err error) {
-		applyOarLoginResult(s, st, rtID, res, err, zh)
+		applyOarLoginResult(s, st, rtID, res, err)
 		if err == nil && res.Kind == "pending" && s.IsLiveUI() {
-			pollOarLoginUntilSettled(s, st, rtID, zh)
+			pollOarLoginUntilSettled(s, st, rtID)
 		}
 	})
 }
 
-func submitOarLoginCodeAsync(s *state.App, st *Page, rtID, code string, zh bool) {
+func submitOarLoginCodeAsync(s *state.App, st *Page, rtID, code string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(code) == "" {
 		return
 	}
 	updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 		l.busyAction = "login"
-		l.message = design.PickLocale(zh, "正在提交授权码…", "Submitting authorization code…")
+		l.message = locales.RuntimesSubmittingAuthorizationCode()
 		l.isError = false
 	})
 	st.bump(s)
@@ -208,11 +208,11 @@ func submitOarLoginCodeAsync(s *state.App, st *Page, rtID, code string, zh bool)
 		if sig := oarAuthCodeSignalForRuntime(st, rtID); sig != nil && err == nil {
 			sig.Set("")
 		}
-		applyOarLoginResult(s, st, rtID, res, err, zh)
+		applyOarLoginResult(s, st, rtID, res, err)
 	})
 }
 
-func cancelOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
+func cancelOarLoginAsync(s *state.App, st *Page, rtID string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -225,21 +225,21 @@ func cancelOarLoginAsync(s *state.App, st *Page, rtID string, zh bool) {
 			l.loginURL = ""
 			l.deviceCode = ""
 			l.needsCode = false
-			l.message = design.PickLocale(zh, "已取消登录", "Sign-in cancelled")
+			l.message = locales.RuntimesSignInCancelled()
 			l.isError = false
 		})
 		st.bump(s)
 	})
 }
 
-func runOarLogoutAsync(s *state.App, st *Page, rtID string, zh bool) {
+func runOarLogoutAsync(s *state.App, st *Page, rtID string) {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(rtID) == "" {
 		return
 	}
 	stopOarLoginPoll(st, rtID)
 	updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
 		l.busyAction = "logout"
-		l.message = design.PickLocale(zh, "正在退出登录…", "Signing out…")
+		l.message = locales.RuntimesSigningOut()
 		l.isError = false
 	})
 	st.bump(s)
@@ -262,12 +262,12 @@ func runOarLogoutAsync(s *state.App, st *Page, rtID string, zh bool) {
 			l.deviceCode = ""
 			l.needsCode = false
 			if res.Kind == "logged_out" {
-				l.message = design.PickLocale(zh, "已退出登录", "Signed out")
+				l.message = locales.RuntimesSignedOut()
 				l.isError = false
 			} else {
 				msg := strings.TrimSpace(res.Detail)
 				if msg == "" {
-					msg = design.PickLocale(zh, "退出失败: ", "Sign-out failed: ") + res.Kind
+					msg = locales.RuntimesSignOutFailed() + res.Kind
 				}
 				l.message = msg
 				l.isError = true
@@ -277,7 +277,7 @@ func runOarLogoutAsync(s *state.App, st *Page, rtID string, zh bool) {
 	})
 }
 
-func applyOarLoginResult(s *state.App, st *Page, rtID string, res protocol.RuntimeAuthLoginResult, err error, zh bool) {
+func applyOarLoginResult(s *state.App, st *Page, rtID string, res protocol.RuntimeAuthLoginResult, err error) {
 	if err != nil {
 		stopOarLoginPoll(st, rtID)
 		updateOarLifecycle(st, rtID, func(l *runtimeOarLifecycle) {
@@ -305,27 +305,27 @@ func applyOarLoginResult(s *state.App, st *Page, rtID string, res protocol.Runti
 				l.deviceCode = res.DeviceCode
 			}
 			l.needsCode = res.NeedsCode
-			l.message = design.PickLocale(zh, "请在浏览器完成授权登录", "Finish sign-in in your browser")
+			l.message = locales.RuntimesFinishSignInInYour()
 			l.isError = false
 		case "logged_in":
 			l.pendingAuth = false
 			l.loginURL = ""
 			l.deviceCode = ""
 			l.needsCode = false
-			l.message = design.PickLocale(zh, "登录成功", "Signed in")
+			l.message = locales.RuntimesSignedIn()
 			l.isError = false
 		case "cancelled":
 			l.pendingAuth = false
 			l.loginURL = ""
 			l.deviceCode = ""
 			l.needsCode = false
-			l.message = design.PickLocale(zh, "已取消登录", "Sign-in cancelled")
+			l.message = locales.RuntimesSignInCancelled()
 			l.isError = false
 		default:
 			l.pendingAuth = false
 			msg := strings.TrimSpace(res.Detail)
 			if msg == "" {
-				msg = design.PickLocale(zh, "登录未完成: ", "Sign-in failed: ") + res.Kind
+				msg = locales.RuntimesSignInFailed() + res.Kind
 			}
 			l.message = msg
 			l.isError = true
@@ -334,7 +334,7 @@ func applyOarLoginResult(s *state.App, st *Page, rtID string, res protocol.Runti
 	st.bump(s)
 }
 
-func pollOarLoginUntilSettled(s *state.App, st *Page, rtID string, zh bool) {
+func pollOarLoginUntilSettled(s *state.App, st *Page, rtID string) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -368,7 +368,7 @@ func pollOarLoginUntilSettled(s *state.App, st *Page, rtID string, zh bool) {
 			}
 			if res.Kind != "pending" {
 				s.UpdateOnMain(func() {
-					applyOarLoginResult(s, st, rtID, res, nil, zh)
+					applyOarLoginResult(s, st, rtID, res, nil)
 					if res.Kind == "logged_in" {
 						refreshSingleRuntime(s, st, rtID)
 					}
@@ -377,7 +377,7 @@ func pollOarLoginUntilSettled(s *state.App, st *Page, rtID string, zh bool) {
 			}
 			if res.LoginURL != "" || res.DeviceCode != "" || res.NeedsCode {
 				s.UpdateOnMain(func() {
-					applyOarLoginResult(s, st, rtID, res, nil, zh)
+					applyOarLoginResult(s, st, rtID, res, nil)
 				})
 			}
 		}

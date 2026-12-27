@@ -221,8 +221,8 @@ func renderBaseRules(p design.Palette, s *state.App, st *Page, b baseViewSnapsho
 			for _, col := range b.columns {
 				myui.Row().Style(style.Height(28), style.NoShrink(true), style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Ellipsis(col.Name, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
-					design.IconButton("moveUp", design.PickLocale(!notesIsEn(s), "升序", "Ascending"), b.sortColID == col.ID && !b.sortDesc, p).Label("base-sort-asc-" + col.ID).OnClick(func() { set(col.ID, false) })
-					design.IconButton("moveDown", design.PickLocale(!notesIsEn(s), "降序", "Descending"), b.sortColID == col.ID && b.sortDesc, p).Label("base-sort-desc-" + col.ID).OnClick(func() { set(col.ID, true) })
+					design.IconButton("moveUp", locales.NotesAscending(), b.sortColID == col.ID && !b.sortDesc, p).Label("base-sort-asc-" + col.ID).OnClick(func() { set(col.ID, false) })
+					design.IconButton("moveDown", locales.NotesDescending(), b.sortColID == col.ID && b.sortDesc, p).Label("base-sort-desc-" + col.ID).OnClick(func() { set(col.ID, true) })
 				})
 			}
 		})

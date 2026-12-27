@@ -285,7 +285,6 @@ func (pg *Page) renderChannelResidentBindingMenu(
 			}
 
 			if curAgent != "" {
-				zh := isChannelZh(s)
 				var sessions []protocol.SessionView
 				if ss := sessionsSlicePeek(s); ss != nil {
 					sessions = ss.Sessions
@@ -293,7 +292,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 				curMode, isWorking, _ := resolveChannelLivePermMode(activeCh, sessions)
 				curModeShort := channelPermModeShortLabel(curMode)
 				myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(6), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
-					design.Text(design.PickLocale(zh, "Bot 权限与控制", "Bot Controls"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+					design.Text(locales.ChannelsBotControls(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
 					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 						for _, m := range []string{"plan", "edits", "ask", "bypass"} {
 							modeVal := m
@@ -332,7 +331,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 						}
 					})
 					myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(4)).Children(func() {
-						design.ActionButton(design.PickLocale(zh, "状态", "Status"), design.ButtonSecondary, p).
+						design.ActionButton(locales.BoardLookStatus(), design.ButtonSecondary, p).
 							Label("channel-bot-cmd-status").
 							Style(style.Height(24), style.PaddingX(8)).
 							OnClick(func() {
@@ -341,7 +340,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 									popSig.Set(false)
 								}
 							})
-						design.ActionButton(design.PickLocale(zh, "重置", "Reset"), design.ButtonSecondary, p).
+						design.ActionButton(locales.BoardLookReset(), design.ButtonSecondary, p).
 							Label("channel-bot-cmd-reset").
 							Style(style.Height(24), style.PaddingX(8)).
 							OnClick(func() {
@@ -351,7 +350,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 								}
 							})
 						if isWorking {
-							design.ActionButton(design.PickLocale(zh, "停止", "Stop"), design.ButtonDanger, p).
+							design.ActionButton(locales.ChannelsStop(), design.ButtonDanger, p).
 								Label("channel-bot-cmd-stop").
 								Style(style.Height(24), style.PaddingX(8)).
 								OnClick(func() {
@@ -361,7 +360,7 @@ func (pg *Page) renderChannelResidentBindingMenu(
 									}
 								})
 						}
-						design.ActionButtonWithIcon("settings", design.PickLocale(zh, "配置 Agent", "Configure"), design.ButtonGhost, p).
+						design.ActionButtonWithIcon("settings", locales.ChannelsConfigure(), design.ButtonGhost, p).
 							Label("channel-configure-agent").
 							Style(style.Height(24), style.PaddingX(8)).
 							OnClick(func() {
@@ -435,7 +434,6 @@ func (pg *Page) renderChannelMachineSection(
 	activeID string,
 	popSig *myui.Signal[bool],
 ) {
-	zh := isChannelZh(s)
 	curMachine := protocol.LocalMachineId
 	if activeCh != nil && activeCh.MachineId != nil && strings.TrimSpace(*activeCh.MachineId) != "" {
 		curMachine = strings.TrimSpace(*activeCh.MachineId)
@@ -454,13 +452,13 @@ func (pg *Page) renderChannelMachineSection(
 	if !hasLocal {
 		machines = append([]protocol.Machine{{
 			Id:     protocol.LocalMachineId,
-			Name:   design.PickLocale(zh, "本机", "Local"),
+			Name:   locales.RuntimesLocal(),
 			Online: true,
 		}}, machines...)
 	}
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.PaddingTop(6), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
-		design.Text(design.PickLocale(zh, "执行机器", "Execution Machine"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+		design.Text(locales.ChatExecutionMachine(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
 		for _, m := range machines {
 			item := m
 			sel := item.Id == curMachine
@@ -473,7 +471,7 @@ func (pg *Page) renderChannelMachineSection(
 				label = item.Id
 			}
 			if item.Id == protocol.LocalMachineId {
-				label = design.PickLocale(zh, "本机 (local)", "Local (local)")
+				label = locales.ChannelsLocalLocal()
 			}
 			dot := p.Leaf
 			if !item.Online && item.Id != protocol.LocalMachineId {

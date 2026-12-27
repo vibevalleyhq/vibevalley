@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type removedShareCardImage struct {
@@ -27,16 +28,8 @@ type removedShareCardImage struct {
 
 func (st *Studio) renderRightControls(
 	p design.Palette,
-	zh bool,
 	updateCfg func(func(*ShareCardConfig)),
 ) {
-	t := func(cn, en string) string {
-		if zh {
-			return cn
-		}
-		return en
-	}
-
 	restoreRemovedImage := func() {
 		st.mu.Lock()
 		snap := st.removedImg
@@ -53,7 +46,7 @@ func (st *Studio) renderRightControls(
 			st.imgBmp = snap.bmp
 			st.imgW = snap.w
 			st.imgH = snap.h
-			st.notice = t("已恢复配图与水印设置", "Restored image and watermark settings")
+			st.notice = locales.ShareRestoredImageAndWatermarkSettings()
 		}
 		st.mu.Unlock()
 		if snap == nil {
@@ -69,20 +62,20 @@ func (st *Studio) renderRightControls(
 		myui.Dynamic(func() {
 			_ = st.rev.Get()
 			cfg, _, _, _, _, _, _, _ := st.controlsSnapshot()
-			renderShareCardPresetStrip(p, cfg, zh, updateCfg)
+			renderShareCardPresetStrip(p, cfg, updateCfg)
 		})
 		design.Divider(p)
 		// 1. Style templates with #012 10px dual-color swatch dots
 		myui.Column().Style(style.Gap(6)).Children(func() {
-			myui.Text(t("卡片风格", "Card Style")).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+			myui.Text(locales.ShareCardStyle()).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 			styles := []struct {
 				id    ShareCardStyle
 				label string
 			}{
-				{ShareCardStylePaper, t("江南宣纸", "Paper")},
-				{ShareCardStyleCamera, t("影调水印", "Watermark")},
-				{ShareCardStyleAurora, t("极光画布", "Aurora")},
-				{ShareCardStyleObsidian, t("暗夜终端", "Obsidian")},
+				{ShareCardStylePaper, locales.SharePaper()},
+				{ShareCardStyleCamera, locales.ShareWatermark()},
+				{ShareCardStyleAurora, locales.ShareAurora()},
+				{ShareCardStyleObsidian, locales.ShareObsidian()},
 			}
 			myui.Dynamic(func() {
 				_ = st.rev.Get()
@@ -140,13 +133,13 @@ func (st *Studio) renderRightControls(
 
 		// 2. Aspect ratios + #081 long text aspect guidance
 		myui.Column().Style(style.Gap(6)).Children(func() {
-			myui.Text(t("画幅比例", "Aspect Ratio")).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+			myui.Text(locales.ShareAspectRatio()).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 			aspects := []struct {
 				id    ShareCardAspect
 				key   string
 				label string
 			}{
-				{ShareCardAspectAuto, "auto", t("自适应", "Auto")},
+				{ShareCardAspectAuto, "auto", locales.ShareAuto()},
 				{ShareCardAspectPortrait, "portrait", "3:4"},
 				{ShareCardAspectSquare, "square", "1:1"},
 				{ShareCardAspectWide, "wide", "16:9"},
@@ -172,7 +165,7 @@ func (st *Studio) renderRightControls(
 				})
 				textLen := utf8.RuneCountInString(strings.TrimSpace(curText))
 				if cfg.ShowText && textLen > 360 {
-					hintMsg := fmt.Sprintf(t("当前 %d 字，长文建议使用「自适应」长图画幅", "%d chars — Auto long card recommended"), textLen)
+					hintMsg := fmt.Sprintf(locales.ShareDCharsAutoLongCard(), textLen)
 					myui.Row().
 						Label("share-card-long-text-hint").
 						Style(
@@ -195,7 +188,7 @@ func (st *Studio) renderRightControls(
 								style.TextColor(p.WarnInk),
 							)
 							if cfg.Aspect != ShareCardAspectAuto {
-								design.ActionButton(t("切自适应", "Use Auto"), design.ButtonSecondary, p).
+								design.ActionButton(locales.ShareUseAuto(), design.ButtonSecondary, p).
 									Label("share-card-suggest-auto").
 									Style(style.Height(22), style.PaddingX(6)).
 									OnClick(func() {
@@ -212,9 +205,9 @@ func (st *Studio) renderRightControls(
 			_ = st.rev.Get()
 			_, _, _, exporting, notice, _, _, hooks := st.controlsSnapshot()
 			myui.Column().Style(style.Gap(6)).Children(func() {
-				copyLabel := t("复制高清卡片图片 (PNG)", "Copy Retina PNG")
+				copyLabel := locales.ShareCopyRetinaPNG()
 				if exporting {
-					copyLabel = t("正在渲染高清卡片…", "Rendering PNG…")
+					copyLabel = locales.ShareRenderingPNG()
 				}
 				design.ActionButtonWithIcon("copy", copyLabel, design.ButtonPrimary, p).
 					Label("share-export-copy-png").
@@ -223,31 +216,31 @@ func (st *Studio) renderRightControls(
 					OnClick(func() { st.runExportPNG(false) })
 
 				myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-					design.ActionButtonWithIcon("download", t("保存 PNG", "Save PNG"), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("download", locales.ShareSavePNG(), design.ButtonSecondary, p).
 						Label("share-export-save-png").
 						Disabled(exporting).
 						Style(style.Grow(1), style.Height(28)).
 						OnClick(func() { st.runExportPNG(true) })
-					design.ActionButton(t("Markdown", "Markdown"), design.ButtonGhost, p).
+					design.ActionButton("Markdown", design.ButtonGhost, p).
 						Label("share-export-copy-md").
 						Style(style.Height(28), style.PaddingX(8)).
 						OnClick(func() {
 							st.mu.Lock()
 							cur := st.currentConfigLocked()
-							st.notice = t("已复制 Markdown 引用", "Copied Markdown quote")
+							st.notice = locales.ShareCopiedMarkdownQuote()
 							st.mu.Unlock()
 							if hooks.WriteClipboardText != nil {
 								_ = hooks.WriteClipboardText(FormatShareCardMarkdown(cur))
 							}
 							st.rev.Update(func(v int) int { return v + 1 })
 						})
-					design.ActionButton(t("纯文本", "Text"), design.ButtonGhost, p).
+					design.ActionButton(locales.ShareText(), design.ButtonGhost, p).
 						Label("share-export-copy-text").
 						Style(style.Height(28), style.PaddingX(8)).
 						OnClick(func() {
 							st.mu.Lock()
 							cur := st.currentConfigLocked()
-							st.notice = t("已复制纯文本", "Copied plain text")
+							st.notice = locales.ShareCopiedPlainText()
 							st.mu.Unlock()
 							if hooks.WriteClipboardText != nil {
 								_ = hooks.WriteClipboardText(FormatShareCardPlainText(cur))
@@ -268,13 +261,13 @@ func (st *Studio) renderRightControls(
 		// 4. Text editor (kept mounted outside Dynamic to preserve focus/IME)
 		myui.Column().Style(style.Gap(6)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text(t("分享文字", "Quote Text")).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+				myui.Text(locales.ShareQuoteText()).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				myui.Dynamic(func() {
 					_ = st.rev.Get()
 					cfg, _, _, _, _, _, _, _ := st.controlsSnapshot()
-					lbl := t("隐藏文字", "Hide")
+					lbl := locales.ShareHide()
 					if !cfg.ShowText {
-						lbl = t("显示文字", "Show")
+						lbl = locales.ShareShow()
 					}
 					design.ActionButton(lbl, design.ButtonGhost, p).
 						Label("share-text-toggle").
@@ -286,7 +279,7 @@ func (st *Studio) renderRightControls(
 			})
 			in := design.BareInput(st.textSig, p)
 			in.Label("share-card-text-input")
-			in.Placeholder(t("输入或编辑要分享的文字…", "Edit share text…"))
+			in.Placeholder(locales.ShareEditShareText())
 			in.Style(style.Width(style.Percent(100)), style.Height(58), style.FontSize(12))
 		})
 
@@ -295,9 +288,9 @@ func (st *Studio) renderRightControls(
 			_ = st.rev.Get()
 			cfg, imgW, imgH, _, _, _, hasRemovedImg, hooks := st.controlsSnapshot()
 			myui.Column().Style(style.Gap(6)).Children(func() {
-				myui.Text(t("配图与相框", "Image & Frame")).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+				myui.Text(locales.ShareImageFrame()).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
-					design.ActionButtonWithIcon("image", t("选择图片", "Pick Image"), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("image", locales.SharePickImage(), design.ButtonSecondary, p).
 						Label("share-card-pick-image").
 						Style(style.Height(26), style.PaddingX(10)).
 						OnClick(func() {
@@ -329,9 +322,9 @@ func (st *Studio) renderRightControls(
 						})
 					if len(cfg.ImageRaw) > 0 {
 						isContain := strings.EqualFold(cfg.ImageFit, ShareCardImageFitContain)
-						fitLabel := t("填充裁剪", "Fill (Cover)")
+						fitLabel := locales.ShareFillCover()
 						if isContain {
-							fitLabel = t("完整适配", "Fit (Contain)")
+							fitLabel = locales.ShareFitContain()
 						}
 						design.ActionButtonWithIcon("wbFit", fitLabel, design.ButtonSecondary, p).
 							Label("share-image-fit-toggle").
@@ -345,7 +338,7 @@ func (st *Studio) renderRightControls(
 									}
 								})
 							})
-						design.ActionButtonWithIcon("delete", t("移除图片", "Remove"), design.ButtonGhost, p).
+						design.ActionButtonWithIcon("delete", locales.ShareRemove(), design.ButtonGhost, p).
 							Label("share-card-clear-image").
 							Style(style.Height(26), style.PaddingX(8)).
 							OnClick(func() {
@@ -375,9 +368,9 @@ func (st *Studio) renderRightControls(
 
 								if hooks.NotifyUndo != nil {
 									hooks.NotifyUndo(
-										t("已移除图片", "Image removed"),
-										t("点击撤销可恢复配图与水印设置", "Restore the removed image and watermark settings"),
-										t("撤销", "Undo"),
+										locales.ShareImageRemoved(),
+										locales.ShareRestoreTheRemovedImageAnd(),
+										locales.NotesUndo(),
 										6*time.Second,
 										restoreRemovedImage,
 									)
@@ -394,7 +387,7 @@ func (st *Studio) renderRightControls(
 							Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).
 							Children(func() {
 								design.Icon("info", 11, p.Muted)
-								myui.Text(t("检测到超宽/超长图，可切换「完整适配」避免裁切", "Extreme aspect image detected — try Fit (Contain)")).Style(
+								myui.Text(locales.ShareExtremeAspectImageDetectedTry()).Style(
 									design.FontSans(),
 									style.FontSize(10.5),
 									style.TextColor(p.Muted),
@@ -416,12 +409,12 @@ func (st *Studio) renderRightControls(
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Text(t("已移除配图", "Image removed")).Style(
+							myui.Text(locales.ShareImageRemoved2()).Style(
 								design.FontSans(),
 								style.FontSize(11),
 								style.TextColor(p.Muted),
 							)
-							design.ActionButtonWithIcon("undo", t("撤销", "Undo"), design.ButtonSecondary, p).
+							design.ActionButtonWithIcon("undo", locales.NotesUndo(), design.ButtonSecondary, p).
 								Label("share-card-undo-image").
 								Style(style.Height(22), style.PaddingX(8)).
 								OnClick(restoreRemovedImage)
@@ -460,7 +453,7 @@ func (st *Studio) renderRightControls(
 					st.rev.Update(func(v int) int { return v + 1 })
 				}).
 				Children(func() {
-					myui.Text(t("高级水印微调", "Advanced Watermark")).Style(
+					myui.Text(locales.ShareAdvancedWatermark()).Style(
 						design.FontSans(),
 						style.FontSize(11.5),
 						style.FontWeight(design.FontWeightRegular),
@@ -485,7 +478,7 @@ func (st *Studio) renderRightControls(
 								if cfg.ShowWatermarkBar {
 									wmTone = design.ButtonPrimary
 								}
-								design.ActionButton(t("底部水印条", "Watermark Bar"), wmTone, p).
+								design.ActionButton(locales.ShareWatermarkBar(), wmTone, p).
 									Label("share-watermark-toggle").
 									Style(style.Height(24), style.PaddingX(8)).
 									OnClick(func() {
@@ -495,16 +488,16 @@ func (st *Studio) renderRightControls(
 								if cfg.ShowMeta {
 									metaTone = design.ButtonPrimary
 								}
-								design.ActionButton(t("来源参数", "Metadata"), metaTone, p).
+								design.ActionButton(locales.ShareMetadata(), metaTone, p).
 									Label("share-meta-toggle").
 									Style(style.Height(24), style.PaddingX(8)).
 									OnClick(func() {
 										updateCfg(func(c *ShareCardConfig) { c.ShowMeta = !c.ShowMeta })
 									})
 								if cfg.Style == ShareCardStyleCamera {
-									frameLabel := t("暗色徕卡框", "Dark Frame")
+									frameLabel := locales.ShareDarkFrame()
 									if cfg.CameraDarkFrame {
-										frameLabel = t("经典白框", "White Frame")
+										frameLabel = locales.ShareWhiteFrame()
 									}
 									design.ActionButton(frameLabel, design.ButtonSecondary, p).
 										Label("share-camera-frame-toggle").
@@ -517,14 +510,14 @@ func (st *Studio) renderRightControls(
 						})
 						capIn := design.BareInput(st.captionSig, p)
 						capIn.Label("share-card-caption-input")
-						capIn.Placeholder(t("自定义水印副标题（可选）", "Custom watermark subtitle (optional)"))
+						capIn.Placeholder(locales.ShareCustomWatermarkSubtitleOptional())
 						capIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(11.5))
 					})
 			})
 		})
 
 		// 7. Quiet keyboard shortcut legend (#043)
-		myui.Text(t("1-4 切风格 · Cmd+C 复制图片 · Cmd+S 保存 · Esc 关闭", "1-4 Style · Cmd+C Copy PNG · Cmd+S Save · Esc Close")).Style(
+		myui.Text(locales.ShareStyleCmdCCopyPNG()).Style(
 			design.FontMono(),
 			style.FontSize(10),
 			style.TextColor(p.Faint),

@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type notesMentionItem struct {
@@ -42,7 +43,7 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 2, Text: ""}},
 		}
 		if !replaceSlashTrigger {
-			blk.Kind.Heading.Text = "新章节标题"
+			blk.Kind.Heading.Text = locales.NotesNewSectionTitle()
 		}
 	case protocol.BlockKindTypeBulleted:
 		blk = protocol.DocBlock{
@@ -55,7 +56,7 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeNumbered, Numbered: &protocol.BlockText{Text: ""}},
 		}
 	case protocol.BlockKindTypeTodo:
-		txt := "新增待办事项"
+		txt := locales.NotesNewTodoItem()
 		if replaceSlashTrigger {
 			txt = ""
 		}
@@ -64,8 +65,8 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: false, Text: txt}},
 		}
 	case protocol.BlockKindTypeCallout:
-		title := "重点提示"
-		txt := "在这里记录关键风险与协同约定。"
+		title := locales.NotesCalloutTitle()
+		txt := locales.NotesCalloutBody()
 		if replaceSlashTrigger {
 			txt = ""
 		}
@@ -74,8 +75,8 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Tone: protocol.CalloutToneTip, Title: &title, Text: txt}},
 		}
 	case protocol.BlockKindTypeQuote:
-		attr := "团队摘录"
-		txt := "先定义清晰接口，再推进并发实现。"
+		attr := locales.NotesQuoteAttribution()
+		txt := locales.NotesQuoteBody()
 		if replaceSlashTrigger {
 			txt = ""
 		}
@@ -101,7 +102,7 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 			Kind: protocol.BlockKind{
 				Type: protocol.BlockKindTypeTable,
 				Table: &protocol.BlockTable{
-					Headers: []string{"项目", "状态", "备注"},
+					Headers: []string{locales.NotesTableColItem(), locales.NotesTableColStatus(), locales.NotesTableColNotes()},
 					Rows:    [][]string{{"", "", ""}},
 				},
 			},
@@ -110,7 +111,7 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 		blk = protocol.DocBlock{
 			ID:        blockID,
 			Collapsed: new(false),
-			Kind:      protocol.BlockKind{Type: protocol.BlockKindTypeToggle, Toggle: &protocol.BlockToggle{Title: "展开查看详细说明"}},
+			Kind:      protocol.BlockKind{Type: protocol.BlockKindTypeToggle, Toggle: &protocol.BlockToggle{Title: locales.NotesToggleDefaultTitle()}},
 		}
 	case protocol.BlockKindTypeBaseEmbed:
 		blk = protocol.DocBlock{
@@ -118,7 +119,7 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{}},
 		}
 	case protocol.BlockKindTypeMotionScene:
-		title := "Motion 2D 动效演示"
+		title := locales.NotesMotionDemoTitle()
 		dur := protocol.JsNumber(3.0)
 		h := uint32(180)
 		blk = protocol.DocBlock{
@@ -134,7 +135,7 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 			},
 		}
 	case protocol.BlockKindTypeProse:
-		txt := "新段落内容"
+		txt := locales.NotesNewParagraphText()
 		if replaceSlashTrigger {
 			txt = ""
 		}
@@ -193,7 +194,7 @@ func (st *Page) insertSlashBlockRPC(s *state.App, noteID string, kind protocol.B
 	st.SlashMenuOpen = false
 	st.MentionMenuOpen = false
 	st.SlashAfterBlockID = ""
-	st.LastStatusMsg = fmt.Sprintf("已插入 %s 块", kind)
+	st.LastStatusMsg = locales.NotesInsertedBlock(string(kind))
 
 	if focusID != "" {
 		st.EditDraft.Set(focusDraft)
@@ -214,7 +215,7 @@ func (st *Page) deleteDocBlockRPC(s *state.App, noteID, blockID string) {
 	if strings.HasPrefix(st.editingTableCell, blockID+":") {
 		st.editingTableCell = ""
 	}
-	st.LastStatusMsg = "已删除块 " + blockID
+	st.LastStatusMsg = locales.NotesBlockDeleted(blockID)
 
 	op := protocol.DocMutationOp{
 		Op:          protocol.DocMutationOpDeleteBlock,
@@ -243,7 +244,7 @@ func (st *Page) moveDocBlockRPC(s *state.App, noteID, blockID string, delta int)
 		prev := st.DocBlocks[target-1].ID
 		afterID = &prev
 	}
-	st.LastStatusMsg = fmt.Sprintf("已移动块 %s", blockID)
+	st.LastStatusMsg = locales.NotesBlockMoved(blockID)
 
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{
 		Op: protocol.DocMutationOpMoveBlock,
@@ -275,7 +276,7 @@ func (st *Page) duplicateDocBlockRPC(s *state.App, noteID, blockID string) proto
 	updated = append(updated, clone)
 	updated = append(updated, st.DocBlocks[idx+1:]...)
 	st.DocBlocks = updated
-	st.LastStatusMsg = "已复制块 " + clone.ID
+	st.LastStatusMsg = locales.NotesBlockDuplicated(clone.ID)
 
 	after := blockID
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{
@@ -308,7 +309,7 @@ func (st *Page) convertDocBlockTypeRPC(s *state.App, noteID, blockID string, tar
 		}
 	}
 	if strings.TrimSpace(txt) == "" {
-		txt = "新建内容块"
+		txt = locales.NotesNewBlockText()
 	}
 	var nextKind protocol.BlockKind
 	switch target {
@@ -321,7 +322,7 @@ func (st *Page) convertDocBlockTypeRPC(s *state.App, noteID, blockID string, tar
 	case protocol.BlockKindTypeTodo:
 		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: false, Text: txt}}
 	case protocol.BlockKindTypeCallout:
-		title := "提示"
+		title := locales.NotesTipTitle()
 		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Tone: protocol.CalloutToneTip, Title: &title, Text: txt}}
 	case protocol.BlockKindTypeQuote:
 		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeQuote, Quote: &protocol.BlockQuote{Text: txt}}
@@ -342,7 +343,7 @@ func (st *Page) convertDocBlockTypeRPC(s *state.App, noteID, blockID string, tar
 	}
 	st.DocBlocks[idx].Kind = nextKind
 	updatedBlk := st.DocBlocks[idx]
-	st.LastStatusMsg = fmt.Sprintf("已转换为 %s", target)
+	st.LastStatusMsg = locales.NotesConvertedTo(string(target))
 
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{
 		Op:          protocol.DocMutationOpUpdateBlock,
@@ -355,7 +356,7 @@ func (st *Page) convertDocBlockTypeRPC(s *state.App, noteID, blockID string, tar
 func (st *Page) applyInlineFormat(s *state.App, blockID, format string) {
 	cur := st.EditDraft.Get()
 	if cur == "" {
-		cur = "选中文本"
+		cur = locales.NotesSelectedText()
 	}
 	switch format {
 	case "bold":
@@ -376,12 +377,12 @@ func (st *Page) applyInlineFormat(s *state.App, blockID, format string) {
 			Author:     "user",
 			Path:       "structure/doc.json",
 			BlockKey:   blockID,
-			Summary:    "建议修订: " + design.TruncateRunes(cur, 24),
+			Summary:    locales.NotesSuggestionSummary(design.TruncateRunes(cur, 24)),
 			BeforeText: cur,
 			AfterText:  cur,
 			Status:     "pending",
 		}}, st.Suggestions...)
-		st.LastStatusMsg = "已提交内联建议 " + sugID
+		st.LastStatusMsg = locales.NotesInlineSuggestionSubmitted(sugID)
 		st.bumpChrome(s)
 		return
 	}
@@ -404,7 +405,7 @@ func (st *Page) insertInlineMention(s *state.App, token string) {
 	st.EditDraft.Set(nextVal)
 	st.MentionMenuOpen = false
 	blockID := st.EditingBlockID
-	st.LastStatusMsg = "已插入引用 " + token
+	st.LastStatusMsg = locales.NotesQuoteInserted(token)
 	if blockID != "" {
 		st.updateLocalBlockDraftAndScheduleSave(s, st.SelectedNoteID.Get(), blockID, nextVal)
 	}

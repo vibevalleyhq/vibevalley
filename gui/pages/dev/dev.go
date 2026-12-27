@@ -174,7 +174,7 @@ func (pg *Page) Render(s *state.App) {
 											state.TrackLocal(pg.ensureRev())
 											design.Card(p, func() {
 												myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-													design.SectionTitle(p, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
+													design.SectionTitle(p, locales.DevLayerStackTitle(), locales.DevLayerStackDesc())
 													myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
 														design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 													design.ActionButton("Dismiss Top Layer (Esc)", design.ButtonSecondary, p).OnClick(func() {
@@ -190,7 +190,7 @@ func (pg *Page) Render(s *state.App) {
 											stats := s.Env.LayoutCache.Stats()
 											design.Card(p, func() {
 												myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-													design.SectionTitle(p, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
+													design.SectionTitle(p, locales.DevLayoutCacheTitle(), locales.DevLayoutCacheDesc())
 													myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
 														stats.Entries, stats.Hits, stats.Misses, stats.Evictions).Style(
 														design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
@@ -207,7 +207,7 @@ func (pg *Page) Render(s *state.App) {
 											eps := env.DiscoverLocalDebugEndpoints(nil)
 											design.Card(p, func() {
 												myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-													design.SectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")
+													design.SectionTitle(p, locales.DevVdpTitle(), locales.DevVdpDesc())
 													myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
 														design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 													for _, ep := range eps {
@@ -286,7 +286,7 @@ func (pg *Page) renderRPCDiagnostics(s *state.App, p design.Palette) {
 
 	design.Card(p, func() {
 		myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-			design.SectionTitle(p, "服务端诊断、轨迹导出与故障注入", "直连嵌入式/远程 Server RPC，覆盖全部壳层与诊断接口")
+			design.SectionTitle(p, locales.DevDiagTitle(), locales.DevDiagDesc())
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 				idInp := design.TextField(pg.targetID, locales.DevtoolsTargetIdIssueSession(), p)
 				idInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), design.FontMono(), style.FontSize(12))

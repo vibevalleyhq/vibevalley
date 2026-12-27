@@ -52,7 +52,6 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 	}
 
 	isVivian := rt.Id == protocol.OrchestratorRuntime
-	zh := s == nil || s.Locale != protocol.LocaleEn
 
 	renderRuntimeGroup(locales.RuntimesSettings(), "", nil, p, func() {
 		// Row 1: 命令路径 (only for external CLI runtimes; Vivian runs in-process)
@@ -86,7 +85,7 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 
 		// Row 2: 默认模型 — Vivian converges directly onto Settings → Models (Primary Chat) as its SSOT.
 		if isVivian {
-			primaryLabel := design.PickLocale(zh, "未配置（请先在模型路由选择）", "Not configured")
+			primaryLabel := locales.RuntimesNotConfigured()
 			primaryTone := design.TagToneNeutral
 			if selectedModel != nil {
 				primaryLabel = selectedModel.Name
@@ -96,14 +95,14 @@ func renderRuntimeSettingsCard(s *state.App, p design.Palette, st *Page, rt prot
 				primaryTone = design.TagToneOk
 			}
 			renderSettingLineRow(
-				design.PickLocale(zh, "主力对话模型（Primary Chat）", "Primary Chat Model"),
-				design.PickLocale(zh, "Vivian 默认模型与「设置 → 模型路由」统一收敛管理；单次对话可在聊天框临时切换其他模型商。", "Unified with Settings → Models (Primary Chat). Per-session overrides remain available in chat."),
+				locales.RuntimesPrimaryChatModel(),
+				locales.RuntimesUnifiedWithSettingsModelsPrimary(),
 				false,
 				p,
 				func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						design.Tag(primaryLabel, primaryTone, p).Label("vivian-primary-model-tag")
-						design.ActionButton(design.PickLocale(zh, "在模型路由中修改", "Configure in Models"), design.ButtonSecondary, p).
+						design.ActionButton(locales.RuntimesConfigureInModels(), design.ButtonSecondary, p).
 							Label("vivian-open-models-settings").
 							OnClick(func() {
 								if s != nil {
@@ -360,22 +359,14 @@ func renderRuntimeUnavailableDiagnostic(s *state.App, p design.Palette, rt proto
 	if rt.Installation.Status != protocol.InstallationStatusNotFound && rt.Installation.Status != protocol.InstallationStatusUnsupported {
 		return
 	}
-	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	binName, installCmd, pathSummary := runtimeInstallDiagnostic(rt)
-	title := fmt.Sprintf("Missing executable: %s", binName)
-	copyLbl, copiedMsg := "Copy Install Command", "Copied install command"
+	title := locales.RuntimesMissingExecutable(binName)
+	copyLbl, copiedMsg := locales.RuntimesCopyInstallCommand(), locales.RuntimesCopiedInstallCommand()
 	if rt.Installation.Status == protocol.InstallationStatusUnsupported && rt.Installation.Unsupported != nil {
 		if title = rt.Installation.Unsupported.Reason; title == "" {
-			title = fmt.Sprintf("Runtime %s requires sign-in or setup", binName)
+			title = locales.RuntimesRequiresSetup(binName)
 		}
-		if zh {
-			copyLbl, copiedMsg = "复制修复命令", "已复制修复命令"
-		} else {
-			copyLbl = "Copy Fix Command"
-		}
-	} else if zh {
-		title = fmt.Sprintf("未在 PATH 中找到可执行文件：%s", binName)
-		copyLbl, copiedMsg = "复制安装命令", "已复制安装命令到剪贴板"
+		copyLbl, copiedMsg = locales.RuntimesCopyFixCommand(), locales.RuntimesCopiedFixCommand()
 	}
 	myui.Column().
 		Label("runtime-missing-diagnostic-"+rt.Id).
@@ -411,7 +402,7 @@ func renderRuntimeUnavailableDiagnostic(s *state.App, p design.Palette, rt proto
 
 func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	expanded, reveal := st.envExpanded[rt.Id], st.envReveal[rt.Id]
-	zh, hasEnv := (s == nil || s.Locale != protocol.LocaleEn), len(rt.Settings.Env) > 0
+	hasEnv := len(rt.Settings.Env) > 0
 	showEditor := expanded || !hasEnv
 
 	keys := make([]string, 0, len(rt.Settings.Env))
@@ -429,20 +420,20 @@ func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protoc
 			if hasEnv {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 					if showEditor {
-						revIcon, revLbl := "show", design.PickLocale(zh, "显示明文", "Reveal Values")
+						revIcon, revLbl := "show", locales.RuntimesRevealValues()
 						if reveal {
-							revIcon, revLbl = "hide", design.PickLocale(zh, "隐藏明文", "Mask Values")
+							revIcon, revLbl = "hide", locales.RuntimesMaskValues()
 						}
 						design.ActionButtonWithIcon(revIcon, revLbl, design.ButtonGhost, p).Label("runtime-env-reveal-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.envReveal[rt.Id] = !st.envReveal[rt.Id]
 							st.bump(s)
 						})
-						design.ActionButtonWithIcon("collapse", design.PickLocale(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
+						design.ActionButtonWithIcon("collapse", locales.ChatCollapse(), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.envExpanded[rt.Id], st.envReveal[rt.Id] = false, false
 							st.bump(s)
 						})
 					} else {
-						design.ActionButtonWithIcon("expand", design.PickLocale(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
+						design.ActionButtonWithIcon("expand", locales.RuntimesExpandManageEnvVars(), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
 							st.envExpanded[rt.Id] = true
 							st.bump(s)
 						})
@@ -473,9 +464,9 @@ func renderRuntimeEnvSection(s *state.App, p design.Palette, st *Page, rt protoc
 									saveRuntimeSettings(s, st, rt.Id, next)
 									if s != nil {
 										s.NotifyUndo(
-											fmt.Sprintf(design.PickLocale(zh, "已移除 %s", "Removed %s"), envKey),
-											design.PickLocale(zh, "6 秒内可一键撤销放回该环境变量。", "Click Undo within 6s to put it back."),
-											design.PickLocale(zh, "撤销", "Undo"), 6*time.Second,
+											fmt.Sprintf(locales.RuntimesRemovedS(), envKey),
+											locales.RuntimesClickUndoWithinSTo(),
+											locales.NotesUndo(), 6*time.Second,
 											func() { restoreRuntimeEnvVar(s, st, rt.Id, envKey, envVal) },
 										)
 										st.bump(s)

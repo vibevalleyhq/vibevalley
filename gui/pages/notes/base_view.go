@@ -900,10 +900,7 @@ func renderBaseCalendarView(p design.Palette, s *state.App, st *Page, noteID str
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							label := d
 							if day, err := time.Parse(time.DateOnly, d); err == nil {
-								label += " · " + day.Format("Mon")
-								if notesIsEn(s) == false {
-									label = d + " · 周" + string([]rune("日一二三四五六")[day.Weekday()])
-								}
+								label += " · " + weekdayLabel(day.Weekday())
 								if time.Now().Format(time.DateOnly) == d {
 									label += " · " + locales.NotesTodayLabel()
 								}

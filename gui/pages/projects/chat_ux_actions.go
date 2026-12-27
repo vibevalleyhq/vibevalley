@@ -24,13 +24,11 @@ func renderChatContextTelemetryDock(p design.Palette, s *state.App, pg *Page) {
 			_ = pg.domains.FeedRev.Get()
 		}
 		snap := pg.snapshotSessionPane(s)
-		zh := s != nil && s.Locale == protocol.LocaleZh
 		sid := snap.ActiveSessionID
 		chat.ContextUsageBar(p, chat.ContextUsageBarProps{
 			Mode:       chat.ContextUsageBanner,
 			Telemetry:  snap.ComposerOpts.Telemetry,
 			CanCompact: sid != "",
-			Zh:         zh,
 			OnCompact: func() {
 				pg.compactSessionRPC(s, sid)
 			},
@@ -83,13 +81,12 @@ func renderChatSelectionToolbar(p design.Palette, s *state.App, pg *Page) {
 	if sel == "" {
 		return
 	}
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	clearSel := func() {
 		ux.selectionText = ""
 		ux.selectionSource = ""
 		pg.bumpDomains(s, DomainFeed)
 	}
-	chat.SelectionToolbar(p, sel, zh, func() {
+	chat.SelectionToolbar(p, sel, func() {
 		setComposerQuote(pg, selSessionID, sel, selSource)
 		ux.selectionText = ""
 		ux.selectionSource = ""
@@ -138,7 +135,6 @@ func rateLimitCountdown(pg *Page, key retryKey, secs int) *myui.Signal[int] {
 }
 
 func renderEnhancedChatErrorBanner(p design.Palette, s *state.App, pg *Page, repo *RepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	kind := chat.ClassifyError(ev.Text)
 	var cooldown *myui.Signal[int]
 	if secs, ok := chat.ParseRetryAfterSeconds(ev.Text); ok {
@@ -152,9 +148,9 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *state.App, pg *Page, rep
 		}
 	}
 	showSettings := (ev.Fix != nil || kind == chat.ErrorQuota) && s != nil
-	fixLbl := design.PickLocale(zh, "前往配置", "Settings")
+	fixLbl := locales.ProjectsSettings()
 	if kind == chat.ErrorQuota {
-		fixLbl = design.PickLocale(zh, "供应商配置", "Providers")
+		fixLbl = locales.ProjectsProviders()
 	}
 	var onRetry func()
 	retryLbl := locales.ChatRetry()
@@ -168,7 +164,7 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *state.App, pg *Page, rep
 			pg.sendSessionPromptToSessionRPC(s, repo, sessionID, retryEv.Text, atts, false)
 		}
 	}
-	summary, rawDetail := chat.HumanizeRuntimeError(kind, ev.Summary(), zh)
+	summary, rawDetail := chat.HumanizeRuntimeError(kind, ev.Summary())
 	detailKey := fmt.Sprintf("err-detail:%d", ev.Seq)
 	detailOpen := pg.activeUI().ChatExpandedKeys[detailKey]
 
@@ -187,7 +183,6 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *state.App, pg *Page, rep
 		SettingsLabel: fixLbl,
 		CanRetry:      lastUserEv != nil,
 		RetryLabel:    retryLbl,
-		Zh:            zh,
 		OnOpenSettings: func() {
 			if s != nil {
 				s.Navigate(string(state.RouteSettings))

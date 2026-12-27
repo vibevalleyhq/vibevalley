@@ -66,7 +66,6 @@ func TestPromptInputDragOverAndDropFilesAndDocumentBadges(t *testing.T) {
 							IsDocument: true,
 						},
 					},
-					Zh: true,
 				}
 			},
 			OnDropPaths: func(paths []string) {

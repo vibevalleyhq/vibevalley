@@ -111,3 +111,17 @@ func (pg *Page) finishModelProbeLocked(id string, list []protocol.RuntimeInfo, i
 	pg.Runtimes = merged
 	pg.modelProbes[id] = modelProbe{synced: time.Now(), failed: !valid}
 }
+
+// browseModelPickerRuntime previews another runtime's catalog without touching
+// the active runtime/model or persisting any session configuration.
+func (pg *Page) browseModelPickerRuntime(s *state.App, runtimeID string) {
+	if runtimeID == "" || pg.ModelMenuSig == nil || !pg.ModelMenuSig.Peek() {
+		return
+	}
+	pg.ModelPickerRuntime = runtimeID
+	if pg.ModelSearch != nil {
+		pg.ModelSearch.Set("")
+	}
+	pg.refreshModelPicker(s, runtimeID, false)
+	pg.bumpDomains(s, DomainComposer)
+}

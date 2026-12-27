@@ -56,7 +56,6 @@ func agentSwarmFixture(d Dataset) *chat.SwarmView {
 func agentComposerStory() Spec {
 	declare := func(k *Knobs) {
 		k.Bool("working", "Agent Working", false)
-		k.Bool("zh", "Chinese UI", true)
 		k.Enum("mode", "Permission Mode", "bypass", "bypass", "inherit", "plan", "readOnly", "acceptEdits", "ask")
 		k.Bool("user_questions", "UserQuestions (host)", true)
 		k.Bool("telemetry", "Telemetry Drawer", false)
@@ -73,7 +72,7 @@ func agentComposerStory() Spec {
 		Knobs:    declare,
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			declare(k)
-			working, zh := k.Bool("working", "Agent Working", false), k.Bool("zh", "Chinese UI", true)
+			working := k.Bool("working", "Agent Working", false)
 			mode := k.Enum("mode", "Permission Mode", "bypass", "bypass", "inherit", "plan", "readOnly", "acceptEdits", "ask")
 			uq := k.Bool("user_questions", "UserQuestions (host)", true)
 			telemetry, queued, quoteOn, swarmChip := k.Bool("telemetry", "Telemetry Drawer", false), k.Bool("queued", "Queued Prompts", false), k.Bool("quote", "Context Quote", true), k.Bool("swarm", "Swarm Chip", true)
@@ -125,6 +124,7 @@ func agentComposerStory() Spec {
 				snap := chat.ComposerSnapshot{
 					SessionID: "sess_demo", RuntimeDisplayName: "Antigravity",
 					ModelTriggerLabel: modelLabel(s(model)), ActiveAgentID: s(agent), ActiveRuntime: "antigravity", ActiveModel: s(model), ActiveEffort: s(effort),
+					PickerRuntime: s(agent), PickerIsActive: true,
 					PermissionMode: s(mode), UserQuestionsOff: !b(uq), Agents: []chat.AgentOption{{ID: "antigravity", Name: "Antigravity", Runtime: "antigravity"}, {ID: "claude", Name: "Claude Code", Runtime: "claude"}},
 					Models: models, EffortLevels: []string{"low", "medium", "high"},
 					SlashCommands: []chat.SlashCommandInput{{Name: "compact", Description: "Compact context"}, {Name: "review", Description: "Review staged diff", ArgumentHint: "[path]"}, {Name: "plan", Description: "Propose a plan first"}},
@@ -133,7 +133,7 @@ func agentComposerStory() Spec {
 					Telemetry:     chat.TelemetrySummary{Turns: 7, ContextUsed: 148000, ContextWindow: 200000, ContextPct: 74, CacheHitPct: 62, CachedRead: 91000, UncachedInput: 57000, Output: 6400, Reasoning: 2100, TotalCostMicro: 184000, LastCostMicro: 23000},
 					LastTurnMs:    18400, TelemetryOpen: b(telemetry), ModelMenuOpen: b(modelMenu), ModeMenuOpen: b(modeMenu), SwarmOpen: b(swarmOpen),
 					Working: b(working), VerboseProcess: b(verbose), AutocompleteIdx: n(acIdx), Branch: "feat/story-agent", BranchAdded: 512, BranchRemoved: 34,
-					SentCount: n(sent), ShortcutHintOpen: b(shortcutHint), Zh: b(zh),
+					SentCount: n(sent), ShortcutHintOpen: b(shortcutHint),
 				}
 				if b(queued) {
 					snap.QueuedPrompts = []chat.QueuedPrompt{
@@ -154,7 +154,7 @@ func agentComposerStory() Spec {
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 				myui.Dynamic(func() {
 					if swarmOpen.Get() {
-						chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{Swarm: agentSwarmFixture(d), Zh: zh.Get(), OnClose: func() { swarmOpen.Set(false) }})
+						chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{Swarm: agentSwarmFixture(d), OnClose: func() { swarmOpen.Set(false) }})
 					}
 				})
 				chat.PromptInput(p, chat.PromptInputProps{
@@ -175,7 +175,7 @@ func agentComposerStory() Spec {
 					OnToggleTelemetry: toggle(telemetry), OnToggleVerbose: toggle(verbose), OnToggleShortcutHint: toggle(shortcutHint),
 					OnSelectModel:         func(id string) { model.Set(id); modelMenu.Set(false) },
 					OnSelectEffort:        func(e string) { effort.Set(e) },
-					OnSelectAgent:         func(id, _ string) { agent.Set(id) },
+					OnBrowseAgent:         func(id, _ string) { agent.Set(id) },
 					OnSelectPermMode:      func(m chat.SessionPermMode) { mode.Set(string(m)); modeMenu.Set(false) },
 					OnToggleUserQuestions: func() { uq.Set(!uq.Peek()); last.Set(fmt.Sprintf("userQuestions=%v", uq.Peek())) },
 					OnCyclePermMode: func() {
@@ -200,7 +200,7 @@ func agentComposerStory() Spec {
 					chat.PromptInput(p, chat.PromptInputProps{
 						DraftSig: myui.NewSignal(fixtureSubtitle(d)), FocusedSig: myui.NewSignal(false), ModelMenuSig: myui.NewSignal(false), ModeMenuSig: myui.NewSignal(false), ModelSearchSig: myui.NewSignal(""),
 						ReadSnapshot: func() chat.ComposerSnapshot {
-							return chat.ComposerSnapshot{SessionID: "sess_narrow", ModelTriggerLabel: fixtureShortName(d), PermissionMode: "plan", Branch: "main", Working: true, Zh: false}
+							return chat.ComposerSnapshot{SessionID: "sess_narrow", ModelTriggerLabel: fixtureShortName(d), PermissionMode: "plan", Branch: "main", Working: true}
 						},
 					})
 				})
@@ -257,7 +257,6 @@ func agentPromptDockStory() Spec {
 	kinds := []string{"permission", "high-risk", "plan", "ask", "multi-ask", "batch"}
 	declare := func(k *Knobs) {
 		k.Enum("kind", "Prompt Kind", "permission", kinds...)
-		k.Bool("zh", "Chinese UI", true)
 		k.Bool("optimistic", "Optimistic Notice", false)
 	}
 	return Spec{
@@ -269,7 +268,7 @@ func agentPromptDockStory() Spec {
 		Knobs:    declare,
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			declare(k)
-			kind, zh, opt := k.Enum("kind", "Prompt Kind", "permission", kinds...), k.Bool("zh", "Chinese UI", true), k.Bool("optimistic", "Optimistic Notice", false)
+			kind, opt := k.Enum("kind", "Prompt Kind", "permission", kinds...), k.Bool("optimistic", "Optimistic Notice", false)
 			active, rev, last := myui.NewSignal(0), myui.NewSignal(0), myui.NewSignal("")
 			inputs := map[chat.PromptSignalKey]*myui.Signal[string]{}
 			picked := map[string]map[string]bool{}
@@ -279,7 +278,7 @@ func agentPromptDockStory() Spec {
 					_ = rev.Get()
 					prompts := agentPromptFixtures(kind.Get(), d)
 					props := chat.PromptDockProps{
-						Prompts: prompts, ActiveIndex: active.Get(), Zh: zh.Get(), RegisterPermShortcuts: false,
+						Prompts: prompts, ActiveIndex: active.Get(), RegisterPermShortcuts: false,
 						NonPlanPermCount: 1, SafePermCount: 1,
 						OnSetActiveIndex: func(i int) { active.Set(i) },
 						OnAllowSafeBatch: func() { last.Set("allow safe batch") },
@@ -328,13 +327,13 @@ func agentPromptDockStory() Spec {
 		},
 		Variants: []Variant{
 			{Name: "Plan", Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				chat.PromptDock(p, chat.PromptDockProps{Prompts: agentPromptFixtures("plan", d), Zh: false})
+				chat.PromptDock(p, chat.PromptDockProps{Prompts: agentPromptFixtures("plan", d)})
 			}},
 			{Name: "High risk", Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				chat.PromptDock(p, chat.PromptDockProps{Prompts: agentPromptFixtures("high-risk", d), NonPlanPermCount: 1, Zh: false})
+				chat.PromptDock(p, chat.PromptDockProps{Prompts: agentPromptFixtures("high-risk", d), NonPlanPermCount: 1})
 			}},
 			{Name: "Batch pager", Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				chat.PromptDock(p, chat.PromptDockProps{Prompts: agentPromptFixtures("batch", d), ActiveIndex: 1, NonPlanPermCount: 2, SafePermCount: 1, Zh: true, OnAllowSafeBatch: func() {}, OnDenyAllBatch: func() {}})
+				chat.PromptDock(p, chat.PromptDockProps{Prompts: agentPromptFixtures("batch", d), ActiveIndex: 1, NonPlanPermCount: 2, SafePermCount: 1, OnAllowSafeBatch: func() {}, OnDenyAllBatch: func() {}})
 			}},
 		},
 	}
@@ -407,7 +406,7 @@ func agentToolPreview(kind string, d Dataset) chat.ToolPreviewData {
 	}
 }
 
-func agentToolRow(p design.Palette, seq int64, kind, state string, d Dataset, open, outOpen *myui.Signal[bool], zh bool) {
+func agentToolRow(p design.Palette, seq int64, kind, state string, d Dataset, open, outOpen *myui.Signal[bool]) {
 	pv := agentToolPreview(kind, d)
 	switch state {
 	case "failed":
@@ -417,7 +416,7 @@ func agentToolRow(p design.Palette, seq int64, kind, state string, d Dataset, op
 		pv.Output, pv.OutputLines, pv.ExitCode = "", 0, nil
 	}
 	chat.ToolUseBar(p, chat.ToolUseBarProps{
-		Seq: seq, Preview: pv, DurationMs: 4200, Running: state == "running", Denied: state == "denied", HasWorkspace: true, Zh: zh,
+		Seq: seq, Preview: pv, DurationMs: 4200, Running: state == "running", Denied: state == "denied", HasWorkspace: true,
 		Open: open.Get(), OutputExpanded: outOpen.Get(),
 		OnToggle:       func() { open.Set(!open.Peek()) },
 		OnToggleOutput: func() { outOpen.Set(!outOpen.Peek()) },
@@ -432,21 +431,20 @@ func agentToolCallRowStory() Spec {
 		k.Enum("kind", "Tool Kind", "bash", kinds...)
 		k.Enum("state", "State", "done", states...)
 		k.Bool("open", "Expanded", true)
-		k.Bool("zh", "Chinese UI", false)
 	}
-	row := func(p design.Palette, seq int64, kind, state string, d Dataset, open bool, zh bool) {
+	row := func(p design.Palette, seq int64, kind, state string, d Dataset, open bool) {
 		o, oo := myui.NewSignal(open), myui.NewSignal(false)
-		myui.Dynamic(func() { agentToolRow(p, seq, kind, state, d, o, oo, zh) })
+		myui.Dynamic(func() { agentToolRow(p, seq, kind, state, d, o, oo) })
 	}
 	variants := make([]Variant, 0, len(kinds)+3)
 	for i, kind := range kinds {
 		variants = append(variants, Variant{Name: strings.ToUpper(kind[:1]) + kind[1:], Render: func(p design.Palette, _ *Knobs, d Dataset) {
-			row(p, int64(100+i), kind, "done", d, false, false)
+			row(p, int64(100+i), kind, "done", d, false)
 		}})
 	}
 	for i, st := range []string{"running", "denied", "failed"} {
 		variants = append(variants, Variant{Name: "Bash " + st, Render: func(p design.Palette, _ *Knobs, d Dataset) {
-			row(p, int64(200+i), "bash", st, d, false, true)
+			row(p, int64(200+i), "bash", st, d, false)
 		}})
 	}
 	variants = append(variants, Variant{Name: "Process Tree (Edit Batch)", Render: func(p design.Palette, _ *Knobs, d Dataset) {
@@ -523,9 +521,9 @@ func agentToolCallRowStory() Spec {
 		Knobs:    declare,
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			declare(k)
-			kind, state, openKnob, zh := k.Enum("kind", "Tool Kind", "bash", kinds...), k.Enum("state", "State", "done", states...), k.Bool("open", "Expanded", true), k.Bool("zh", "Chinese UI", false)
+			kind, state, openKnob := k.Enum("kind", "Tool Kind", "bash", kinds...), k.Enum("state", "State", "done", states...), k.Bool("open", "Expanded", true)
 			outOpen := myui.NewSignal(false)
-			myui.Dynamic(func() { agentToolRow(p, 1, kind.Get(), state.Get(), d, openKnob, outOpen, zh.Get()) })
+			myui.Dynamic(func() { agentToolRow(p, 1, kind.Get(), state.Get(), d, openKnob, outOpen) })
 		},
 		Variants: variants,
 	}
@@ -641,7 +639,6 @@ func agentSwarmPanelStory() Spec {
 		k.Enum("tab", "Tab", "overview", tabs...)
 		k.Bool("reversed", "Newest First", false)
 		k.Enum("filter", "Board Agent Filter", "all", "all", "coordinator", "story-purge", "agent-suite", "verifier-4")
-		k.Bool("zh", "Chinese UI", false)
 	}
 	return Spec{
 		ID: "agent-team-panel", Title: "Agent Team Panel", Group: GroupAgentic, Ring: 2,
@@ -652,12 +649,12 @@ func agentSwarmPanelStory() Spec {
 		Knobs:    declare,
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			declare(k)
-			tab, reversed, filter, zh := k.Enum("tab", "Tab", "overview", tabs...), k.Bool("reversed", "Newest First", false), k.Enum("filter", "Board Agent Filter", "all", "all", "coordinator", "story-purge", "agent-suite", "verifier-4"), k.Bool("zh", "Chinese UI", false)
+			tab, reversed, filter := k.Enum("tab", "Tab", "overview", tabs...), k.Bool("reversed", "Newest First", false), k.Enum("filter", "Board Agent Filter", "all", "all", "coordinator", "story-purge", "agent-suite", "verifier-4")
 			query, inspected := myui.NewSignal(""), myui.NewSignal("")
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 				myui.Dynamic(func() {
 					chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{
-						Swarm: agentSwarmFixture(d), ActiveTab: tab.Get(), SelectedMember: inspected.Get(), AgentFilter: filter.Get(), BoardReversed: reversed.Get(), BoardQuerySig: query, Zh: zh.Get(),
+						Swarm: agentSwarmFixture(d), ActiveTab: tab.Get(), SelectedMember: inspected.Get(), AgentFilter: filter.Get(), BoardReversed: reversed.Get(), BoardQuerySig: query,
 						TranscriptSteps:   []chat.ChildStep{{StepIndex: 1, Kind: "assistant", Content: "Mounting Composer story", HasTokens: true, InputTokens: 1200, OutputTokens: 340}},
 						OnSelectTab:       func(t string) { tab.Set(t) },
 						OnClose:           func() {},

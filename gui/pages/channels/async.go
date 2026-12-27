@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type channelLoadPhase uint8
@@ -97,8 +98,7 @@ func (pg *Page) newBindingMetaAsync(s *state.App, ex *channelComposerExtra) *myu
 }
 
 func renderChannelBindingErrorBanner(s *state.App, p design.Palette, err error, reset func()) {
-	zh := isChannelZh(s)
-	msg := design.PickLocale(zh, "加载频道成员与仓库失败，请重试。", "Failed to load agents & repositories.")
+	msg := locales.ChannelsFailedToLoadAgentsRepositories()
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = err.Error()
 	}
@@ -120,7 +120,7 @@ func renderChannelBindingErrorBanner(s *state.App, p design.Palette, err error, 
 				design.Icon("warn", 13, p.Berry)
 				design.Text(msg, design.RoleCaption, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
 			})
-			design.ActionButton(design.PickLocale(zh, "重试", "Retry"), design.ButtonSecondary, p).
+			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).
 				Label("channel-binding-async-retry").
 				OnClick(reset)
 		})

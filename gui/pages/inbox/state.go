@@ -8,6 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
@@ -106,8 +107,6 @@ func (pg *Page) isItemRead(id string) bool {
 	return pg.readSet[id]
 }
 
-func uxText(s *state.App, zh, en string) string { return s.Text(zh, en) }
-
 // Batch actions use the same filtered snapshot and count the toolbar displays.
 func (pg *Page) markRead(s *state.App, items []protocol.InboxItem) {
 	pg.ensureMaps()
@@ -121,7 +120,7 @@ func (pg *Page) markRead(s *state.App, items []protocol.InboxItem) {
 	if len(changed) == 0 {
 		return
 	}
-	title := fmt.Sprintf(uxText(s, "已将 %d 条通知标为已读", "Marked %d notifications as read"), len(changed))
+	title := fmt.Sprintf(locales.InboxMarkedDNotificationsAsRead(), len(changed))
 	s.NotifyUndo(title, "", "", 6*time.Second, func() {
 		for _, id := range changed {
 			if !s.IsInboxArchived(id) {
@@ -214,11 +213,11 @@ func (pg *Page) archive(s *state.App, items []protocol.InboxItem, nextFocus stri
 	pg.ux.focusedID = nextFocus
 
 	timeout := 5 * time.Second
-	title := uxText(s, "已归档 1 条通知", "Archived 1 notification")
+	title := locales.InboxArchivedNotification()
 	if all {
 		timeout = 6 * time.Second
-		title = uxText(s, fmt.Sprintf("已归档 %d 条通知", len(prevRead)), fmt.Sprintf("Archived %d notifications", len(prevRead)))
-		detail = uxText(s, "撤销可恢复本次归档的通知", "Undo to restore these notifications")
+		title = locales.InboxArchivedCount(len(prevRead))
+		detail = locales.InboxUndoToRestoreTheseNotifications()
 	}
 	s.NotifyUndo(title, detail, "", timeout, func() {
 		s.UnarchiveInboxItems(archivedIDs...)
@@ -382,7 +381,7 @@ func (pg *Page) SendInlineReply(s *state.App, item protocol.InboxItem, text stri
 		reply.sending = false
 		active := ux.replyingID == item.Id
 		if err != nil {
-			reply.problem = uxText(s, "未确认发送成功，可重试。", "Delivery unconfirmed. Try again.") + " " + err.Error()
+			reply.problem = locales.InboxDeliveryUnconfirmedTryAgain() + " " + err.Error()
 		} else {
 			pg.readSet[item.Id] = true
 			delete(ux.replies, item.Id)
@@ -391,9 +390,9 @@ func (pg *Page) SendInlineReply(s *state.App, item protocol.InboxItem, text stri
 			}
 		}
 		if err == nil {
-			s.NotifyInfo(uxText(s, "回复已发送", "Reply sent"), "")
+			s.NotifyInfo(locales.InboxReplySent(), "")
 		} else if !active {
-			s.NotifyError(uxText(s, "回复发送失败，已保留草稿", "Reply failed. Draft saved."), err)
+			s.NotifyError(locales.InboxReplyFailedDraftSaved(), err)
 		}
 		pg.bumpLocalAndBadge(s)
 	}

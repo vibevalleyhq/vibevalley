@@ -65,7 +65,6 @@ func TestComposerFloatingTelemetryAndQuotaPopoversDoNotShiftLayout(t *testing.T)
 								{Label: "7d", UsedPct: 14, LeftPct: 86},
 							},
 						},
-						Zh: true,
 					}
 				},
 				OnToggleTelemetry: func() {

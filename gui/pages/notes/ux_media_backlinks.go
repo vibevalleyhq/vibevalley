@@ -28,7 +28,7 @@ func inspectLocalImageFile(src, localPath string) localImageHealth {
 		cand = strings.TrimSpace(src)
 	}
 	if cand == "" {
-		return localImageHealth{Missing: true, Reason: "未指定图片路径", Checked: true}
+		return localImageHealth{Missing: true, Reason: locales.NotesImageNoPath(), Checked: true}
 	}
 	if strings.HasPrefix(cand, "http://") || strings.HasPrefix(cand, "https://") || strings.HasPrefix(cand, "preset:") || (strings.HasPrefix(cand, "asset/") && localPath == "") {
 		return localImageHealth{ResolvedPath: cand, Missing: false, Checked: true}
@@ -36,17 +36,17 @@ func inspectLocalImageFile(src, localPath string) localImageHealth {
 	cand = strings.TrimPrefix(cand, "file://")
 	info, err := os.Stat(cand)
 	if err != nil || info.IsDir() || info.Size() == 0 {
-		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: "本地文件不存在或为空", Checked: true}
+		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: locales.NotesImageFileMissing(), Checked: true}
 	}
 	f, err := os.Open(cand)
 	if err != nil {
-		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: "无法读取图片文件", Checked: true}
+		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: locales.NotesImageUnreadable(), Checked: true}
 	}
 	var hdr [16]byte
 	n, _ := f.Read(hdr[:])
 	_ = f.Close()
 	if !isSupportedImageHeader(hdr[:n]) {
-		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: "图片文件已损坏或格式不受支持", Checked: true}
+		return localImageHealth{ResolvedPath: cand, Missing: true, Reason: locales.NotesImageCorrupt(), Checked: true}
 	}
 	return localImageHealth{ResolvedPath: cand, Missing: false, Checked: true}
 }
@@ -105,7 +105,7 @@ func (st *Page) relinkMediaBlockPathRPC(s *state.App, noteID, blockID, newPath s
 		updated, found = cp, true
 		return cp
 	})
-	st.LastStatusMsg = "已更新图片路径: " + filepath.Base(clean)
+	st.LastStatusMsg = locales.NotesImagePathUpdated(filepath.Base(clean))
 	if found {
 		_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{Op: protocol.DocMutationOpUpdateBlock, UpdateBlock: &protocol.DocMutationUpdateBlock{Block: updated}}}, "relink media "+blockID)
 	}
@@ -131,7 +131,7 @@ func nearestExistingPath(path string) string {
 func (st *Page) revealBrokenImageInFinder(s *state.App, rawPath string) string {
 	target := nearestExistingPath(rawPath)
 	st.uxLocked().LastRevealedPath = target
-	st.LastStatusMsg = "已在 Finder 中定位: " + target
+	st.LastStatusMsg = locales.NotesRevealedInFinder(target)
 	if s != nil && s.IsLiveUI() && target != "" {
 		_ = platform.RevealInFileManager(target)
 	}
@@ -187,10 +187,7 @@ func renderNotesMediaFilesTabUX(p design.Palette, s *state.App, st *Page, noteID
 }
 
 func renderBrokenImagePlaceholderCard(p design.Palette, s *state.App, st *Page, noteID, blockID, src, caption, reason string) {
-	title, reselectLbl, finderLbl := "图片文件缺失或已损坏", "重新选择路径", "在 Finder 中定位"
-	if notesIsEn(s) {
-		title, reselectLbl, finderLbl = "Image missing or unreadable", "Reselect path", "Reveal in Finder"
-	}
+	title, reselectLbl, finderLbl := "Image missing or unreadable", "Reselect path", "Reveal in Finder"
 	pathDisp := strings.TrimSpace(src)
 	if pathDisp == "" {
 		pathDisp = "(empty path)"
@@ -347,24 +344,13 @@ func renderNotesBacklinksPill(p design.Palette, s *state.App, st *Page, links []
 		}
 	}
 	var label string
-	if notesIsEn(s) {
-		switch {
-		case issCount > 0 && sessCount > 0:
-			label = fmt.Sprintf("Cited by %d issues, %d chats", issCount, sessCount)
-		case issCount > 0:
-			label = fmt.Sprintf("Cited by %d issues", issCount)
-		default:
-			label = fmt.Sprintf("Cited by %d chats", sessCount)
-		}
-	} else {
-		switch {
-		case issCount > 0 && sessCount > 0:
-			label = fmt.Sprintf("被 %d 个工单 · %d 个对话引用", issCount, sessCount)
-		case issCount > 0:
-			label = fmt.Sprintf("被 %d 个工单引用", issCount)
-		default:
-			label = fmt.Sprintf("被 %d 个对话引用", sessCount)
-		}
+	switch {
+	case issCount > 0 && sessCount > 0:
+		label = locales.NotesCitedByBoth(issCount, sessCount)
+	case issCount > 0:
+		label = locales.NotesCitedByIssues(issCount)
+	default:
+		label = locales.NotesCitedByChats(sessCount)
 	}
 	pillBtn := myui.ButtonBase().Label("notes-backlinks-pill").
 		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
@@ -457,10 +443,7 @@ func (st *Page) dispatchNoteParagraphToProjectAgent(s *state.App, noteTitle, par
 	if clean == "" {
 		return ""
 	}
-	prompt := fmt.Sprintf("请根据笔记「%s」中的以下需求段落执行：\n\n%s", noteTitle, clean)
-	if notesIsEn(s) {
-		prompt = fmt.Sprintf("Execute based on note \"%s\":\n\n%s", noteTitle, clean)
-	}
+	prompt := locales.NotesDispatchPrompt(noteTitle, clean)
 	if s != nil {
 		s.NavigateFrom("/projects?draft=" + url.QueryEscape(prompt))
 	}

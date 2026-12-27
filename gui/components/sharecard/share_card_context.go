@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 const (
@@ -125,8 +126,7 @@ func renderShareCardStyleSwatch(id ShareCardStyle, borderCol style.Color) {
 
 type shareCardScenePreset struct {
 	id       string
-	labelZH  string
-	labelEN  string
+	label    func() string
 	styleID  ShareCardStyle
 	aspectID ShareCardAspect
 }
@@ -134,22 +134,19 @@ type shareCardScenePreset struct {
 var shareCardScenePresets = []shareCardScenePreset{
 	{
 		id:       "xhs",
-		labelZH:  "小红书 3:4 宣纸",
-		labelEN:  "3:4 Editorial Paper",
+		label:    locales.ShareCardPresetEditorialPaper,
 		styleID:  ShareCardStylePaper,
 		aspectID: ShareCardAspectPortrait,
 	},
 	{
 		id:       "watermark",
-		labelZH:  "影调水印相框",
-		labelEN:  "Watermark Frame",
+		label:    locales.ShareCardPresetWatermarkFrame,
 		styleID:  ShareCardStyleCamera,
 		aspectID: ShareCardAspectSquare,
 	},
 	{
 		id:       "tech",
-		labelZH:  "技术横版 16:9",
-		labelEN:  "Tech Wide 16:9",
+		label:    locales.ShareCardPresetTechWide,
 		styleID:  ShareCardStyleObsidian,
 		aspectID: ShareCardAspectWide,
 	},
@@ -158,7 +155,6 @@ var shareCardScenePresets = []shareCardScenePreset{
 func renderShareCardPresetStrip(
 	p design.Palette,
 	cfg ShareCardConfig,
-	zh bool,
 	updateCfg func(func(*ShareCardConfig)),
 ) {
 	myui.Row().
@@ -167,10 +163,7 @@ func renderShareCardPresetStrip(
 		Children(func() {
 			for _, preset := range shareCardScenePresets {
 				pr := preset
-				lbl := pr.labelEN
-				if zh {
-					lbl = pr.labelZH
-				}
+				lbl := pr.label()
 				active := cfg.Style == pr.styleID && cfg.Aspect == pr.aspectID
 				tone := design.ButtonSecondary
 				if active {

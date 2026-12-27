@@ -30,7 +30,6 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *state.App, cfg protocol.Connect
 	st.cfg = cfg
 	pg.bump(s)
 
-	zh := s.Locale != protocol.LocaleEn
 	var retErr error
 	cp := cfg
 	s.CallOp("settings-connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{
@@ -41,13 +40,9 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *state.App, cfg protocol.Connect
 			st.cfg = status.ConnectorOutbox
 		}
 		retErr = err
-		okMsg := "Updated undelivered queue cleanup policy"
-		if zh {
-			if cfg.AutoDropExcess {
-				okMsg = fmt.Sprintf("已开启自动清理（最多保留 %d 条待发消息）", cfg.MaxPending)
-			} else {
-				okMsg = "已关闭自动清理未投递消息"
-			}
+		okMsg := locales.OutboxSavedAutoCleanOff()
+		if cfg.AutoDropExcess {
+			okMsg = locales.OutboxSavedAutoClean(int(cfg.MaxPending))
 		}
 		pg.setConnectorNotice(s, err, okMsg)
 	})
@@ -99,24 +94,15 @@ func (pg *Page) hasLocalClearOverride(s *state.App, connectorID string) bool {
 	return ok && curSeq <= ov.atCollabRev
 }
 
-func connectorPendingReasonText(zh bool, cs protocol.ConnectorStatus) string {
+func connectorPendingReasonText(cs protocol.ConnectorStatus) string {
 	switch cs.State {
 	case protocol.ConnectorStatePaused:
 		if cs.Id == protocol.ConnectorIDWeixin {
-			if zh {
-				return "微信会话已过期暂停，新消息正进入待发队列，请重新扫码连接或清理队列"
-			}
-			return "WeChat session expired and paused; new messages are queuing in the outbox."
+			return locales.NotesWechatSessionExpiredAndPaused()
 		}
-		if zh {
-			return "该渠道连接已暂停，新消息正进入待发队列，请重新连接或清理队列"
-		}
-		return "Connector is paused; new messages are queuing in the outbox."
+		return locales.NotesConnectorIsPausedNewMessages()
 	case protocol.ConnectorStateOff:
-		if zh {
-			return "当前渠道未连接，离线期间产生的消息正滞留在待发队列"
-		}
-		return "Connector is offline; undelivered messages are waiting in the outbox."
+		return locales.NotesConnectorIsOfflineUndeliveredMessages()
 	default:
 		return ""
 	}
@@ -127,8 +113,7 @@ func (pg *Page) renderConnectorPendingReason(s *state.App, p design.Palette, cs 
 	if effPending <= 0 {
 		return
 	}
-	zh := s == nil || s.Locale != protocol.LocaleEn
-	reason := connectorPendingReasonText(zh, cs)
+	reason := connectorPendingReasonText(cs)
 	if reason == "" {
 		return
 	}
@@ -151,13 +136,9 @@ func (pg *Page) renderConnectorPendingReason(s *state.App, p design.Palette, cs 
 }
 
 func (pg *Page) renderConnectorPendingRow(s *state.App, p design.Palette, connectorID string, pending int64, busy bool) {
-	zh := s == nil || s.Locale != protocol.LocaleEn
 	effPending := pg.effectiveConnectorPending(s, connectorID, pending)
 	wasCleared := pg.hasLocalClearOverride(s, connectorID)
-	clearLabel := "Clear Queue"
-	if zh {
-		clearLabel = "清理待发队列"
-	}
+	clearLabel := locales.SettingsClearQueue()
 	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
 		myui.Textf("%s: %d", locales.SettingsWeixinPending(), effPending).
 			Label("connector-pending-count-"+connectorID).
@@ -183,11 +164,7 @@ func (pg *Page) renderConnectorPendingBadge(s *state.App, p design.Palette, conn
 	if effPending <= 0 {
 		return
 	}
-	zh := s == nil || s.Locale != protocol.LocaleEn
-	clearLabel := fmt.Sprintf("Clear (%d)", effPending)
-	if zh {
-		clearLabel = fmt.Sprintf("清理待发 (%d)", effPending)
-	}
+	clearLabel := locales.OutboxClearCount(int(effPending))
 	design.ActionButtonWithIcon("delete", clearLabel, design.ButtonSecondary, p).
 		Label("connector-clear-outbox-"+connectorID).
 		Disabled(busy).
@@ -205,23 +182,13 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *state.App, p design.Palette, 
 	for _, cs := range statusByID {
 		totalPending += pg.effectiveConnectorPending(s, string(cs.Id), cs.Pending)
 	}
-	zh := s == nil || s.Locale != protocol.LocaleEn
-	title := "Undelivered Queue Cleanup"
-	desc := "Automatically drop excess or expired undelivered connector messages, or clear the backlog now."
-	toggleTitle := "Auto-clean excess undelivered messages"
-	toggleDesc := "When enabled, oldest pending messages beyond the cap or age window are automatically dropped."
-	capLabel := "Max pending kept"
-	ageLabel := "Drop older than"
-	clearAllLabel := fmt.Sprintf("Clear All Undelivered (%d)", totalPending)
-	if zh {
-		title = "未投递渠道消息清理"
-		desc = "当外部渠道离线或暂停导致待发消息积压时，可开启自动清理开关或一键清空积压队列。"
-		toggleTitle = "自动清理过多未投递的渠道消息"
-		toggleDesc = "开启后自动丢弃超出上限或超时的积压待发消息，并立即清理当前超额队列。"
-		capLabel = "最多保留待发条数"
-		ageLabel = "超时自动丢弃"
-		clearAllLabel = fmt.Sprintf("立即清理全部未投递消息 (%d 条)", totalPending)
-	}
+	title := locales.OutboxPageTitle()
+	desc := locales.OutboxPageDesc()
+	toggleTitle := locales.OutboxToggleTitle()
+	toggleDesc := locales.OutboxToggleDesc()
+	capLabel := locales.OutboxCapLabel()
+	ageLabel := locales.OutboxAgeLabel()
+	clearAllLabel := locales.OutboxClearAll(int(totalPending))
 
 	settingsCard(p, func() {
 		myui.Column().Label("settings-connector-outbox-card").Style(style.Padding(16), style.Gap(12)).Children(func() {
@@ -245,18 +212,11 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *state.App, p design.Palette, 
 						design.Text(toggleTitle, design.RoleHeading, p)
 						design.Text(toggleDesc, design.RoleMuted, p)
 					})
-					toggleLabel := "OFF"
+					toggleLabel := locales.OutboxToggleOff()
 					toggleTone := design.ButtonSecondary
 					if cfg.AutoDropExcess {
-						toggleLabel = "ON"
+						toggleLabel = locales.OutboxToggleOn()
 						toggleTone = design.ButtonPrimary
-					}
-					if zh {
-						if cfg.AutoDropExcess {
-							toggleLabel = "已开启"
-						} else {
-							toggleLabel = "已关闭"
-						}
 					}
 					design.ActionButton(toggleLabel, toggleTone, p).
 						Label("connector-outbox-auto-drop-toggle").
@@ -300,10 +260,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *state.App, p design.Palette, 
 						{24, "24h"},
 						{72, "72h"},
 						{0, func() string {
-							if zh {
-								return "不限"
-							}
-							return "Off"
+							return locales.NotesOff()
 						}()},
 					}
 					for _, opt := range ageOpts {
@@ -353,7 +310,6 @@ func (pg *Page) renderExternalConnectorsCard(
 		{protocol.ConnectorIDFeishu, locales.SettingsFeishuBot()},
 		{protocol.ConnectorIDQq, "QQ"},
 	}
-	zh := isZhLocale(s)
 	settingsCard(p, func() {
 		myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 			settingsSectionTitle(p, locales.SettingsExternalChatConnectors(), locales.SettingsLoginVerifyCodeBind())
@@ -406,10 +362,7 @@ func (pg *Page) renderExternalConnectorsCard(
 						if st.Channel != nil && *st.Channel != "" {
 							bound = *st.Channel
 						}
-						hint := fmt.Sprintf("Credentials saved · Bound channel #%s", bound)
-						if zh {
-							hint = fmt.Sprintf("凭证已安全收起 · 当前绑定频道 #%s", bound)
-						}
+						hint := locales.OutboxCredsSaved(bound)
 						design.Text(hint, design.RoleMuted, p)
 						myui.Row().Label("connector-stage-connected-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							chIn := design.BareInput(fields.channel, p)

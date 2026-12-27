@@ -4,11 +4,13 @@ import (
 	"fmt"
 
 	myui "github.com/egoist/mygo/ui"
+	"time"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
@@ -481,16 +483,31 @@ func (st *Page) nextClockLocked() int64 {
 	return st.LogicalClock
 }
 
-func notesIsEn(s *state.App) bool { return s != nil && s.Locale == protocol.LocaleEn }
-
 func formatCount(n int) string { return fmt.Sprintf("%d", n) }
 
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
 func extractSelectedText(el myui.Element) string { return state.ExtractSelectedText(el) }
 
 func shareMenuLabel(s *state.App) string {
-	if notesIsEn(s) {
-		return "Create VibeValley Share Card…"
+	return locales.SettingsCreateVibeValleyShareCard()
+}
+
+// weekdayLabel names a weekday in the active locale.
+func weekdayLabel(wd time.Weekday) string {
+	switch wd {
+	case time.Sunday:
+		return locales.BoardWeekSun()
+	case time.Monday:
+		return locales.BoardWeekMon()
+	case time.Tuesday:
+		return locales.BoardWeekTue()
+	case time.Wednesday:
+		return locales.BoardWeekWed()
+	case time.Thursday:
+		return locales.BoardWeekThu()
+	case time.Friday:
+		return locales.BoardWeekFri()
+	default:
+		return locales.BoardWeekSat()
 	}
-	return "生成 VibeValley 分享卡片…"
 }

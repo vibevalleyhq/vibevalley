@@ -305,7 +305,7 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 									firstUnread := activeCh != nil && activeCh.Read != nil && *activeCh.Read > 0 &&
 										msg.Number > *activeCh.Read && (i == 0 || chanMsgs[i-1].Number <= *activeCh.Read)
 									rows = append(rows, chanTimelineRow{
-										day:         dayHeading(now, msg.At, previousAt, isChannelZh(s)),
+										day:         dayHeading(now, msg.At, previousAt),
 										firstUnread: firstUnread,
 										key:         key,
 										kind:        chanRowMessage,
@@ -455,7 +455,7 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 									return false
 								}
 								return chat.ShouldShowJumpToLatest(ex.scrollState.MaxY(), ex.scrollState.Y())
-							}, s != nil && s.Locale == protocol.LocaleZh, func() {
+							}, func() {
 								ux := getChannelUX(ex)
 								ux.pendingAnchorKey = ""
 								ux.pendingAnchorChannel = ""

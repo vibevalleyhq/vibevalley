@@ -191,12 +191,12 @@ func (pg *Page) renderToolbar(s *state.App, p design.Palette, q *inboxQueue, lay
 		}
 	}, func() {
 		if len(q.items) > 0 {
-			scope := uxText(s, "本页", "shown")
+			scope := locales.InboxShown()
 			if q.filter == "all" {
-				scope = uxText(s, "全部", "all")
+				scope = locales.InboxAll()
 			}
-			markLabel := uxText(s, fmt.Sprintf("标记%s %d 条已读", scope, q.visibleUnread), fmt.Sprintf("Mark %s read (%d)", scope, q.visibleUnread))
-			archiveLabel := uxText(s, fmt.Sprintf("归档%s %d 条", scope, len(q.items)), fmt.Sprintf("Archive %s (%d)", scope, len(q.items)))
+			markLabel := locales.InboxMarkRead(scope, q.visibleUnread)
+			archiveLabel := locales.InboxArchiveScope(scope, len(q.items))
 			batch := func(icon, text string) myui.Element {
 				if layout != wide {
 					return design.IconButton(icon, text, false, p)
@@ -231,9 +231,9 @@ func emptyQueue(s *state.App, p design.Palette, filter string, viewport myui.Rea
 	title, detail := locales.InboxInboxZero(), locales.InboxAllMentionsReviewsAnd()
 	switch filter {
 	case "mentions":
-		title, detail = uxText(s, "没有提及", "No mentions"), uxText(s, "有人在频道里提到你时，消息会出现在这里。", "Messages that mention you will appear here.")
+		title, detail = locales.InboxNoMentions(), locales.InboxMessagesThatMentionYouWill()
 	case "unread":
-		title, detail = uxText(s, "没有未读消息", "No unread messages"), uxText(s, "切换到「全部」查看已读消息。", "Switch to All to see messages you’ve read.")
+		title, detail = locales.InboxNoUnreadMessages(), locales.InboxSwitchToAllToSee()
 	}
 	myui.Column().Label("inbox-items-list").Style(
 		style.Width(style.Percent(100)), style.MinHeight(func() float32 { return viewport.Get().Height * .84 }),
@@ -323,7 +323,6 @@ func (src inboxSources) channel(item protocol.InboxItem) string {
 
 func (pg *Page) renderVoiceCallStatusBar(s *state.App, p design.Palette, inbox *protocol.InboxSlice) {
 	voiceSnap := s.Voice.Snapshot()
-	isEn := s.LocaleCode() == "en"
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
 	dotColor := p.Idle
 	statusLabel := locales.InboxVoiceCallStandby()
@@ -352,7 +351,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *state.App, p design.Palette, inbox *
 
 	phaseSummary := ""
 	if live || inbox.Call == protocol.CallStateConnecting {
-		phaseSummary = state.VoiceTurnPhaseSummary(voiceSnap, isEn)
+		phaseSummary = state.VoiceTurnPhaseSummary(voiceSnap)
 	}
 	subtitle := strings.TrimSpace(voiceSnap.Said)
 	if voiceSnap.TurnPhase == "user_speaking" && strings.TrimSpace(voiceSnap.Heard) != "" {
@@ -479,11 +478,11 @@ func (pg *Page) renderItemRowStore(s *state.App, p design.Palette, row *myui.Sto
 					}
 					actions.Children(func() {
 						if inboxCanInlineReply(item) {
-							design.IconButton("reply", uxText(s, "快速回复 (R)", "Quick Reply (R)"), cur.replyOpen, p).
+							design.IconButton("reply", locales.InboxQuickReplyR(), cur.replyOpen, p).
 								Label("inbox-reply-toggle-" + itemID).OnClick(func() { pg.ToggleInlineReply(s, itemID) })
 						}
 						design.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() { pg.navigateTarget(s, row.Peek().item) })
-						design.IconButton("archive", uxText(s, "归档 (E)", "Archive (E)"), false, p).Label("Archive " + itemID).OnClick(func() { pg.ArchiveItem(s, row.Peek().item) })
+						design.IconButton("archive", locales.InboxArchiveE(), false, p).Label("Archive " + itemID).OnClick(func() { pg.ArchiveItem(s, row.Peek().item) })
 					})
 				})
 			})
@@ -537,11 +536,11 @@ func (pg *Page) renderShortcutHints(s *state.App, p design.Palette) {
 		style.Gap(18), style.Justify(style.Center), style.Align(style.Center),
 	).Children(func() {
 		for _, h := range [][2]string{
-			{"J/K", uxText(s, "移动", "Move")},
-			{"E", uxText(s, "归档", "Archive")},
-			{"Enter", uxText(s, "打开", "Open")},
-			{"U", uxText(s, "切换已读", "Toggle read")},
-			{"R", uxText(s, "回复", "Reply")},
+			{"J/K", locales.BoardLookMove()},
+			{"E", locales.ChatArchive()},
+			{"Enter", locales.BoardLookOpen()},
+			{"U", locales.InboxToggleRead()},
+			{"R", locales.ChannelsReply()},
 		} {
 			myui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
 				design.KeyCap(h[0], p)
@@ -557,11 +556,11 @@ func (pg *Page) renderInlineReplyBar(s *state.App, p design.Palette, item protoc
 		return
 	}
 	draft, busy, problem := reply.draft, reply.sending, reply.problem
-	label := uxText(s, "发送", "Send")
+	label := locales.MobileSendAction()
 	if item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil {
-		label = uxText(s, "发评论", "Comment")
+		label = locales.InboxComment()
 		myui.Dynamic(func() {
-			target := uxText(s, "回复至工单", "Reply to issue")
+			target := locales.InboxReplyToIssue()
 			if board := boardSliceGet(s); board != nil {
 				for _, iss := range board.Issues {
 					if iss.Id == item.Target.Issue.Id {
@@ -574,13 +573,13 @@ func (pg *Page) renderInlineReplyBar(s *state.App, p design.Palette, item protoc
 		})
 	}
 	if busy {
-		label = uxText(s, "发送中…", "Sending…")
+		label = locales.ChatSending()
 	} else if problem != "" {
-		label = uxText(s, "重试", "Retry")
+		label = locales.ChatRetry()
 	}
-	placeholder := uxText(s, "输入回复内容，回车发送…", "Write a quick reply, Enter to send...")
+	placeholder := locales.InboxWriteAQuickReplyEnter()
 	if channel != "" {
-		placeholder = uxText(s, "回复 "+channel+"，回车发送…", "Reply in "+channel+" (Enter to send)...")
+		placeholder = locales.InboxReplyPlaceholder(channel)
 	}
 	submit := func() { pg.SendInlineReply(s, item, draft.Peek()) }
 	myui.Row().

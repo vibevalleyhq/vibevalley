@@ -335,11 +335,12 @@ type ModelPopoverProps struct {
 	ActiveRuntime               string
 	ActiveModel                 string
 	ActiveEffort                string
+	PickerRuntime               string
+	PickerIsActive              bool
 	SearchSig                   *myui.Signal[string]
 	ListScroll                  *myui.ScrollState
-	Zh                          bool
 	OnRefreshAgents             func()
-	OnSelectAgent               func(agentID, runtimeID string)
+	OnBrowseAgent               func(agentID, runtimeID string)
 	OnSelectModel               func(modelID string)
 	OnSelectEffort              func(effort string)
 }
@@ -371,62 +372,21 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 		}
 		width = min(width, max(140, size.Width-agentWidth-40))
 	}
-	maxH := max(160, min(418, size.Height-52))
+	// Fixed panel height: search, optional notice, model list and thought-level
+	// footer share one constant footprint so opening or browsing providers never
+	// makes the popover jump. Only the tiny-viewport clamp shrinks it.
+	popH := float32(max(160, min(418, size.Height-52)))
+	pickerRuntime := props.PickerRuntime
+	if pickerRuntime == "" {
+		pickerRuntime = props.ActiveRuntime
+	}
 	myui.Row().
 		Label("chat-model-popover").
-		Style(style.Width(width+agentWidth), style.MaxHeight(maxH), style.NoShrink(true), style.Align(style.Start), style.Overflow(style.Clip)).
+		Style(style.Width(width+agentWidth), style.Height(popH), style.NoShrink(true), style.Align(style.Start), style.Overflow(style.Clip)).
 		Children(func() {
-			if len(props.Agents) > 0 {
-				design.ScrollContainer(p, func() {
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(2, 6, 4, 6)).Children(func() {
-						design.Text(locales.ChatAgent(), design.RoleCaption, p)
-						if props.OnRefreshAgents != nil {
-							design.CompactIconButton("refresh", locales.ChatRefreshRuntimes(), design.CompactToneDefault, p).
-								Label("projects-refresh-runtimes").Disabled(func() bool { return props.ModelsLoading }).
-								OnClick(props.OnRefreshAgents)
-						}
-					})
-					for _, ag := range props.Agents {
-						cur := ag
-						active := strings.EqualFold(props.ActiveRuntime, cur.Runtime) && (props.ActiveAgentID == "" || cur.ID == cur.Runtime || props.ActiveAgentID == cur.ID)
-						locked := props.Working && !strings.EqualFold(props.ActiveRuntime, cur.Runtime)
-						bg := style.Transparent
-						if active {
-							bg = p.Selected
-						}
-						tip := cur.Name
-						cursor := style.CursorPointer
-						textCol := p.Ink
-						if locked {
-							tip = design.PickLocale(props.Zh, "当前轮次运行中，停止后可切换引擎", "Stop the active turn before switching runtimes")
-							cursor = style.CursorDefault
-							textCol = p.Faint
-						}
-						btn := myui.ButtonBase().
-							Label("chat-agent-option-"+cur.ID).Tooltip(tip).
-							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true), style.PaddingX(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(cursor))
-						if !locked {
-							btn = btn.Style(style.Hover(style.Background(p.Hover))).OnClick(func() {
-								if props.OnSelectAgent != nil {
-									if props.ListScroll != nil {
-										props.ListScroll.ScrollTo(0, 0)
-									}
-									props.OnSelectAgent(cur.ID, cur.Runtime)
-								}
-							})
-						}
-						btn.Children(func() {
-							design.EngineLogo(cur.Runtime, 15, p)
-							design.Text(cur.Name, design.RoleMuted, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-							if active {
-								design.Icon("ticked", 12, p.Accent)
-							}
-						})
-					}
-				}).Style(style.Grow(0), style.Width(agentWidth), style.MaxHeight(maxH), style.NoShrink(true), style.Padding(6), style.Gap(2), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
-			}
+			renderModelPopoverAgentsRail(p, props, pickerRuntime, agentWidth)
 
-			myui.Column().Style(style.Width(width), style.NoShrink(true), style.Padding(6), style.Gap(4)).Children(func() {
+			myui.Column().Style(style.Width(width), style.Height(style.Percent(100)), style.MinHeight(0), style.NoShrink(true), style.Padding(6), style.Gap(4)).Children(func() {
 				myui.Row().
 					Style(style.Height(26), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 					Children(func() {
@@ -445,7 +405,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 					design.MenuRow("refresh", locales.ChatRefreshRuntimes(), "", false, p).Label("projects-refresh-runtimes").Disabled(func() bool { return props.ModelsLoading }).OnClick(props.OnRefreshAgents)
 				}
 				if props.PermissionChanged {
-					icon, label, hint := PermissionModeDisplay(props.PermissionMode, props.Zh)
+					icon, label, hint := PermissionModeDisplay(props.PermissionMode)
 					myui.Column().Label("chat-model-permission-change").Style(style.Width(style.Percent(100)), style.Gap(2), style.Background(p.Selected), style.Padding(6), style.Radius(6)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 							design.Icon(icon, 12, p.Accent)
@@ -469,13 +429,13 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 							}
 						}
 						if len(directModels)+len(orchModels) == 0 {
-							msg := design.PickLocale(props.Zh, "没有匹配的模型", "No matching models")
+							msg := locales.ChatNoMatchingModels()
 							if len(props.Models) == 0 {
-								msg = design.PickLocale(props.Zh, "暂无可用模型", "No models available")
+								msg = locales.ChatNoModelsAvailable()
 								if props.ModelsLoading {
-									msg = design.PickLocale(props.Zh, "正在获取模型…", "Loading models…")
+									msg = locales.ChatLoadingModels()
 								} else if props.ModelsFailed {
-									msg = design.PickLocale(props.Zh, "获取模型失败，请刷新重试", "Could not load models. Refresh to retry.")
+									msg = locales.ChatCouldNotLoadModelsRefresh()
 								}
 							}
 							design.Text(msg, design.RoleMuted, p, style.Padding(8)).Label("chat-model-empty")
@@ -484,7 +444,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 							design.Text(fmt.Sprintf("%s · %d", header, len(list)), design.RoleCaption, p, style.Padding(2, 6, 2, 6))
 							for _, m := range list {
 								cur := m
-								active := props.ActiveModel == cur.ID
+								active := props.PickerIsActive && props.ActiveModel == cur.ID
 								bg := style.Transparent
 								if active {
 									bg = p.Selected
@@ -515,16 +475,22 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 							renderModelGroup(locales.ChatOrchestrator(), orchModels)
 						}
 					})
-				}).Style(style.Grow(0), style.Width(style.Percent(100)), style.MaxHeight(min(270, maxH-94)), style.Padding(0, 5, 8, 0), style.Gap(2))
+				}).Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0), style.Padding(0, 5, 8, 0), style.Gap(2))
 				if props.ListScroll != nil {
 					modelCol.TrackScroll(props.ListScroll)
 				}
 
 				if props.ModelsFailed && len(props.Models) > 0 {
-					design.Text(design.PickLocale(props.Zh, "未能更新，显示上次结果", "Refresh failed · previous list"), design.RoleCaption, p)
+					design.Text(locales.ChatRefreshFailedPreviousList(), design.RoleCaption, p)
 				}
 				if len(props.EffortLevels) == 0 {
 					return
+				}
+				// While browsing another runtime the footer keeps its footprint
+				// but stays inert; effort commits belong to the active model.
+				effortCursor := style.CursorPointer
+				if !props.PickerIsActive {
+					effortCursor = style.CursorDefault
 				}
 				myui.Column().Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 2, 0), style.Gap(4)).Children(func() {
 					design.Text(locales.ChatThoughtLevel(), design.RoleCaption, p, style.Padding(0, 6, 0, 6))
@@ -536,21 +502,24 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 						myui.Row().Style(style.Gap(4), style.PaddingX(4)).Children(func() {
 							for _, lvl := range props.EffortLevels[start:end] {
 								cur := lvl
-								lbl, _, tip := ThoughtLevelMeta(cur, props.Zh)
+								lbl, _, tip := ThoughtLevelMeta(cur)
 								active := props.ActiveEffort == cur
 								bg, fg := p.Side, p.Muted
 								if active {
 									bg, fg = p.Selected, p.Ink
 								}
-								myui.ButtonBase().
+								btn := myui.ButtonBase().
 									Label("chat-thought-level-"+cur).
 									Tooltip(tip).
-									Style(style.Width(0), style.MinWidth(0), style.Height(26), style.Grow(1), style.PaddingX(6), style.Gap(1), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-									OnClick(func() {
+									Style(style.Width(0), style.MinWidth(0), style.Height(26), style.Grow(1), style.PaddingX(6), style.Gap(1), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(bg), style.Cursor(effortCursor))
+								if props.PickerIsActive {
+									btn = btn.Style(style.Hover(style.Background(p.Hover))).OnClick(func() {
 										if props.OnSelectEffort != nil {
 											props.OnSelectEffort(cur)
 										}
-									}).
+									})
+								}
+								btn.
 									Children(func() {
 										design.Ellipsis(lbl, design.RoleCaption, p, style.TextColor(fg), style.MinWidth(0), style.MaxWidth(style.Percent(100)))
 									})
@@ -563,13 +532,69 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 		})
 }
 
+func renderModelPopoverAgentsRail(p design.Palette, props ModelPopoverProps, pickerRuntime string, agentWidth float32) {
+	if len(props.Agents) == 0 {
+		return
+	}
+	design.ScrollContainer(p, func() {
+		myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(2, 6, 4, 6)).Children(func() {
+			design.Text(locales.ChatAgent(), design.RoleCaption, p)
+			if props.OnRefreshAgents != nil {
+				design.CompactIconButton("refresh", locales.ChatRefreshRuntimes(), design.CompactToneDefault, p).
+					Label("projects-refresh-runtimes").Disabled(func() bool { return props.ModelsLoading }).
+					OnClick(props.OnRefreshAgents)
+			}
+		})
+		for _, ag := range props.Agents {
+			cur := ag
+			active := strings.EqualFold(props.ActiveRuntime, cur.Runtime) && (props.ActiveAgentID == "" || cur.ID == cur.Runtime || props.ActiveAgentID == cur.ID)
+			browsing := strings.EqualFold(pickerRuntime, cur.Runtime)
+			locked := props.Working && !strings.EqualFold(props.ActiveRuntime, cur.Runtime)
+			bg := style.Transparent
+			if browsing {
+				bg = p.Selected
+			}
+			tip := cur.Name
+			if active {
+				tip = locales.ChatRuntimeActiveSuffix(cur.Name)
+			}
+			cursor := style.CursorPointer
+			textCol := p.Ink
+			if locked {
+				tip = locales.ChatPreviewOnlyWhileATurn()
+				cursor = style.CursorDefault
+				textCol = p.Faint
+			}
+			btn := myui.ButtonBase().
+				Label("chat-agent-option-"+cur.ID).Tooltip(tip).
+				Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.NoShrink(true), style.PaddingX(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.Cursor(cursor))
+			if !locked && props.OnBrowseAgent != nil {
+				// Clicking a provider/runtime only browses its catalog;
+				// the switch commits only when a model row is clicked.
+				btn = btn.Style(style.Hover(style.Background(p.Hover))).OnClick(func() {
+					if props.ListScroll != nil {
+						props.ListScroll.ScrollTo(0, 0)
+					}
+					props.OnBrowseAgent(cur.ID, cur.Runtime)
+				})
+			}
+			btn.Children(func() {
+				design.EngineLogo(cur.Runtime, 15, p)
+				design.Text(cur.Name, design.RoleMuted, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+				if active {
+					design.Icon("ticked", 12, p.Accent)
+				}
+			})
+		}
+	}).Style(style.Grow(0), style.Width(agentWidth), style.Height(style.Percent(100)), style.MinHeight(0), style.NoShrink(true), style.Padding(6), style.Gap(2), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
+}
+
 // PermissionPolicyMenu renders the OAR execution policy selector (YOLO default + Native inherit + Plan/Read-only)
 // and the dedicated `userQuestions: "host"` (`AnswerQuestion`) interactive toggle.
 func PermissionPolicyMenu(
 	p design.Palette,
 	activeMode string,
 	userQuestionsOn bool,
-	zh bool,
 	onSelect func(SessionPermMode),
 	onToggleUserQuestions func(),
 ) {
@@ -583,12 +608,12 @@ func PermissionPolicyMenu(
 		Label("chat-permission-menu").
 		Style(style.Width(288), style.NoShrink(true), style.Gap(2)).
 		Children(func() {
-			secHdr := design.PickLocale(zh, "OAR 执行权限策略", "OAR Execution Policy")
+			secHdr := locales.ChatOarExecutionPolicy()
 			design.Text(secHdr, design.RoleCaption, p, style.Padding(2, 8, 2, 8))
 			for _, m := range modes {
 				cur := m
 				curStr := string(cur)
-				icon, label, hint := PermissionModeDisplay(curStr, zh)
+				icon, label, hint := PermissionModeDisplay(curStr)
 				active := activeMode == curStr || (activeMode == "" && cur == SessionPermModeBypass)
 				bg := style.Transparent
 				if active {
@@ -624,7 +649,7 @@ func PermissionPolicyMenu(
 							myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
 								design.Text(label, design.RoleMuted, p, style.TextColor(p.Ink))
 								if cur == SessionPermModeBypass {
-									design.Tag(design.PickLocale(zh, "自动执行", "Auto-approve"), design.TagToneWait, p)
+									design.Tag(locales.ChatAutoApprove2(), design.TagToneWait, p)
 								}
 							})
 							design.Text(hint, design.RoleCaption, p, style.TextColor(p.Muted))
@@ -637,8 +662,8 @@ func PermissionPolicyMenu(
 
 			myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line), style.Margin(4, 0, 4, 0))
 
-			qTitle := design.PickLocale(zh, "允许向我提问 (host)", "Allow agent questions (host)")
-			qHint := design.PickLocale(zh, "开启后助手会等待你回答，关闭后自动跳过提问", "Wait for your reply or skip questions when off")
+			qTitle := locales.ChatAllowAgentQuestionsHost()
+			qHint := locales.ChatWaitForYourReplyOr()
 			myui.ButtonBase().
 				Label("chat-user-questions-toggle").
 				Tooltip(qTitle+" — "+qHint).
@@ -679,7 +704,7 @@ func PermissionPolicyMenu(
 }
 
 // ShortcutHint renders the progressive-disclosure composer keyboard shortcut hint.
-func ShortcutHint(p design.Palette, working bool, sentCount int, hintOpen bool, readTier func() uint8, zh bool, onToggle func()) {
+func ShortcutHint(p design.Palette, working bool, sentCount int, hintOpen bool, readTier func() uint8, onToggle func()) {
 	if working {
 		return
 	}
@@ -689,10 +714,7 @@ func ShortcutHint(p design.Palette, working bool, sentCount int, hintOpen bool, 
 		}
 		return readTier()
 	}
-	fullHint := design.PickLocale(zh,
-		"Enter 发送 · Shift+Enter 换行 · Shift+Tab 切模式 · Up/Down 历史 · / 聚焦 · Cmd+. 停止",
-		"Enter send · Shift+Enter newline · Shift+Tab mode · Up/Down history · / focus · Cmd+. stop",
-	)
+	fullHint := locales.ChatEnterSendShiftEnterNewline()
 	if sentCount < 5 {
 		myui.Show(func() bool { return tier() == 0 }, func() {
 			design.Ellipsis(locales.ChatEnterToSendShift(), design.RoleCaption, p, style.Shrink(1), style.MinWidth(0))

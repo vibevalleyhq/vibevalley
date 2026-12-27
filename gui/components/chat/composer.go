@@ -6,8 +6,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat/dictationui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/dictation"
 )
 
 // ComposerSnapshot carries the reactive per-render state for Composer's Dynamic regions.
@@ -20,6 +22,8 @@ type ComposerSnapshot struct {
 	ActiveRuntime               string
 	ActiveModel                 string
 	ActiveEffort                string
+	PickerRuntime               string
+	PickerIsActive              bool
 	ActiveMachineID             string
 	ActiveMachineLabel          string
 	PermissionMode              string
@@ -64,7 +68,6 @@ type ComposerSnapshot struct {
 	SteerMemberLabel            string
 	SteerMemberRuntime          string
 	SteerMemberRunning          bool
-	Zh                          bool
 }
 
 // PromptInputProps configures the persistent multi-line ChatUI prompt entry card and footer.
@@ -77,6 +80,7 @@ type PromptInputProps struct {
 	TelemetryOpenSig      *myui.Signal[bool]
 	QuotaOpenSig          *myui.Signal[bool]
 	ModelSearchSig        *myui.Signal[string]
+	DictationSig          *myui.Signal[dictation.Snapshot]
 	ReadSnapshot          func() ComposerSnapshot
 	PeekSnapshot          func() ComposerSnapshot
 	QuoteText             string
@@ -110,7 +114,7 @@ type PromptInputProps struct {
 	OnToggleModeMenu      func()
 	OnModeMenuWatch       func(open bool)
 	OnRefreshAgents       func()
-	OnSelectAgent         func(agentID, runtimeID string)
+	OnBrowseAgent         func(agentID, runtimeID string)
 	OnSelectModel         func(modelID string)
 	OnSelectEffort        func(effort string)
 	OnSelectPermMode      func(mode SessionPermMode)
@@ -118,6 +122,7 @@ type PromptInputProps struct {
 	OnClearDraft          func()
 	OnToggleSwarm         func()
 	OnToggleVoice         func()
+	OnCancelVoice         func()
 	OnStop                func()
 	OnToggleVerbose       func()
 	OnToggleTelemetry     func()
@@ -301,8 +306,7 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 				BindPathDropTarget(composerCard, composerDragOver, props.OnDropPaths).
 					Children(func() {
 						myui.Show(composerDragOver.Get, func() {
-							snap := peekSnap()
-							hint := design.PickLocale(snap.Zh, "松手放入文件、文件夹、图片或文档（大文件仅引用路径）", "Drop files, folders, images, or documents (large files link by path)")
+							hint := locales.ChatDropFilesFoldersImagesOr()
 							myui.Row().
 								Label("chat-composer-drop-hint").
 								Style(style.Width(style.Percent(100)), style.Padding(5, 12, 5, 12), style.Gap(6), style.Align(style.Center), style.Background(p.Selected), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Accent.Alpha(0.35))).
@@ -326,7 +330,6 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 							ContextQuote(p, ContextQuoteProps{
 								Text:    qText,
 								Source:  qSource,
-								Zh:      snap.Zh,
 								OnClear: props.OnClearQuote,
 							})
 						})
@@ -335,12 +338,12 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 						myui.Dynamic(func() {
 							snap := readSnap()
 							if snap.SteerMemberLabel != "" {
-								CrewSteerBanner(p, snap.SteerMemberLabel, snap.SteerMemberRuntime, snap.SteerMemberRunning, snap.Zh, props.OnCancelSteer)
+								CrewSteerBanner(p, snap.SteerMemberLabel, snap.SteerMemberRuntime, snap.SteerMemberRunning, props.OnCancelSteer)
 							}
 							if snap.EditingSeq <= 0 {
 								return
 							}
-							lbl := design.PickLocale(snap.Zh, "正在编辑历史消息", "Editing message")
+							lbl := locales.ChatEditingMessage()
 							if snap.EditingPreview != "" {
 								lbl += " · " + snap.EditingPreview
 							}
@@ -360,6 +363,9 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 								})
 						})
 
+						// Live voice dictation strip (volume meter + committed text + volatile partial + Done/Cancel)
+						dictationui.Slot(p, props.DictationSig, props.OnToggleVoice, props.OnCancelVoice)
+
 						// Attachments, smart pasted snippets, and double-Esc stop hint
 						myui.Dynamic(func() {
 							snap := readSnap()
@@ -372,7 +378,7 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 							}, props.OnRemoveAttachment)
 							PastedSnippetStrip(p, snap.PastedSnippets, props.OnToggleSnippet, props.OnRemoveSnippet)
 							if snap.Working && snap.EscStopArmed {
-								msg := design.PickLocale(snap.Zh, "再按一次 Esc 停止当前轮次", "Press Esc again to stop current turn")
+								msg := locales.ChatPressEscAgainToStop()
 								myui.Row().Label("chat-esc-stop-hint").Style(style.Width(style.Percent(100)), style.Padding(4, 12, 4, 12), style.Gap(6), style.Align(style.Center), style.Background(p.WarnSoft), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 									design.Icon("stop", 11, p.WarnInk)
 									design.Text(msg, design.RoleCaption, p, style.TextColor(p.WarnInk))
@@ -548,13 +554,13 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 		Children(func() {
 			myui.Dynamic(func() {
 				snap := readSnap()
-				modeIcon, modeLabel, _ := PermissionModeDisplay(snap.PermissionMode, snap.Zh)
-				thoughtLabel := ThoughtDisplayLabel(snap.ActiveEffort, snap.Zh)
+				modeIcon, modeLabel, _ := PermissionModeDisplay(snap.PermissionMode)
+				thoughtLabel := ThoughtDisplayLabel(snap.ActiveEffort)
 
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
 					myui.ButtonBase().
 						Label("chat-attach-file").
-						Tooltip(design.PickLocale(snap.Zh, "附加当前文件", "Attach active file")).
+						Tooltip(locales.ChatAttachActiveFile()).
 						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.NoShrink(true)).
 						OnClick(func() {
 							if props.OnAttachFile != nil {
@@ -569,7 +575,7 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 					}
 					modelBtn := myui.ButtonBase().
 						Label("chat-model-select").
-						Tooltip(ModelTriggerTooltip(snap.ModelTriggerLabel, snap.ActiveEffort, snap.Zh)).
+						Tooltip(ModelTriggerTooltip(snap.ModelTriggerLabel, snap.ActiveEffort)).
 						Style(style.Direction(style.Horizontal), style.Height(28), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(modelBg), style.Cursor(style.CursorPointer), style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip), style.Hover(style.Background(p.Hover))).
 						OnClick(func() {
 							if props.OnToggleModelMenu != nil {
@@ -607,11 +613,12 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 									ActiveRuntime:   cur.ActiveRuntime,
 									ActiveModel:     cur.ActiveModel,
 									ActiveEffort:    cur.ActiveEffort,
+									PickerRuntime:   cur.PickerRuntime,
+									PickerIsActive:  cur.PickerIsActive,
 									SearchSig:       props.ModelSearchSig,
 									ListScroll:      modelListScroll,
-									Zh:              cur.Zh,
 									OnRefreshAgents: props.OnRefreshAgents,
-									OnSelectAgent:   props.OnSelectAgent,
+									OnBrowseAgent:   props.OnBrowseAgent,
 									OnSelectModel:   props.OnSelectModel,
 									OnSelectEffort:  props.OnSelectEffort,
 								})
@@ -623,7 +630,7 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 
 					modeBg, modeInk := style.Transparent, p.Faint
 					if snap.PermissionMode == "" || snap.PermissionMode == "bypass" {
-						modeLabel = design.PickLocale(snap.Zh, "全放行", "Auto-approve")
+						modeLabel = locales.ChatAutoApprove()
 						modeInk = p.WarnInk
 					}
 					if snap.ModeMenuOpen {
@@ -631,7 +638,7 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 					}
 					modeBtn := myui.ButtonBase().
 						Label("chat-permission-mode").
-						Tooltip(PermissionTriggerTooltip(snap.PermissionMode, snap.Zh)).
+						Tooltip(PermissionTriggerTooltip(snap.PermissionMode)).
 						Style(
 							style.Direction(style.Horizontal),
 							style.Height(28),
@@ -670,7 +677,7 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 						}, func() {
 							myui.Dynamic(func() {
 								cur := readSnap()
-								PermissionPolicyMenu(p, cur.PermissionMode, !cur.UserQuestionsOff, cur.Zh, props.OnSelectPermMode, props.OnToggleUserQuestions)
+								PermissionPolicyMenu(p, cur.PermissionMode, !cur.UserQuestionsOff, props.OnSelectPermMode, props.OnToggleUserQuestions)
 							})
 						}, p)
 					}
@@ -685,7 +692,7 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 
 				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
 					if (len([]rune(strings.TrimSpace(draft))) >= 20 || len(snap.PastedSnippets) > 0) && props.OnClearDraft != nil {
-						design.CompactIconButton("delete", design.PickLocale(snap.Zh, "清空草稿（可撤销）", "Clear draft (undoable)"), design.CompactToneDefault, p).
+						design.CompactIconButton("delete", locales.ChatClearDraftUndoable(), design.CompactToneDefault, p).
 							Label("chat-clear-draft").
 							OnClick(props.OnClearDraft)
 					}
@@ -707,25 +714,12 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 								myui.Textf("%d/%d", snap.Swarm.WorkingCount, max(snap.Swarm.ActiveCount, int64(len(snap.Swarm.Members)))).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
 							})
 					}
-					micBg, micCol := style.Transparent, p.Muted
-					if snap.VoiceRecording {
-						micBg, micCol = p.BadSoft, p.Berry
-					}
-					myui.ButtonBase().
-						Label("chat-voice-dictate").
-						Tooltip(design.PickLocale(snap.Zh, "语音输入", "Voice dictate")).
-						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(micBg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-						OnClick(func() {
-							if props.OnToggleVoice != nil {
-								props.OnToggleVoice()
-							}
-						}).
-						Children(func() { design.Icon("record", 14.5, micCol) })
+					dictationui.Button(p, dictationButtonActive(props, snap), props.OnToggleVoice)
 
 					if showStop {
 						myui.ButtonBase().
 							Label("chat-stop").
-							Tooltip(design.PickLocale(snap.Zh, "停止当前轮次", "Stop current turn")).
+							Tooltip(locales.ChatStopCurrentTurn()).
 							Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(p.Berry), style.BorderWidth(1), style.BorderColor(p.Berry), style.Cursor(style.CursorPointer)).
 							OnClick(func() {
 								if props.OnStop != nil {
@@ -739,9 +733,9 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 						if canSend {
 							sendBg, sendBorder, sendIconCol, cursor = p.Accent, p.Accent, p.Page, style.CursorPointer
 						}
-						sendTip := design.PickLocale(snap.Zh, "发送 (Enter)", "Send (Enter)")
+						sendTip := locales.ChatSendEnter()
 						if showStop && canSend {
-							sendTip = design.PickLocale(snap.Zh, "加入待发队列 (Enter)", "Queue follow-up (Enter)")
+							sendTip = locales.ChatQueueFollowUpEnter()
 						}
 						sendBtn := myui.ButtonBase().
 							Label("chat-send").
@@ -757,4 +751,11 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 				})
 			})
 		})
+}
+
+func dictationButtonActive(props PromptInputProps, snap ComposerSnapshot) bool {
+	if props.DictationSig != nil {
+		return props.DictationSig.Peek().Active()
+	}
+	return snap.VoiceRecording
 }

@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 const imageLightboxModalID = "global-image-lightbox"
@@ -71,10 +71,7 @@ func (lb *Lightbox) getHooks() HostHooks {
 }
 
 func shareImageMenuLabel(loc string) string {
-	if strings.HasPrefix(strings.ToLower(loc), "en") {
-		return "Create Watermark Share Card…"
-	}
-	return "生成 VibeValley 水印分享卡片…"
+	return locales.In(loc).ProjectsShareCardImageMenu()
 }
 
 // IsOpen reports whether the Paper image lightbox dialog is open and returns the active file path.

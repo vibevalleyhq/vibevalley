@@ -7,6 +7,7 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type boardLaneRowSig struct {
@@ -149,9 +150,5 @@ func closedTotalHint(s *state.App, inWindow, displayTotal int) string {
 	if displayTotal <= inWindow {
 		return ""
 	}
-	return uxText(
-		s,
-		fmt.Sprintf("已载入最近 %d / 共 %d 条", inWindow, displayTotal),
-		fmt.Sprintf("Showing %d recent of %d total", inWindow, displayTotal),
-	)
+	return locales.BoardClosedLoadedRecent(inWindow, displayTotal)
 }

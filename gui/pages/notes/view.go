@@ -569,15 +569,9 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 			if saveErr != "" {
 				statusTxt, statusColor = design.TruncateRunes(saveErr, 28), p.Berry
 			} else if saving {
-				statusTxt = "保存中..."
-				if notesIsEn(s) {
-					statusTxt = "Saving..."
-				}
+				statusTxt = locales.NotesStatusSaving()
 			} else if isDirty {
-				statusTxt = "未保存 · " + verLabel
-				if notesIsEn(s) {
-					statusTxt = "Unsaved · " + verLabel
-				}
+				statusTxt = locales.NotesStatusUnsavedVersion(verLabel)
 			} else if savedSeq > 0 && activeTab == notesTabEditor {
 				statusTxt = locales.NotesSaved() + " · " + verLabel
 			}
@@ -647,10 +641,7 @@ func renderNotesTopBar(p design.Palette, s *state.App, st *Page, activeEntry not
 					setRail(bizblock.CommentRailTabOutline, !outlineHidden && (railTab == bizblock.CommentRailTabOutline || railTab == ""))
 				})
 			}
-			shareTip := "生成分享卡片"
-			if notesIsEn(s) {
-				shareTip = "Share Card"
-			}
+			shareTip := locales.ChatShareCard()
 			design.IconButton("open", shareTip, false, p).Label("notes-share-card-btn").OnClick(func() {
 				st.openNotesShareCardStudio(s, activeEntry.Title, st.activeNoteExcerpt())
 			})

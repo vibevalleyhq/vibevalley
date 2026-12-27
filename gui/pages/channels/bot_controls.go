@@ -10,6 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
@@ -96,7 +97,6 @@ func (pg *Page) renderChannelLiveActivityBar(s *state.App, p design.Palette, cha
 	if len(presences) == 0 {
 		return
 	}
-	zh := isChannelZh(s)
 	myui.Column().
 		Label("channel-presence-strip").
 		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.PaddingBottom(6), style.Gap(4)).
@@ -137,17 +137,17 @@ func (pg *Page) renderChannelLiveActivityBar(s *state.App, p design.Palette, cha
 						})
 						myui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 							if cur.WaitingPerm && channelID != "" {
-								design.ActionButton(design.PickLocale(zh, "允许", "Allow"), design.ButtonPrimary, p).
+								design.ActionButton(locales.ChannelsAllow(), design.ButtonPrimary, p).
 									Label("channel-live-approve").
 									Style(style.Height(22), style.PaddingX(8)).
 									OnClick(func() { _ = pg.SendChannelBotCommand(s, channelID, "/approve") })
-								design.ActionButton(design.PickLocale(zh, "拒绝", "Deny"), design.ButtonDanger, p).
+								design.ActionButton(locales.ChatDeny(), design.ButtonDanger, p).
 									Label("channel-live-deny").
 									Style(style.Height(22), style.PaddingX(8)).
 									OnClick(func() { _ = pg.SendChannelBotCommand(s, channelID, "/deny") })
 							}
 							if cur.SessionID != "" {
-								design.ActionButtonWithIcon("clock", design.PickLocale(zh, "轨迹", "Trace"), design.ButtonGhost, p).
+								design.ActionButtonWithIcon("clock", locales.ChannelsTrace(), design.ButtonGhost, p).
 									Label("channel-live-trace").
 									Style(style.Height(22), style.PaddingX(6)).
 									OnClick(func() {
@@ -156,7 +156,7 @@ func (pg *Page) renderChannelLiveActivityBar(s *state.App, p design.Palette, cha
 										}
 									})
 								if cur.Active {
-									design.ActionButtonWithIcon("stop", design.PickLocale(zh, "停止", "Stop"), design.ButtonGhost, p).
+									design.ActionButtonWithIcon("stop", locales.ChannelsStop(), design.ButtonGhost, p).
 										Label("channel-live-stop").
 										Style(style.Height(22), style.PaddingX(6)).
 										OnClick(func() { _ = pg.StopChannelSession(s, cur.SessionID) })
@@ -169,7 +169,6 @@ func (pg *Page) renderChannelLiveActivityBar(s *state.App, p design.Palette, cha
 }
 
 func (pg *Page) renderChannelPermActionRow(s *state.App, p design.Palette, msg MessageView) {
-	zh := isChannelZh(s)
 	ex := pg.getExtra()
 	ux := getChannelUX(ex)
 	localAction := ""
@@ -178,7 +177,7 @@ func (pg *Page) renderChannelPermActionRow(s *state.App, p design.Palette, msg M
 	}
 
 	if msg.PermResolved || localAction != "" {
-		lbl := design.PickLocale(zh, "审批已处理", "Approval resolved")
+		lbl := locales.ChannelsApprovalResolved()
 		if localAction != "" {
 			lbl = localAction
 		}
@@ -204,25 +203,25 @@ func (pg *Page) renderChannelPermActionRow(s *state.App, p design.Palette, msg M
 		Label("channel-perm-actions-"+string(msg.ID)).
 		Style(style.Wrap(true), style.Gap(6), style.PaddingTop(4), style.Align(style.Center)).
 		Children(func() {
-			design.ActionButtonWithIcon("check", design.PickLocale(zh, "允许本次", "Approve"), design.ButtonPrimary, p).
+			design.ActionButtonWithIcon("check", locales.ChannelsApprove(), design.ButtonPrimary, p).
 				Label("channel-perm-approve-"+string(msg.ID)).
 				Style(style.Height(26), style.PaddingX(10)).
 				OnClick(func() {
-					markResolved(design.PickLocale(zh, "已允许本次", "Approved once"))
+					markResolved(locales.ChannelsApprovedOnce())
 					_ = pg.SendChannelBotCommand(s, msg.ChannelID, "/approve")
 				})
-			design.ActionButton(design.PickLocale(zh, "始终允许", "Always Allow"), design.ButtonSecondary, p).
+			design.ActionButton(locales.ChannelsAlwaysAllow(), design.ButtonSecondary, p).
 				Label("channel-perm-always-"+string(msg.ID)).
 				Style(style.Height(26), style.PaddingX(10)).
 				OnClick(func() {
-					markResolved(design.PickLocale(zh, "已始终允许", "Always allowed"))
+					markResolved(locales.ChannelsAlwaysAllowed())
 					_ = pg.SendChannelBotCommand(s, msg.ChannelID, "/approve always")
 				})
-			design.ActionButtonWithIcon("close", design.PickLocale(zh, "拒绝", "Deny"), design.ButtonDanger, p).
+			design.ActionButtonWithIcon("close", locales.ChatDeny(), design.ButtonDanger, p).
 				Label("channel-perm-deny-"+string(msg.ID)).
 				Style(style.Height(26), style.PaddingX(10)).
 				OnClick(func() {
-					markResolved(design.PickLocale(zh, "已拒绝", "Denied"))
+					markResolved(locales.ChatDenied())
 					_ = pg.SendChannelBotCommand(s, msg.ChannelID, "/deny")
 				})
 		})

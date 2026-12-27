@@ -71,15 +71,9 @@ func (s *App) RequestClearOutbox(id string, onCleared func(protocol.ConnectorOut
 	}
 	preview, known := s.outboxPreview(id)
 	if !known || preview.total == 0 {
-		title := "没有待清理的消息"
+		title := locales.OutboxNothingToClean()
 		if !known {
-			title = "无法确认待发条数，请刷新后重试"
-		}
-		if s.LocaleCode() == "en" {
-			title = "No pending messages"
-			if !known {
-				title = "Message counts unavailable. Refresh and try again."
-			}
+			title = locales.OutboxCountsUnavailable()
 		}
 		s.NotifyInfo(title, "")
 		return
@@ -94,11 +88,7 @@ func (s *App) RenderClearOutbox(p design.Palette) {
 	if c.open == nil {
 		c.open = myui.NewSignal(false)
 	}
-	en := s.LocaleCode() == "en"
-	title, confirm := "清理未投递消息", "确认清理"
-	if en {
-		title, confirm = "Clear undelivered messages", "Confirm clear"
-	}
+	title, confirm := locales.OutboxClearTitle(), locales.OutboxClearConfirm()
 	design.Dialog(c.open, design.DialogOptions{
 		ID: clearLayer, Title: title, CloseLabel: locales.CommonClose(),
 		Layers: s.Env.Layers,
@@ -107,17 +97,9 @@ func (s *App) RenderClearOutbox(p design.Palette) {
 		},
 		Body: func() {
 			preview := c.preview
-			scope := "此渠道"
+			msg := locales.OutboxClearMsgThis(int(preview.total))
 			if preview.id == "all" {
-				scope = "全部渠道"
-			}
-			msg := fmt.Sprintf("将永久删除%s的 %d 条待发消息。删除后将无法投递或恢复。", scope, preview.total)
-			if en {
-				scope = "this connector"
-				if preview.id == "all" {
-					scope = "all connectors"
-				}
-				msg = fmt.Sprintf("Permanently delete %d pending messages from %s? They cannot be delivered or restored.", preview.total, scope)
+				msg = locales.OutboxClearMsgAll(int(preview.total))
 			}
 			design.Text(msg, design.RoleBody, p)
 			design.Text(preview.counts, design.RoleMuted, p)
@@ -130,11 +112,7 @@ func (s *App) RenderClearOutbox(p design.Palette) {
 					done := c.onCleared
 					c.open.Set(false)
 					if now, known := s.outboxPreview(preview.id); !known || now != preview {
-						msg := "队列状态已变化，请重新确认。"
-						if en {
-							msg = "The queue changed. Review it again."
-						}
-						s.NotifyInfo(title, msg)
+						s.NotifyInfo(title, locales.OutboxQueueChanged())
 						return
 					}
 					c.busy = true
@@ -145,11 +123,7 @@ func (s *App) RenderClearOutbox(p design.Palette) {
 						s.UpdateOnMain(func() {
 							c.busy = false
 							if err == nil && result.Id != preview.id {
-								msg := "未收到清理回执，请刷新队列。"
-								if en {
-									msg = "No confirmation received. Refresh the queue."
-								}
-								err = errors.New(msg)
+								err = errors.New(locales.OutboxNoConfirmation())
 							}
 							if err != nil {
 								s.NotifyError(title, err)
@@ -158,11 +132,7 @@ func (s *App) RenderClearOutbox(p design.Palette) {
 							if done != nil {
 								done(result)
 							}
-							msg := fmt.Sprintf("已清理 %d 条未投递消息", result.Dropped)
-							if en {
-								msg = fmt.Sprintf("Cleared %d undelivered messages", result.Dropped)
-							}
-							s.NotifyInfo(msg, "")
+							s.NotifyInfo(locales.OutboxCleared(int(result.Dropped)), "")
 						})
 					})
 				})

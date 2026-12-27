@@ -98,7 +98,7 @@ func buildChannelMentionCandidatesImpl(sessions []protocol.SessionView) []Channe
 // with live sessions so multi-bot @mentions are always discoverable.
 func buildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []protocol.SessionView) []ChannelNameable {
 	out := []ChannelNameable{
-		{Token: "@orchestrator", Name: "全能主助手", Note: "频道主助手", Shown: "@全能主助手", IsAgent: true},
+		{Token: "@orchestrator", Name: locales.ChannelsOrchestratorName(), Note: locales.ChannelsOrchestratorNote(), Shown: "@" + locales.ChannelsOrchestratorName(), IsAgent: true},
 	}
 	seen := map[string]bool{"orchestrator": true}
 	for _, ag := range agents {
@@ -147,42 +147,26 @@ func buildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []prot
 		})
 	}
 	if len(sessions) > 1 || len(agents) > 1 {
-		out = append(out, ChannelNameable{Token: "@everyone", Name: "所有人", Note: "通知频道内全部成员", Shown: "@everyone"})
+		out = append(out, ChannelNameable{Token: "@everyone", Name: locales.ChannelsEveryoneName(), Note: locales.ChannelsEveryoneNote(), Shown: "@everyone"})
 	}
 	return out
 }
 
 // BuildChannelSlashCommandCandidates returns zero-token channel Bot slash commands for composer / autocomplete.
-func buildChannelSlashCommandCandidates(zh bool) []ChannelNameable {
-	if zh {
-		return []ChannelNameable{
-			{Token: "/status", Name: "查看 Bot 状态、权限模式与排队数", Note: "零 Token"},
-			{Token: "/machine", Name: "查看或切换频道执行机器 (/machine <id>)", Note: "零 Token"},
-			{Token: "/bash ", Name: "在当前频道机器直接执行 bash 命令 (或 !cmd)", Note: "零 Token"},
-			{Token: "/mode edits", Name: "切换到允许编辑模式 (acceptEdits)", Note: "权限"},
-			{Token: "/mode plan", Name: "切换到只读规划模式 (plan)", Note: "权限"},
-			{Token: "/mode ask", Name: "切换到逐次审批模式 (ask)", Note: "权限"},
-			{Token: "/mode bypass", Name: "切换到全自动免审批模式 (bypass)", Note: "权限"},
-			{Token: "/approve", Name: "允许当前待审批工具", Note: "审批"},
-			{Token: "/approve always", Name: "始终允许此类工具", Note: "审批"},
-			{Token: "/deny", Name: "拒绝当前待审批工具", Note: "审批"},
-			{Token: "/stop", Name: "中断当前执行并清空等待队列", Note: "控制"},
-			{Token: "/reset", Name: "重置当前频道或话题的会话上下文", Note: "控制"},
-		}
-	}
+func buildChannelSlashCommandCandidates() []ChannelNameable {
 	return []ChannelNameable{
-		{Token: "/status", Name: "Inspect Bot status, permission mode & queue", Note: "0-token"},
-		{Token: "/machine", Name: "List or switch target machine (/machine <id>)", Note: "0-token"},
-		{Token: "/bash ", Name: "Run bash directly on active machine (or !cmd)", Note: "0-token"},
-		{Token: "/mode edits", Name: "Switch to acceptEdits mode", Note: "mode"},
-		{Token: "/mode plan", Name: "Switch to read-only plan mode", Note: "mode"},
-		{Token: "/mode ask", Name: "Switch to ask-before-tool mode", Note: "mode"},
-		{Token: "/mode bypass", Name: "Switch to full bypass mode", Note: "mode"},
-		{Token: "/approve", Name: "Approve pending tool request once", Note: "perm"},
-		{Token: "/approve always", Name: "Always approve this tool", Note: "perm"},
-		{Token: "/deny", Name: "Deny pending tool request", Note: "perm"},
-		{Token: "/stop", Name: "Interrupt current turn & clear queue", Note: "ctrl"},
-		{Token: "/reset", Name: "Reset channel/thread session context", Note: "ctrl"},
+		{Token: "/status", Name: locales.ChannelsSlashStatusName(), Note: locales.ChannelsSlashNoteZeroToken()},
+		{Token: "/machine", Name: locales.ChannelsSlashMachineName(), Note: locales.ChannelsSlashNoteZeroToken()},
+		{Token: "/bash ", Name: locales.ChannelsSlashBashName(), Note: locales.ChannelsSlashNoteZeroToken()},
+		{Token: "/mode edits", Name: locales.ChannelsSlashModeEditsName(), Note: locales.ChannelsSlashNoteMode()},
+		{Token: "/mode plan", Name: locales.ChannelsSlashModePlanName(), Note: locales.ChannelsSlashNoteMode()},
+		{Token: "/mode ask", Name: locales.ChannelsSlashModeAskName(), Note: locales.ChannelsSlashNoteMode()},
+		{Token: "/mode bypass", Name: locales.ChannelsSlashModeBypassName(), Note: locales.ChannelsSlashNoteMode()},
+		{Token: "/approve", Name: locales.ChannelsSlashApproveName(), Note: locales.ChannelsSlashNotePerm()},
+		{Token: "/approve always", Name: locales.ChannelsSlashApproveAlwaysName(), Note: locales.ChannelsSlashNotePerm()},
+		{Token: "/deny", Name: locales.ChannelsSlashDenyName(), Note: locales.ChannelsSlashNotePerm()},
+		{Token: "/stop", Name: locales.ChannelsSlashStopName(), Note: locales.ChannelsSlashNoteCtrl()},
+		{Token: "/reset", Name: locales.ChannelsSlashResetName(), Note: locales.ChannelsSlashNoteCtrl()},
 	}
 }
 
@@ -396,58 +380,58 @@ func filterSessionsForChannel(sessions []protocol.SessionView, channelID string)
 
 func formatSessionWorkingStatus(w *protocol.PhaseWorkingView) (string, protocol.SessionAction, bool) {
 	if w == nil {
-		return "正在输入 / 执行中...", "", false
+		return locales.ChannelsPresenceTyping(), "", false
 	}
 	action := w.Doing.Action
 	label := strings.TrimSpace(w.Doing.Label)
 	switch action {
 	case protocol.SessionActionThinking:
-		return "正在思考…", action, false
+		return locales.ChannelsPresenceThinking(), action, false
 	case protocol.SessionActionReadFile:
 		if label != "" {
-			return "正在读取 " + label, action, false
+			return locales.ChannelsPresenceReadingFile(label), action, false
 		}
-		return "正在读取文件…", action, false
+		return locales.ChannelsPresenceReading(), action, false
 	case protocol.SessionActionEditFile:
 		if label != "" {
-			return "正在编辑 " + label, action, false
+			return locales.ChannelsPresenceEditingFile(label), action, false
 		}
-		return "正在修改文件…", action, false
+		return locales.ChannelsPresenceEditing(), action, false
 	case protocol.SessionActionRunCommand:
 		if label != "" {
-			return "正在运行 " + label, action, false
+			return locales.ChannelsPresenceRunningCommand(label), action, false
 		}
-		return "正在运行命令…", action, false
+		return locales.ChannelsPresenceRunningCmdPlain(), action, false
 	case protocol.SessionActionSearch:
 		if label != "" {
-			return "正在检索 " + label, action, false
+			return locales.ChannelsPresenceSearchingLabel(label), action, false
 		}
-		return "正在检索代码…", action, false
+		return locales.ChannelsPresenceSearching(), action, false
 	case protocol.SessionActionWeb:
 		if label != "" {
-			return "正在查阅 " + label, action, false
+			return locales.ChannelsPresenceWebLabel(label), action, false
 		}
-		return "正在联网查询…", action, false
+		return locales.ChannelsPresenceWebPlain(), action, false
 	case protocol.SessionActionMcp:
 		if label != "" {
-			return "正在调用 " + label, action, false
+			return locales.ChannelsPresenceMcpLabel(label), action, false
 		}
-		return "正在调用工具…", action, false
+		return locales.ChannelsPresenceCallingTool(), action, false
 	case protocol.SessionActionSpeakingText:
 		if label != "" && label != "responding" {
-			return "正在回复：" + label, action, false
+			return locales.ChannelsPresenceReplyingLabel(label), action, false
 		}
-		return "正在撰写回复…", action, false
+		return locales.ChannelsPresenceReplying(), action, false
 	case protocol.SessionActionWait:
 		if label != "" {
-			return "等待审批：" + label, action, true
+			return locales.ChannelsPresenceWaitingLabel(label), action, true
 		}
-		return "等待审批…", action, true
+		return locales.ChannelsPresenceWaiting(), action, true
 	default:
 		if label != "" && label != "working" {
-			return "执行中：" + label, action, false
+			return locales.ChannelsPresenceWorkingLabel(label), action, false
 		}
-		return "正在输入 / 执行中...", action, false
+		return locales.ChannelsPresenceTyping(), action, false
 	}
 }
 
@@ -456,7 +440,7 @@ func activeChannelPresencesImpl(sessions []protocol.SessionView) []ChannelPresen
 	var out []ChannelPresenceEntry
 	for _, sess := range sessions {
 		if sess.Phase.Tag == protocol.PhaseKindWorking || sess.Phase.Tag == protocol.PhaseKindFailed {
-			status := "需要人工处理..."
+			status := locales.ChannelsPresenceNeedsHuman()
 			var action protocol.SessionAction
 			var since int64
 			waitingPerm := false

@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type digestAsyncKey struct {
@@ -188,12 +189,12 @@ func renderDashboardAsyncLoadingCard(s *state.App, p design.Palette, section str
 		).
 		Children(func() {
 			design.Spinner(14, p.Muted)
-			design.Text(uxText(s, "正在加载看板数据…", "Loading dashboard data…"), design.RoleMuted, p)
+			design.Text(locales.DashboardLoadingDashboardData(), design.RoleMuted, p)
 		})
 }
 
 func renderDashboardAsyncErrorCard(s *state.App, p design.Palette, section string, err error, reset func()) {
-	msg := uxText(s, "加载失败，请重试。", "Failed to load data.")
+	msg := locales.SettingsFailedToLoadData()
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = err.Error()
 	}
@@ -215,7 +216,7 @@ func renderDashboardAsyncErrorCard(s *state.App, p design.Palette, section strin
 				design.Icon("warn", 14, p.Berry)
 				design.Text(msg, design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
 			})
-			design.ActionButton(uxText(s, "重试", "Retry"), design.ButtonSecondary, p).
+			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).
 				Label("dashboard-async-retry-" + section).
 				OnClick(reset)
 		})
@@ -227,7 +228,7 @@ func renderDashboardAsyncPendingPill(s *state.App, p design.Palette, section str
 		Style(style.Gap(6), style.Align(style.Center)).
 		Children(func() {
 			design.Spinner(12, p.Muted)
-			design.Text(uxText(s, "正在同步…", "Updating…"), design.RoleCaption, p, style.TextColor(p.Muted))
+			design.Text(locales.SettingsUpdating(), design.RoleCaption, p, style.TextColor(p.Muted))
 		})
 }
 

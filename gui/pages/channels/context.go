@@ -1,6 +1,7 @@
 package channels
 
 import (
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"strings"
@@ -39,14 +40,14 @@ func replyPreviews(messages []protocol.ChatMessage) map[int64]string {
 	return needed
 }
 
-func dayHeading(now time.Time, at, before int64, zh bool) string {
+func dayHeading(now time.Time, at, before int64) string {
 	if at <= 0 {
 		return ""
 	}
 	if before > 0 && date.SameLocalDayIn(at, before, now.Location()) {
 		return ""
 	}
-	return date.FormatDayHeadingIn(at, now.UnixMilli(), date.Locale(zh), now.Location())
+	return date.FormatDayHeadingIn(at, now.UnixMilli(), i18n.Locale(), now.Location())
 }
 
 func renderMessageDivider(label string, unread bool, p design.Palette) {
@@ -84,10 +85,6 @@ func bumpChannelUI(s *state.App, ex *channelComposerExtra) {
 		return
 	}
 	s.BumpLocal()
-}
-
-func isChannelZh(s *state.App) bool {
-	return s == nil || s.Locale != protocol.LocaleEn
 }
 
 func channelMark(size float32, active bool, p design.Palette) {
@@ -257,16 +254,16 @@ func isOrphanRawUUIDDirect(ch protocol.Channel, displayName, activeID string) bo
 	return looksLikeRawUUID(displayName)
 }
 
-func channelPreviewTime(ms int64, zh bool) string {
+func channelPreviewTime(ms int64) string {
 	nowMs := time.Now().UnixMilli()
 	if date.SameLocalDay(ms, nowMs) {
-		return date.FormatClock(ms, date.Locale(zh))
+		return date.FormatClock(ms, i18n.Locale())
 	}
-	return date.FormatDayHeading(ms, nowMs, date.Locale(zh))
+	return date.FormatDayHeading(ms, nowMs, i18n.Locale())
 }
 
 func formatChannelClock(s *state.App, ms int64) string {
-	return date.FormatClock(ms, date.Locale(isChannelZh(s)))
+	return date.FormatClock(ms, i18n.Locale())
 }
 
 func truncateDisplayCols(s string, maxCols int) string {

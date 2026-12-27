@@ -135,12 +135,15 @@ func (a *App) renderPairing(p design.Palette) {
 								OnClick(func() {
 									a.ToggleTheme()
 								})
-							langLabel := "English"
 							nextLoc := protocol.LocaleEn
-							if loc == protocol.LocaleEn {
-								langLabel = "中文"
+							if loc != protocol.LocaleEn {
 								nextLoc = protocol.LocaleZh
 							}
+							nextTag := "zh-Hans"
+							if nextLoc == protocol.LocaleEn {
+								nextTag = "en"
+							}
+							langLabel := locales.In(nextTag).MobileLanguageName()
 							ActionButton(langLabel, design.ButtonSecondary, p).
 								Key("mobile-toggle-locale").
 								OnClick(func() {

@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func computePulseCounts(issues []protocol.Issue, nowMs int64) bizboard.PulseCounts {
@@ -114,7 +115,7 @@ func groupBoardIssues(s *state.App, issues []protocol.Issue, groupBy string) []b
 		byKey := make(map[string][]protocol.Issue)
 		var keys []string
 		for _, iss := range issues {
-			rk := uxText(s, "未指定仓库", "No Repo")
+			rk := locales.BoardNoRepo()
 			if iss.Repo != nil && strings.TrimSpace(*iss.Repo) != "" {
 				rk = strings.TrimSpace(*iss.Repo)
 			}
@@ -133,7 +134,7 @@ func groupBoardIssues(s *state.App, issues []protocol.Issue, groupBy string) []b
 		byKey := make(map[string][]protocol.Issue)
 		var keys []string
 		for _, iss := range issues {
-			ak := uxText(s, "未分配", "Unassigned")
+			ak := locales.BoardUnassigned()
 			if iss.Owner != nil && strings.TrimSpace(iss.Owner.Id) != "" {
 				ak = strings.TrimSpace(iss.Owner.Id)
 			}
@@ -298,7 +299,7 @@ func (pg *Page) renderBoardGuardModals(s *state.App, p design.Palette, ex *board
 				myui.Box().Style(style.Width(420)).Children(func() {
 					confirmLabel := impact.ConfirmLabel
 					if confirmLabel == "" {
-						confirmLabel = uxText(s, "确认", "Confirm")
+						confirmLabel = locales.BoardConfirm()
 					}
 					bizboard.ImpactPreviewCard(p, bizboard.ImpactPreviewCardProps{
 						Title:        impact.Title,

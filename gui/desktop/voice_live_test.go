@@ -50,7 +50,7 @@ func TestVoiceSyncFromInboxCrossPageStripAndIslandGlance(t *testing.T) {
 	if !snap.Active || snap.ActiveTask != "打开浏览器页面" || snap.SessionID != "moss-sess-77" {
 		t.Fatalf("unexpected voice snapshot: %+v", snap)
 	}
-	summary := VoiceTurnPhaseSummary(snap, false)
+	summary := VoiceTurnPhaseSummary(snap)
 	if !strings.Contains(summary, "打开浏览器页面") {
 		t.Fatalf("expected VoiceTurnPhaseSummary to include active task, got %q", summary)
 	}
@@ -68,7 +68,7 @@ func TestVoiceSyncFromInboxCrossPageStripAndIslandGlance(t *testing.T) {
 		inbox,
 		snap.Active,
 		island.DefaultIslandSettings(),
-		false,
+		"zh-Hans",
 		island.ComputerIdle,
 	)
 	if len(glance.Rows) < 2 {

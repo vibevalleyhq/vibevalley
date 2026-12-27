@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // ---------------------------------------------------------------------------
@@ -153,7 +154,6 @@ type AgentWorkspaceProps struct {
 	ChangesCount int
 	ActivePath   string
 	Collapsed    bool
-	Zh           bool
 	OnSelectTab  func(WorkspaceTab)
 	OnToggle     func()
 	Body         func()
@@ -215,17 +215,16 @@ var (
 )
 
 type workspaceTabSpec struct {
-	tab   WorkspaceTab
-	icon  string
-	label string
-	zh    string
+	tab  WorkspaceTab
+	icon string
+	text func() string
 }
 
 var workspaceTabs = [...]workspaceTabSpec{
-	{tab: WorkspaceTabFiles, icon: "folder", label: "Files", zh: "文件"},
-	{tab: WorkspaceTabChanges, icon: "diff", label: "Changes", zh: "变更"},
-	{tab: WorkspaceTabTerminal, icon: "terminal", label: "Terminal", zh: "终端"},
-	{tab: WorkspaceTabPreview, icon: "web", label: "Preview", zh: "预览"},
+	{tab: WorkspaceTabFiles, icon: "folder", text: locales.CommonFiles},
+	{tab: WorkspaceTabChanges, icon: "diff", text: locales.ProjectsChanges},
+	{tab: WorkspaceTabTerminal, icon: "terminal", text: locales.CommonTerminal},
+	{tab: WorkspaceTabPreview, icon: "web", text: locales.BoardPreview},
 }
 
 // AgentWorkspace renders a companion agent workspace frame with a segmented tab header
@@ -270,7 +269,7 @@ func AgentWorkspace(p design.Palette, props AgentWorkspaceProps) myui.Element {
 								}
 								btn.Children(func() {
 									design.Icon(sp.icon, 12, fg)
-									myui.Text(design.PickLocale(props.Zh, sp.zh, sp.label)).Style(
+									myui.Text(sp.text()).Style(
 										agentCaptionAttrs,
 										style.FontWeight(weight),
 										style.TextColor(fg),
@@ -291,10 +290,10 @@ func AgentWorkspace(p design.Palette, props AgentWorkspaceProps) myui.Element {
 						})
 					agentSpacer()
 					toggleIcon := "collapse"
-					toggleTip := design.PickLocale(props.Zh, "收起工作区", "Collapse workspace")
+					toggleTip := locales.ChatCollapseWorkspace()
 					if props.Collapsed {
 						toggleIcon = "expand"
-						toggleTip = design.PickLocale(props.Zh, "展开工作区", "Expand workspace")
+						toggleTip = locales.ChatExpandWorkspace()
 					}
 					btn := design.CompactIconButton(toggleIcon, toggleTip, design.CompactToneDefault, p).
 						Label("agent-workspace-collapse")

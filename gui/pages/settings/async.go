@@ -11,6 +11,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type settingsAsyncKey struct {
@@ -387,7 +389,7 @@ func (pg *Page) newMcpAsync(s *state.App) *myui.Async[mcpAsyncData] {
 	})
 }
 
-func renderAsyncLoadingCard(p design.Palette, zh bool, section string) {
+func renderAsyncLoadingCard(p design.Palette, section string) {
 	myui.Row().
 		Label("settings-async-loading-"+section).
 		Style(
@@ -402,12 +404,12 @@ func renderAsyncLoadingCard(p design.Palette, zh bool, section string) {
 		).
 		Children(func() {
 			design.Spinner(14, p.Muted)
-			design.Text(tr(zh, "Loading settings data…", "正在加载配置数据…"), design.RoleMuted, p)
+			design.Text(locales.SettingsLoadingSettingsData(), design.RoleMuted, p)
 		})
 }
 
-func renderAsyncErrorCard(p design.Palette, zh bool, section string, err error, reset func()) {
-	msg := tr(zh, "Failed to load data.", "加载失败，请重试。")
+func renderAsyncErrorCard(p design.Palette, section string, err error, reset func()) {
+	msg := locales.SettingsFailedToLoadData()
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = err.Error()
 	}
@@ -429,19 +431,19 @@ func renderAsyncErrorCard(p design.Palette, zh bool, section string, err error, 
 				design.Icon("warn", 14, p.Berry)
 				design.Text(msg, design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
 			})
-			design.ActionButton(tr(zh, "Retry", "重试"), design.ButtonSecondary, p).
+			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).
 				Label("settings-async-retry-" + section).
 				OnClick(reset)
 		})
 }
 
-func renderAsyncPendingPill(p design.Palette, zh bool, section string) {
+func renderAsyncPendingPill(p design.Palette, section string) {
 	myui.Row().
 		Label("settings-async-pending-"+section).
 		Style(style.Gap(6), style.Align(style.Center)).
 		Children(func() {
 			design.Spinner(12, p.Muted)
-			design.Text(tr(zh, "Updating…", "正在同步…"), design.RoleCaption, p, style.TextColor(p.Muted))
+			design.Text(locales.SettingsUpdating(), design.RoleCaption, p, style.TextColor(p.Muted))
 		})
 }
 
@@ -453,18 +455,17 @@ func (pg *Page) renderAsyncSection(
 	onWatch func(),
 	render func(),
 ) {
-	zh := isZhLocale(s)
 	myui.Errored(func(err error, reset func()) {
-		renderAsyncErrorCard(p, zh, section, err, reset)
+		renderAsyncErrorCard(p, section, err, reset)
 	}, func() {
 		myui.Loading(func() {
-			renderAsyncLoadingCard(p, zh, section)
+			renderAsyncLoadingCard(p, section)
 		}, func() {
 			if onWatch != nil {
 				onWatch()
 			}
 			myui.Show(isPending, func() {
-				renderAsyncPendingPill(p, zh, section)
+				renderAsyncPendingPill(p, section)
 			})
 			myui.Dynamic(func() {
 				pg.trackSignals(s)
@@ -503,11 +504,10 @@ func renderAsyncPanel[T any](
 }
 
 func (pg *Page) mountSettingsStatusAsync(s *state.App, p design.Palette, data *myui.Async[protocol.SettingsStatus]) {
-	zh := isZhLocale(s)
 	myui.Errored(func(err error, reset func()) {
 		myui.Box().Style(style.Width(style.Percent(100)), style.PaddingTop(10), settingsGutter()).Children(func() {
 			myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(float32(design.PageWidthProse))).Children(func() {
-				renderAsyncErrorCard(p, zh, "status", err, reset)
+				renderAsyncErrorCard(p, "status", err, reset)
 			})
 		})
 	}, func() {
@@ -517,7 +517,7 @@ func (pg *Page) mountSettingsStatusAsync(s *state.App, p design.Palette, data *m
 				Style(style.Width(style.Percent(100)), style.PaddingTop(8), settingsGutter(), style.Gap(6), style.Align(style.Center)).
 				Children(func() {
 					design.Spinner(12, p.Muted)
-					design.Text(tr(zh, "Loading settings…", "正在加载设置…"), design.RoleCaption, p, style.TextColor(p.Muted))
+					design.Text(locales.SettingsLoadingSettings(), design.RoleCaption, p, style.TextColor(p.Muted))
 				})
 		}, func() {
 			myui.WatchFunc(data.Get, func(st, _ protocol.SettingsStatus) {
@@ -532,7 +532,7 @@ func (pg *Page) mountSettingsStatusAsync(s *state.App, p design.Palette, data *m
 					Style(style.Width(style.Percent(100)), style.PaddingTop(6), settingsGutter(), style.Gap(6), style.Align(style.Center)).
 					Children(func() {
 						design.Spinner(12, p.Muted)
-						design.Text(tr(zh, "Syncing settings…", "正在同步设置…"), design.RoleCaption, p, style.TextColor(p.Muted))
+						design.Text(locales.SettingsSyncingSettings(), design.RoleCaption, p, style.TextColor(p.Muted))
 					})
 			})
 		})
@@ -540,11 +540,10 @@ func (pg *Page) mountSettingsStatusAsync(s *state.App, p design.Palette, data *m
 }
 
 func (pg *Page) mountProviderStatusAsync(s *state.App, p design.Palette, data *myui.Async[protocol.ProviderStatus], owned bool) {
-	zh := isZhLocale(s)
 	myui.Errored(func(err error, reset func()) {
 		myui.Box().Style(style.Width(style.Percent(100)), style.PaddingTop(10), settingsGutter()).Children(func() {
 			myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(float32(design.PageWidthProse))).Children(func() {
-				renderAsyncErrorCard(p, zh, "providers", err, reset)
+				renderAsyncErrorCard(p, "providers", err, reset)
 			})
 		})
 	}, func() {
@@ -554,7 +553,7 @@ func (pg *Page) mountProviderStatusAsync(s *state.App, p design.Palette, data *m
 				Style(style.Width(style.Percent(100)), style.PaddingTop(8), settingsGutter(), style.Gap(6), style.Align(style.Center)).
 				Children(func() {
 					design.Spinner(12, p.Muted)
-					design.Text(tr(zh, "Loading providers…", "正在加载服务商…"), design.RoleCaption, p, style.TextColor(p.Muted))
+					design.Text(locales.SettingsLoadingProviders(), design.RoleCaption, p, style.TextColor(p.Muted))
 				})
 		}, func() {
 			myui.WatchFunc(data.Get, func(ps, _ protocol.ProviderStatus) {
@@ -570,7 +569,7 @@ func (pg *Page) mountProviderStatusAsync(s *state.App, p design.Palette, data *m
 					Style(style.Width(style.Percent(100)), style.PaddingTop(6), settingsGutter(), style.Gap(6), style.Align(style.Center)).
 					Children(func() {
 						design.Spinner(12, p.Muted)
-						design.Text(tr(zh, "Syncing providers…", "正在同步服务商…"), design.RoleCaption, p, style.TextColor(p.Muted))
+						design.Text(locales.SettingsSyncingProviders(), design.RoleCaption, p, style.TextColor(p.Muted))
 					})
 			})
 		})

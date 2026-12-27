@@ -1,13 +1,14 @@
 package settings
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // --- shared helpers for voice / memory / github / skills panels (unexported, vms prefix) ---
@@ -88,44 +89,42 @@ func defaultVoiceFeatures() []protocol.Feature {
 }
 
 func vmsCallChip(p design.Palette, props VoicePanelProps) {
-	zh := props.Zh
 	switch props.CallState {
 	case protocol.CallStateConnecting:
-		vmsBusyChip(p, tr(zh, "Connecting…", "连接中…"), "voice-call-state")
+		vmsBusyChip(p, locales.SettingsConnecting(), "voice-call-state")
 	case protocol.CallStateEnding:
-		vmsBusyChip(p, tr(zh, "Ending…", "挂断中…"), "voice-call-state")
+		vmsBusyChip(p, locales.SettingsEnding(), "voice-call-state")
 	case protocol.CallStateLive:
-		vmsChip(p, "check", tr(zh, "Live", "通话中"), design.TagToneOk, "voice-call-state")
+		vmsChip(p, "check", locales.SettingsLive2(), design.TagToneOk, "voice-call-state")
 	case protocol.CallStateError:
-		txt := tr(zh, "Call failed", "通话失败")
+		txt := locales.SettingsCallFailed()
 		if r := strings.TrimSpace(props.CallReason); r != "" {
 			txt += " · " + r
 		}
 		vmsChip(p, "cross", txt, design.TagToneBad, "voice-call-state")
 	default:
-		vmsChip(p, "audio", tr(zh, "Idle", "空闲"), design.TagToneNeutral, "voice-call-state")
+		vmsChip(p, "audio", locales.SettingsIdle(), design.TagToneNeutral, "voice-call-state")
 	}
 }
 
 func vmsMossChip(p design.Palette, props VoicePanelProps) {
-	zh := props.Zh
 	switch {
 	case props.Moss.Busy:
-		vmsBusyChip(p, tr(zh, "Checking…", "检查中…"), "moss-checking")
+		vmsBusyChip(p, locales.SettingsChecking(), "moss-checking")
 	case props.Moss.Checked && props.Moss.OK:
-		vmsChip(p, "check", tr(zh, "MOSS is reachable", "MOSS 连接正常"), design.TagToneOk, "moss-ok")
+		vmsChip(p, "check", locales.SettingsMossIsReachable(), design.TagToneOk, "moss-ok")
 	case props.Moss.Checked:
 		txt := props.Moss.Error
 		if strings.TrimSpace(txt) == "" {
-			txt = tr(zh, "MOSS check failed", "MOSS 检查失败")
+			txt = locales.SettingsMossCheckFailed()
 		}
 		vmsChip(p, "cross", txt, design.TagToneBad, "moss-problem")
 	}
 }
 
-func vmsBindingTag(p design.Palette, zh bool, model, label string) {
+func vmsBindingTag(p design.Palette, model, label string) {
 	if strings.TrimSpace(model) == "" {
-		design.Tag(tr(zh, "Unbound", "未绑定"), design.TagToneNeutral, p).Label(label)
+		design.Tag(locales.SettingsUnbound(), design.TagToneNeutral, p).Label(label)
 		return
 	}
 	design.Tag(model, design.TagToneInfo, p).Label(label)
@@ -134,7 +133,6 @@ func vmsBindingTag(p design.Palette, zh bool, model, label string) {
 // VoicePanel renders the Voice settings page: readiness, call / MOSS verification,
 // bound models and the persona + greeting form.
 func voicePanelImpl(p design.Palette, props VoicePanelProps) {
-	zh := props.Zh
 	features := props.Features
 	if len(features) == 0 {
 		features = defaultVoiceFeatures()
@@ -144,7 +142,6 @@ func voicePanelImpl(p design.Palette, props VoicePanelProps) {
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
 			ReadinessCard(p, ReadinessCardProps{
-				Zh:                 zh,
 				Features:           features,
 				All:                props.Readiness,
 				CollapseSameReason: true,
@@ -152,14 +149,14 @@ func voicePanelImpl(p design.Palette, props VoicePanelProps) {
 				OnFix:              props.OnFix,
 			})
 
-			group(p, tr(zh, "Verification", "连通校验"), "", func() {
-				intRow(p, tr(zh, "Voice call", "语音通话"), tr(zh, "Start a test call with the voice agent", "发起一次实时语音测试通话"), false, func() {
+			group(p, locales.SettingsVerification(), "", func() {
+				intRow(p, locales.SettingsVoiceCall(), locales.SettingsStartATestCallWith(), false, func() {
 					vmsControls(func() {
 						vmsCallChip(p, props)
-						btnLabel := tr(zh, "Verify call", "通话校验")
+						btnLabel := locales.SettingsVerifyCall()
 						btnVariant := design.ButtonSecondary
 						if props.CallState == protocol.CallStateLive {
-							btnLabel = tr(zh, "End call", "挂断通话")
+							btnLabel = locales.SettingsEndCall()
 							btnVariant = design.ButtonDanger
 						}
 						design.ActionButtonWithIcon("plug", btnLabel, btnVariant, p).
@@ -171,10 +168,10 @@ func voicePanelImpl(p design.Palette, props VoicePanelProps) {
 							})
 					})
 				})
-				intRow(p, "MOSS", tr(zh, "Verify the MOSS account and key", "校验 MOSS 服务连通性"), true, func() {
+				intRow(p, "MOSS", locales.SettingsVerifyTheMOSSAccountAnd(), true, func() {
 					vmsControls(func() {
 						vmsMossChip(p, props)
-						design.ActionButtonWithIcon("plug", tr(zh, "Verify MOSS", "连通检测"), design.ButtonSecondary, p).
+						design.ActionButtonWithIcon("plug", locales.SettingsVerifyMOSS(), design.ButtonSecondary, p).
 							Label("voice-moss-verify").
 							OnClick(func() {
 								if props.OnVerifyMoss != nil && !props.Moss.Busy {
@@ -185,16 +182,16 @@ func voicePanelImpl(p design.Palette, props VoicePanelProps) {
 				})
 			})
 
-			group(p, tr(zh, "Models", "语音模型"), "", func() {
-				intRow(p, tr(zh, "Speech", "语音合成"), tr(zh, "Speaks the agent's replies", "朗读回复（TTS）"), false, func() {
-					vmsBindingTag(p, zh, props.SpeechModel, "voice-binding-speech")
+			group(p, locales.SettingsModels2(), "", func() {
+				intRow(p, locales.SettingsSpeech(), locales.SettingsSpeaksTheAgentSReplies(), false, func() {
+					vmsBindingTag(p, props.SpeechModel, "voice-binding-speech")
 				})
 				last := len(props.Voices) == 0
-				intRow(p, tr(zh, "Transcription", "语音转写"), tr(zh, "Turns your speech into text", "听写转文字（ASR）"), last, func() {
-					vmsBindingTag(p, zh, props.TranscriptionModel, "voice-binding-transcription")
+				intRow(p, locales.SettingsTranscription(), locales.SettingsTurnsYourSpeechIntoText(), last, func() {
+					vmsBindingTag(p, props.TranscriptionModel, "voice-binding-transcription")
 				})
 				if !last {
-					formBlock(p, tr(zh, "Voices", "可用音色"), "", true, func() {
+					formBlock(p, locales.SettingsVoices(), "", true, func() {
 						myui.Row().Label("voice-catalog").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 							shown := props.Voices
 							if len(shown) > 8 {
@@ -204,30 +201,30 @@ func voicePanelImpl(p design.Palette, props VoicePanelProps) {
 								design.Tag(v, design.TagToneNeutral, p)
 							}
 							if len(props.Voices) > len(shown) {
-								caption(p, tr(zh, "+"+strconv.Itoa(len(props.Voices)-len(shown))+" more", "另有 "+strconv.Itoa(len(props.Voices)-len(shown))+" 个"), 12, 400, p.Muted)
+								caption(p, locales.SettingsMoreCount(len(props.Voices)-len(shown)), 12, 400, p.Muted)
 							}
 						})
 					})
 				}
 			})
 
-			group(p, tr(zh, "Persona", "通话设定"), "", func() {
-				formBlock(p, tr(zh, "Persona", "语音人设"), tr(zh, "Describe how the voice agent should sound and behave.", "通话时的回应节奏与语气"), false, func() {
+			group(p, locales.SettingsPersona(), "", func() {
+				formBlock(p, locales.SettingsPersona2(), locales.SettingsDescribeHowTheVoiceAgent(), false, func() {
 					vmsTextArea(p, props.PersonaDraft, "", "voice-persona", 3, 8)
 				})
-				inputRow(p, tr(zh, "Greeting", "开场问候"), tr(zh, "The first sentence spoken when a call connects.", "接通后的第一句问候"), "", "voice-greeting", props.GreetingDraft, false)
+				inputRow(p, locales.SettingsGreeting(), locales.SettingsTheFirstSentenceSpokenWhen(), "", "voice-greeting", props.GreetingDraft, false)
 				if props.ActionModelDraft != nil {
 					inputRow(
 						p,
-						tr(zh, "Action model", "动作执行模型"),
-						tr(zh, "Optional model override for browser and desktop actions (blank reuses primary assistant).", "留空默认复用主对话助手模型，也可单独指定低延迟多模态模型操纵浏览器与桌面。"),
-						tr(zh, "Inherit primary assistant", "默认复用主对话助手"),
+						locales.SettingsActionModel(),
+						locales.SettingsOptionalModelOverrideForBrowser(),
+						locales.SettingsInheritPrimaryAssistant(),
 						"voice-action-model",
 						props.ActionModelDraft,
 						false,
 					)
 				}
-				intRow(p, tr(zh, "Reset to default", "恢复默认"), tr(zh, "Replace persona and greeting with the built-in defaults", "用内置默认值替换人设与开场白"), true, func() {
+				intRow(p, locales.SettingsResetToDefault(), locales.SettingsReplacePersonaAndGreetingWith(), true, func() {
 					myui.Dynamic(func() {
 						atDefaults := true
 						if props.PersonaDraft != nil && props.PersonaDraft.Get() != props.Defaults.Persona {
@@ -243,7 +240,7 @@ func voicePanelImpl(p design.Palette, props VoicePanelProps) {
 						if atDefaults {
 							variant = design.ButtonGhost
 						}
-						design.ActionButton(tr(zh, "Reset to default", "恢复默认"), variant, p).
+						design.ActionButton(locales.SettingsResetToDefault(), variant, p).
 							Label("voice-reset").
 							OnClick(func() {
 								if atDefaults {
@@ -267,8 +264,7 @@ func voicePanelImpl(p design.Palette, props VoicePanelProps) {
 			})
 
 			SaveBar(p, SaveBarProps{
-				Zh: zh, Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice,
-				TestID: "voice", OnSave: props.OnSave, OnUndo: props.OnUndo,
+				Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice, TestID: "voice", OnSave: props.OnSave, OnUndo: props.OnUndo,
 			})
 		})
 }

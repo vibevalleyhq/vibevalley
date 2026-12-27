@@ -290,7 +290,7 @@ func (c *WhiteboardController) RunAction(action BoardAction) []ControllerEffect 
 	case ActionApplyTemplate:
 		c.CancelFollow(&effects)
 		var copy TemplateCopy
-		if action.TemplateZh {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(action.TemplateLocale)), "zh") {
 			copy = TemplateCopyZh()
 		} else {
 			copy = TemplateCopyEn()

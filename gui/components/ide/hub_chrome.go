@@ -259,21 +259,15 @@ func OpenFileTabStrip(p design.Palette, props OpenFileTabStripProps) {
 // NonGitEmptyStateProps configures the empty state shown when a directory is not yet a Git repository.
 type NonGitEmptyStateProps struct {
 	Label     string
-	Zh        bool
 	GitError  string
 	OnInitGit func()
 }
 
 // NonGitEmptyState renders the "Not a Git repository yet" call-to-action pane.
 func NonGitEmptyState(p design.Palette, props NonGitEmptyStateProps) {
-	title := "Not a Git repository yet"
-	desc := "Initialize Git here to inspect diffs, manage branches, view commit history, and ask AI to review changes."
-	btnText := "Initialize Git Repository (git init)"
-	if props.Zh {
-		title = "当前文件夹尚未初始化 Git 仓库"
-		desc = "初始化后即可在此查看变更 Diff、分支、提交历史，并一键让 AI 审查改动。"
-		btnText = "初始化 Git 仓库 (git init)"
-	}
+	title := locales.IdeNonGitTitle()
+	desc := locales.IdeNonGitDesc()
+	btnText := locales.IdeNonGitInitBtn()
 	if props.GitError != "" {
 		desc = props.GitError
 	}

@@ -31,12 +31,12 @@ func TestProjectsUXPermissionAndThoughtCopy(t *testing.T) {
 		protocol.SessionPermissionModeAsk,
 		protocol.SessionPermissionModePlan,
 	} {
-		tipZh := chatPermissionTriggerTooltip(mode, true)
-		tipEn := chatPermissionTriggerTooltip(mode, false)
+		tipZh := chatPermissionTriggerTooltip(mode)
+		tipEn := chatPermissionTriggerTooltip(mode)
 		if !strings.Contains(tipZh, "Shift+Tab") || !strings.Contains(tipEn, "Shift+Tab") {
 			t.Fatalf("permission tooltip missing Shift+Tab hint for %s: zh=%q en=%q", mode, tipZh, tipEn)
 		}
-		_, lbl, hint := chatPermissionModeDisplay(mode, true)
+		_, lbl, hint := chatPermissionModeDisplay(mode)
 		if lbl == "" || hint == "" {
 			t.Fatalf("permission display empty for %s", mode)
 		}
@@ -44,11 +44,11 @@ func TestProjectsUXPermissionAndThoughtCopy(t *testing.T) {
 
 	// #002: Thought level speed/cost descriptions
 	for _, effort := range []string{"low", "medium", "high", "max", "off"} {
-		lbl, desc, tip := chatThoughtLevelMeta(effort, true)
+		lbl, desc, tip := chatThoughtLevelMeta(effort)
 		if lbl == "" || desc == "" || tip == "" {
 			t.Fatalf("thought level meta empty for %q: %q %q %q", effort, lbl, desc, tip)
 		}
-		modelTip := chatModelTriggerTooltip("Claude Sonnet 4.6", effort, true)
+		modelTip := chatModelTriggerTooltip("Claude Sonnet 4.6", effort)
 		if !strings.Contains(modelTip, "Claude Sonnet 4.6") || !strings.Contains(modelTip, tip) {
 			t.Fatalf("unexpected model trigger tooltip: %q", modelTip)
 		}
@@ -114,7 +114,7 @@ func TestProjectsUXProgressiveShortcutHint(t *testing.T) {
 			if pg.rev != nil {
 				_ = pg.rev.Get()
 			}
-			renderComposerShortcutHint(p, s, pg, opts, true)
+			renderComposerShortcutHint(p, s, pg, opts)
 		})
 	}, 400, 80)
 	defer tester.Close()
@@ -348,7 +348,7 @@ func TestProjectsUXNonGitInitAndCommitSummaryAndAIReview(t *testing.T) {
 		t.Fatalf("modify main.go: %v", err)
 	}
 	gitRepo := BuildRepoEntry("review-repo", gitDir, nil, nil)
-	prompt := buildGitDiffReviewPrompt(gitDir, gitRepo.Changes, true)
+	prompt := buildGitDiffReviewPrompt(gitDir, gitRepo.Changes)
 	if !strings.Contains(prompt, "main.go") || !strings.Contains(prompt, "review me") {
 		t.Fatalf("expected AI review prompt to include file and diff, got:\n%s", prompt)
 	}

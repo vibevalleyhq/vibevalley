@@ -8,6 +8,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // VoiceSnapshot captures the client's global live voice, speech, and ASR state.
@@ -23,7 +24,6 @@ type VoiceSnapshot struct {
 	ActiveTask       string             `json:"activeTask,omitempty"`
 	Reason           string             `json:"reason,omitempty"`
 	SpeechActive     bool               `json:"speechActive"`
-	ASRActive        bool               `json:"asrActive"`
 	LastSpoken       string             `json:"lastSpoken,omitempty"`
 	PlayedAudioMS    int64              `json:"playedAudioMs"`
 	LastCue          string             `json:"lastCue,omitempty"`
@@ -64,7 +64,6 @@ func (vc *VoiceController) StartCall(sessionID string) {
 	vc.snap.SessionID = sessionID
 	vc.snap.Muted = false
 	vc.snap.Reason = ""
-	vc.snap.ASRActive = false
 	vc.mu.Unlock()
 }
 
@@ -117,9 +116,6 @@ func (vc *VoiceController) ApplyRemoteStatus(st protocol.VoiceCallStatus, minInb
 	vc.snap.Said = st.Said
 	vc.snap.ActiveTask = st.ActiveTask
 	vc.snap.Reason = st.Reason
-	if vc.snap.Active {
-		vc.snap.ASRActive = false
-	}
 	return vc.snap != prev
 }
 
@@ -176,56 +172,29 @@ func (vc *VoiceController) Say(text string) {
 }
 
 // VoiceTurnPhaseSummary formats a localized status badge for a MOSS Live turn phase.
-func VoiceTurnPhaseSummary(snap VoiceSnapshot, isEn bool) string {
+func VoiceTurnPhaseSummary(snap VoiceSnapshot) string {
 	if snap.State == protocol.CallStateConnecting {
-		if isEn {
-			return "Connecting…"
-		}
-		return "正在接通…"
+		return locales.VoicePhaseConnecting()
 	}
 	if snap.ActiveTask != "" {
-		if isEn {
-			return "Running: " + snap.ActiveTask
-		}
-		return "执行中：" + snap.ActiveTask
+		return locales.VoicePhaseRunning(snap.ActiveTask)
 	}
 	if snap.Muted {
-		if isEn {
-			return "Muted"
-		}
-		return "已静音"
+		return locales.VoicePhaseMuted()
 	}
 	switch snap.TurnPhase {
 	case "user_speaking":
-		if isEn {
-			return "Listening to you…"
-		}
-		return "你在说…"
+		return locales.VoicePhaseListeningToYou()
 	case "thinking":
-		if isEn {
-			return "Thinking…"
-		}
-		return "思考中…"
+		return locales.VoicePhaseThinking()
 	case "speaking":
-		if isEn {
-			return "Speaking…"
-		}
-		return "回复中…"
+		return locales.VoicePhaseSpeaking()
 	case "delegating":
-		if isEn {
-			return "Operating workbench…"
-		}
-		return "后台执行中…"
+		return locales.VoicePhaseOperating()
 	case "paused":
-		if isEn {
-			return "Standby"
-		}
-		return "待机唤醒"
+		return locales.VoicePhaseStandby()
 	default:
-		if isEn {
-			return "Listening"
-		}
-		return "监听中"
+		return locales.VoicePhaseListening()
 	}
 }
 
@@ -250,6 +219,13 @@ func (a *App) SyncVoiceFromInbox() bool {
 func (a *App) StartVoiceCall(contextLabel string) {
 	if a == nil || a.Voice == nil {
 		return
+	}
+	// Preempt any active composer dictation so hardware microphone leases never conflict.
+	a.AbortDictation()
+	if a.Dictation != nil {
+		waitCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		_ = a.Dictation.WaitIdle(waitCtx)
+		cancel()
 	}
 	a.Voice.StartCall("voice-live")
 	a.BumpChrome()

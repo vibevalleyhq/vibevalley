@@ -105,7 +105,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	}
 
 	// #011: Natural-language capability tags
-	reviewCaps := pagesagents.CapabilityLabels(true, protocol.Agent{
+	reviewCaps := pagesagents.CapabilityLabels(protocol.Agent{
 		Name:            "代码审查官",
 		Role:            protocol.AgentRoleWorker,
 		DisallowedTools: []string{"write_file"},
@@ -114,7 +114,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	if len(reviewCaps) == 0 || reviewCaps[0].Label != "仅只读审查" {
 		t.Fatalf("expected 仅只读审查 for read-only agent, got %+v", reviewCaps)
 	}
-	researchCaps := pagesagents.CapabilityLabels(true, protocol.Agent{
+	researchCaps := pagesagents.CapabilityLabels(protocol.Agent{
 		Name: "Scout",
 		Role: protocol.AgentRoleWorker,
 		Duty: "联网调研竞品",

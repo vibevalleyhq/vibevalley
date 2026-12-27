@@ -8,6 +8,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/pages/settings"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // --- fixtures ---------------------------------------------------------------
@@ -167,7 +169,7 @@ func TestModelProvidersPanelRendersGroupsAndCards(t *testing.T) {
 		t.Fatalf("expected context windows on chips, texts=%v", tt.Texts())
 	}
 	// Staged key removal and an in-flight verification are reflected in the card.
-	if !tt.HasText("Will be removed") || !tt.HasText("Verifying…") {
+	if !tt.HasText(locales.SettingsWillBeRemoved()) || !tt.HasText(locales.SettingsVerifying()) {
 		t.Fatalf("expected removal + verifying copy, texts=%v", tt.Texts())
 	}
 	pmMissing(t, tt, "providers-savebar")
@@ -208,7 +210,7 @@ func TestModelProvidersPanelCallbacks(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		settings.ModelProvidersPanel(design.LightPalette, settings.ModelProvidersPanelProps{
-			Zh: true, Providers: providers, Readiness: pmReadiness(),
+			Providers: providers, Readiness: pmReadiness(),
 			KeyDrafts: keys.source(), BaseURLDrafts: urls.source(), NameDrafts: names.source(), EnabledDrafts: enabled.source(),
 			AddOpen: addOpen, Dirty: true,
 			OnAddProvider:    func(k protocol.ProviderKind) { added = k },
@@ -338,7 +340,7 @@ func TestModelsPolicyPanelCoversAllScenesAndBindings(t *testing.T) {
 		pmFind(t, tt, "models-scene-"+string(s), "models-binding-"+string(s), "models-pick-"+string(s), "models-fallback-add-"+string(s))
 	}
 	// Bound scenes show connection + model; unbound ones say so; only bound scenes offer Clear.
-	if !tt.HasText("DeepSeek · deepseek-chat") || !tt.HasText("MiniMax · speech-02") || !tt.HasText("Not set") {
+	if !tt.HasText("DeepSeek · deepseek-chat") || !tt.HasText("MiniMax · speech-02") || !tt.HasText(locales.SettingsNotSet()) {
 		t.Fatalf("binding tags missing, texts=%v", tt.Texts())
 	}
 	pmFind(t, tt, "models-clear-orchestrator", "models-clear-speech")
@@ -361,7 +363,7 @@ func TestModelsPolicyPanelBindPickerFiltersByCapability(t *testing.T) {
 
 	tt := myui.NewTester(func() {
 		settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
-			Zh: true, Providers: pmProviders(), Bindings: pmBindings(), Policies: pmPolicies(),
+			Providers: pmProviders(), Bindings: pmBindings(), Policies: pmPolicies(),
 			PickerOpen: open.source(), PickerQuery: query.source(),
 			OnBind:         func(s protocol.ProviderScene, b protocol.ProviderBinding) { boundScene, bound = s, b },
 			OnClearBinding: func(s protocol.ProviderScene) { cleared = s },
@@ -464,7 +466,7 @@ func TestModelsPolicyPanelWebSearchEngineAndSave(t *testing.T) {
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			settings.ModelsPolicyPanel(design.LightPalette, settings.ModelsPolicyPanelProps{
-				Zh: true, Providers: pmProviders(), Bindings: pmBindings(), Policies: pmPolicies(),
+				Providers: pmProviders(), Bindings: pmBindings(), Policies: pmPolicies(),
 				PickerOpen: open.source(), PickerQuery: query.source(), WebSearchOn: webSearch,
 				SearchEngine:    engine.Get(),
 				SearchKeyStatus: pmKey(protocol.KeySourceSettings, "…tvly"),

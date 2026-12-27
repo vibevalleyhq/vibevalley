@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -148,11 +147,11 @@ func (pg *Page) PreviewDeleteChannel(s *state.App, channelID string) error {
 	prev, err := s.Bridge.Call(context.Background(), protocol.OpChannelPreviewDelete, protocol.ChannelPinListInput{Id: channelID})
 	ex := pg.getExtra()
 	if err != nil {
-		ex.previewDeleteInfo = "预览失败: " + err.Error()
+		ex.previewDeleteInfo = locales.ChannelsPreviewDeleteFailed(err.Error())
 	} else if len(prev.Does) > 0 {
-		ex.previewDeleteInfo = fmt.Sprintf("确认删除 #%s (%s)", channelID, strings.Join(prev.Does, " · "))
+		ex.previewDeleteInfo = locales.ChannelsConfirmDeleteIssue(channelID, strings.Join(prev.Does, " · "))
 	} else {
-		ex.previewDeleteInfo = fmt.Sprintf("确认删除 #%s", channelID)
+		ex.previewDeleteInfo = locales.ChannelsConfirmDeleteChannel(channelID)
 	}
 	pg.bump(s)
 	return err
@@ -258,7 +257,7 @@ func (pg *Page) OpenDirectChannel(s *state.App, agentID string) {
 			return
 		}
 		if directID == "" {
-			s.NotifyInfo(locales.ChannelsError(), uxSwitchLabel(s, "未收到私聊标识，请刷新后重试。", "No direct channel returned. Refresh and try again."))
+			s.NotifyInfo(locales.ChannelsError(), locales.ChannelsNoDirectChannel())
 			return
 		}
 		pg.LocateChannel(s, directID)

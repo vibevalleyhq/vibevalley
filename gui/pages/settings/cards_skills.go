@@ -21,14 +21,14 @@ func skillItemFromProtocolImpl(s protocol.Skill) SkillItem {
 	return SkillItem{ID: s.Id, Name: s.Name, Description: s.Description, Body: s.Body, Source: src, Enabled: true}
 }
 
-func skillSourceLabel(zh bool, s SkillSource) string {
+func skillSourceLabel(s SkillSource) string {
 	switch s {
 	case SkillSourceBuiltIn:
-		return tr(zh, "Built-in", "内置")
+		return locales.SettingsBuiltIn()
 	case SkillSourceCustom:
-		return tr(zh, "Custom", "自定义")
+		return locales.SettingsCustom()
 	default:
-		return tr(zh, "Installed", "已安装")
+		return locales.SettingsMcpStatusInstalled()
 	}
 }
 
@@ -77,7 +77,6 @@ func vmsSkillRow(p design.Palette, s SkillItem, selected bool, onSelect func(str
 }
 
 func vmsSkillsBook(p design.Palette, props SkillsCatalogPanelProps, filter string) {
-	zh := props.Zh
 	counts := map[SkillSource]int{}
 	for _, s := range props.Skills {
 		counts[s.Source]++
@@ -96,9 +95,9 @@ func vmsSkillsBook(p design.Palette, props SkillsCatalogPanelProps, filter strin
 		).
 		Children(func() {
 			filterOpts := []design.SegmentedOption{
-				{ID: "installed", TestLabel: "skills-filter-installed", Label: tr(zh, "Installed", "已安装"), Count: counts[SkillSourceInstalled]},
-				{ID: "builtin", TestLabel: "skills-filter-builtin", Label: tr(zh, "Built-in", "内置"), Count: counts[SkillSourceBuiltIn]},
-				{ID: "custom", TestLabel: "skills-filter-custom", Label: tr(zh, "Custom", "自定义"), Count: counts[SkillSourceCustom]},
+				{ID: "installed", TestLabel: "skills-filter-installed", Label: locales.SettingsMcpStatusInstalled(), Count: counts[SkillSourceInstalled]},
+				{ID: "builtin", TestLabel: "skills-filter-builtin", Label: locales.SettingsBuiltIn(), Count: counts[SkillSourceBuiltIn]},
+				{ID: "custom", TestLabel: "skills-filter-custom", Label: locales.SettingsCustom(), Count: counts[SkillSourceCustom]},
 			}
 			filterSel := myui.NewSignal(max(0, slices.IndexFunc(filterOpts, func(o design.SegmentedOption) bool { return o.ID == filter })))
 			design.Segmented(filterSel, filterOpts, true, p).OnChange(func() {
@@ -107,7 +106,7 @@ func vmsSkillsBook(p design.Palette, props SkillsCatalogPanelProps, filter strin
 				}
 			})
 			if props.Search != nil {
-				design.SearchField(props.Search, tr(zh, "Search skills", "搜索技能"), p)
+				design.SearchField(props.Search, locales.SettingsSearchSkills(), p)
 			}
 			myui.Dynamic(func() {
 				query := ""
@@ -124,11 +123,11 @@ func vmsSkillsBook(p design.Palette, props SkillsCatalogPanelProps, filter strin
 						vmsSkillRow(p, s, !props.Creating && s.ID == props.SelectedID, props.OnSelect)
 					}
 					if shown == 0 {
-						caption(p, tr(zh, "No skills here", "这里还没有技能"), 12, 400, p.Faint).Label("skills-empty")
+						caption(p, locales.SettingsNoSkillsHere(), 12, 400, p.Faint).Label("skills-empty")
 					}
 				})
 			})
-			design.ActionButtonWithIcon("add", tr(zh, "New skill", "新建技能"), design.ButtonPrimary, p).
+			design.ActionButtonWithIcon("add", locales.SettingsNewSkill(), design.ButtonPrimary, p).
 				Label("skill-new").
 				OnClick(func() {
 					if props.OnNew != nil {
@@ -155,7 +154,7 @@ func vmsSkillPreview(p design.Palette, props SkillsCatalogPanelProps, source str
 		).
 		Children(func() {
 			if strings.TrimSpace(source) == "" {
-				caption(p, tr(props.Zh, "Nothing to preview yet", "暂无可预览内容"), 12, 400, p.Faint)
+				caption(p, locales.SettingsNothingToPreviewYet(), 12, 400, p.Faint)
 				return
 			}
 			rich.VvMarkdown(p, rich.VvMarkdownProps{Source: source, Width: w})
@@ -163,7 +162,6 @@ func vmsSkillPreview(p design.Palette, props SkillsCatalogPanelProps, source str
 }
 
 func vmsSkillHeader(p design.Palette, props SkillsCatalogPanelProps, s SkillItem) {
-	zh := props.Zh
 	myui.Row().
 		Style(style.Width(style.Percent(100)), style.Gap(10), style.Align(style.Center), style.Padding(12, 16, 12, 16), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 		Children(func() {
@@ -173,9 +171,9 @@ func vmsSkillHeader(p design.Palette, props SkillsCatalogPanelProps, s SkillItem
 					caption(p, s.Description, 12, 400, p.Muted).Label("skill-description")
 				}
 			})
-			design.Tag(skillSourceLabel(zh, s.Source), design.TagToneNeutral, p).Label("skill-source")
+			design.Tag(skillSourceLabel(s.Source), design.TagToneNeutral, p).Label("skill-source")
 			enabledSig := myui.NewSignal(s.Enabled)
-			design.Switch(enabledSig, tr(zh, "Enable skill", "启用技能"), p).
+			design.Switch(enabledSig, locales.SettingsEnableSkill(), p).
 				Label("skill-enable").
 				OnChange(func() {
 					if props.OnToggle != nil {
@@ -186,21 +184,20 @@ func vmsSkillHeader(p design.Palette, props SkillsCatalogPanelProps, s SkillItem
 }
 
 func vmsSkillReadOnly(p design.Palette, props SkillsCatalogPanelProps, s SkillItem) {
-	zh := props.Zh
 	myui.Column().Label("skill-detail").Style(style.Width(style.Percent(100))).Children(func() {
-		group(p, tr(zh, "Skill", "技能"), skillSourceLabel(zh, s.Source), func() {
+		group(p, locales.SettingsSkill(), skillSourceLabel(s.Source), func() {
 			vmsSkillHeader(p, props, s)
-			note := tr(zh, "Ships with VibeValley and changes with it.", "随 VibeValley 发布，并随之更新。")
+			note := locales.SettingsShipsWithVibeValleyAndChanges()
 			if s.Source == SkillSourceInstalled {
-				note = tr(zh, "Lives with the agent runtime; managed there.", "由智能体运行时提供，在运行时中管理。")
+				note = locales.SettingsLivesWithTheAgentRuntime()
 			}
 			formBlock(p, "", note, false, func() {
 				vmsSkillPreview(p, props, s.Body)
 			})
-			formBlock(p, tr(zh, "Used by", "使用者"), "", true, func() {
+			formBlock(p, locales.SettingsUsedBy(), "", true, func() {
 				myui.Row().Label("skill-users").Style(style.Gap(6), style.Wrap(true)).Children(func() {
 					if len(s.Users) == 0 {
-						caption(p, tr(zh, "Nobody uses this skill yet", "还没有人使用这个技能"), 12, 400, p.Muted)
+						caption(p, locales.SettingsNobodyUsesThisSkillYet(), 12, 400, p.Muted)
 					}
 					for _, u := range s.Users {
 						design.Tag(u, design.TagToneInfo, p)
@@ -212,22 +209,21 @@ func vmsSkillReadOnly(p design.Palette, props SkillsCatalogPanelProps, s SkillIt
 }
 
 func vmsSkillEditor(p design.Palette, props SkillsCatalogPanelProps, s SkillItem) {
-	zh := props.Zh
-	title := tr(zh, "New skill", "新建技能")
+	title := locales.SettingsNewSkill()
 	if !props.Creating {
 		title = s.Name
 	}
 	myui.Column().Label("skill-editor").Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
-		group(p, tr(zh, "Custom skill", "自定义技能"), title, func() {
+		group(p, locales.SettingsCustomSkill(), title, func() {
 			if !props.Creating {
 				vmsSkillHeader(p, props, s)
 			}
-			inputRow(p, tr(zh, "Name", "名称"), "", tr(zh, "e.g. Release checklist", "例如：发布检查清单"), "skill-name", props.Fields.Bind("name"), false)
-			inputRow(p, tr(zh, "Description", "描述"), tr(zh, "One line shown in the list.", "列表里展示的一句话。"), "", "skill-desc", props.Fields.Bind("desc"), false)
-			formBlock(p, tr(zh, "Body", "正文"), tr(zh, "Markdown instructions the agent follows.", "智能体遵循的 Markdown 指令。"), false, func() {
+			inputRow(p, locales.SettingsName2(), "", locales.SettingsEGReleaseChecklist(), "skill-name", props.Fields.Bind("name"), false)
+			inputRow(p, locales.SettingsDescription(), locales.SettingsOneLineShownInThe(), "", "skill-desc", props.Fields.Bind("desc"), false)
+			formBlock(p, locales.SettingsBody(), locales.SettingsMarkdownInstructionsTheAgentFollows(), false, func() {
 				vmsTextArea(p, props.Fields.Bind("body"), "", "skill-body", 8, 18)
 			})
-			formBlock(p, tr(zh, "Preview", "预览"), "", true, func() {
+			formBlock(p, locales.BoardPreview(), "", true, func() {
 				body := props.Fields.Bind("body")
 				myui.Dynamic(func() {
 					src := ""
@@ -268,7 +264,7 @@ func vmsSkillEditor(p design.Palette, props SkillsCatalogPanelProps, s SkillItem
 				}
 				label := locales.CommonSave()
 				if props.Busy {
-					label = tr(zh, "Saving…", "保存中…")
+					label = locales.SettingsSaving()
 				}
 				design.ActionButton(label, design.ButtonPrimary, p).
 					Label("skill-save").
@@ -283,13 +279,12 @@ func vmsSkillEditor(p design.Palette, props SkillsCatalogPanelProps, s SkillItem
 }
 
 func vmsSkillEmpty(p design.Palette, props SkillsCatalogPanelProps) {
-	zh := props.Zh
 	myui.Column().
 		Label("skill-detail-empty").
 		Style(style.Width(style.Percent(100)), style.Padding(40, 16, 40, 16), style.Gap(10), style.Align(style.Center)).
 		Children(func() {
 			design.Icon("skill", 28, p.Faint)
-			caption(p, tr(zh, "Pick a skill to read it, or write your own.", "选择一个技能查看，或自己写一个。"), 13, 400, p.Muted)
+			caption(p, locales.SettingsPickASkillToRead(), 13, 400, p.Muted)
 		})
 }
 

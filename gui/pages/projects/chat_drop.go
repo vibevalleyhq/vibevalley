@@ -304,7 +304,6 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 	}
 
 	workspaceRoot, targetKey := pg.activeDropWorkspaceTargetLocked()
-	zh := s != nil && s.Locale == protocol.LocaleZh
 
 	runWork := func(ctx context.Context) {
 		var (
@@ -381,7 +380,7 @@ func (pg *Page) HandleChatDroppedPaths(s *state.App, paths []string) {
 		}
 
 		applyOnMain := func() {
-			pg.applyDroppedResultsOnMain(s, targetKey, tokens, uploaded, largeNames, firstErr, zh)
+			pg.applyDroppedResultsOnMain(s, targetKey, tokens, uploaded, largeNames, firstErr)
 		}
 		if s != nil {
 			s.UpdateOnMain(applyOnMain)
@@ -404,7 +403,6 @@ func (pg *Page) applyDroppedResultsOnMain(
 	uploaded []uploadedDropAttachment,
 	largeNames []string,
 	firstErr string,
-	zh bool,
 ) {
 	if len(tokens) == 0 && len(uploaded) == 0 && firstErr == "" {
 		return
@@ -448,12 +446,7 @@ func (pg *Page) applyDroppedResultsOnMain(
 	case firstErr != "" && len(tokens) == 0 && len(uploaded) == 0:
 		pg.SessionStatusNotice = firstErr
 	case len(largeNames) > 0:
-		joined := strings.Join(largeNames, ", ")
-		if zh {
-			pg.SessionStatusNotice = "大文件已按路径引用: " + joined
-		} else {
-			pg.SessionStatusNotice = "Large file linked by path: " + joined
-		}
+		pg.SessionStatusNotice = locales.ProjectsLargeFileLinked(strings.Join(largeNames, ", "))
 	case len(uploaded) > 0:
 		last := uploaded[len(uploaded)-1].name
 		if len(uploaded) == 1 {
@@ -489,7 +482,6 @@ func (pg *Page) HandlePastedClipboardImages(s *state.App, imgs []platform.Pasted
 		return
 	}
 	_, targetKey := pg.activeDropWorkspaceTargetLocked()
-	zh := s != nil && s.Locale == protocol.LocaleZh
 
 	runWork := func(ctx context.Context) {
 		var (
@@ -558,7 +550,7 @@ func (pg *Page) HandlePastedClipboardImages(s *state.App, imgs []platform.Pasted
 		}
 
 		applyOnMain := func() {
-			pg.applyDroppedResultsOnMain(s, targetKey, tokens, uploaded, largeNames, firstErr, zh)
+			pg.applyDroppedResultsOnMain(s, targetKey, tokens, uploaded, largeNames, firstErr)
 		}
 		if s != nil {
 			s.UpdateOnMain(applyOnMain)

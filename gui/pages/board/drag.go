@@ -290,7 +290,7 @@ func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to 
 			if cur, ok := ensureBoardUX(ex).optimisticMoves[id]; ok && cur.ReqKey == reqKey {
 				delete(ex.ux.optimisticMoves, id)
 			}
-			s.NotifyError(uxText(s, "移动工单冲突，已恢复原列", "Move conflict — restored card"), err)
+			s.NotifyError(locales.BoardMoveConflictRestoredCard(), err)
 			ex.bumpChrome(s)
 		}
 	}
@@ -311,11 +311,9 @@ func (pg *Page) moveIssueOptimistic(s *state.App, id protocol.IssueId, from, to 
 		})
 	}
 	if recordUndo && undoID > 0 {
-		title := uxText(s,
-			fmt.Sprintf("已移动 #%d 到「%s」", issNum, issueStatusLabel(s, toNorm)),
-			fmt.Sprintf("Moved #%d to %s", issNum, issueStatusLabel(s, toNorm)))
+		title := locales.BoardMovedTo(int(issNum), issueStatusLabel(s, toNorm))
 		if toNorm == protocol.IssueStatusCanceled {
-			title = uxText(s, fmt.Sprintf("已取消工单 #%d", issNum), fmt.Sprintf("Canceled issue #%d", issNum))
+			title = locales.BoardCanceledIssue(int(issNum))
 		}
 		s.NotifyUndo(title, issTitle, "", 6*time.Second, func() { pg.undoBoardEntryByID(s, undoID) })
 	}
@@ -363,14 +361,14 @@ func (pg *Page) deleteBoardIssueWithUndo(s *state.App, id protocol.IssueId) erro
 	if err != nil {
 		delete(ensureBoardUX(ex).optimisticDeleted, id)
 		ex.statusNotice = locales.BoardDeleteFailed() + err.Error()
-		s.NotifyError(uxText(s, "删除工单失败", "Failed to delete issue"), err)
+		s.NotifyError(locales.BoardFailedToDeleteIssue(), err)
 		ex.bumpAll(s)
 		return err
 	}
 	ex.statusNotice = locales.BoardIssueDeleted()
 	if undoID > 0 && snapCopy != nil {
 		s.NotifyUndo(
-			uxText(s, fmt.Sprintf("已删除工单 #%d", snapCopy.Number), fmt.Sprintf("Deleted issue #%d", snapCopy.Number)),
+			locales.BoardDeletedIssue(int(snapCopy.Number)),
 			snapCopy.Title, "", 6*time.Second,
 			func() { pg.undoBoardEntryByID(s, undoID) },
 		)
@@ -417,8 +415,7 @@ func (pg *Page) undoBoardEntryByID(s *state.App, entryID int64) bool {
 	case boardUndoMove:
 		pg.moveIssueOptimistic(s, entry.IssueID, entry.ToStatus, entry.FromStatus, entry.PrevBeforeID, false)
 		s.NotifyInfo(
-			uxText(s, fmt.Sprintf("已撤销：#%d 返回「%s」", entry.IssueNumber, issueStatusLabel(s, entry.FromStatus)),
-				fmt.Sprintf("Undone: #%d restored to %s", entry.IssueNumber, issueStatusLabel(s, entry.FromStatus))),
+			locales.BoardUndoneMoved(int(entry.IssueNumber), issueStatusLabel(s, entry.FromStatus)),
 			entry.IssueTitle,
 		)
 		return true
@@ -475,7 +472,7 @@ func (pg *Page) UpdateBoardIssue(s *state.App, req protocol.IssueUpdateInput) er
 			delete(ux.optimisticEdits, id)
 		}
 		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
-		s.NotifyError(uxText(s, "保存工单修改失败", "Failed to save issue update"), err)
+		s.NotifyError(locales.BoardFailedToSaveIssueUpdate(), err)
 	} else {
 		ex.statusNotice = ""
 	}

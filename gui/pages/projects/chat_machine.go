@@ -5,13 +5,13 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
-func machineOptionsForShell(s *state.App, zh bool) []chat.MachineOption {
-	localLabel := design.PickLocale(zh, "本机", "Local")
+func machineOptionsForShell(s *state.App) []chat.MachineOption {
+	localLabel := locales.RuntimesLocal()
 	out := make([]chat.MachineOption, 0, 4)
 	hasLocal := false
 	if s != nil {
@@ -65,7 +65,7 @@ func machineOptionsForShell(s *state.App, zh bool) []chat.MachineOption {
 	return out
 }
 
-func activeMachineLabel(machines []chat.MachineOption, activeID string, zh bool) string {
+func activeMachineLabel(machines []chat.MachineOption, activeID string) string {
 	id := strings.TrimSpace(activeID)
 	if id == "" {
 		id = protocol.LocalMachineId
@@ -73,13 +73,13 @@ func activeMachineLabel(machines []chat.MachineOption, activeID string, zh bool)
 	for _, m := range machines {
 		if m.ID == id {
 			if m.Local {
-				return design.PickLocale(zh, "本机", "Local")
+				return locales.RuntimesLocal()
 			}
 			return m.Name
 		}
 	}
 	if id == protocol.LocalMachineId {
-		return design.PickLocale(zh, "本机", "Local")
+		return locales.RuntimesLocal()
 	}
 	return id
 }

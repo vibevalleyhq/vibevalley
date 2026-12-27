@@ -70,15 +70,15 @@ func renderComposerFooter(
 					PassThrough(true).
 					Style(style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip), style.Align(style.Center), style.Gap(6)).
 					Children(func() {
-						ShortcutHint(p, snap.Working, snap.SentCount, snap.ShortcutHintOpen, readTier, snap.Zh, props.OnToggleShortcutHint)
+						ShortcutHint(p, snap.Working, snap.SentCount, snap.ShortcutHintOpen, readTier, props.OnToggleShortcutHint)
 
 						verboseIcon := "collapseAll"
-						verboseLbl := design.PickLocale(snap.Zh, "简洁", "Concise")
-						verboseTip := design.PickLocale(snap.Zh, "切换过程详细度（简洁折叠 / 详细展开）", "Toggle detailed process view")
+						verboseLbl := locales.ChatConcise()
+						verboseTip := locales.ChatToggleDetailedProcessView()
 						verboseBg, verboseFg := style.Transparent, p.Faint
 						if snap.VerboseProcess {
 							verboseIcon = "expandAll"
-							verboseLbl = design.PickLocale(snap.Zh, "详细", "Verbose")
+							verboseLbl = locales.ChatVerbose()
 							verboseBg, verboseFg = p.Selected, p.Ink
 						}
 						myui.ButtonBase().
@@ -119,10 +119,10 @@ func renderComposerFooter(
 							quotaBg = p.Selected
 						}
 						quotaCol := QuotaToneColor(snap.Quota, p)
-						quotaText := QuotaTriggerText(snap.Quota, snap.Zh, tier() >= 3)
+						quotaText := QuotaTriggerText(snap.Quota, tier() >= 3)
 						quotaBtn := myui.ButtonBase().
 							Label("chat-quota-toggle").
-							Tooltip(design.PickLocale(snap.Zh, "最低剩余额度 ", "Lowest remaining quota ")+snap.Quota.PrimaryWindow+" "+quotaText).
+							Tooltip(locales.ChatLowestRemainingQuota()+snap.Quota.PrimaryWindow+" "+quotaText).
 							Style(
 								style.Direction(style.Horizontal),
 								style.Height(24),
@@ -153,7 +153,7 @@ func renderComposerFooter(
 							}, func() {
 								myui.Dynamic(func() {
 									cur := readSnap()
-									QuotaPopover(p, cur.Quota, cur.Zh, props.OnRefreshQuota)
+									QuotaPopover(p, cur.Quota, props.OnRefreshQuota)
 								})
 							}, p)
 						}
@@ -170,7 +170,6 @@ func renderComposerFooter(
 						}
 						hasUsage := snap.Telemetry.Turns > 0 || snap.Telemetry.ContextUsed > 0
 						cacheHitPct := snap.Telemetry.CacheHitPct
-						zh := snap.Zh
 						telBtn := myui.ButtonBase().
 							Label("chat-telemetry-toggle").
 							Tooltip(locales.ChatContextWindow()).
@@ -217,7 +216,7 @@ func renderComposerFooter(
 								if hasUsage {
 									myui.Text(func() string {
 										if cacheHitPct > 0 && tier() < 3 {
-											return design.PickLocale(zh, fmt.Sprintf("%d%% · 缓存 %d%%", pct, cacheHitPct), fmt.Sprintf("%d%% · %d%% hit", pct, cacheHitPct))
+											return locales.ChatCacheHitSummary(pct, cacheHitPct)
 										}
 										return fmt.Sprintf("%d%%", pct)
 									}).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(ringCol), style.SingleLine(true))
@@ -229,7 +228,7 @@ func renderComposerFooter(
 							}, func() {
 								myui.Dynamic(func() {
 									cur := readSnap()
-									TelemetryPopoverContent(p, cur.Telemetry, cur.LastTurnMs, cur.Zh, cur.SessionID != "", props.OnCompactContext)
+									TelemetryPopoverContent(p, cur.Telemetry, cur.LastTurnMs, cur.SessionID != "", props.OnCompactContext)
 								})
 							}, p)
 						}
@@ -256,17 +255,17 @@ func renderComposerQueuedPrompts(p design.Palette, props PromptInputProps, readS
 						txt = it.AttachNames[0]
 					}
 					if txt == "" && len(it.Attachments) > 0 {
-						txt = design.PickLocale(snap.Zh, fmt.Sprintf("%d 个附件", len(it.Attachments)), fmt.Sprintf("%d attachments", len(it.Attachments)))
+						txt = locales.ChatAttachmentCount(len(it.Attachments))
 					}
 					clockCol := p.Muted
 					sendTone := design.CompactToneDefault
-					sendTip := design.PickLocale(snap.Zh, "立即发送", "Send now")
+					sendTip := locales.ChatSendNow()
 					if it.Paused {
 						clockCol = p.WarnInk
 						sendTone = design.CompactToneAccent
-						sendTip = design.PickLocale(snap.Zh, "点击手动发送（重启恢复项默认不自动发）", "Click to send manually")
+						sendTip = locales.ChatClickToSendManually()
 					} else if snap.Working {
-						sendTip = design.PickLocale(snap.Zh, "中断当前轮并立即发送", "Interrupt current turn & send now")
+						sendTip = locales.ChatInterruptCurrentTurnSendNow()
 					}
 					myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Icon("clock", 11, clockCol)

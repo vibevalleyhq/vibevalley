@@ -9,6 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // --- Memory ---
@@ -88,7 +90,7 @@ func (pg *Page) saveMemory(s *state.App, onSaved func()) {
 			}
 			ex.memoryDraft.Commit(memoryDraftFromSources(next))
 		}
-		ex.memoryDraft.Notice.Set(tr(isZhLocale(s), "Memory sources saved", "记忆来源已保存"))
+		ex.memoryDraft.Notice.Set(locales.SettingsMemorySourcesSaved())
 		pg.bump(s)
 		if onSaved != nil {
 			onSaved()
@@ -101,14 +103,12 @@ func (pg *Page) saveMemory(s *state.App, onSaved func()) {
 }
 
 func (pg *Page) renderMemoryPanel(s *state.App, p design.Palette) {
-	zh := isZhLocale(s)
 	ex := pg.extra
 	var sources []protocol.MemorySource
 	if st := ex.settingsStore.Get(); ex.settingsHasData {
 		sources = append([]protocol.MemorySource(nil), st.MemorySources...)
 	}
 	props := MemorySourcesPanelProps{
-		Zh:      zh,
 		Sources: sources,
 		Fields:  pg.fieldSig,
 		Flags:   pg.flagSig,
@@ -158,7 +158,7 @@ func (pg *Page) saveGitHub(s *state.App, onSaved func()) {
 			pg.applySettingsStatus(st, false)
 		}
 		ex.ghDraft.Commit(githubDraftData{})
-		ex.ghDraft.Notice.Set(tr(isZhLocale(s), "GitHub token saved", "GitHub 令牌已保存"))
+		ex.ghDraft.Notice.Set(locales.SettingsGithubTokenSaved())
 		pg.bump(s)
 		if onSaved != nil {
 			onSaved()
@@ -185,10 +185,10 @@ func (pg *Page) RefreshGitHubStatus(s *state.App) {
 	s.CallOp("settings-github-refresh", 10*time.Second, protocol.OpGithubRefresh, protocol.NoInput{}, func(_ protocol.GitHubStatus, err error) {
 		ex.ghRefreshing = false
 		if err != nil {
-			ex.ghDraft.Err.Set(tr(isZhLocale(s), "Refresh failed. Try again.", "刷新失败，请重试。"))
+			ex.ghDraft.Err.Set(locales.SettingsRefreshFailedTryAgain())
 		} else {
 			bumpRev(ex.ghReloadRev)
-			ex.ghDraft.Notice.Set(tr(isZhLocale(s), "GitHub status refreshed.", "GitHub 状态已刷新。"))
+			ex.ghDraft.Notice.Set(locales.SettingsGithubStatusRefreshed())
 		}
 		pg.bump(s)
 	})
@@ -197,9 +197,7 @@ func (pg *Page) RefreshGitHubStatus(s *state.App) {
 func (pg *Page) renderGitHubSettingsPanelAsync(s *state.App, p design.Palette, ghAsync *myui.Async[protocol.GitHubStatus]) {
 	ex := pg.extra
 	renderAsyncPanel(pg, s, p, "github", ghAsync, nil, func(cur protocol.GitHubStatus) {
-		zh := isZhLocale(s)
 		props := GitHubTokenPanelProps{
-			Zh:         zh,
 			Refreshing: ex.ghRefreshing || myui.IsPending(func() { _ = ghAsync.Get() }),
 			OnRefresh: func() {
 				pg.RefreshGitHubStatus(s)
@@ -209,7 +207,7 @@ func (pg *Page) renderGitHubSettingsPanelAsync(s *state.App, p design.Palette, g
 			OnOpenTokenPage: func() {
 				platform.ClipboardWrite("https://github.com/settings/tokens")
 				if s != nil {
-					s.NotifyInfo("GitHub", tr(zh, "Copied github.com/settings/tokens", "已复制 github.com/settings/tokens"))
+					s.NotifyInfo("GitHub", locales.SettingsCopiedGithubComSettingsTokens())
 				}
 			},
 			Dirty:  pg.isGitHubDirty(false),

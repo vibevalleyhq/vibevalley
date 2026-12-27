@@ -8,6 +8,7 @@ import (
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func dmStrPtr(s string) *string { return &s }
@@ -209,7 +210,7 @@ func TestDeliveryReceiptCardCommit(t *testing.T) {
 			t.Fatalf("missing %s", id)
 		}
 	}
-	if err := tt.Click("Copy"); err != nil {
+	if err := tt.Click(locales.WebBaseRichCopy()); err != nil {
 		t.Fatalf("copy: %v", err)
 	}
 	if copied != sha {

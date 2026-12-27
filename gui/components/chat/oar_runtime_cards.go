@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // RuntimeLifecycleCardProps configures OAR's official vendor install plan, version-floor report, and headless login card.
@@ -34,7 +35,6 @@ type RuntimeLifecycleCardProps struct {
 	BusyAction        string // "" | "install" | "upgrade" | "login" | "logout"
 	ActionMessage     string
 	ActionIsError     bool
-	Zh                bool
 	OnInstall         func()
 	OnUpgrade         func()
 	OnLogin           func()
@@ -65,10 +65,10 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 	}
 
 	primaryCmd := strings.TrimSpace(props.InstallCommand)
-	cmdHeading := design.PickLocale(props.Zh, "官方安装命令 (OAR InstallPlan)", "Official Vendor Install Plan")
+	cmdHeading := locales.ChatOfficialVendorInstallPlan()
 	if props.Installed && strings.TrimSpace(props.UpgradeCommand) != "" {
 		primaryCmd = strings.TrimSpace(props.UpgradeCommand)
-		cmdHeading = design.PickLocale(props.Zh, "原生升级命令 (OAR Upgrade)", "Official Native Upgrade Command")
+		cmdHeading = locales.ChatOfficialNativeUpgradeCommand()
 	}
 
 	borderCol := p.Line
@@ -91,26 +91,26 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 			// Header: runtime emblem + lifecycle status + version floor pill
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Wrap(true), style.Gap(8)).Children(func() {
 				design.EngineLogo(rtID, 18, p)
-				design.Text(design.PickLocale(props.Zh, "生命周期与版本基线", "Lifecycle & Version Baseline"), design.RoleHeading, p)
+				design.Text(locales.ChatLifecycleVersionBaseline(), design.RoleHeading, p)
 				if !props.Installed {
-					design.TagWithIcon("download", design.PickLocale(props.Zh, "未安装", "Not installed"), design.TagToneWarn, p)
+					design.TagWithIcon("download", locales.SettingsMcpStatusNotInstalled(), design.TagToneWarn, p)
 				} else if props.UpgradeSuggested {
-					verText := fmt.Sprintf(design.PickLocale(props.Zh, "建议升级 >= %s", "Suggested >= %s"), props.SuggestedVersion)
+					verText := fmt.Sprintf(locales.ChatSuggestedS(), props.SuggestedVersion)
 					design.TagWithIcon("update", verText, design.TagToneWarn, p)
 				} else if props.SuggestedVersion != "" && props.MeetsSuggestion {
-					verText := fmt.Sprintf(design.PickLocale(props.Zh, "满足基线 >= %s", "Meets >= %s"), props.SuggestedVersion)
+					verText := fmt.Sprintf(locales.ChatMeetsS(), props.SuggestedVersion)
 					design.TagWithIcon("check", verText, design.TagToneOk, p)
 				} else if props.Installed {
-					design.TagWithIcon("check", design.PickLocale(props.Zh, "已就绪", "Installed"), design.TagToneOk, p)
+					design.TagWithIcon("check", locales.ChatInstalled(), design.TagToneOk, p)
 				}
 
 				switch props.AuthStatus {
 				case "authenticated":
-					design.TagWithIcon("lock", design.PickLocale(props.Zh, "已认证", "Authenticated"), design.TagToneOk, p)
+					design.TagWithIcon("lock", locales.ChatAuthenticated(), design.TagToneOk, p)
 				case "unauthenticated":
-					design.TagWithIcon("key", design.PickLocale(props.Zh, "需登录", "Sign-in needed"), design.TagToneWarn, p)
+					design.TagWithIcon("key", locales.ChatSignInNeeded(), design.TagToneWarn, p)
 				case "pending_login":
-					design.TagWithIcon("wait", design.PickLocale(props.Zh, "等待授权", "Awaiting OAuth"), design.TagToneInfo, p)
+					design.TagWithIcon("wait", locales.ChatAwaitingOAuth(), design.TagToneInfo, p)
 				}
 
 				myui.Box().Style(style.Grow(1))
@@ -131,7 +131,7 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 						OnClick(func() { props.OnOpenSource(srcCopy) }).
 						Children(func() {
 							design.Icon("link", 11, p.Muted)
-							design.Text(design.PickLocale(props.Zh, "官方文档", "Vendor Docs"), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+							design.Text(locales.ChatVendorDocs(), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 						})
 				}
 			})
@@ -141,10 +141,10 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
 					var parts []string
 					if v := strings.TrimSpace(props.InstalledVersion); v != "" {
-						parts = append(parts, design.PickLocale(props.Zh, "当前版本: ", "Installed: ")+v)
+						parts = append(parts, locales.ChatInstalled2()+v)
 					}
 					if sv := strings.TrimSpace(props.SuggestedVersion); sv != "" {
-						parts = append(parts, design.PickLocale(props.Zh, "OAR 推荐基线: >= ", "OAR floor: >= ")+sv)
+						parts = append(parts, locales.ChatOarFloor()+sv)
 					}
 					if bp := strings.TrimSpace(props.BinaryPath); bp != "" {
 						parts = append(parts, bp)
@@ -182,16 +182,16 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 							})
 						if props.OnCopyCommand != nil {
 							cmdCopy := primaryCmd
-							design.ActionButtonWithIcon("copy", design.PickLocale(props.Zh, "复制命令", "Copy"), design.ButtonSecondary, p).
+							design.ActionButtonWithIcon("copy", locales.ChatCopy2(), design.ButtonSecondary, p).
 								Label("oar-lifecycle-copy-"+rtID).
 								Style(style.Height(28), style.NoShrink(true)).
 								OnClick(func() { props.OnCopyCommand(cmdCopy) })
 						}
 						isBusy := strings.TrimSpace(props.BusyAction) != ""
 						if !props.Installed && props.InstallKind == "plan" && props.OnInstall != nil {
-							lbl := design.PickLocale(props.Zh, "一键安装", "Install")
+							lbl := locales.ChatInstall()
 							if props.BusyAction == "install" {
-								lbl = design.PickLocale(props.Zh, "安装中…", "Installing…")
+								lbl = locales.ChatInstalling()
 							}
 							btn := design.ActionButtonWithIcon("download", lbl, design.ButtonPrimary, p).
 								Label("oar-lifecycle-install-"+rtID).
@@ -201,9 +201,9 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 							}
 							btn.OnClick(props.OnInstall)
 						} else if props.Installed && strings.TrimSpace(props.UpgradeCommand) != "" && props.OnUpgrade != nil {
-							lbl := design.PickLocale(props.Zh, "升级", "Upgrade")
+							lbl := locales.ChatUpgrade()
 							if props.BusyAction == "upgrade" {
-								lbl = design.PickLocale(props.Zh, "升级中…", "Upgrading…")
+								lbl = locales.ChatUpgrading()
 							}
 							variant := design.ButtonSecondary
 							if props.UpgradeSuggested {
@@ -233,29 +233,29 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 				isBusy := strings.TrimSpace(props.BusyAction) != ""
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Wrap(true), style.Gap(8)).Children(func() {
 					if props.AuthStatus == "pending_login" && props.OnCancelLogin != nil {
-						design.ActionButtonWithIcon("close", design.PickLocale(props.Zh, "取消登录", "Cancel Sign-in"), design.ButtonGhost, p).
-							Label("oar-lifecycle-cancel-login-"+rtID).
+						design.ActionButtonWithIcon("close", locales.ChatCancelSignIn(), design.ButtonGhost, p).
+							Label("oar-lifecycle-cancel-login-" + rtID).
 							Style(style.Height(26)).
 							OnClick(props.OnCancelLogin)
 					} else if props.AuthStatus == "authenticated" && props.OnLogout != nil {
-						lbl := design.PickLocale(props.Zh, "退出登录", "Sign out")
+						lbl := locales.ChatSignOut()
 						if props.BusyAction == "logout" {
-							lbl = design.PickLocale(props.Zh, "退出中…", "Signing out…")
+							lbl = locales.ChatSigningOut()
 						}
 						btn := design.ActionButtonWithIcon("lock", lbl, design.ButtonGhost, p).
-							Label("oar-lifecycle-logout-"+rtID).
+							Label("oar-lifecycle-logout-" + rtID).
 							Style(style.Height(26))
 						if isBusy {
 							btn.Disabled(true)
 						}
 						btn.OnClick(props.OnLogout)
 					} else if props.OnLogin != nil {
-						lbl := design.PickLocale(props.Zh, "登录账号", "Sign in")
+						lbl := locales.ChatSignIn2()
 						if props.BusyAction == "login" {
-							lbl = design.PickLocale(props.Zh, "拉起登录中…", "Starting sign-in…")
+							lbl = locales.ChatStartingSignIn()
 						}
 						btn := design.ActionButtonWithIcon("key", lbl, design.ButtonSecondary, p).
-							Label("oar-lifecycle-login-btn-"+rtID).
+							Label("oar-lifecycle-login-btn-" + rtID).
 							Style(style.Height(26))
 						if isBusy {
 							btn.Disabled(true)
@@ -287,7 +287,7 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 					Style(style.Width(style.Percent(100)), style.Gap(8)).
 					Children(func() {
 						design.Text(
-							design.PickLocale(props.Zh, "无头登录挑战 (Headless RuntimeLogin)", "Headless OAuth / Device-Code Login"),
+							locales.ChatHeadlessOAuthDeviceCodeLogin(),
 							design.RoleCaption, p, style.TextColor(p.Muted),
 						)
 						if strings.TrimSpace(props.LoginURL) != "" || strings.TrimSpace(props.DeviceCode) != "" {
@@ -310,8 +310,8 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 										})
 									if props.OnCopyDeviceCode != nil {
 										dcCopy := dc
-										design.ActionButtonWithIcon("copy", design.PickLocale(props.Zh, "复制设备码", "Copy Code"), design.ButtonGhost, p).
-											Label("oar-lifecycle-copy-code-"+rtID).
+										design.ActionButtonWithIcon("copy", locales.ChatCopyCode(), design.ButtonGhost, p).
+											Label("oar-lifecycle-copy-code-" + rtID).
 											Style(style.Height(28)).
 											OnClick(func() { props.OnCopyDeviceCode(dcCopy) })
 									}
@@ -319,8 +319,8 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 								if u := strings.TrimSpace(props.LoginURL); u != "" {
 									if props.OnOpenLoginURL != nil {
 										uCopy := u
-										design.ActionButtonWithIcon("open", design.PickLocale(props.Zh, "打开授权链接", "Open Auth URL"), design.ButtonSecondary, p).
-											Label("oar-lifecycle-open-auth-"+rtID).
+										design.ActionButtonWithIcon("open", locales.ChatOpenAuthURL(), design.ButtonSecondary, p).
+											Label("oar-lifecycle-open-auth-" + rtID).
 											Style(style.Height(28)).
 											OnClick(func() { props.OnOpenLoginURL(uCopy) })
 									} else {
@@ -342,13 +342,13 @@ func RuntimeLifecycleCard(p design.Palette, props RuntimeLifecycleCardProps) {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
 								inp := design.TextField(
 									pasteSig,
-									design.PickLocale(props.Zh, "粘贴浏览器返回的授权码 (Authorization Code)...", "Paste OAuth authorization code..."),
+									locales.ChatPasteOAuthAuthorizationCode(),
 									p,
 								)
 								inp.Label("oar-lifecycle-auth-input-"+rtID).
 									Style(style.Grow(1), style.MinWidth(0), style.Height(29), design.FontMono(), style.FontSize(12))
 								inp.OnSubmit(submitCode)
-								design.ActionButton(design.PickLocale(props.Zh, "提交授权码", "Verify Code"), design.ButtonPrimary, p).
+								design.ActionButton(locales.ChatVerifyCode(), design.ButtonPrimary, p).
 									Label("oar-lifecycle-auth-submit-"+rtID).
 									Style(style.Height(29), style.NoShrink(true)).
 									OnClick(submitCode)
@@ -386,7 +386,6 @@ type RuntimeInventoryCardProps struct {
 	Commands     RuntimeInventoryCatalog
 	MCP          RuntimeInventoryCatalog
 	Tools        RuntimeInventoryCatalog
-	Zh           bool
 	OnRefresh    func()
 	OnSelectItem func(tab string, item RuntimeInventoryItem)
 }
@@ -422,10 +421,10 @@ func RuntimeInventoryCard(p design.Palette, props RuntimeInventoryCardProps) {
 		count int
 	}
 	tabs := []tabSpec{
-		{id: "skills", icon: "skill", label: design.PickLocale(props.Zh, "技能 Skills", "Skills"), count: len(props.Skills.Items)},
-		{id: "commands", icon: "command", label: design.PickLocale(props.Zh, "命令 Commands", "Commands"), count: len(props.Commands.Items)},
+		{id: "skills", icon: "skill", label: locales.ChatSkills(), count: len(props.Skills.Items)},
+		{id: "commands", icon: "command", label: locales.ChatCommands(), count: len(props.Commands.Items)},
 		{id: "mcp", icon: "plug", label: "MCP", count: len(props.MCP.Items)},
-		{id: "tools", icon: "terminal", label: design.PickLocale(props.Zh, "工具 Tools", "Tools"), count: len(props.Tools.Items)},
+		{id: "tools", icon: "terminal", label: locales.ChatTools(), count: len(props.Tools.Items)},
 	}
 
 	myui.Column().
@@ -499,10 +498,10 @@ func RuntimeInventoryCard(p design.Palette, props RuntimeInventoryCardProps) {
 							design.Tag(v, tone, p)
 						}
 						if cat.Partial {
-							design.Tag(design.PickLocale(props.Zh, "部分读取", "partial"), design.TagToneWarn, p)
+							design.Tag(locales.ChatPartial(), design.TagToneWarn, p)
 						}
 						if props.OnRefresh != nil {
-							design.CompactIconButton("refresh", design.PickLocale(props.Zh, "重新扫描资产", "Rescan inventory"), design.CompactToneDefault, p).
+							design.CompactIconButton("refresh", locales.ChatRescanInventory(), design.CompactToneDefault, p).
 								Label("oar-inventory-refresh-" + rtID).
 								OnClick(props.OnRefresh)
 						}
@@ -512,13 +511,13 @@ func RuntimeInventoryCard(p design.Palette, props RuntimeInventoryCardProps) {
 				switch cat.Status {
 				case "loading":
 					myui.Box().Style(style.Padding(16)).Children(func() {
-						design.Text(design.PickLocale(props.Zh, "正在扫描本地资产目录...", "Scanning native runtime inventory..."), design.RoleMuted, p)
+						design.Text(locales.ChatScanningNativeRuntimeInventory(), design.RoleMuted, p)
 					})
 					return
 				case "unsupported", "unavailable":
 					msg := strings.TrimSpace(cat.Reason)
 					if msg == "" {
-						msg = design.PickLocale(props.Zh, "该引擎暂不暴露独立静态目录扫描", "This runtime does not expose static zero-turn discovery for this category")
+						msg = locales.ChatThisRuntimeDoesNotExpose()
 					}
 					myui.Row().Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
 						design.Icon("info", 13, p.Faint)
@@ -529,7 +528,7 @@ func RuntimeInventoryCard(p design.Palette, props RuntimeInventoryCardProps) {
 
 				if len(cat.Items) == 0 {
 					myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
-						design.Text(design.PickLocale(props.Zh, "未在项目或用户目录发现条目", "No entries discovered in project or user scope"), design.RoleMuted, p)
+						design.Text(locales.ChatNoEntriesDiscoveredInProject(), design.RoleMuted, p)
 					})
 					return
 				}
@@ -592,7 +591,7 @@ func RuntimeInventoryCard(p design.Palette, props RuntimeInventoryCardProps) {
 				if len(cat.Items) > limit {
 					design.Divider(p)
 					myui.Box().Style(style.Padding(8, 14, 8, 14)).Children(func() {
-						myui.Textf(design.PickLocale(props.Zh, "其余 %d 项已折叠", "+%d more entries"), len(cat.Items)-limit).
+						myui.Textf(locales.ChatDMoreEntries(), len(cat.Items)-limit).
 							Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 					})
 				}

@@ -62,10 +62,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 				menu := design.Menu(myui.NewSignal(false), p)
 				menu.Trigger.Label("note-tree-actions-"+entry.ID).Tooltip(locales.CommonMoreActions()).Style(style.Width(24), style.Height(24), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Line))).Children(func() { design.Icon("more", 14, p.Muted) })
 				menu.Popup(192, func() {
-					rename, move := "重命名", "移动到…"
-					if notesIsEn(s) {
-						rename, move = "Rename", "Move to…"
-					}
+					rename, move := "Rename", "Move to…"
 					menu.Item("edit", rename, "", false, func() { st.beginRenameNote(s, entry) }).Label("note-tree-rename-" + entry.ID)
 					menu.Item("folder", move, "", false, func() {
 						ux := st.uxLocked()
@@ -94,10 +91,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 			}
 		})
 	rowEl.ContextMenu(func(m *myui.Menu) {
-		renLbl, movLbl, delLbl := "重命名", "移动到目录...", "移至回收站"
-		if notesIsEn(s) {
-			renLbl, movLbl, delLbl = "Rename", "Move to folder...", "Move to Trash"
-		}
+		renLbl, movLbl, delLbl := "Rename", "Move to folder...", "Move to Trash"
 		m.Item(renLbl).OnClick(func() { st.beginRenameNote(s, entry) })
 		m.Item(movLbl).OnClick(func() {
 			st.uxLocked().MovingNoteID = entry.ID
@@ -118,10 +112,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 		})
 		design.Popover(rowEl, open, design.PopoverOptions{Width: 236, Placement: &myui.Placement{Side: myui.SideRight}}, func() {
 			myui.Column().Label("note-tree-move-picker-"+entry.ID).Style(style.Width(style.Percent(100)), style.Gap(2), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
-				rootLbl := "移至根目录"
-				if notesIsEn(s) {
-					rootLbl = "Move to root"
-				}
+				rootLbl := locales.SettingsMoveToRoot()
 				if entry.ParentID != "" {
 					design.MenuRow("moveUp", rootLbl, "", false, p).Label("note-tree-move-target-root").OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, "") })
 				}

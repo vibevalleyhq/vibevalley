@@ -38,10 +38,7 @@ func (pg *Page) RenderEmojiPicker(s *state.App, p design.Palette) {
 
 			// Category quick-filter tabs so all 42 emojis are discoverable without typing
 			myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-				allLabel := "Quick"
-				if s != nil && s.Locale == protocol.LocaleZh {
-					allLabel = "常用"
-				}
+				allLabel := locales.SettingsQuick()
 				myui.ButtonBase().Label("emoji-cat-quick").Style(
 					style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM),
 					style.Background(p.Side), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
@@ -124,7 +121,7 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 			if s != nil && s.Store != nil && s.Store.Router != nil {
 				s.Navigate("/projects?session=" + url.QueryEscape(cur.ID))
 			} else {
-				s.NotifyInfo(locales.ChannelsQuickSwitcherJ(), uxSwitchLabel(s, "请先打开对应项目", "Open the associated project first"))
+				s.NotifyInfo(locales.ChannelsQuickSwitcherJ(), locales.ChannelsOpenProjectFirst())
 			}
 		case "session":
 			s.OpenSession(cur.ID)
@@ -203,10 +200,7 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 							for _, id := range recents {
 								recentSet[id] = true
 							}
-							recentBadge := "最近"
-							if !isChannelZh(s) {
-								recentBadge = "Recent"
-							}
+							recentBadge := locales.SettingsRecent()
 							limit := min(len(targets), 10)
 							activeIdx := selected.Get() % limit
 							for i := range limit {
@@ -216,11 +210,11 @@ func (pg *Page) RenderQuickSwitcher(s *state.App, p design.Palette, channels []p
 								case "direct":
 									prefix = "@"
 								case "profile":
-									prefix = uxSwitchLabel(s, "发起私聊 · ", "New DM · ")
+									prefix = locales.ChannelsPrefixNewDM()
 								case "session":
-									prefix = uxSwitchLabel(s, "查看轨迹 · ", "View run · ")
+									prefix = locales.ChannelsPrefixViewRun()
 								case "workspace":
-									prefix = uxSwitchLabel(s, "继续对话 · ", "Continue · ")
+									prefix = locales.ChannelsPrefixContinue()
 								}
 								rowBg := style.Transparent
 								if i == activeIdx {
@@ -467,7 +461,7 @@ func (pg *Page) RenderChannelPanels(
 						agents := pg.availableChannelAgents(ex)
 						if len(agents) > 0 {
 							design.Divider(p)
-							design.Text(uxSwitchLabel(s, "群聊 Agent 成员", "Channel Agents"), design.RoleMuted, p)
+							design.Text(locales.ChannelsChannelAgents(), design.RoleMuted, p)
 							var curMembers []string
 							if activeCh.Members != nil {
 								curMembers = *activeCh.Members
@@ -533,11 +527,4 @@ func (pg *Page) RenderChannelPanels(
 
 			})
 		})
-}
-
-func uxSwitchLabel(s *state.App, zh, en string) string {
-	if isChannelZh(s) {
-		return zh
-	}
-	return en
 }

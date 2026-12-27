@@ -121,7 +121,7 @@ func TestChannelSlashAutocompleteAgentMentionsAndRichPresence(t *testing.T) {
 	if _, ok := ParseTypedChannelTrigger("path/to/file", len("path/to/file")); ok {
 		t.Fatalf("mid-word slash must not trigger command autocomplete")
 	}
-	cmds := FilterChannelNameables(buildChannelSlashCommandCandidates(true), "approve")
+	cmds := FilterChannelNameables(buildChannelSlashCommandCandidates(), "approve")
 	if len(cmds) < 2 || cmds[0].Token != "/approve" {
 		t.Fatalf("expected /approve commands, got %+v", cmds)
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // ContextQuoteProps configures a quoted prose, code, or file-range reference strip.
@@ -15,7 +16,6 @@ type ContextQuoteProps struct {
 	Text    string
 	Source  string // e.g. "Assistant · #4" or "file.go:12-28"
 	IsCode  bool
-	Zh      bool
 	OnClear func()
 	OnClick func()
 }
@@ -218,7 +218,7 @@ func ContextQuote(p design.Palette, props ContextQuoteProps) myui.Element {
 
 			if props.OnClear != nil {
 				myui.Box().Style(style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
-					design.CompactIconButton("close", design.PickLocale(props.Zh, "移除引用", "Remove quote"), design.CompactToneDefault, p).
+					design.CompactIconButton("close", locales.ChatRemoveQuote(), design.CompactToneDefault, p).
 						Label("chat-quote-clear").
 						OnClick(props.OnClear)
 				})
@@ -303,20 +303,20 @@ func renderCodeBlockActions(p design.Palette, props StreamingReplyProps) {
 				isShell := b.Lang == "bash" || b.Lang == "sh" || b.Lang == "zsh" || b.Lang == "shell"
 				isDiff := b.Lang == "diff" || b.Lang == "patch"
 				if isShell && props.OnRunShellCode != nil {
-					design.ActionButtonWithIcon("terminal", design.PickLocale(props.Zh, "在终端运行", "Run in Terminal"), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("terminal", locales.ChatRunInTerminal(), design.ButtonSecondary, p).
 						Label(fmt.Sprintf("chat-code-run-%d-%d", props.Seq, b.Index)).
 						Style(style.Height(24), style.PaddingX(8), style.Radius(design.DefaultRadii.Full)).
 						OnClick(func() { props.OnRunShellCode(b.Code) })
 				}
 				if isDiff && props.OnCompareDiff != nil {
-					design.ActionButtonWithIcon("diff", design.PickLocale(props.Zh, "应用 / 对比变更", "Compare / Diff"), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("diff", locales.ChatCompareDiff(), design.ButtonSecondary, p).
 						Label(fmt.Sprintf("chat-code-diff-%d-%d", props.Seq, b.Index)).
 						Style(style.Height(24), style.PaddingX(8), style.Radius(design.DefaultRadii.Full)).
 						OnClick(props.OnCompareDiff)
 				}
 				if b.FilePathHint != "" && props.OnOpenFile != nil {
 					fp := b.FilePathHint
-					design.ActionButtonWithIcon("file", design.PickLocale(props.Zh, "打开 ", "Open ")+filepath.Base(fp), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("file", locales.ChatOpen()+filepath.Base(fp), design.ButtonSecondary, p).
 						Label(fmt.Sprintf("chat-code-open-%d-%d", props.Seq, b.Index)).
 						Style(style.Height(24), style.PaddingX(8), style.Radius(design.DefaultRadii.Full)).
 						OnClick(func() { props.OnOpenFile(fp) })

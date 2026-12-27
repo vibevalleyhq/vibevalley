@@ -17,14 +17,6 @@ const (
 	LocaleEn = "en"
 )
 
-// Locale returns the canonical locale tag for a Chinese/English flag.
-func Locale(zh bool) string {
-	if zh {
-		return LocaleZh
-	}
-	return LocaleEn
-}
-
 func localeTag(locale string) string {
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "zh") {
 		return LocaleZh

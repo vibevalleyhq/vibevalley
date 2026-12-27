@@ -13,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/dictation"
 )
 
 // App is the shared pure-Go reactive workbench context passed to all gui/pages/* views
@@ -20,12 +21,13 @@ import (
 type App struct {
 	mu sync.RWMutex
 
-	Store  *Store
-	Bridge *bridge.Bridge
-	Env    *design.Environment
-	Voice  *VoiceController
-	Toasts *design.ToastStack
-	Port   HostPort
+	Store     *Store
+	Bridge    *bridge.Bridge
+	Env       *design.Environment
+	Voice     *VoiceController
+	Dictation *dictation.Controller
+	Toasts    *design.ToastStack
+	Port      HostPort
 
 	// Reactive chrome signals (the 8 slice/conn/rev signals and Router live exclusively on Store).
 	// SplitRatioSig holds the main pane split percentage in [25, 85] (bound directly to myui.SplitPercent).
@@ -36,7 +38,11 @@ type App struct {
 	RightPaneWidthSig *myui.Signal[float32]
 	FocusTargetSig    *myui.Signal[string]
 	ChromeRev         *myui.Signal[uint64]
+	DictationSig      *myui.Signal[dictation.Snapshot]
 	ArchivedInbox     *myui.Store[map[string]bool]
+
+	// Optional pluggable dictation engine factory (e.g. OS-native SFSpeechRecognizer, local model, or test stub).
+	DictationEngineFactory func(a *App, lang string) (dictation.Engine, error)
 
 	ThemeChoice    string // "light" | "dark" | "system"
 	Locale         protocol.Locale
@@ -52,14 +58,18 @@ type App struct {
 
 	// Single-direction location snapshot synchronized from Store.Router for race-free
 	// background goroutine reads (CurrentRoute/CurrentSubRoute) and deduping Watch callbacks.
-	lastLocation    string
-	lastRoute       RouteID
-	lastSubRoute    string
-	sources         []returnPoint
-	navigationEpoch atomic.Uint64
-	outbox          outboxConfirmation
-	scrollStates    map[string]*myui.ScrollState
-	tasks           *kitcore.TaskGroup
+	lastLocation         string
+	lastRoute            RouteID
+	lastSubRoute         string
+	sources              []returnPoint
+	navigationEpoch      atomic.Uint64
+	outbox               outboxConfirmation
+	scrollStates         map[string]*myui.ScrollState
+	tasks                *kitcore.TaskGroup
+	dictationOnCommit    func(string)
+	dictationCommitOwner string
+	dictationWasActive   bool
+	dictationSuppress    bool
 }
 
 // NewApp constructs a pure-Go App backed by a fresh Store for page tests and headless contexts.
@@ -87,6 +97,7 @@ func NewAppWithStore(st *Store, dark bool) *App {
 		Bridge:            st.Bridge,
 		Env:               st.Env,
 		Voice:             NewVoiceController(),
+		Dictation:         dictation.NewController(nil),
 		Toasts:            design.NewToastStack(),
 		SidebarSig:        myui.NewSignal[bool](true),
 		SplitSig:          myui.NewSignal[bool](false),
@@ -95,6 +106,7 @@ func NewAppWithStore(st *Store, dark bool) *App {
 		RightPaneWidthSig: myui.NewSignal[float32](376),
 		FocusTargetSig:    myui.NewSignal[string](""),
 		ChromeRev:         myui.NewSignal[uint64](1),
+		DictationSig:      myui.NewSignal(dictation.Snapshot{Phase: dictation.PhaseIdle}),
 		ArchivedInbox:     myui.NewStore(map[string]bool{}),
 		ThemeChoice:       themeChoice,
 		Locale:            protocol.LocaleZh,
@@ -103,6 +115,7 @@ func NewAppWithStore(st *Store, dark bool) *App {
 		outbox:            outboxConfirmation{open: myui.NewSignal(false)},
 		tasks:             kitcore.NewTaskGroup(context.Background()),
 	}
+	a.Dictation.Subscribe(a.handleDictationSnapshot)
 	return a
 }
 
@@ -215,12 +228,9 @@ func (a *App) LocaleCode() string {
 	return "zh"
 }
 
-// Text returns en when the active locale is English, otherwise zh.
-func (a *App) Text(zh, en string) string {
-	if a != nil && a.LocaleCode() == "en" {
-		return en
-	}
-	return zh
+// IsZh reports whether the active UI locale is Chinese (the default, also when unset).
+func (a *App) IsZh() bool {
+	return a.LocaleCode() != "en"
 }
 
 // SetLocale switches active locale across Store, core projections, the single i18n bridge,

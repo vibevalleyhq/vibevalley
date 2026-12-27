@@ -44,44 +44,43 @@ var (
 
 // PromptDockProps configures the docked Plan, Permission, and Ask-User Interaction area above Composer.
 type PromptDockProps struct {
-	Runtime               string
-	Prompts               []PendingPrompt
-	NonPlanPermCount      int
-	SafePermCount         int
-	ActiveIndex           int
-	OptimisticNotices     []OptimisticPermNotice
-	Zh                    bool
-	OnSetActiveIndex      func(int)
-	OnAllowSafeBatch      func()
-	OnDenyAllBatch        func()
-	PromptInputSignal     func(key PromptSignalKey) *myui.Signal[string]
-	PromptError           func(requestID string) string
-	IsDetailExpanded      func(requestID string) bool
-	IsDetailCopied        func(requestID string) bool
-	OnToggleDetailExpand  func(requestID string)
-	OnCopyDetail          func(requestID, detail string)
-	OnRespondPermission   func(req PermissionPrompt, decision PermissionDecision, reason string) bool
-	OnRespondPlan         func(req PermissionPrompt, approve bool, revision string) bool
+	Runtime                 string
+	Prompts                 []PendingPrompt
+	NonPlanPermCount        int
+	SafePermCount           int
+	ActiveIndex             int
+	OptimisticNotices       []OptimisticPermNotice
+	OnSetActiveIndex        func(int)
+	OnAllowSafeBatch        func()
+	OnDenyAllBatch          func()
+	PromptInputSignal       func(key PromptSignalKey) *myui.Signal[string]
+	PromptError             func(requestID string) string
+	IsDetailExpanded        func(requestID string) bool
+	IsDetailCopied          func(requestID string) bool
+	OnToggleDetailExpand    func(requestID string)
+	OnCopyDetail            func(requestID, detail string)
+	OnRespondPermission     func(req PermissionPrompt, decision PermissionDecision, reason string) bool
+	OnRespondPlan           func(req PermissionPrompt, approve bool, revision string) bool
 	InteractionChoices      func(requestID string) map[string]bool
 	OnToggleOption          func(req InteractionPrompt, optionID string)
 	OnSubmitInteraction     func(req InteractionPrompt, picked map[string]bool) bool
 	OnSubmitQuestionAnswers func(req InteractionPrompt, answers map[string]PromptItemAnswer) bool
 	OnCancelInteraction     func(req InteractionPrompt) bool
-	RenderPlanMarkdown    func(requestID, markdown string)
-	RegisterPermShortcuts bool
+	RenderPlanMarkdown      func(requestID, markdown string)
+	RegisterPermShortcuts   bool
 }
 
 // OptimisticPermStrip renders transient permission-resolution rows while the server settles.
-func OptimisticPermStrip(p design.Palette, items []OptimisticPermNotice, zh bool) {
+func OptimisticPermStrip(p design.Palette, items []OptimisticPermNotice) {
 	for _, it := range items {
 		icon, col := "ticked", p.OkInk
-		lbl := design.PickLocale(zh, "已允许 · 等待执行", "Allowed · waiting to execute")
+		lbl := locales.ChatAllowedWaitingToExecute()
 		switch it.Decision {
 		case PermissionAllowAlways:
-			lbl = design.PickLocale(zh, "已总是允许 · 等待执行", "Always allowed · waiting to execute")
+			lbl = locales.ChatAlwaysAllowedWaitingToExecute()
 		case PermissionDeny:
 			icon, col = "cross", p.WarnInk
-			lbl = design.PickLocale(zh, "已拒绝 · 等待继续", "Denied · waiting to continue")
+			lbl = locales.ChatDeniedWaitingToContinue()
 		}
 		if it.Tool != "" {
 			lbl += " · " + it.Tool
@@ -106,7 +105,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 			Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(2, 12, 2, 12)).
 			Children(func() {
 				myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(4)).Children(func() {
-					OptimisticPermStrip(p, props.OptimisticNotices, props.Zh)
+					OptimisticPermStrip(p, props.OptimisticNotices)
 				})
 			})
 		return
@@ -121,7 +120,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 			myui.Column().
 				Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(6)).
 				Children(func() {
-					OptimisticPermStrip(p, props.OptimisticNotices, props.Zh)
+					OptimisticPermStrip(p, props.OptimisticNotices)
 					if len(props.Prompts) > 1 || props.NonPlanPermCount > 1 {
 						myui.Row().
 							Label("chat-permission-batch").
@@ -130,7 +129,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 									design.Icon("lock", 12, p.WarnInk)
 									if len(props.Prompts) > 1 {
-										pagerLabel := design.PickLocale(props.Zh, fmt.Sprintf("待处理 %d / %d", idx+1, len(props.Prompts)), fmt.Sprintf("Pending %d / %d", idx+1, len(props.Prompts)))
+										pagerLabel := locales.ChatPendingPager(idx+1, len(props.Prompts))
 										design.Text(pagerLabel, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 										design.CompactIconButton("previous", "Previous", design.CompactToneDefault, p).
 											Label("chat-prompt-prev").
@@ -281,7 +280,6 @@ type PlanReviewCardProps struct {
 	RevisionSig        *myui.Signal[string]
 	ApproveLabel       string
 	ReviseLabel        string
-	Zh                 bool
 	RenderPlanMarkdown func(requestID, markdown string)
 	OnApprove          func() bool
 	OnRevise           func(revision string) bool
@@ -334,9 +332,9 @@ func PlanReviewCard(p design.Palette, props PlanReviewCardProps) {
 					agentSpacer()
 				}
 				if props.Approved {
-					design.TagWithIcon("check", design.PickLocale(props.Zh, "已批准", "Approved"), design.TagToneOk, p)
+					design.TagWithIcon("check", locales.ChatApproved(), design.TagToneOk, p)
 				} else if len(props.Steps) > 0 {
-					agentCaption(fmt.Sprintf("%d %s", len(props.Steps), design.PickLocale(props.Zh, "步", "steps")), p.Muted)
+					agentCaption(fmt.Sprintf("%d %s", len(props.Steps), locales.ChatSteps()), p.Muted)
 				}
 			})
 			if props.Plan != "" || props.RenderPlanMarkdown != nil || len(props.Steps) > 0 {
@@ -373,7 +371,7 @@ func PlanReviewCard(p design.Palette, props PlanReviewCardProps) {
 							}
 						})
 				})
-				hint := design.PickLocale(props.Zh, "Enter 批准方案 · Esc 继续修改", "Enter Approve · Esc Revise")
+				hint := locales.ChatEnterApproveEscRevise()
 				design.Text(hint, design.RoleCaption, p)
 			}
 		})
@@ -395,7 +393,6 @@ func PlanCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
 		Plan:               req.Plan,
 		Error:              errText,
 		RevisionSig:        planSig,
-		Zh:                 props.Zh,
 		RenderPlanMarkdown: props.RenderPlanMarkdown,
 		OnApprove: func() bool {
 			if props.OnRespondPlan != nil {
@@ -426,7 +423,6 @@ type ToolApprovalCardProps struct {
 	DetailExpanded bool
 	DetailCopied   bool
 	DenyReasonSig  *myui.Signal[string]
-	Zh             bool
 	OnToggleExpand func()
 	OnCopyDetail   func(detail string)
 	OnRespond      func(decision PermissionDecision, reason string) bool
@@ -452,10 +448,10 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 			risk = RiskMedium
 		}
 	}
-	cardBg, borderCol, riskTone, riskIcon, riskLabel := p.Elevated, p.Wheat, design.TagToneWait, "lock", design.PickLocale(props.Zh, "中风险 · "+locales.ChatPermission(), "Medium risk")
+	cardBg, borderCol, riskTone, riskIcon, riskLabel := p.Elevated, p.Wheat, design.TagToneWait, "lock", locales.ChatMediumRisk(locales.ChatPermission())
 	switch risk {
 	case RiskLow:
-		cardBg, borderCol, riskTone, riskIcon, riskLabel = p.Elevated, p.LineStrong, design.TagToneOk, "check", design.PickLocale(props.Zh, "低风险", "Low risk")
+		cardBg, borderCol, riskTone, riskIcon, riskLabel = p.Elevated, p.LineStrong, design.TagToneOk, "check", locales.ChatLowRisk()
 	case RiskHigh:
 		cardBg, borderCol, riskTone, riskIcon, riskLabel = p.BadSoft, p.Berry, design.TagToneBad, "warn", locales.ChatHighRisk()
 	}
@@ -512,9 +508,9 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 				renderDetail := func() {
 					design.Text(shownDetail, design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
 					if isLongDetail && props.OnToggleExpand != nil {
-						toggleLbl := design.PickLocale(props.Zh, "展开完整命令", "Show full command")
+						toggleLbl := locales.ChatShowFullCommand()
 						if props.DetailExpanded {
-							toggleLbl = design.PickLocale(props.Zh, "收起", "Collapse")
+							toggleLbl = locales.ChatCollapse()
 						}
 						myui.ButtonBase().
 							Label("chat-perm-expand-"+reqID).
@@ -567,11 +563,11 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 					Label("chat-perm-deny-" + reqID).
 					OnClick(denyWithReason)
 				renderKeycapPill(p, "N")
-				denyInp := design.TextField(denySig, design.PickLocale(props.Zh, "拒绝时可附原因（可选）...", "Optional reason if denying..."), p)
+				denyInp := design.TextField(denySig, locales.ChatOptionalReasonIfDenying(), p)
 				denyInp.Label("chat-perm-deny-reason-"+reqID).Style(style.Grow(1), style.MinWidth(100))
 				denyInp.OnSubmit(denyWithReason)
 			})
-			design.Text(design.PickLocale(props.Zh, "Y 本次允许 · A 总是允许 · N/Esc 拒绝", "Y Allow once · A Allow always · N/Esc Deny"), design.RoleCaption, p)
+			design.Text(locales.ChatYAllowOnceAAllow(), design.RoleCaption, p)
 		})
 }
 
@@ -604,7 +600,6 @@ func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProp
 		DetailExpanded: props.IsDetailExpanded != nil && props.IsDetailExpanded(req.RequestID),
 		DetailCopied:   props.IsDetailCopied != nil && props.IsDetailCopied(req.RequestID),
 		DenyReasonSig:  denySig,
-		Zh:             props.Zh,
 		OnToggleExpand: onToggle,
 		OnCopyDetail:   onCopy,
 		OnRespond: func(decision PermissionDecision, reason string) bool {
@@ -657,7 +652,6 @@ func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockPr
 		CustomInputSig:  replySig,
 		ItemInputSignal: itemSigFn,
 		Error:           errText,
-		Zh:              props.Zh,
 		OnToggleOption: func(optionID string) {
 			if props.OnToggleOption != nil {
 				props.OnToggleOption(req, optionID)

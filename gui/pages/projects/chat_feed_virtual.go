@@ -65,7 +65,6 @@ func buildChatFeedRows(
 	entries []ChatFeedEntry,
 	optMsgs []optimisticUserMsg,
 ) ([]chatFeedRowItem, *chatFeedPayloadCache) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	repoID := ""
 	if opts.Repo != nil {
 		repoID = opts.Repo.ID
@@ -93,7 +92,6 @@ func buildChatFeedRows(
 			Kind:           chatFeedRowLoadEarlier,
 			HasTaskHud:     opts.HasTaskHud,
 			LoadingEarlier: opts.LoadingEarlier,
-			Zh:             zh,
 		})
 	}
 
@@ -112,7 +110,7 @@ func buildChatFeedRows(
 			}
 			groupEntries := entries[idx : endIdx+1]
 			isTrailing := endIdx == len(entries)-1
-			rows = append(rows, buildChatEditGroupRowItem(sid, repoID, zh, opts, groupEntries, len(rows), payload, isTrailing))
+			rows = append(rows, buildChatEditGroupRowItem(sid, repoID, opts, groupEntries, len(rows), payload, isTrailing))
 			idx = endIdx
 			continue
 		}
@@ -210,7 +208,6 @@ func buildChatFeedRows(
 			Working:        rowWorking,
 			HasTaskHud:     opts.HasTaskHud,
 			Verbose:        opts.VerboseProcess,
-			Zh:             zh,
 			ActiveRuntime:  opts.ActiveRuntime,
 			RepoID:         repoID,
 		})
@@ -229,7 +226,6 @@ func buildChatFeedRows(
 				Seq:        ev.Seq,
 				ContentSig: fnvMix64(chatEventContentSig(ev), changeCount),
 				HasTaskHud: opts.HasTaskHud,
-				Zh:         zh,
 				RepoID:     repoID,
 			})
 		}
@@ -248,7 +244,6 @@ func buildChatFeedRows(
 			LocalID:    m.localID,
 			ContentSig: h,
 			HasTaskHud: opts.HasTaskHud,
-			Zh:         zh,
 			RepoID:     repoID,
 		})
 	}
@@ -272,13 +267,12 @@ func buildChatFeedRows(
 			LocalID:    opts.ActiveChildConvID,
 			ContentSig: h,
 			HasTaskHud: opts.HasTaskHud,
-			Zh:         zh,
 			RepoID:     repoID,
 		})
 	}
 
 	if opts.Working && len(opts.Events) > 0 {
-		workSummary := SummarizeActiveWork(opts.Events, zh, 0)
+		workSummary := SummarizeActiveWork(opts.Events, 0)
 		if workSummary == "" {
 			workSummary = locales.ChatThinkingStreamingResponse()
 		}
@@ -303,13 +297,12 @@ func buildChatFeedRows(
 			Kind:            chatFeedRowWorking,
 			Working:         true,
 			HasTaskHud:      opts.HasTaskHud,
-			Zh:              zh,
 			WorkSummaryText: workSummary,
 			WorkStartMs:     turnStartMs,
 		})
 	}
 
-	rows = assignChatFeedSpineLinks(rows, payload, sid, zh, repoID)
+	rows = assignChatFeedSpineLinks(rows, payload, sid, repoID)
 	payload.rows = rows
 	return rows, payload
 }
@@ -369,7 +362,7 @@ func renderChatFeedRow(p design.Palette, s *state.App, pg *Page, item chatFeedRo
 						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
 							labelText := locales.ChatLoadEarlierMessages()
 							if item.LoadingEarlier {
-								labelText = design.PickLocale(item.Zh, "正在加载更早消息…", "Loading earlier messages…")
+								labelText = locales.ProjectsLoadingEarlierMessages()
 							}
 							design.ActionButtonWithIcon("moveUp", labelText, design.ButtonGhost, p).
 								Label("chat-load-earlier").
@@ -432,8 +425,7 @@ func renderChatFeedRow(p design.Palette, s *state.App, pg *Page, item chatFeedRo
 							return
 						}
 						opts := payload.opts
-						zh := s != nil && s.Locale == protocol.LocaleZh
-						chips := SuggestNextStepActions(payload.entries, *entry.Step, opts.Repo, zh)
+						chips := SuggestNextStepActions(payload.entries, *entry.Step, opts.Repo)
 						chat.FollowUpList(p, chat.FollowUpListProps{
 							Items: chips,
 							OnSelect: func(c chat.NextStepSuggestion) {
@@ -511,7 +503,6 @@ type chatFeedRowItem struct {
 	HasTaskHud      bool
 	LoadingEarlier  bool
 	Verbose         bool
-	Zh              bool
 	ActiveRuntime   string
 	RepoID          string
 	HeaderIcon      string
@@ -867,7 +858,6 @@ func optimisticMessagesSnapshot(pg *Page, sessionID string) []optimisticUserMsg 
 }
 
 func renderOptimisticUserBubble(p design.Palette, s *state.App, pg *Page, opts chatFeedOptions, m optimisticUserMsg) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	item := chat.OptimisticMessage{
 		LocalID:     m.localID,
 		SessionID:   m.sessionID,
@@ -876,7 +866,7 @@ func renderOptimisticUserBubble(p design.Palette, s *state.App, pg *Page, opts c
 		Failed:      m.status == "failed", Unconfirmed: m.status == "unconfirmed",
 		ErrMsg: m.errMsg,
 	}
-	chat.OptimisticUserBubbles(p, []chat.OptimisticMessage{item}, zh, func(cur chat.OptimisticMessage) {
+	chat.OptimisticUserBubbles(p, []chat.OptimisticMessage{item}, func(cur chat.OptimisticMessage) {
 		if cur.Unconfirmed {
 			pg.checkDelivery(s, cur.SessionID, cur.LocalID)
 			return

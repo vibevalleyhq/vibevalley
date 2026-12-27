@@ -11,6 +11,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func settingsGutter() style.Attr {
@@ -116,8 +118,7 @@ func (pg *Page) RenderShell(s *state.App, renderSection func()) {
 					myui.Dynamic(func() {
 						pg.trackSignals(s)
 						tab, leafTitle, _ := pg.snapshotSettingsTab(s, true)
-						zh := isZhLocale(s)
-						domainTitle := settingsDomainTitleForTab(tab, zh)
+						domainTitle := settingsDomainTitleForTab(tab)
 						flash := pg.extra.autosaveMsg.Get()
 
 						myui.Row().
@@ -206,7 +207,7 @@ func (pg *Page) RenderSection(s *state.App, section string) {
 					Children(func() {
 						myui.Dynamic(func() {
 							pg.trackSignals(s)
-							design.Text(settingsTabDesc(tab, isZhLocale(s)), design.RoleBody, p, style.TextColor(p.Muted))
+							design.Text(settingsTabDesc(tab), design.RoleBody, p, style.TextColor(p.Muted))
 							pg.renderSettingsHighlightBanner(s, p, tab)
 						})
 						switch tab {
@@ -320,7 +321,7 @@ func (pg *Page) ensureSectionSideLoads(s *state.App, tab string) {
 
 func (pg *Page) flashAutosave(s *state.App, msg string) {
 	if msg == "" {
-		msg = tr(isZhLocale(s), "Applied", "已生效")
+		msg = locales.SettingsApplied()
 	}
 	pg.extra.autosaveMsg.Set(msg)
 	pg.bump(s)
@@ -485,60 +486,60 @@ func resolveSettingsSubRoute(subRoute string) string {
 	}
 }
 
-func settingsDomainTitleForTab(tab string, zh bool) string {
-	for _, g := range NavGroupsForLocale(zh) {
+func settingsDomainTitleForTab(tab string) string {
+	for _, g := range DefaultNavGroups() {
 		for _, it := range g.Items {
 			if it.ID == tab {
 				return g.Title
 			}
 		}
 	}
-	return tr(zh, "Preferences", "偏好外观")
+	return locales.SettingsPreferences()
 }
 
-func settingsTabTitleLocale(tab string, zh bool) string {
-	for _, g := range NavGroupsForLocale(zh) {
+func settingsTabTitleLocale(tab string) string {
+	for _, g := range DefaultNavGroups() {
 		for _, it := range g.Items {
 			if it.ID == tab {
 				return it.Text
 			}
 		}
 	}
-	return tr(zh, "General", "通用偏好")
+	return locales.SettingsGeneral2()
 }
 
-func settingsTabDesc(tab string, zh bool) string {
+func settingsTabDesc(tab string) string {
 	switch tab {
 	case "appearance":
-		return tr(zh, "Choose a theme, adjust this window’s scale and preview code fonts.", "选择主题、调整当前窗口的缩放比例并预览代码字体。")
+		return locales.SettingsChooseAThemeAdjustThis()
 	case "island":
-		return tr(zh, "macOS notch Dynamic Island trigger policy, compact style, and screen-share privacy.", "macOS 顶部刘海常驻行为、收起态样式与录屏隐私脱敏。")
+		return locales.SettingsMacosNotchDynamicIslandTrigger()
 	case "island-agents":
-		return tr(zh, "Customize per-teammate pin, alert-only, ring color, and mute overrides on the notch.", "单独定制每位队友在灵动岛上的置顶、告警或隐藏策略。")
+		return locales.SettingsCustomizePerTeammatePinAlert()
 	case "providers":
-		return tr(zh, "Click any provider row to expand API key & endpoint settings; switches apply immediately.", "点击服务商行展开配置密钥与端点；启用开关即改即生效。")
+		return locales.SettingsClickAnyProviderRowTo()
 	case "models":
-		return tr(zh, "Pick core default models in one click; expand advanced routing only when overriding sub-scenes.", "一键指定核心默认模型，其余细分场景自动继承；高阶分流按需展开。")
+		return locales.SettingsPickCoreDefaultModelsIn()
 	case "voice":
-		return tr(zh, "Voice call readiness, realtime speech engine, persona, and greeting.", "统一管理语音通话引擎、MOSS 连通性与通话人设问候。")
+		return locales.SettingsVoiceCallReadinessRealtimeSpeech()
 	case "memory":
-		return tr(zh, "Connect long-term memory services (Nowledge Mem & EverOS) for automatic recall.", "接入跨会话长期记忆源（Nowledge Mem 与 EverOS），自动召回与沉淀经验。")
+		return locales.SettingsConnectLongTermMemoryServices()
 	case "skills":
-		return tr(zh, "Browse installed and built-in skills or edit custom Markdown skills.", "浏览内置与已安装技能目录，或按需编辑自定义 Markdown 技能。")
+		return locales.SettingsBrowseInstalledAndBuiltIn()
 	case "mcp":
-		return tr(zh, "Sync VibeValley tools into local coding hosts and manage custom MCP servers.", "将工作台工具桥一键同步至外部编码宿主，并管理第三方 MCP 服务。")
+		return locales.SettingsSyncVibeValleyToolsIntoLocal()
 	case "github":
-		return tr(zh, "Reuse local GitHub CLI authentication or configure a personal access token.", "同步本机 GitHub CLI 登录态，用于拉取仓库状态、评审与合并 PR。")
+		return locales.SettingsReuseLocalGitHubCLIAuthentication()
 	case "connectors":
-		return tr(zh, "Bridge WeChat, Feishu, and QQ bots to receive blocked-task alerts and reply remotely.", "通过微信、飞书与 QQ 接收任务阻塞提醒并远程回复指令。")
+		return locales.SettingsBridgeWeChatFeishuAndQQ()
 	case "remote":
-		return tr(zh, "Pair iOS mobile clients over LAN or Tailscale (loopback 127.0.0.1 by default).", "开启局域网或 Tailscale 加密配对以连接移动端（默认仅监听 127.0.0.1）。")
+		return locales.SettingsPairIOSMobileClientsOver()
 	case "updates":
-		return tr(zh, "Manage desktop release channels, software updates, and the `vibevalley` terminal CLI.", "管理桌面端自动更新通道与终端 `vibevalley` 命令行工具。")
+		return locales.SettingsManageDesktopReleaseChannelsSoftware()
 	case "storage":
-		return tr(zh, "All workspace state lives in a single local SQLite WAL store; API keys stay local.", "所有工作台状态保存在本机单一 SQLite 库中，可一键在访达中打开目录。")
+		return locales.SettingsAllWorkspaceStateLivesIn()
 	default:
-		return tr(zh, "Your collaborative identity, interface language, and default launch view.", "展示在协作与灵动岛中的个人身份，以及界面语言与冷启动默认落点。")
+		return locales.SettingsYourCollaborativeIdentityInterfaceLanguage()
 	}
 }
 
@@ -547,9 +548,8 @@ func (pg *Page) snapshotSettingsTab(s *state.App, reactive bool) (string, string
 	if reactive {
 		tab = pg.activeTabReactive(s)
 	}
-	zh := isZhLocale(s)
-	pageTitle := settingsTabTitleLocale(tab, zh)
-	pageDesc := settingsTabDesc(tab, zh)
+	pageTitle := settingsTabTitleLocale(tab)
+	pageDesc := settingsTabDesc(tab)
 	return tab, pageTitle, pageDesc
 }
 
@@ -575,7 +575,7 @@ func (pg *Page) renderSettingsSidebar(s *state.App, p design.Palette) {
 		},
 		GroupsFn: func() []NavGroup {
 			pg.trackSignals(s)
-			groups := NavGroupsForLocale(isZhLocale(s))
+			groups := DefaultNavGroups()
 			if badge := pg.readyProviderCountBadge(); badge != "" {
 				for gi := range groups {
 					for ii := range groups[gi].Items {

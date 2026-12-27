@@ -81,28 +81,28 @@ func pmProviderTitle(prov protocol.Provider) string {
 }
 
 // pmVerifyTag maps the saved verification state to a concise status tag.
-func pmVerifyTag(zh bool, prov protocol.Provider) (string, design.TagTone) {
+func pmVerifyTag(prov protocol.Provider) (string, design.TagTone) {
 	switch {
 	case prov.Key.Source == nil:
-		return tr(zh, "Not configured", "未配置"), design.TagToneNeutral
+		return locales.SettingsNotConfigured(), design.TagToneNeutral
 	case prov.Verification != nil && prov.Verification.Status == protocol.ProviderVerificationStatusVerified:
 		if !prov.Enabled {
 			return locales.CommonDisabled(), design.TagToneNeutral
 		}
 		return locales.SetupLocalVerified(), design.TagToneOk
 	case prov.Verification != nil && prov.Verification.Status == protocol.ProviderVerificationStatusFailed:
-		return tr(zh, "Verification failed", "验证失败"), design.TagToneBad
+		return locales.SettingsVerificationFailed(), design.TagToneBad
 	case *prov.Key.Source == protocol.KeySourceConfig:
-		return tr(zh, "From config", "环境变量"), design.TagToneInfo
+		return locales.SettingsFromConfig(), design.TagToneInfo
 	default:
-		return tr(zh, "Unverified", "待验证"), design.TagToneWait
+		return locales.SettingsUnverified(), design.TagToneWait
 	}
 }
 
-func pmModelSummaryLine(zh bool, prov protocol.Provider) string {
+func pmModelSummaryLine(prov protocol.Provider) string {
 	if len(prov.Models) == 0 {
 		if prov.Key.Source == nil {
-			return tr(zh, "Click to configure API key", "点击填入密钥启用")
+			return locales.SettingsClickToConfigureAPIKey()
 		}
 		return ""
 	}
@@ -135,7 +135,6 @@ func modelProvidersPanelImpl(p design.Palette, props ModelProvidersPanelProps) {
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
 			ReadinessCard(p, ReadinessCardProps{
-				Zh: props.Zh,
 				Features: []protocol.Feature{
 					protocol.FeatureOrchestrator, protocol.FeatureImage, protocol.FeatureUnderstanding,
 					protocol.FeatureSpeech, protocol.FeatureTranscription,
@@ -159,19 +158,18 @@ func modelProvidersPanelImpl(p design.Palette, props ModelProvidersPanelProps) {
 				})
 			}
 			if len(idle) > 0 {
-				group(p, locales.SetupUnverified(), tr(props.Zh, "Click any row to add an API key", "点击任意行展开配置"), func() {
+				group(p, locales.SetupUnverified(), locales.SettingsClickAnyRowToAdd(), func() {
 					for i, prov := range idle {
 						card(prov, i == len(idle)-1)
 					}
 				})
 			}
 			if len(props.Providers) == 0 {
-				caption(p, tr(props.Zh, "No providers yet — add one above.", "还没有模型供应商，请先在上方添加。"), 13, 400, p.Muted).Label("providers-empty")
+				caption(p, locales.SettingsNoProvidersYetAddOne(), 13, 400, p.Muted).Label("providers-empty")
 			}
 
 			SaveBar(p, SaveBarProps{
-				Zh: props.Zh, Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice,
-				TestID: "providers", OnSave: props.OnSave, OnUndo: props.OnUndo,
+				Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice, TestID: "providers", OnSave: props.OnSave, OnUndo: props.OnUndo,
 			})
 		})
 }
@@ -216,7 +214,7 @@ func pmAddProvider(p design.Palette, props ModelProvidersPanelProps) {
 	}
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.End)).Children(func() {
-			addBtn := design.ActionButtonWithIcon("add", tr(props.Zh, "Add Provider", "新增供应商"), design.ButtonSecondary, p).
+			addBtn := design.ActionButtonWithIcon("add", locales.SettingsAddProvider(), design.ButtonSecondary, p).
 				Label("provider-add").
 				OnClick(func() {
 					if props.AddOpen != nil {
@@ -241,7 +239,7 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 	if !last {
 		attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 	}
-	statusText, statusTone := pmVerifyTag(props.Zh, prov)
+	statusText, statusTone := pmVerifyTag(prov)
 	verifying := props.VerifyingID == id
 	isBuiltin := id == string(protocol.ProviderKindDeepSeek) || id == string(protocol.ProviderKindMoss)
 	canRemove := !isBuiltin
@@ -286,7 +284,7 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 						design.Tag(providerKindName(prov.Kind), design.TagToneNeutral, p).Label("provider-kind-" + id)
 					}
 					design.Tag(statusText, statusTone, p).Label("provider-status-" + id)
-					if summary := pmModelSummaryLine(props.Zh, prov); summary != "" {
+					if summary := pmModelSummaryLine(prov); summary != "" {
 						design.Ellipsis(summary, design.RoleMuted, p, style.FontSize(12), style.Grow(1), style.MinWidth(0))
 					} else {
 						myui.Box().Style(style.Grow(1))
@@ -294,7 +292,7 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 				})
 
 				if sw := props.EnabledDrafts.Bind(id); sw != nil {
-					swEl := design.Switch(sw, tr(props.Zh, "Enable "+pmProviderTitle(prov), "启用 "+pmProviderTitle(prov)), p).Label("provider-enabled-" + id)
+					swEl := design.Switch(sw, locales.SettingsEnable(pmProviderTitle(prov)), p).Label("provider-enabled-" + id)
 					if props.OnToggleEnabled != nil {
 						first := true
 						myui.Watch(func() bool { return sw.Get() }, func(val, _ bool) {
@@ -368,15 +366,14 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 			}
 			myui.Column().Style(drawerAttrs...).Children(func() {
 				if sig := props.NameDrafts.Bind(id); sig != nil {
-					inputRow(p, tr(props.Zh, "Name", "供应商名称"), "", providerKindName(prov.Kind), "provider-name-"+id, sig, false)
+					inputRow(p, locales.SettingsName(), "", providerKindName(prov.Kind), "provider-name-"+id, sig, false)
 				}
 				KeyRow(p, KeyRowProps{
 					AutoFocus:   props.FocusID == id,
-					Zh:          props.Zh,
-					Title:       tr(props.Zh, "API key", "API 密钥"),
+					Title:       locales.SettingsApiKey2(),
 					Status:      prov.Key,
 					Draft:       props.KeyDrafts.Bind(id),
-					Placeholder: tr(props.Zh, "Paste a key to replace the saved one", "粘贴新密钥以保存或替换"),
+					Placeholder: locales.SettingsPasteAKeyToReplace2(),
 					TestID:      "provider-key-" + id,
 					Removing:    props.RemovingKeys[id],
 					OnRemove: func(removing bool) {
@@ -386,17 +383,17 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 					},
 				})
 				if sig := props.BaseURLDrafts.Bind(id); sig != nil {
-					urlHint := tr(props.Zh, "Leave empty for the default endpoint.", "留空使用官方默认地址")
+					urlHint := locales.SettingsLeaveEmptyForTheDefault()
 					urlPlaceholder := "https://"
 					if prov.Kind == protocol.ProviderKindCustomOpenAi {
-						urlHint = tr(props.Zh, "Required for OpenAI-compatible relays (e.g. https://relay.example/v1).", "OpenAI 兼容中转必填（如 https://relay.example/v1）")
+						urlHint = locales.SettingsRequiredForOpenAICompatibleRelays()
 						urlPlaceholder = "https://relay.example/v1"
 					}
-					inputRow(p, tr(props.Zh, "Endpoint", "接口地址"), urlHint, urlPlaceholder, "provider-baseurl-"+id, sig, false)
+					inputRow(p, locales.SettingsEndpoint(), urlHint, urlPlaceholder, "provider-baseurl-"+id, sig, false)
 				}
 
 				myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
-					verifyLabel := tr(props.Zh, "Save and verify", "保存并验证")
+					verifyLabel := locales.SettingsSaveAndVerify()
 					if !prov.Enabled {
 						verifyLabel = locales.SetupEnableAndCheck()
 					} else if failed {
@@ -407,7 +404,7 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 					}
 					if verifying {
 						design.Spinner(14, p.Muted)
-						verifyLabel = tr(props.Zh, "Verifying…", "验证中…")
+						verifyLabel = locales.SettingsVerifying()
 					}
 					btnKind := design.ButtonSecondary
 					if accordion {
@@ -422,7 +419,7 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 						})
 					myui.Box().Style(style.Grow(1))
 					if canRemove {
-						design.ActionButton(tr(props.Zh, "Remove", "移除"), design.ButtonDanger, p).
+						design.ActionButton(locales.SettingsRemove(), design.ButtonDanger, p).
 							Label("provider-remove-" + id).
 							OnClick(func() {
 								if props.OnRemoveProvider != nil {
@@ -433,7 +430,7 @@ func pmProviderCard(p design.Palette, props ModelProvidersPanelProps, prov proto
 				})
 
 				myui.Box().Style(style.Padding(0, 16, 10, 16)).Children(func() {
-					caption(p, tr(props.Zh, "Verification queries the free /models endpoint to discover available models (no chat tokens consumed).", "验证将请求上游免费 /models 接口发现可用模型，不消耗对话额度。"), 12, 400, p.Muted)
+					caption(p, locales.SettingsVerificationQueriesTheFreeModels(), 12, 400, p.Muted)
 				})
 				pmModelsSection(p, props, prov)
 			})
@@ -459,14 +456,14 @@ func pmModelsSection(p design.Palette, props ModelProvidersPanelProps, prov prot
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.Padding(10, 16, 6, 16), style.Gap(8), style.Align(style.Center)).
 				Children(func() {
-					design.Text(tr(props.Zh, "Models", "模型列表"), design.RoleHeading, p, style.FontSize(12))
+					design.Text(locales.SettingsModels(), design.RoleHeading, p, style.FontSize(12))
 					caption(p, fmt.Sprintf("%d", len(prov.Models)), 11, 500, p.Faint)
 				})
 			if len(prov.Models) > 0 {
 				pmModelChips(p, props, prov)
 			} else {
 				myui.Box().Style(style.Padding(0, 16, 8, 16)).Children(func() {
-					caption(p, tr(props.Zh, "No models yet. Click Save and verify to discover from /models, or add model IDs below.", "暂无模型。点击“保存并验证”自动从 /models 发现，或在下方手动添加模型 ID。"), 12, 400, p.Muted).
+					caption(p, locales.SettingsNoModelsYetClickSave(), 12, 400, p.Muted).
 						Label("provider-models-empty-" + prov.Id)
 				})
 			}
@@ -479,7 +476,6 @@ func pmModelChips(p design.Palette, props ModelProvidersPanelProps, prov protoco
 	if len(prov.Models) == 0 {
 		return
 	}
-	zh := props.Zh
 	shown := prov.Models
 	if len(shown) > providerModelChipLimit {
 		shown = shown[:providerModelChipLimit]
@@ -516,7 +512,7 @@ func pmModelChips(p design.Palette, props ModelProvidersPanelProps, prov protoco
 					})
 			}
 			if extra := len(prov.Models) - len(shown); extra > 0 {
-				caption(p, tr(zh, fmt.Sprintf("+%d more", extra), fmt.Sprintf("另有 %d 个", extra)), 11, 400, p.Faint).Label("provider-models-more-" + prov.Id)
+				caption(p, locales.SettingsMoreCount(extra), 11, 400, p.Faint).Label("provider-models-more-" + prov.Id)
 			}
 		})
 }
@@ -541,10 +537,10 @@ func pmCustomModelInput(p design.Palette, props ModelProvidersPanelProps, prov p
 		Label("provider-custom-model-"+prov.Id).
 		Style(style.Width(style.Percent(100)), style.Padding(0, 16, 12, 16), style.Gap(8), style.Align(style.Center)).
 		Children(func() {
-			inp := design.TextField(sig, tr(props.Zh, "Add model ID (e.g. gpt-5, claude-sonnet-4)…", "手动添加模型 ID（如 gpt-5、claude-sonnet-4）…"), p)
+			inp := design.TextField(sig, locales.SettingsAddModelIDEG(), p)
 			inp.Label("provider-add-model-input-"+prov.Id).Style(style.Grow(1), style.MinWidth(0), style.Height(28), design.FontMono(), style.FontSize(11.5))
 			inp.OnSubmit(submit)
-			design.ActionButtonWithIcon("add", tr(props.Zh, "Add Model", "添加模型"), design.ButtonSecondary, p).
+			design.ActionButtonWithIcon("add", locales.SettingsAddModel(), design.ButtonSecondary, p).
 				Label("provider-add-model-btn-" + prov.Id).
 				Disabled(props.Busy).
 				OnClick(submit)

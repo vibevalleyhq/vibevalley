@@ -16,10 +16,7 @@ import (
 )
 
 func renderNotesMorePopover(p design.Palette, s *state.App, st *Page, activeEntry noteEntry) {
-	blkGroup, histGroup, expGroup := "块操作", "历史与协同", "导出与视图"
-	if notesIsEn(s) {
-		blkGroup, histGroup, expGroup = "Blocks", "History & collaboration", "Export & Views"
-	}
+	blkGroup, histGroup, expGroup := "Blocks", "History & collaboration", "Export & Views"
 	myui.Column().Label("notes-more-popover").Style(style.Width(style.Percent(100)), style.MaxHeight(418), style.Overflow(style.Scroll), style.Gap(6)).Children(func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 			if activeEntry.NoteType != protocol.NoteTypeDoc {

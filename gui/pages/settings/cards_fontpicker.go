@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // TerminalFontSizes are the selectable terminal font sizes (pt).
@@ -138,7 +140,7 @@ func monoFontPicker(p design.Palette, props AppearancePanelProps) {
 			Children(func() {
 				if props.FontQuery != nil {
 					myui.Box().Style(style.Padding(2)).Children(func() {
-						design.SearchField(props.FontQuery, tr(props.Zh, "Search fonts", "搜索字体"), p).Label("mono-font-search")
+						design.SearchField(props.FontQuery, locales.SettingsSearchFonts(), p).Label("mono-font-search")
 					})
 				}
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(220)).Children(func() {
@@ -150,7 +152,7 @@ func monoFontPicker(p design.Palette, props AppearancePanelProps) {
 							}
 							shown := FilterMonoFonts(opts, q)
 							if len(shown) == 0 {
-								caption(p, tr(props.Zh, "No matching font", "没有匹配的字体"), 12, 400, p.Muted).Label("mono-font-empty")
+								caption(p, locales.SettingsNoMatchingFont(), 12, 400, p.Muted).Label("mono-font-empty")
 								return
 							}
 							for _, o := range shown {
@@ -219,7 +221,7 @@ func monoFontOptionRow(p design.Palette, props AppearancePanelProps, o MonoFontO
 				style.MinWidth(0),
 			)
 			if fallback {
-				design.Tag(tr(props.Zh, "Not installed", "未安装"), design.TagToneNeutral, p)
+				design.Tag(locales.SettingsMcpStatusNotInstalled(), design.TagToneNeutral, p)
 			}
 			if selected {
 				design.Icon("check", 12, p.Accent)
@@ -245,10 +247,10 @@ func fontSpecimen(p design.Palette, props AppearancePanelProps) {
 			Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 			Children(func() {
 				myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-					caption(p, tr(props.Zh, "Interface", "界面"), 11, design.FontWeightRegular, p.Faint)
+					caption(p, locales.SettingsInterface(), 11, design.FontWeightRegular, p.Faint)
 					mono(p, "13 pt × "+strconv.Itoa(scale)+"% = "+strconv.FormatFloat(float64(uiSize), 'f', -1, 32)+"pt", 11, p.Muted).Label("specimen-ui-meta")
 				})
-				myui.Text(tr(props.Zh, "The quick brown fox jumps over the lazy dog. 1234567890", "敏捷的棕色狐狸跳过了懒狗。1234567890")).
+				myui.Text(locales.SettingsTheQuickBrownFoxJumps()).
 					Label("specimen-ui-text").
 					Style(design.FontSans(), style.FontSize(design.DefaultTypography.SizeSM.Size), style.TextColor(p.Ink))
 			})
@@ -265,7 +267,7 @@ func fontSpecimen(p design.Palette, props AppearancePanelProps) {
 					}
 					sz := float32(term)
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						caption(p, tr(props.Zh, "Code", "代码"), 11, design.FontWeightRegular, p.Faint)
+						caption(p, locales.NotesSlashCode(), 11, design.FontWeightRegular, p.Faint)
 						mono(p, font+" · "+strconv.Itoa(term)+" pt × "+strconv.Itoa(scale)+"% = "+strconv.FormatFloat(float64(term*scale)/100, 'f', -1, 64)+" pt", 11, p.Muted).Label("specimen-code-meta")
 					})
 					myui.Column().

@@ -3,6 +3,8 @@ package projects
 import (
 	"fmt"
 	"testing"
+
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -72,5 +74,37 @@ func TestModelPickerPartialObservations(t *testing.T) {
 	pg.Runtimes = nil
 	if !pg.startModelProbeLocked("codex", false) {
 		t.Fatal("cooldown blocked missing data")
+	}
+}
+
+func TestBrowsingRuntimeDoesNotSwitchUntilModelChosen(t *testing.T) {
+	pg := New()
+	pg.Runtimes = []protocol.RuntimeInfo{
+		{Id: "claude", Models: &[]protocol.ModelEntry{{Id: "claude-opus-4-6", Name: "Opus", IsDefault: true}}},
+		{Id: "codex", Models: &[]protocol.ModelEntry{{Id: "gpt-5", Name: "GPT-5", EffortLevels: []string{"low", "high"}, DefaultEffort: new("high"), IsDefault: true}}},
+	}
+	ui := pg.activeUI()
+	ui.ActiveRuntime = "claude"
+	ui.ActiveModel = "claude-opus-4-6"
+	pg.ModelMenuSig = myui.NewSignal(true)
+
+	pg.browseModelPickerRuntime(nil, "codex")
+	if ui.ActiveRuntime != "claude" || ui.ActiveModel != "claude-opus-4-6" || ui.UserPickedRuntime {
+		t.Fatalf("browsing mutated active selection: runtime=%q model=%q picked=%v", ui.ActiveRuntime, ui.ActiveModel, ui.UserPickedRuntime)
+	}
+	if pg.ModelPickerRuntime != "codex" {
+		t.Fatalf("picker runtime = %q, want codex", pg.ModelPickerRuntime)
+	}
+	models, _ := runtimeModelsFor(pg.Runtimes, pg.ModelPickerRuntime, "")
+	if len(models) != 1 || models[0].ID != "gpt-5" {
+		t.Fatalf("browsed catalog = %+v", models)
+	}
+
+	pg.selectChatModelRPC(nil, "", "codex", "gpt-5")
+	if ui.ActiveRuntime != "codex" || ui.ActiveModel != "gpt-5" || !ui.UserPickedRuntime || ui.ActiveEffort != "high" {
+		t.Fatalf("model click did not commit runtime+model: runtime=%q model=%q effort=%q", ui.ActiveRuntime, ui.ActiveModel, ui.ActiveEffort)
+	}
+	if pg.ModelPickerRuntime != "" || pg.ModelMenuSig.Peek() {
+		t.Fatalf("picker did not close after commit")
 	}
 }

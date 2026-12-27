@@ -458,7 +458,7 @@ func renderResolvedLocalImageEntry(
 		}
 		el.ContextMenu(func(m *myui.Menu) {
 			if onImageShare != nil {
-				m.Item("生成 VibeValley 水印分享卡片…").OnClick(func() {
+				m.Item(locales.ProjectsShareCardImageMenu()).OnClick(func() {
 					if raw, err := os.ReadFile(imgPath); err == nil && len(raw) > 0 {
 						onImageShare(raw, alt)
 					}

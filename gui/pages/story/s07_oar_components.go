@@ -23,22 +23,19 @@ func stories07OarComponents() []Spec {
 			Snippet:  "chat.UserQuestionCard(p, chat.UserQuestionCardProps{RequestID: \"q-1\", Questions: items, OnSubmitAnswers: answer, OnDecline: decline})",
 			Knobs: func(k *Knobs) {
 				k.Bool("multi_step", "Multi-Question (3 Steps)", true)
-				k.Bool("zh", "Chinese UI", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				multiSig := k.Bool("multi_step", "Multi-Question (3 Steps)", true)
-				zhSig := k.Bool("zh", "Chinese UI", true)
 				stepSig := myui.NewSignal(0)
 				revealSig := myui.NewSignal(false)
 				last := myui.NewSignal("")
 
 				type qMode struct {
 					multi bool
-					zh    bool
 				}
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 					myui.DynamicOn(func() qMode {
-						return qMode{multi: multiSig.Get(), zh: zhSig.Get()}
+						return qMode{multi: multiSig.Get()}
 					}, func(m qMode) {
 						questions := []chat.PromptQuestionItem{
 							{
@@ -78,7 +75,6 @@ func stories07OarComponents() []Spec {
 							Questions:       questions,
 							StepSig:         stepSig,
 							RevealSecretSig: revealSig,
-							Zh:              m.zh,
 							OnSubmitAnswers: func(ans map[string]chat.PromptItemAnswer) bool {
 								tokenState := ans["deploy_token"].Text
 								if tokenState != "" {
@@ -107,11 +103,9 @@ func stories07OarComponents() []Spec {
 			Snippet:  "chat.FailureRecoveryBanner(p, chat.FailureRecoveryBannerProps{Class: \"context_length\", Reason: errText, AdviceAction: \"compact_or_recycle\", OnPrimaryAction: recover})",
 			Knobs: func(k *Knobs) {
 				k.Enum("class", "Failure Class", "rate_limit", "rate_limit", "context_length", "auth", "quota", "model_unavailable", "overloaded")
-				k.Bool("zh", "Chinese UI", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				clsSig := k.Enum("class", "Failure Class", "rate_limit", "rate_limit", "context_length", "auth", "quota", "model_unavailable", "overloaded")
-				zhSig := k.Bool("zh", "Chinese UI", true)
 				last := myui.NewSignal("")
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 					myui.Dynamic(func() {
@@ -120,7 +114,6 @@ func stories07OarComponents() []Spec {
 							ID:              "story",
 							Class:           cls,
 							Reason:          fixtureSubtitle(d),
-							Zh:              zhSig.Get(),
 							Retryable:       true,
 							OnPrimaryAction: func(act string) { last.Set("advice action: " + act) },
 							OnSecondaryRetry: func() {
@@ -171,11 +164,9 @@ func stories07OarComponents() []Spec {
 			Snippet:  "chat.ContextBreakdownCard(p, chat.ContextBreakdownCardProps{RuntimeID: \"claude\", WindowTokens: 200000, Categories: cats, AgentUsage: agents, RSSMB: 312.4, ProcessCount: 4})",
 			Knobs: func(k *Knobs) {
 				k.Bool("agents", "Show Per-Agent Attribution", true)
-				k.Bool("zh", "Chinese UI", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				agSig := k.Bool("agents", "Show Per-Agent Attribution", true)
-				zhSig := k.Bool("zh", "Chinese UI", true)
 				last := myui.NewSignal("")
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 					myui.Dynamic(func() {
@@ -206,7 +197,6 @@ func stories07OarComponents() []Spec {
 							RSSMB:        318.4,
 							ProcessCount: 5,
 							CanCompact:   true,
-							Zh:           zhSig.Get(),
 							OnCompact:    func() { last.Set("triggered /compact") },
 						})
 					})
@@ -223,10 +213,8 @@ func stories07OarComponents() []Spec {
 			Keywords: []string{"异构编排", "子智能体", "编队", "归因层级", "oar", "crew", "subagent", "heterogeneous", "steer"},
 			Snippet:  "chat.SubagentCrewCard(p, chat.SubagentCrewCardProps{MaxConcurrent: 4, Members: crew, OnSteer: steer, OnStop: stop})",
 			Knobs: func(k *Knobs) {
-				k.Bool("zh", "Chinese UI", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				zhSig := k.Bool("zh", "Chinese UI", true)
 				expSig := myui.NewSignal("sub-codex")
 				last := myui.NewSignal("")
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
@@ -235,7 +223,6 @@ func stories07OarComponents() []Spec {
 							ID:            "story",
 							MaxConcurrent: 4,
 							ExpandedSig:   expSig,
-							Zh:            zhSig.Get(),
 							Members: []chat.CrewMemberItem{
 								{
 									ID: "sub-agy", Name: "planner", Role: "Task Decomposition",
@@ -280,21 +267,18 @@ func stories07OarComponents() []Spec {
 			Snippet:  "chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{RuntimeID: \"kimi\", Installed: true, SuggestedVersion: \"2.7.3\", MeetsSuggestion: true, UpgradeCommand: \"kimi upgrade -y\"})",
 			Knobs: func(k *Knobs) {
 				k.Enum("state", "Lifecycle State", "upgrade_suggested", "missing", "upgrade_suggested", "healthy", "headless_login")
-				k.Bool("zh", "Chinese UI", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				stSig := k.Enum("state", "Lifecycle State", "upgrade_suggested", "missing", "upgrade_suggested", "healthy", "headless_login")
-				zhSig := k.Bool("zh", "Chinese UI", true)
 				pasteSig := myui.NewSignal("")
 				last := myui.NewSignal("")
 
 				type lcMode struct {
 					state string
-					zh    bool
 				}
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 					myui.DynamicOn(func() lcMode {
-						return lcMode{state: stSig.Get(), zh: zhSig.Get()}
+						return lcMode{state: stSig.Get()}
 					}, func(m lcMode) {
 						props := chat.RuntimeLifecycleCardProps{
 							RuntimeID:        "kimi",
@@ -306,7 +290,6 @@ func stories07OarComponents() []Spec {
 							InstallSource:    "https://github.com/MoonshotAI/kimi-code#install",
 							UpgradeCommand:   "kimi upgrade -y",
 							PasteCodeSig:     pasteSig,
-							Zh:               m.zh,
 							OnCopyCommand:    func(cmd string) { last.Set("copied: " + cmd) },
 							OnOpenSource:     func(u string) { last.Set("open docs: " + u) },
 							OnOpenLoginURL:   func(u string) { last.Set("open oauth: " + u) },
@@ -361,11 +344,9 @@ func stories07OarComponents() []Spec {
 			Snippet:  "chat.RuntimeInventoryCard(p, chat.RuntimeInventoryCardProps{RuntimeID: \"claude\", Skills: sk, Commands: cmd, MCP: mcp, Tools: tools})",
 			Knobs: func(k *Knobs) {
 				k.Bool("partial", "Partial Read Warning", false)
-				k.Bool("zh", "Chinese UI", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				partSig := k.Bool("partial", "Partial Read Warning", false)
-				zhSig := k.Bool("zh", "Chinese UI", true)
 				tabSig := myui.NewSignal("skills")
 				last := myui.NewSignal("")
 				enTrue, enFalse := true, false
@@ -375,7 +356,6 @@ func stories07OarComponents() []Spec {
 						chat.RuntimeInventoryCard(p, chat.RuntimeInventoryCardProps{
 							RuntimeID:    "claude",
 							ActiveTabSig: tabSig,
-							Zh:           zhSig.Get(),
 							Skills: chat.RuntimeInventoryCatalog{
 								Status: "ok", View: "discovered", Partial: partial,
 								Items: []chat.RuntimeInventoryItem{

@@ -349,25 +349,14 @@ type shortcutDocRow struct {
 }
 
 func (s *Shell) shortcutCatalog() []shortcutDocRow {
-	isEn := s.LocaleCode() == "en"
-	quickSwitchLabel := "快切频道 / 会话"
-	paletteLabel := "命令面板"
-	shortcutsLabel := "快捷键一览"
-	sidebarLabel := "切换左侧栏"
-	inboxLabel := "收件箱"
-	voiceCallLabel := "实时语音通话"
-	voiceMuteLabel := "切换语音静音"
-	killSwitchLabel := "紧急停止桌面接管"
-	if isEn {
-		quickSwitchLabel = "Quick Switcher"
-		paletteLabel = "Command Palette"
-		shortcutsLabel = "Keyboard Shortcuts"
-		sidebarLabel = "Toggle Sidebar"
-		inboxLabel = "Inbox"
-		voiceCallLabel = "Toggle Live Voice Call"
-		voiceMuteLabel = "Toggle Voice Mute"
-		killSwitchLabel = "Emergency Stop Desktop Control"
-	}
+	quickSwitchLabel := locales.ShellQuickSwitcher()
+	paletteLabel := locales.ShellCommandPalette()
+	shortcutsLabel := locales.ShellShortcutsList()
+	sidebarLabel := locales.ShellToggleSidebar()
+	inboxLabel := locales.ShellInboxShortcut()
+	voiceCallLabel := locales.ShellToggleLiveVoiceCall()
+	voiceMuteLabel := locales.ShellToggleVoiceMute()
+	killSwitchLabel := locales.ShellEmergencyStopDesktop()
 	return []shortcutDocRow{
 		{Label: paletteLabel, Shortcut: FormatShortcut("Cmd+K")},
 		{Label: s.NewLabel(), Shortcut: FormatShortcut("Cmd+N")},
@@ -393,65 +382,58 @@ func (s *Shell) shortcutCatalog() []shortcutDocRow {
 }
 
 func (s *Shell) routeShortcutSection(route state.RouteID) (string, []shortcutDocRow) {
-	isEn := s.LocaleCode() == "en"
-	pick := func(zh, en string) string {
-		if isEn {
-			return en
-		}
-		return zh
-	}
-	row := func(zh, en, chord string) shortcutDocRow { return shortcutDocRow{Label: pick(zh, en), Shortcut: chord} }
+	row := func(label, chord string) shortcutDocRow { return shortcutDocRow{Label: label, Shortcut: chord} }
 	switch route {
 	case state.RouteProjects:
-		return pick("当前页面 · 项目对话", "Current Page · Projects"), []shortcutDocRow{
-			row("聚焦输入框", "Focus Composer", "/  /  "+FormatShortcut("Cmd+L")),
-			row("切换权限模式", "Cycle Permission Mode", FormatShortcut("Shift+Tab")),
-			row("提及文件 / 上下文", "Mention File / Context", "@"),
-			row("打开斜杠命令", "Slash Commands", "/"),
-			row("切换会话", "Switch Sessions", FormatShortcut("Cmd+[")+" / "+FormatShortcut("Cmd+]")),
-			row("停止当前生成", "Stop Generation", FormatShortcut("Cmd+.")),
-			row("权限审批（允许 / 总是 / 拒绝）", "Permission (Allow / Always / Deny)", "Y / A / N"),
+		return locales.ShellCurrentPageProjects(), []shortcutDocRow{
+			row(locales.ShellFocusComposer(), "/  /  "+FormatShortcut("Cmd+L")),
+			row(locales.ShellCyclePermissionMode(), FormatShortcut("Shift+Tab")),
+			row(locales.ShellMentionFileContext(), "@"),
+			row(locales.ShellSlashCommands(), "/"),
+			row(locales.ShellSwitchSessions(), FormatShortcut("Cmd+[")+" / "+FormatShortcut("Cmd+]")),
+			row(locales.ShellStopGeneration(), FormatShortcut("Cmd+.")),
+			row(locales.ShellPermissionAllowAlwaysDeny(), "Y / A / N"),
 		}
 	case state.RouteChannels:
-		return pick("当前页面 · 频道", "Current Page · Channels"), []shortcutDocRow{
-			row("快切频道 / 会话", "Quick Switcher", FormatShortcut("Cmd+J")),
-			row("聚焦输入框", "Focus Composer", "/  /  "+FormatShortcut("Cmd+L")),
-			row("提及队友", "Mention Teammate", "@"),
-			row("发送 / 换行", "Send / Newline", "Enter / "+FormatShortcut("Shift+Enter")),
+		return locales.ShellCurrentPageChannels(), []shortcutDocRow{
+			row(locales.ShellQuickSwitcher(), FormatShortcut("Cmd+J")),
+			row(locales.ShellFocusComposer(), "/  /  "+FormatShortcut("Cmd+L")),
+			row(locales.ShellMentionTeammate(), "@"),
+			row(locales.ShellSendNewline(), "Enter / "+FormatShortcut("Shift+Enter")),
 		}
 	case state.RouteBoard:
-		return pick("当前页面 · 看板", "Current Page · Board"), []shortcutDocRow{
-			row("上下选择工单", "Select Previous / Next Issue", "K / J"),
-			row("左右切换泳道", "Switch Columns Left / Right", "H / L"),
-			row("打开工单详情", "Open Issue Detail", "Enter"),
-			row("新建工单", "Create Issue", "C"),
-			row("修改状态 / 优先级", "Change Status / Priority", "S / P"),
-			row("撤销移动 / 取消", "Undo Move / Cancel", FormatShortcut("Cmd+Z")),
+		return locales.ShellCurrentPageBoard(), []shortcutDocRow{
+			row(locales.ShellSelectPreviousNextIssue(), "K / J"),
+			row(locales.ShellSwitchColumnsLeftRight(), "H / L"),
+			row(locales.ShellOpenIssueDetail(), "Enter"),
+			row(locales.ChannelsCreateIssue(), "C"),
+			row(locales.ShellChangeStatusPriority(), "S / P"),
+			row(locales.ShellUndoMoveCancel(), FormatShortcut("Cmd+Z")),
 		}
 	case state.RouteInbox, state.RouteDashboard:
-		return pick("当前页面 · 收件箱与总览", "Current Page · Inbox & Overview"), []shortcutDocRow{
-			row("上下浏览通知", "Next / Previous Notification", "J / K"),
-			row("跳转到原上下文", "Open Source Context", "Enter"),
-			row("归档当前项", "Archive Notification", "E"),
-			row("标为未读", "Mark Unread", "U"),
+		return locales.ShellCurrentPageInboxOverview(), []shortcutDocRow{
+			row(locales.ShellNextPreviousNotification(), "J / K"),
+			row(locales.ShellOpenSourceContext(), "Enter"),
+			row(locales.ShellArchiveNotification(), "E"),
+			row(locales.ShellMarkUnread(), "U"),
 		}
 	case state.RouteNotes:
-		return pick("当前页面 · 笔记", "Current Page · Notes"), []shortcutDocRow{
-			row("插入块斜杠菜单", "Block Slash Menu", "/"),
-			row("插入链接", "Insert Link", FormatShortcut("Cmd+Shift+K")),
-			row("撤销 / 重做", "Undo / Redo", FormatShortcut("Cmd+Z")+" / "+FormatShortcut("Cmd+Shift+Z")),
+		return locales.ShellCurrentPageNotes(), []shortcutDocRow{
+			row(locales.ShellBlockSlashMenu(), "/"),
+			row(locales.ShellInsertLink(), FormatShortcut("Cmd+Shift+K")),
+			row(locales.ShellUndoRedo(), FormatShortcut("Cmd+Z")+" / "+FormatShortcut("Cmd+Shift+Z")),
 		}
 	case state.RouteFarm:
-		return pick("当前页面 · 农场", "Current Page · Farm"), []shortcutDocRow{
-			row("返回项目对话", "Return to Projects", FormatShortcut("Cmd+3")),
-			row("返回频道", "Return to Channels", FormatShortcut("Cmd+1")),
+		return locales.ShellCurrentPageFarm(), []shortcutDocRow{
+			row(locales.ShellReturnToProjects(), FormatShortcut("Cmd+3")),
+			row(locales.ShellReturnToChannels(), FormatShortcut("Cmd+1")),
 		}
 	case state.RouteSettings:
-		return pick("当前页面 · 设置", "Current Page · Settings"), []shortcutDocRow{
-			row("搜索设置项", "Search Settings", "/"),
+		return locales.ShellCurrentPageSettings(), []shortcutDocRow{
+			row(locales.ShellSearchSettings(), "/"),
 		}
 	default:
-		return pick("当前页面", "Current Page"), nil
+		return locales.ShellCurrentPage(), nil
 	}
 }
 
@@ -483,13 +465,8 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 	if s.ShortcutsOpen == nil {
 		return
 	}
-	isEn := s.LocaleCode() == "en"
-	title := "快捷键"
-	globalHeading := "全局快捷键"
-	if isEn {
-		title = "Keyboard Shortcuts"
-		globalHeading = "Global Shortcuts"
-	}
+	title := locales.ShellShortcutsTitle()
+	globalHeading := locales.ShellGlobalShortcuts()
 	var layers *design.LayerStack
 	if s.Env != nil {
 		layers = s.Env.Layers
@@ -542,14 +519,11 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 }
 
 func formatConnLostMessage(loc protocol.Locale, connErr string) string {
-	msg := locales.ShellConnectionLost()
+	msg := locales.In(state.LocaleToBCP47(loc)).ShellConnectionLost()
 	if strings.TrimSpace(connErr) == "" {
 		return msg
 	}
-	if loc == protocol.LocaleEn {
-		return fmt.Sprintf("%s: %s", msg, connErr)
-	}
-	return fmt.Sprintf("%s：%s", msg, connErr)
+	return locales.In(state.LocaleToBCP47(loc)).ShellConnLostWithDetail(msg, connErr)
 }
 
 const (
@@ -724,21 +698,15 @@ func isUrgentInboxKind(k protocol.InboxKind) bool {
 	}
 }
 
-func formatInboxPreviewLine(it protocol.InboxItem, isEn bool) string {
+func formatInboxPreviewLine(it protocol.InboxItem) string {
 	tag := ""
 	switch it.Kind {
 	case protocol.InboxKindMention:
 		tag = "@"
 	case protocol.InboxKindAsk, protocol.InboxKindCronAsk:
-		tag = "[审批] "
-		if isEn {
-			tag = "[Approve] "
-		}
+		tag = locales.ShellTagApprove()
 	case protocol.InboxKindReview:
-		tag = "[审查] "
-		if isEn {
-			tag = "[Review] "
-		}
+		tag = locales.ShellTagReview()
 	}
 	who := strings.TrimSpace(it.Who)
 	text := strings.TrimSpace(it.Words.Title)
@@ -801,7 +769,6 @@ func (s *Shell) navBadgeForRoute(route state.RouteID) navBadgeInfo {
 	if s == nil || s.Store == nil {
 		return navBadgeInfo{}
 	}
-	isEn := s.LocaleCode() == "en"
 	var inbox *protocol.InboxSlice
 	if s.Store.Inbox != nil {
 		v := s.Store.Inbox.Peek()
@@ -837,7 +804,7 @@ func (s *Shell) navBadgeForRoute(route state.RouteID) navBadgeInfo {
 					urgent = true
 					mentionCount++
 					if len(lines) < 3 {
-						lines = append(lines, formatInboxPreviewLine(it, isEn))
+						lines = append(lines, formatInboxPreviewLine(it))
 					}
 				}
 			}
@@ -866,20 +833,20 @@ func (s *Shell) navBadgeForRoute(route state.RouteID) navBadgeInfo {
 		ordered := append(urgentItems, normalItems...)
 		var lines []string
 		for i := 0; i < len(ordered) && i < 3; i++ {
-			if ln := formatInboxPreviewLine(ordered[i], isEn); ln != "" {
+			if ln := formatInboxPreviewLine(ordered[i]); ln != "" {
 				lines = append(lines, ln)
 			}
 		}
 		return navBadgeInfo{Count: len(inbox.Items), Urgent: urgent, BadgeLabel: "nav-badge-inbox", TooltipLines: lines}
 
 	case state.RouteProjects:
-		return s.projectsRailBadge(sessions, inbox, isEn)
+		return s.projectsRailBadge(sessions, inbox)
 	default:
 		return navBadgeInfo{}
 	}
 }
 
-func (s *Shell) projectsRailBadge(sessions *protocol.SessionsSlice, inbox *protocol.InboxSlice, isEn bool) navBadgeInfo {
+func (s *Shell) projectsRailBadge(sessions *protocol.SessionsSlice, inbox *protocol.InboxSlice) navBadgeInfo {
 	approvalIDs := map[string]bool{}
 	var approvalLines, workingLines []string
 	workingCount := 0
@@ -896,10 +863,7 @@ func (s *Shell) projectsRailBadge(sessions *protocol.SessionsSlice, inbox *proto
 			if isWait {
 				approvalIDs[string(sess.Id)] = true
 				if len(approvalLines) < 3 {
-					prefix := "[待审批] "
-					if isEn {
-						prefix = "[Approve] "
-					}
+					prefix := locales.ShellPrefixPendingApproval()
 					approvalLines = append(approvalLines, prefix+truncateSingleLine(name, 34))
 				}
 				continue
@@ -913,10 +877,8 @@ func (s *Shell) projectsRailBadge(sessions *protocol.SessionsSlice, inbox *proto
 					}
 					if detail != "" {
 						workingLines = append(workingLines, truncateSingleLine(fmt.Sprintf("%s: %s", name, detail), 48))
-					} else if isEn {
-						workingLines = append(workingLines, fmt.Sprintf("%s (working)", truncateSingleLine(name, 34)))
 					} else {
-						workingLines = append(workingLines, fmt.Sprintf("%s（运行中）", truncateSingleLine(name, 34)))
+						workingLines = append(workingLines, locales.ShellWorkingSuffix(truncateSingleLine(name, 34)))
 					}
 				}
 			}
@@ -930,7 +892,7 @@ func (s *Shell) projectsRailBadge(sessions *protocol.SessionsSlice, inbox *proto
 				if !approvalIDs[sid] {
 					approvalIDs[sid] = true
 					if len(approvalLines) < 3 {
-						approvalLines = append(approvalLines, formatInboxPreviewLine(it, isEn))
+						approvalLines = append(approvalLines, formatInboxPreviewLine(it))
 					}
 				}
 			}
@@ -1126,12 +1088,8 @@ func (s *Shell) renderReconnectBanner(p design.Palette, details *myui.Signal[boo
 		countdown = s.ReconnectCountdownSig.Get()
 	}
 	_, connErr := s.Bridge.Status()
-	isEn := s.LocaleCode() == "en"
-	headline := s.formatReconnectHeadline(connStatus, connErr, countdown, isEn)
-	retryNowLabel, bg, fg, iconName := "立即重试", p.BadSoft, p.Berry, "warn"
-	if isEn {
-		retryNowLabel = "Retry Now"
-	}
+	headline := s.formatReconnectHeadline(connStatus, connErr, countdown)
+	retryNowLabel, bg, fg, iconName := locales.ShellRetryNow(), p.BadSoft, p.Berry, "warn"
 	if connStatus == bridge.ConnReconnecting {
 		bg, fg, iconName = p.WarnSoft, p.WarnInk, "refresh"
 	}
@@ -1169,22 +1127,13 @@ func (s *Shell) renderReconnectBanner(p design.Palette, details *myui.Signal[boo
 	})
 }
 
-func (s *Shell) formatReconnectHeadline(st bridge.ConnectionStatus, connErr string, countdown int, isEn bool) string {
+func (s *Shell) formatReconnectHeadline(st bridge.ConnectionStatus, connErr string, countdown int) string {
 	if st == bridge.ConnReconnecting {
-		if isEn {
-			return "Reconnecting to local service... Draft preserved locally"
-		}
-		return "正在重新连接本地服务…草稿已本地保留"
+		return locales.ShellReconnectingBanner()
 	}
 	base := formatConnLostMessage(s.Locale, connErr)
-	if isEn {
-		if countdown > 0 {
-			return fmt.Sprintf("%s · Retrying in %ds · Draft preserved", base, countdown)
-		}
-		return base + " · Draft preserved"
-	}
 	if countdown > 0 {
-		return fmt.Sprintf("%s · %ds 后自动重试 · 草稿已本地保留", base, countdown)
+		return locales.ShellDraftPreservedRetry(base, countdown)
 	}
-	return base + " · 草稿已本地保留"
+	return locales.ShellDraftPreserved(base)
 }

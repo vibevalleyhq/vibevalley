@@ -251,7 +251,7 @@ func (st *Page) submitInlineCommentDraftRPC(s *state.App, noteID string, draft b
 			StartOffset: draft.StartOffset,
 			EndOffset:   draft.EndOffset,
 			AuthorId:    "user",
-			AuthorName:  "你",
+			AuthorName:  locales.CommonYou(),
 			AuthorKind:  protocol.ActorRefKindUser,
 			Body:        body,
 			Status:      protocol.NoteCommentStatusOpen,
@@ -299,7 +299,7 @@ func (st *Page) replyInlineCommentRPC(s *state.App, noteID, commentID, body stri
 				list[i].Replies = append(list[i].Replies, protocol.NoteCommentReply{
 					ID:         protocol.NoteCommentId(fmt.Sprintf("rep-local-%d", ux.NextCommentSeq)),
 					AuthorId:   "user",
-					AuthorName: "你",
+					AuthorName: locales.CommonYou(),
 					AuthorKind: protocol.ActorRefKindUser,
 					Body:       body,
 					CreatedAt:  now,
@@ -454,7 +454,7 @@ func (st *Page) handleEditorSelectionChange(s *state.App, noteID, blockID string
 		ID: protocol.NoteId(noteID),
 		Presence: &protocol.NotePresence{
 			ID:        "human-1",
-			Name:      "你",
+			Name:      locales.CommonYou(),
 			Color:     &color,
 			Kind:      kind,
 			NodeId:    &blockID,

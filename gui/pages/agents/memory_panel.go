@@ -16,7 +16,6 @@ import (
 func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protocol.Agent) {
 	ensureAgentMemoryLoaded(s, st, ag.Id, false, true)
 
-	zh := s != nil && s.LocaleCode() == "zh"
 	m := st.memState()
 	memories := slices.Clone(m.memories)
 	sources := slices.Clone(m.sources)
@@ -62,7 +61,7 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 					design.Text(locales.SettingsMemory(), design.RoleHeading, p)
 					design.Tag(fmt.Sprintf("%d", len(memories)), design.TagToneNeutral, p)
 				})
-				design.ActionButtonWithIcon("refresh", design.PickLocale(zh, "刷新", "Refresh"), design.ButtonGhost, p).
+				design.ActionButtonWithIcon("refresh", locales.CommonRefresh(), design.ButtonGhost, p).
 					Label("memory-refresh").
 					OnClick(func() {
 						ensureAgentMemoryLoaded(s, st, ag.Id, true, false)
@@ -82,9 +81,9 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 						style.BorderColor(p.Berry),
 					).
 					Children(func() {
-						design.Text(design.PickLocale(zh, "记忆暂不可用：", "Memory unavailable: ")+listErr, design.RoleMuted, p, style.TextColor(p.Berry))
+						design.Text(locales.AgentsMemoryUnavailable()+listErr, design.RoleMuted, p, style.TextColor(p.Berry))
 						myui.Row().Children(func() {
-							design.ActionButtonWithIcon("refresh", design.PickLocale(zh, "重试", "Retry"), design.ButtonSecondary, p).
+							design.ActionButtonWithIcon("refresh", locales.ChatRetry(), design.ButtonSecondary, p).
 								Label("memory-retry").
 								Disabled(loading).
 								OnClick(func() {
@@ -94,9 +93,9 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 					})
 			}
 
-			renderMemoryScopePills(s, p, st, m, zh, scopeFilter, repos)
-			renderMemoryQueryBar(s, p, st, m, ag.Id, zh, queryMode, searchRes, recallRes, queryErr)
-			renderMemoryComposer(s, p, st, m, ag.Id, zh, noteKind, createErr)
+			renderMemoryScopePills(s, p, st, m, scopeFilter, repos)
+			renderMemoryQueryBar(s, p, st, m, ag.Id, queryMode, searchRes, recallRes, queryErr)
+			renderMemoryComposer(s, p, st, m, ag.Id, noteKind, createErr)
 
 			if deleteErr != "" {
 				myui.Text(deleteErr).
@@ -106,9 +105,9 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 
 			if listErr == "" {
 				if len(filtered) == 0 {
-					emptyTxt := design.PickLocale(zh, "暂无记忆条目。", "No memories recorded yet.")
+					emptyTxt := locales.AgentsNoMemoriesRecordedYet()
 					if len(memories) > 0 {
-						emptyTxt = design.PickLocale(zh, "当前作用域下暂无记忆。", "No memories in this scope.")
+						emptyTxt = locales.AgentsNoMemoriesInThisScope()
 					}
 					myui.Text(emptyTxt).
 						Label("memory-empty").
@@ -116,7 +115,7 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 				} else {
 					myui.Column().Label("memory-list").Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 						for _, mem := range filtered {
-							renderMemoryCard(s, p, st, ag.Id, mem, sourceMap, confirmDelID, confirmPreview, zh)
+							renderMemoryCard(s, p, st, ag.Id, mem, sourceMap, confirmDelID, confirmPreview)
 						}
 					})
 				}
@@ -124,7 +123,7 @@ func renderAgentMemoryPanel(s *state.App, p design.Palette, st *Page, ag protoco
 		})
 }
 
-func renderMemoryScopePills(s *state.App, p design.Palette, st *Page, m *agentMemoryState, zh bool, active string, repos []string) {
+func renderMemoryScopePills(s *state.App, p design.Palette, st *Page, m *agentMemoryState, active string, repos []string) {
 	renderPill := func(id, label, value string) {
 		on := active == value
 		bg := p.Hover
@@ -154,8 +153,8 @@ func renderMemoryScopePills(s *state.App, p design.Palette, st *Page, m *agentMe
 			})
 	}
 	myui.Row().Label("memory-scope-pills").Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
-		renderPill("memory-scope-all", design.PickLocale(zh, "全部", "All"), "")
-		renderPill("memory-scope-global", design.PickLocale(zh, "全局 (*)", "Everywhere (*)"), memoryScopeEverywhere)
+		renderPill("memory-scope-all", locales.BoardActivityFilterAll(), "")
+		renderPill("memory-scope-global", locales.AgentsEverywhere(), memoryScopeEverywhere)
 		for _, repo := range repos {
 			renderPill("memory-scope-"+repo, repo, repo)
 		}
@@ -168,7 +167,6 @@ func renderMemoryQueryBar(
 	st *Page,
 	m *agentMemoryState,
 	agentID string,
-	zh bool,
 	mode string,
 	searchRes *protocol.MemorySearch,
 	recallRes *protocol.RecallPreview,
@@ -183,27 +181,27 @@ func renderMemoryQueryBar(
 			} else {
 				recallTone = design.ButtonSecondary
 			}
-			design.ActionButton(design.PickLocale(zh, "关键词检索", "Search"), searchTone, p).
+			design.ActionButton(locales.AgentsSearch(), searchTone, p).
 				Label("memory-mode-search").
 				OnClick(func() {
 					m.queryMode = "search"
 					st.bump(s)
 				})
-			design.ActionButton(design.PickLocale(zh, "语义召回", "Recall"), recallTone, p).
+			design.ActionButton(locales.AgentsRecall(), recallTone, p).
 				Label("memory-mode-recall").
 				OnClick(func() {
 					m.queryMode = "recall"
 					st.bump(s)
 				})
-			ph := design.PickLocale(zh, "检索记忆内容…", "Search memories...")
+			ph := locales.AgentsSearchMemories()
 			if mode == "recall" {
-				ph = design.PickLocale(zh, "输入上下文预览召回结果…", "Preview recall for context...")
+				ph = locales.AgentsPreviewRecallForContext()
 			}
 			qInp := design.TextField(m.queryInput, ph, p)
 			qInp.Label("memory-query-input").Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
-			runLbl := design.PickLocale(zh, "搜索", "Run")
+			runLbl := locales.AgentsRun()
 			if mode == "recall" {
-				runLbl = design.PickLocale(zh, "召回预览", "Recall")
+				runLbl = locales.AgentsRecall2()
 			}
 			design.ActionButtonWithIcon("search", runLbl, design.ButtonPrimary, p).
 				Label("memory-query-run").
@@ -211,7 +209,7 @@ func renderMemoryQueryBar(
 					runAgentMemoryQuery(s, st, agentID)
 				})
 			if searchRes != nil || recallRes != nil {
-				design.ActionButton(design.PickLocale(zh, "清除", "Clear"), design.ButtonGhost, p).
+				design.ActionButton(locales.AgentsClear(), design.ButtonGhost, p).
 					Label("memory-query-clear").
 					OnClick(func() {
 						m.searchResult = nil
@@ -230,7 +228,7 @@ func renderMemoryQueryBar(
 				Label("memory-search-results").
 				Style(style.Width(style.Percent(100)), style.Gap(4), style.Padding(8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() {
-					design.Text(fmt.Sprintf(design.PickLocale(zh, "检索命中 %d 条", "Search matches (%d)"), len(searchRes.Found)), design.RoleHeading, p, style.TextColor(p.Muted))
+					design.Text(fmt.Sprintf(locales.AgentsSearchMatchesD(), len(searchRes.Found)), design.RoleHeading, p, style.TextColor(p.Muted))
 					for _, hit := range searchRes.Found {
 						myui.Row().Label("memory-hit-"+hit.Id).Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
 							design.Tag(string(hit.Kind), memoryKindTone(hit.Kind), p)
@@ -245,7 +243,7 @@ func renderMemoryQueryBar(
 				Label("memory-recall-results").
 				Style(style.Width(style.Percent(100)), style.Gap(4), style.Padding(8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() {
-					design.Text(fmt.Sprintf(design.PickLocale(zh, "召回预览：%d 条 · %d/%d 字符", "Recall preview: %d lines · %d/%d chars"), len(recallRes.Lines), recallRes.Chars, recallRes.Limit), design.RoleHeading, p, style.TextColor(p.Muted))
+					design.Text(fmt.Sprintf(locales.AgentsRecallPreviewDLinesD(), len(recallRes.Lines), recallRes.Chars, recallRes.Limit), design.RoleHeading, p, style.TextColor(p.Muted))
 					if len(recallRes.Lines) > 0 {
 						myui.Text(strings.Join(recallRes.Lines, "\n")).
 							Label("memory-recall-lines").
@@ -256,15 +254,15 @@ func renderMemoryQueryBar(
 	})
 }
 
-func renderMemoryComposer(s *state.App, p design.Palette, st *Page, m *agentMemoryState, agentID string, zh bool, activeKind protocol.MemoryKind, createErr string) {
+func renderMemoryComposer(s *state.App, p design.Palette, st *Page, m *agentMemoryState, agentID string, activeKind protocol.MemoryKind, createErr string) {
 	myui.Column().
 		Label("memory-composer").
 		Style(style.Width(style.Percent(100)), style.Gap(6), style.Padding(8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-				tInp := design.TextField(m.noteText, design.PickLocale(zh, "写入一条新记忆…", "Add a memory note..."), p)
+				tInp := design.TextField(m.noteText, locales.AgentsAddAMemoryNote(), p)
 				tInp.Label("memory-note-input").Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
-				rInp := design.TextField(m.noteRepo, design.PickLocale(zh, "作用域（留空为 *）", "Scope (blank = *)"), p)
+				rInp := design.TextField(m.noteRepo, locales.AgentsScopeBlank(), p)
 				rInp.Label("memory-note-repo").Style(style.Width(140), style.Height(28), style.FontSize(12))
 				design.ActionButton(locales.CommonSave2(), design.ButtonPrimary, p).
 					Label("memory-note-write").
@@ -302,7 +300,6 @@ func renderMemoryCard(
 	sourceMap map[string]protocol.MemorySourceInfo,
 	confirmDelID string,
 	confirmPreview *protocol.Preview,
-	zh bool,
 ) {
 	canForget := true
 	if mem.Source != nil && *mem.Source != "" {
@@ -310,8 +307,8 @@ func renderMemoryCard(
 			canForget = false
 		}
 	}
-	scopeLabel := memoryScopeLabel(mem, zh)
-	recallLabel := formatMemoryRecallCounter(mem.Recalled, mem.RecalledAt, zh)
+	scopeLabel := memoryScopeLabel(mem)
+	recallLabel := formatMemoryRecallCounter(mem.Recalled, mem.RecalledAt)
 	textColor := p.Ink
 	if mem.Fading {
 		textColor = p.Muted
@@ -339,7 +336,7 @@ func renderMemoryCard(
 					})
 				})
 				if canForget && confirmDelID != mem.Id {
-					design.ActionButton(design.PickLocale(zh, "遗忘", "Forget"), design.ButtonGhost, p).
+					design.ActionButton(locales.AgentsForget(), design.ButtonGhost, p).
 						Label("memory-forget-" + mem.Id).
 						OnClick(func() {
 							previewDeleteAgentMemory(s, st, agentID, mem.Id)
@@ -357,7 +354,7 @@ func renderMemoryCard(
 								design.Text(line, design.RoleMuted, p, style.TextColor(p.Berry))
 							}
 						} else {
-							design.Text(design.PickLocale(zh, "确认删除该条记忆？", "Confirm forgetting this memory?"), design.RoleMuted, p, style.TextColor(p.Berry))
+							design.Text(locales.AgentsConfirmForgettingThisMemory(), design.RoleMuted, p, style.TextColor(p.Berry))
 						}
 						myui.Row().Style(style.Gap(6)).Children(func() {
 							design.ActionButton(locales.CommonConfirmDelete(), design.ButtonDanger, p).

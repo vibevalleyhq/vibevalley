@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func isGroupableEditEntry(entry ChatFeedEntry, opts chatFeedOptions) bool {
@@ -28,7 +29,6 @@ func isGroupableEditEntry(entry ChatFeedEntry, opts chatFeedOptions) bool {
 func buildChatEditGroupRowItem(
 	sid string,
 	repoID string,
-	zh bool,
 	opts chatFeedOptions,
 	groupEntries []ChatFeedEntry,
 	rowIndex int,
@@ -92,7 +92,6 @@ func buildChatEditGroupRowItem(
 		Working:        anyWorking,
 		HasTaskHud:     opts.HasTaskHud,
 		Verbose:        opts.VerboseProcess,
-		Zh:             zh,
 		ActiveRuntime:  opts.ActiveRuntime,
 		RepoID:         repoID,
 	}
@@ -125,7 +124,7 @@ func isThinkingSpineRow(item chatFeedRowItem, payload *chatFeedPayloadCache) boo
 	return ok && entry.Step != nil && entry.Step.Type == protocol.SessionEventTypeAssistantThinking
 }
 
-func summarizeLeadingToolBatch(batch []chatFeedRowItem, payload *chatFeedPayloadCache, zh bool) (icon, heading string, working bool) {
+func summarizeLeadingToolBatch(batch []chatFeedRowItem, payload *chatFeedPayloadCache) (icon, heading string, working bool) {
 	var total int
 	var commonKind chat.ToolPreviewKind
 	mixed := false
@@ -161,96 +160,96 @@ func summarizeLeadingToolBatch(batch []chatFeedRowItem, payload *chatFeedPayload
 	if mixed {
 		icon = "bolt"
 		if working {
-			return icon, design.PickLocale(zh, "正在执行步骤…", "Running steps…"), true
+			return icon, locales.ProjectsRunningSteps(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "执行步骤", "Ran 1 step"), false
+			return icon, locales.ProjectsRanStep(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("执行了 %d 个步骤", total), fmt.Sprintf("Ran %d steps", total)), false
+		return icon, locales.ChatSummarizeSteps(total), false
 	}
 	switch commonKind {
 	case ToolPreviewRead:
 		icon = "file"
 		if working {
-			return icon, design.PickLocale(zh, "正在读取文件…", "Reading files…"), true
+			return icon, locales.ProjectsReadingFiles(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "读取了 1 个文件", "Read 1 file"), false
+			return icon, locales.ProjectsReadFile(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("读取了 %d 个文件", total), fmt.Sprintf("Read %d files", total)), false
+		return icon, locales.ChatSummarizeReadFiles(total), false
 	case ToolPreviewSearch:
 		icon = "search"
 		if working {
-			return icon, design.PickLocale(zh, "正在搜索代码…", "Searching codebase…"), true
+			return icon, locales.ProjectsSearchingCodebase(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "执行了 1 次搜索", "Ran 1 search"), false
+			return icon, locales.ProjectsRanSearch(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("执行了 %d 次搜索", total), fmt.Sprintf("Ran %d searches", total)), false
+		return icon, locales.ChatSummarizeSearches(total), false
 	case ToolPreviewBash:
 		icon = "terminal"
 		if working {
-			return icon, design.PickLocale(zh, "正在执行命令…", "Running commands…"), true
+			return icon, locales.ProjectsRunningCommands(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "执行了 1 条命令", "Ran 1 command"), false
+			return icon, locales.ProjectsRanCommand(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("执行了 %d 条命令", total), fmt.Sprintf("Ran %d commands", total)), false
+		return icon, locales.ChatSummarizeCommands(total), false
 	case ToolPreviewEdit:
 		icon = "edit"
 		if working {
-			return icon, design.PickLocale(zh, "正在修改文件…", "Editing files…"), true
+			return icon, locales.ProjectsEditingFiles(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "修改了 1 个文件", "Edited 1 file"), false
+			return icon, locales.ProjectsEditedFile(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("修改了 %d 处文件", total), fmt.Sprintf("Edited %d files", total)), false
+		return icon, locales.ChatSummarizeEdited(total), false
 	case ToolPreviewTodo:
 		icon = "listOrdered"
 		if working {
-			return icon, design.PickLocale(zh, "正在更新计划…", "Updating plan…"), true
+			return icon, locales.ProjectsUpdatingPlan(), true
 		}
-		return icon, design.PickLocale(zh, "更新了计划", "Updated plan"), false
+		return icon, locales.ProjectsUpdatedPlan(), false
 	case ToolPreviewWeb:
 		icon = "web"
 		if working {
-			return icon, design.PickLocale(zh, "正在联网检索…", "Fetching web…"), true
+			return icon, locales.ProjectsFetchingWeb(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "联网检索了 1 次", "Ran 1 web lookup"), false
+			return icon, locales.ProjectsRanWebLookup(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("联网检索了 %d 次", total), fmt.Sprintf("Ran %d web lookups", total)), false
+		return icon, locales.ChatSummarizeWebLookups(total), false
 	case ToolPreviewSubagent:
 		icon = "agents"
 		if working {
-			return icon, design.PickLocale(zh, "正在调用子代理…", "Running subagent…"), true
+			return icon, locales.ProjectsRunningSubagent(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "调用了 1 个子代理", "Ran 1 subagent"), false
+			return icon, locales.ProjectsRanSubagent(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("调用了 %d 个子代理", total), fmt.Sprintf("Ran %d subagents", total)), false
+		return icon, locales.ChatSummarizeSubagents(total), false
 	case ToolPreviewMCP:
 		icon = "plug"
 		if working {
-			return icon, design.PickLocale(zh, "正在调用外部工具…", "Running MCP tool…"), true
+			return icon, locales.ProjectsRunningMCPTool(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "调用了 1 个外部工具", "Ran 1 MCP tool"), false
+			return icon, locales.ProjectsRanMCPTool(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("调用了 %d 个外部工具", total), fmt.Sprintf("Ran %d MCP tools", total)), false
+		return icon, locales.ChatSummarizeMCPTools(total), false
 	default:
 		icon = "bolt"
 		if working {
-			return icon, design.PickLocale(zh, "正在执行步骤…", "Running steps…"), true
+			return icon, locales.ProjectsRunningSteps(), true
 		}
 		if total == 1 {
-			return icon, design.PickLocale(zh, "执行了 1 个步骤", "Ran 1 step"), false
+			return icon, locales.ProjectsRanStep2(), false
 		}
-		return icon, design.PickLocale(zh, fmt.Sprintf("执行了 %d 个步骤", total), fmt.Sprintf("Ran %d steps", total)), false
+		return icon, locales.ChatSummarizeSteps(total), false
 	}
 }
 
-func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCache, sid string, zh bool, repoID string) []chatFeedRowItem {
+func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCache, sid string, repoID string) []chatFeedRowItem {
 	out := make([]chatFeedRowItem, 0, len(rows)+4)
 	if payload != nil {
 		clear(payload.rowIndexBySeq)
@@ -294,7 +293,7 @@ func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCa
 			for leadEnd < len(run) && !isThinkingSpineRow(run[leadEnd], payload) {
 				leadEnd++
 			}
-			icon, heading, working := summarizeLeadingToolBatch(run[:leadEnd], payload, zh)
+			icon, heading, working := summarizeLeadingToolBatch(run[:leadEnd], payload)
 			group = append(group, chatFeedRowItem{
 				Key:         sid + "|step-hdr:" + strconv.FormatInt(run[0].Seq, 10),
 				SessionID:   sid,
@@ -302,7 +301,6 @@ func assignChatFeedSpineLinks(rows []chatFeedRowItem, payload *chatFeedPayloadCa
 				Seq:         run[0].Seq,
 				Working:     working,
 				HasTaskHud:  run[0].HasTaskHud,
-				Zh:          zh,
 				RepoID:      repoID,
 				HeaderIcon:  icon,
 				HeaderLabel: heading,
@@ -387,7 +385,6 @@ func renderChatEditGroupRow(
 		},
 		Open:          groupOpen,
 		ShowAll:       showAll,
-		Zh:            s != nil && s.Locale == protocol.LocaleZh,
 		OnToggleGroup: func() { pg.toggleChatExpandedKey(s, collapseKey) },
 		OnToggleAll:   func() { pg.toggleChatExpandedKey(s, allKey) },
 		OnToggleItem: func(seq int64) {

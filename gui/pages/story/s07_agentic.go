@@ -111,7 +111,6 @@ func stories07Agentic() []Spec {
 						Copied:         copiedSig.Get(),
 						HasWorkspace:   true,
 						CanRetry:       true,
-						Zh:             false,
 						RenderMarkdown: func(src string, _ bool) {
 							myui.Text(src).Style(style.FontSize(12), style.TextColor(p.Ink), style.Wrap(true))
 						},
@@ -131,11 +130,9 @@ func stories07Agentic() []Spec {
 			Snippet:  "chat.ContextQuote(p, chat.ContextQuoteProps{Text: sel, Source: \"Assistant · #4\", OnClear: clear})",
 			Knobs: func(k *Knobs) {
 				k.Bool("code", "Code Font", false)
-				k.Bool("zh", "Chinese UI", false)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				codeSig := k.Bool("code", "Code Font", false)
-				zhSig := k.Bool("zh", "Chinese UI", false)
 				dismissed := myui.NewSignal("")
 				txt := "StateFeed delivers 6 immutable slices directly to desktop views without duplicating business state."
 				src := "Assistant · #4"
@@ -149,7 +146,6 @@ func stories07Agentic() []Spec {
 							Text:    txt,
 							Source:  src,
 							IsCode:  codeSig.Get(),
-							Zh:      zhSig.Get(),
 							OnClear: func() { dismissed.Set("quote cleared") },
 							OnClick: func() { dismissed.Set("jump to source") },
 						})
@@ -189,10 +185,8 @@ func stories07Agentic() []Spec {
 			Keywords: []string{"会话历史", "对话列表", "session", "history", "sidebar", "search"},
 			Snippet:  "chat.SessionHistory(p, chat.SessionHistoryProps{Items: sessions, ActiveID: active.Get(), SearchSig: q, OnSelect: active.Set})",
 			Knobs: func(k *Knobs) {
-				k.Bool("zh", "Chinese UI", false)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				zhSig := k.Bool("zh", "Chinese UI", false)
 				searchSig := myui.NewSignal("")
 				activeSig := myui.NewSignal("sess-1")
 				last := myui.NewSignal("")
@@ -209,7 +203,6 @@ func stories07Agentic() []Spec {
 							ActiveID:  activeSig.Get(),
 							SearchSig: searchSig,
 							NowMs:     now,
-							Zh:        zhSig.Get(),
 							OnSelect:  func(id string) { activeSig.Set(id); last.Set("select " + id) },
 							OnRename:  func(id string) { last.Set("rename " + id) },
 							OnArchive: func(id string) { last.Set("archive " + id) },
@@ -463,7 +456,6 @@ func stories07AgenticMore() []Spec {
 						SessionID: "sess_demo",
 						Open:      openSig.Get(),
 						Working:   workSig.Get(),
-						Zh:        true,
 						Summary: chat.TaskHudSummary{
 							HasContent:       true,
 							HasActiveWork:    true,
@@ -502,11 +494,9 @@ func stories07AgenticMore() []Spec {
 			Snippet:  "chat.PlanReviewCard(p, chat.PlanReviewCardProps{RequestID: \"plan-1\", Title: \"Implementation Plan\", Steps: steps, OnApprove: approve, OnRevise: revise})",
 			Knobs: func(k *Knobs) {
 				k.Bool("approved", "Approved", false)
-				k.Bool("zh", "Chinese UI", false)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				appSig := k.Bool("approved", "Approved", false)
-				zhSig := k.Bool("zh", "Chinese UI", false)
 				revSig := myui.NewSignal("")
 				last := myui.NewSignal("")
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
@@ -517,7 +507,6 @@ func stories07AgenticMore() []Spec {
 							Summary:     FixtureTitle(d),
 							Approved:    appSig.Get(),
 							RevisionSig: revSig,
-							Zh:          zhSig.Get(),
 							Steps: []chat.PlanStep{
 								{Title: "Wire canonical components into Chat UI", Detail: "Preserve all existing test labels", State: chat.AgentStepDone, Files: []string{"gui/pages/projects/chat_feed.go"}},
 								{Title: "Register 25 Group 07 stories", Detail: fixtureSubtitle(d), State: chat.AgentStepRunning, Files: []string{"gui/pages/story/s07_agentic.go"}},
@@ -540,11 +529,9 @@ func stories07AgenticMore() []Spec {
 			Snippet:  "chat.ToolApprovalCard(p, chat.ToolApprovalCardProps{RequestID: \"perm-1\", Tool: \"Bash\", Summary: cmd, Risk: chat.RiskHigh, OnRespond: respond})",
 			Knobs: func(k *Knobs) {
 				k.Enum("risk", "Risk Level", "medium", "low", "medium", "high")
-				k.Bool("zh", "Chinese UI", false)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				riskSig := k.Enum("risk", "Risk Level", "medium", "low", "medium", "high")
-				zhSig := k.Bool("zh", "Chinese UI", false)
 				denySig := myui.NewSignal("")
 				expanded := myui.NewSignal(false)
 				last := myui.NewSignal("")
@@ -568,7 +555,6 @@ func stories07AgenticMore() []Spec {
 							Risk:           rk,
 							DetailExpanded: expanded.Get(),
 							DenyReasonSig:  denySig,
-							Zh:             zhSig.Get(),
 							OnToggleExpand: func() { expanded.Set(!expanded.Peek()) },
 							OnCopyDetail:   func(string) { last.Set("copied detail") },
 							OnRespond: func(dec chat.PermissionDecision, reason string) bool {
@@ -732,11 +718,9 @@ func stories07AgenticMore() []Spec {
 			Snippet:  "chat.SubagentTraceCard(p, chat.SubagentTraceCardProps{ConversationID: \"sub-42\", Role: \"verifier\", Status: \"running\", Steps: steps})",
 			Knobs: func(k *Knobs) {
 				k.Enum("status", "Status", "running", "running", "done", "failed")
-				k.Bool("zh", "Chinese UI", false)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				stSig := k.Enum("status", "Status", "running", "running", "done", "failed")
-				zhSig := k.Bool("zh", "Chinese UI", false)
 				expSig := myui.NewSignal(true)
 				myui.Dynamic(func() {
 					steps := []chat.ChildStep{
@@ -753,7 +737,6 @@ func stories07AgenticMore() []Spec {
 						Model:          "Claude Sonnet 4.6",
 						Steps:          steps,
 						Expanded:       expSig,
-						Zh:             zhSig.Get(),
 						OnClose:        func() { expSig.Set(false) },
 					})
 				})
@@ -793,7 +776,6 @@ func stories07AgenticMore() []Spec {
 								{Label: "5h window", Ratio: 0.42, ValueLabel: "42%", ResetLabel: "Resets in 2h"},
 							},
 							CanCompact: true,
-							Zh:         d == DataWorstCase,
 							OnCompact:  func() { last.Set("triggered /compact") },
 							OnToggle:   func() { last.Set("toggled telemetry") },
 						})
@@ -811,11 +793,9 @@ func stories07AgenticMore() []Spec {
 			Snippet:  "chat.RunStatusAlert(p, chat.RunStatusAlertProps{Seq: 1, Kind: chat.ErrorRateLimit, Summary: msg, RetryAfterSec: 12, CanRetry: true})",
 			Knobs: func(k *Knobs) {
 				k.Enum("kind", "Error Kind", "rate_limit", "rate_limit", "quota", "network", "model", "unknown")
-				k.Bool("zh", "Chinese UI", false)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				kindSig := k.Enum("kind", "Error Kind", "rate_limit", "rate_limit", "quota", "network", "model", "unknown")
-				zhSig := k.Bool("zh", "Chinese UI", false)
 				last := myui.NewSignal("")
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 					myui.Dynamic(func() {
@@ -832,7 +812,6 @@ func stories07AgenticMore() []Spec {
 							RetryAfterSec:  retrySec,
 							ShowSettings:   true,
 							CanRetry:       true,
-							Zh:             zhSig.Get(),
 							OnOpenSettings: func() { last.Set("open settings") },
 							OnRetry:        func() { last.Set("retry turn") },
 							OnDismiss:      func() { last.Set("dismissed") },

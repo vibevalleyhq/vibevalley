@@ -122,10 +122,10 @@ func (pg *Page) renderInspectorPrimaryAction(
 				}).Label("issue-dispatch-agent")
 			}
 			if normStatus == protocol.IssueStatusBacklog {
-				menu.Item("check", uxText(s, "标记就绪", "Mark ready"), "", false, func() {
+				menu.Item("check", locales.BoardMarkReady(), "", false, func() {
 					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusTodo)
 				}).Label("todo-mark-ready")
-				menu.Item("add", uxText(s, "补充描述", "Add context"), "", false, func() {
+				menu.Item("add", locales.BoardAddContext(), "", false, func() {
 					ensureBoardParity(ex).refineOpen = true
 					ex.bumpModalMeta(s)
 				}).Label("issue-draft-toggle")
@@ -141,7 +141,7 @@ func (pg *Page) renderInspectorPrimaryAction(
 			}
 			if normStatus != protocol.IssueStatusCanceled {
 				menu.Separator()
-				menu.Item("close", uxText(s, "取消工单", "Cancel Issue"), "", true, func() {
+				menu.Item("close", locales.BoardCancelIssue(), "", true, func() {
 					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusCanceled)
 					closeModal()
 				}).Label("issue-cancel-btn")
@@ -157,7 +157,7 @@ func (pg *Page) renderInspectorStatusProperty(
 	iss protocol.Issue,
 ) {
 	bizboard.Property(p, bizboard.PropertyProps{
-		Label: uxText(s, "状态", "Status"),
+		Label: locales.BoardLookStatus(),
 		Icon:  "issues",
 		Inset: true,
 		Value: func() {
@@ -353,7 +353,7 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *state.App, p design.Palette, i
 					}
 					if iss.DeliveryEvidence != nil {
 						for _, review := range iss.DeliveryEvidence.Reviews {
-							design.Tag(uxText(s, "评审 ", "Review ")+bizboard.DeliveryShortSha(review.Revision.Tree), design.TagToneNeutral, p)
+							design.Tag(locales.BoardReview()+bizboard.DeliveryShortSha(review.Revision.Tree), design.TagToneNeutral, p)
 						}
 						if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
 							design.Tag("commit "+*iss.DeliveryEvidence.MergedCommit, design.TagToneNeutral, p)
@@ -418,7 +418,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 			// 2. ExtraProjects chips.
 			if len(iss.Projects) > 0 {
 				bizboard.Property(p, bizboard.PropertyProps{
-					Label:      uxText(s, "关联项目", "Projects"),
+					Label:      locales.BoardProjects(),
 					Icon:       "repos",
 					AlignStart: true,
 					Value: func() {
@@ -442,7 +442,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 			}
 			if helperName != "" || modelName != "" {
 				bizboard.Property(p, bizboard.PropertyProps{
-					Label: uxText(s, "助手", "Helper"),
+					Label: locales.BoardHelper(),
 					Icon:  "agents",
 					Value: func() {
 						myui.Row().Label("issue-helper-prop").Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
@@ -461,7 +461,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 			// 4. Discusses (channel/note backlinks via OpNoteLinkList).
 			if len(backlinks) > 0 {
 				bizboard.Property(p, bizboard.PropertyProps{
-					Label:      uxText(s, "讨论", "Discusses"),
+					Label:      locales.BoardDiscusses(),
 					Icon:       "chat",
 					AlignStart: true,
 					Value: func() {
@@ -562,7 +562,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 			// 7. Workspace Terminal + Delete Issue.
 			if cwd != "" || s.OnOpenTerminal != nil {
 				targetCwd := cwd
-				design.ActionButtonWithIcon("terminal", uxText(s, "打开工作区终端", "Open Workspace Terminal"), design.ButtonGhost, p).
+				design.ActionButtonWithIcon("terminal", locales.BoardOpenWorkspaceTerminal(), design.ButtonGhost, p).
 					Label("issue-open-terminal").
 					Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
 					OnClick(func() {
@@ -597,7 +597,7 @@ func (pg *Page) renderIssueRepoPickerProperty(
 		curRepo = strings.TrimSpace(*iss.Repo)
 	}
 	bizboard.Property(p, bizboard.PropertyProps{
-		Label: uxText(s, "仓库", "Repo"),
+		Label: locales.BoardLookRepo(),
 		Icon:  "repos",
 		Inset: true,
 		Value: func() {
@@ -629,7 +629,7 @@ func (pg *Page) renderIssueRepoPickerProperty(
 					if curRepo != "" {
 						design.Ellipsis(curRepo, design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
 					} else {
-						design.Ellipsis(uxText(s, "未绑定", "None"), design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Faint))
+						design.Ellipsis(locales.BoardNone(), design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Faint))
 					}
 				})
 
@@ -670,7 +670,7 @@ func (pg *Page) renderIssueRepoPickerProperty(
 								}
 							})
 					}
-					design.ActionButtonWithIcon("refresh", uxText(s, "刷新仓库", "Refresh repos"), design.ButtonGhost, p).
+					design.ActionButtonWithIcon("refresh", locales.BoardRefreshRepos(), design.ButtonGhost, p).
 						Label("issue-repo-refresh").
 						Style(style.Width(style.Percent(100)), style.Justify(style.Start), style.Height(26)).
 						OnClick(func() { pg.LoadBoardRepos(s) })

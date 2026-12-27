@@ -105,7 +105,7 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 						}
 						selectedMembers := append([]string(nil), getChannelUX(ex).createMembers...)
 						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-							design.Text(uxSwitchLabel(s, "邀请成员（选 1 位且不填频道名则直接私聊）", "Agents (pick 1 with no name for DM)"), design.RoleCaption, p, style.TextColor(p.Muted))
+							design.Text(locales.ChannelsAgentsPickOneHint(), design.RoleCaption, p, style.TextColor(p.Muted))
 							myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4), style.Wrap(true)).Children(func() {
 								for _, ag := range agents {
 									agCopy := ag
@@ -338,7 +338,7 @@ func (pg *Page) renderChannelListItem(
 			preview = ch.Last.Text
 		}
 		if ch.Last.At > 0 {
-			timeLabel = channelPreviewTime(ch.Last.At, isChannelZh(s))
+			timeLabel = channelPreviewTime(ch.Last.At)
 		}
 	}
 

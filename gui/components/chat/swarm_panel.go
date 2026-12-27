@@ -20,7 +20,6 @@ type AgentTeamPanelProps struct {
 	BoardReversed     bool
 	BoardQuerySig     *myui.Signal[string]
 	TranscriptSteps   []ChildStep
-	Zh                bool
 	OverviewScroll    *myui.ScrollState
 	RosterListScroll  *myui.ScrollState
 	RosterStepsScroll *myui.ScrollState
@@ -402,7 +401,7 @@ func renderSwarmBoard(p design.Palette, props AgentTeamPanelProps, sw *SwarmView
 						cur := ag
 						lbl := cur
 						if cur == "all" {
-							lbl = design.PickLocale(props.Zh, "全部", "All")
+							lbl = locales.BoardActivityFilterAll()
 						}
 						bg, fg := p.Side, p.Muted
 						if agentFilter == cur {
@@ -441,7 +440,7 @@ func renderSwarmBoard(p design.Palette, props AgentTeamPanelProps, sw *SwarmView
 				}
 				myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					if len(filtered) == 0 {
-						design.Text(design.PickLocale(props.Zh, "没有匹配的协作板消息", "No matching board messages"), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12, 4, 12, 4))
+						design.Text(locales.ChatNoMatchingBoardMessages(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12, 4, 12, 4))
 						return
 					}
 					for _, msg := range filtered {

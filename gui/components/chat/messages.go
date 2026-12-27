@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -84,8 +85,8 @@ func WelcomePrompts(p design.Palette, props WelcomePromptsProps) {
 }
 
 // LoadingSkeleton renders a 3-bubble loading skeleton while initial session events load.
-func LoadingSkeleton(p design.Palette, zh bool) {
-	loadingLabel := design.PickLocale(zh, "正在加载对话记录…", "Loading conversation…")
+func LoadingSkeleton(p design.Palette) {
+	loadingLabel := locales.ChatLoadingConversation()
 	bar := func(wPct, h float32, col style.Color) {
 		myui.Box().Style(style.Width(style.Percent(wPct)), style.Height(h), style.Radius(4), style.Background(col))
 	}
@@ -121,7 +122,6 @@ type MessageBubbleProps struct {
 	Attachments       []AttachmentView
 	Expanded          bool
 	Copied            bool
-	Zh                bool
 	OnToggleFold      func()
 	OnCopyText        func()
 	OnCopyAttachment  func(idx int, att AttachmentView)
@@ -136,7 +136,7 @@ type MessageBubbleProps struct {
 // attachment thumbnails, and zero-shift hover action chrome.
 func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 	parts := ExtractDraftParts(props.Text)
-	ts := date.FormatMessageClock(props.TimeMs, time.Now().UnixMilli(), date.Locale(props.Zh))
+	ts := date.FormatMessageClock(props.TimeMs, time.Now().UnixMilli(), i18n.Locale())
 	lines := strings.Split(props.Text, "\n")
 	isLong := len(lines) > 8 || len([]rune(props.Text)) > 560
 	shownText := props.Text
@@ -171,9 +171,9 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 								design.Text(shownText, design.RoleBody, p, style.LineHeight(1.68), style.LetterSpacing(0.25)).Selectable()
 							}
 							if isLong && props.OnToggleFold != nil {
-								foldLbl := design.PickLocale(props.Zh, fmt.Sprintf("展开全文（共 %d 行）", len(lines)), fmt.Sprintf("Show more (%d lines)", len(lines)))
+								foldLbl := locales.ChatShowMoreLines(len(lines))
 								if props.Expanded {
-									foldLbl = design.PickLocale(props.Zh, "收起", "Show less")
+									foldLbl = locales.WebBaseRichLess()
 								}
 								myui.ButtonBase().
 									Label(fmt.Sprintf("chat-user-fold-%d", props.Seq)).
@@ -233,7 +233,6 @@ type StreamingReplyProps struct {
 	Copied           bool
 	HasWorkspace     bool
 	CanRetry         bool
-	Zh               bool
 	ShareLabel       string
 	RenderMarkdown   func(source string, streaming bool)
 	OnCopy           func()
@@ -256,7 +255,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 
 	renderFooter := func(cur StreamingReplyProps) {
 		renderCodeBlockActions(p, cur)
-		ts := date.FormatMessageClock(cur.TimeMs, time.Now().UnixMilli(), date.Locale(cur.Zh))
+		ts := date.FormatMessageClock(cur.TimeMs, time.Now().UnixMilli(), i18n.Locale())
 		copyIcon, copyTone := "copy", design.CompactToneDefault
 		if cur.Copied {
 			copyIcon, copyTone = "check", design.CompactToneAccent
@@ -285,7 +284,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 					if cur.OnShare != nil {
 						shareLbl := cur.ShareLabel
 						if shareLbl == "" {
-							shareLbl = design.PickLocale(cur.Zh, "分享卡片", "Share")
+							shareLbl = locales.ChatShare()
 						}
 						design.CompactIconButton("share", shareLbl, design.CompactToneDefault, p).
 							Label(fmt.Sprintf("chat-share-%d", cur.Seq)).
@@ -343,7 +342,6 @@ type ThinkingBlockProps struct {
 	Streaming  bool
 	Open       bool
 	Copied     bool
-	Zh         bool
 	Spine      TreeSpineProps
 	OnToggle   func()
 	OnCopy     func(body string)
@@ -354,13 +352,13 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 	body := strings.TrimSpace(props.Text)
 	var heading string
 	if props.Streaming {
-		heading = design.PickLocale(props.Zh, "正在深度思考...", "Thinking...")
+		heading = locales.ChatThinking()
 	} else {
 		dur := FormatDuration(props.DurationMs)
 		if dur != "" {
-			heading = design.PickLocale(props.Zh, fmt.Sprintf("已深度思考（%s）", dur), fmt.Sprintf("Thought for %s", dur))
+			heading = locales.ChatThoughtFor(dur)
 		} else {
-			heading = design.PickLocale(props.Zh, "已深度思考", "Thought")
+			heading = locales.ChatThought()
 		}
 	}
 
@@ -412,7 +410,7 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 }
 
 // OptimisticUserBubbles renders in-flight or failed optimistic user bubbles at the tail of the feed.
-func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, onRetry, onDismiss func(OptimisticMessage)) {
+func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, onRetry, onDismiss func(OptimisticMessage)) {
 	for _, msg := range msgs {
 		m := msg
 		borderCol, bgCol := p.Line, p.Side
@@ -436,21 +434,21 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 								}
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 									if m.Unconfirmed {
-										design.Text(design.PickLocale(zh, "结果待确认", "Delivery unconfirmed"), design.RoleCaption, p, style.TextColor(p.WarnInk))
-										design.ActionButtonWithIcon("refresh", design.PickLocale(zh, "检查状态", "Check status"), design.ButtonSecondary, p).OnClick(func() {
+										design.Text(locales.ChatDeliveryUnconfirmed(), design.RoleCaption, p, style.TextColor(p.WarnInk))
+										design.ActionButtonWithIcon("refresh", locales.ChatCheckStatus(), design.ButtonSecondary, p).OnClick(func() {
 											if onRetry != nil {
 												onRetry(m)
 											}
 										})
 									} else if m.Failed {
 										design.Icon("warn", 11, p.Berry)
-										errLabel := design.PickLocale(zh, "发送失败", "Send failed")
+										errLabel := locales.ChatSendFailed()
 										if m.ErrMsg != "" {
 											errLabel += " · " + design.TruncateRunes(m.ErrMsg, 40)
 										}
 										design.Text(errLabel, design.RoleCaption, p, style.TextColor(p.Berry))
 										if onRetry != nil {
-											design.ActionButtonWithIcon("retry", design.PickLocale(zh, "重发", "Retry"), design.ButtonSecondary, p).
+											design.ActionButtonWithIcon("retry", locales.ChatRetry2(), design.ButtonSecondary, p).
 												Label("chat-optimistic-retry-"+m.LocalID).
 												Style(style.Height(22), style.PaddingX(8)).
 												OnClick(func() { onRetry(m) })
@@ -462,7 +460,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 										}
 									} else {
 										design.Icon("clock", 11, p.Faint)
-										design.Text(design.PickLocale(zh, "发送中…", "Sending…"), design.RoleCaption, p)
+										design.Text(locales.ChatSending(), design.RoleCaption, p)
 									}
 								})
 							})
@@ -484,10 +482,10 @@ func NoticeRow(p design.Palette, detail string) {
 }
 
 // PermissionResolvedRow renders a quiet resolved permission line in the feed.
-func PermissionResolvedRow(p design.Palette, seq int64, approved bool, detail string, zh bool) {
-	icon, col, status := "ticked", p.OkInk, design.PickLocale(zh, "已批准", "Approved")
+func PermissionResolvedRow(p design.Palette, seq int64, approved bool, detail string) {
+	icon, col, status := "ticked", p.OkInk, locales.ChatApproved()
 	if !approved {
-		icon, col, status = "cross", p.WarnInk, design.PickLocale(zh, "已拒绝", "Denied")
+		icon, col, status = "cross", p.WarnInk, locales.ChatDenied()
 	}
 	label := status
 	if detail != "" {
@@ -500,12 +498,12 @@ func PermissionResolvedRow(p design.Palette, seq int64, approved bool, detail st
 }
 
 // InteractionResolvedRow renders a quiet resolved question line in the feed.
-func InteractionResolvedRow(p design.Palette, seq int64, accepted bool, choice string, zh bool) {
-	icon, col, label := "ticked", p.OkInk, design.PickLocale(zh, "已回答", "Answered")
+func InteractionResolvedRow(p design.Palette, seq int64, accepted bool, choice string) {
+	icon, col, label := "ticked", p.OkInk, locales.ChatAnswered()
 	if !accepted {
-		icon, col, label = "cross", p.Faint, design.PickLocale(zh, "已取消提问", "Dismissed question")
+		icon, col, label = "cross", p.Faint, locales.ChatDismissedQuestion()
 	} else if choice != "" {
-		label = design.PickLocale(zh, "已回答：", "Answered: ") + design.TruncateRunes(choice, 72)
+		label = locales.ChatAnswered2() + design.TruncateRunes(choice, 72)
 	}
 	myui.Row().Label(fmt.Sprintf("chat-interaction-resolved-%d", seq)).Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon(icon, 11.5, col)
@@ -541,7 +539,6 @@ func ChildStepRow(p design.Palette, step ChildStep) {
 type FollowUpListProps struct {
 	Items    []NextStepSuggestion
 	OnSelect func(NextStepSuggestion)
-	Zh       bool
 }
 
 // FollowUpList renders contextual follow-up suggestion pills with intent icons and refined hover borders.

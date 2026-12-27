@@ -482,7 +482,7 @@ func (pg *Page) renderBoardMainContent(
 				}
 				myui.Row().Label("board-applied-filters").Style(style.Width(style.Fill), style.Align(style.Center), style.PaddingX(boardPadX), style.Gap(8), style.NoShrink(true)).Children(func() {
 					design.Ellipsis(summary.label, design.RoleBody, p, style.MinWidth(0), style.TextColor(p.Accent))
-					design.Text(uxText(s, fmt.Sprintf("匹配 %d 张", summary.matches), fmt.Sprintf("Matches: %d", summary.matches)), design.RoleMuted, p, style.NoShrink(true))
+					design.Text(locales.BoardMatchesCount(summary.matches), design.RoleMuted, p, style.NoShrink(true))
 					design.ActionButtonWithIcon("close", locales.BoardFilterReset(), design.ButtonGhost, p).Label("board-clear-applied").OnClick(func() { pg.ClearBoardFilters(s) })
 				})
 			})
@@ -561,17 +561,17 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *state.App, p design.Palette, ex
 				style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
 			).
 			Children(func() {
-				myui.Text(uxText(s, "快速修改优先级 (1-4):", "Quick Priority (1-4):")).Style(
+				myui.Text(locales.BoardQuickPriority()).Style(
 					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 				for _, opt := range []struct {
 					key  string
 					prio protocol.Priority
 					lbl  string
 				}{
-					{"1", protocol.PriorityUrgent, uxText(s, "1. 紧急", "1. Urgent")},
-					{"2", protocol.PriorityHigh, uxText(s, "2. 高", "2. High")},
-					{"3", protocol.PriorityMedium, uxText(s, "3. 中", "3. Medium")},
-					{"4", protocol.PriorityLow, uxText(s, "4. 低", "4. Low")},
+					{"1", protocol.PriorityUrgent, locales.BoardUrgent()},
+					{"2", protocol.PriorityHigh, locales.BoardHigh()},
+					{"3", protocol.PriorityMedium, locales.BoardMedium()},
+					{"4", protocol.PriorityLow, locales.BoardLow()},
 				} {
 					pr := opt.prio
 					design.ActionButton(opt.lbl, design.ButtonSecondary, p).
@@ -602,12 +602,9 @@ func (pg *Page) renderBoardFilteredEmptyState(s *state.App, p design.Palette, to
 					style.Radius(design.DefaultRadii.XL), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() {
 					design.Icon("search", 24, p.Muted)
-					myui.Text(uxText(s, "当前筛选条件下无匹配工单", "No issues match the current filters")).Style(
+					myui.Text(locales.BoardNoIssuesMatchTheCurrent()).Style(
 						design.FontSans(), style.FontSize(14), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-					myui.Text(uxText(s,
-						fmt.Sprintf("共有 %d 条工单被当前筛选条件隐藏，数据并未丢失。", totalIssues),
-						fmt.Sprintf("%d issues are hidden by active filters.", totalIssues),
-					)).Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
+					myui.Text(locales.BoardHiddenByFilters(totalIssues)).Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 					if len(tags) > 0 {
 						myui.Row().Label("board-active-filter-tags").Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 							for _, tg := range tags {
@@ -615,7 +612,7 @@ func (pg *Page) renderBoardFilteredEmptyState(s *state.App, p design.Palette, to
 							}
 						})
 					}
-					design.ActionButtonWithIcon("close", uxText(s, "清空筛选", "Clear Filters"), design.ButtonPrimary, p).
+					design.ActionButtonWithIcon("close", locales.BoardClearFilters(), design.ButtonPrimary, p).
 						Label("board-clear-filters").
 						OnClick(func() { pg.ClearBoardFilters(s) })
 				})

@@ -108,7 +108,6 @@ type CommandRunCardProps struct {
 	OutputExpanded bool
 	OutputCopied   bool
 	PreviewLimit   int
-	Zh             bool
 	OnCopyCommand  func(string)
 	OnCopyOutput   func(string)
 	OnToggleOutput func()
@@ -192,7 +191,6 @@ func CommandRunCard(props CommandRunCardProps, p design.Palette) myui.Element {
 					previewLimit:   limit,
 					outputExpanded: props.OutputExpanded,
 					outputCopied:   props.OutputCopied,
-					zh:             props.Zh,
 					copyLabel:      outCopyLabel,
 					expandLabel:    outExpandLabel,
 					onCopy:         onCopy,
@@ -209,7 +207,6 @@ type floatingOutputPaneProps struct {
 	previewLimit   int
 	outputExpanded bool
 	outputCopied   bool
-	zh             bool
 	copyLabel      string
 	expandLabel    string
 	onCopy         func(string)
@@ -233,9 +230,9 @@ func renderFloatingOutputPane(p design.Palette, cfg floatingOutputPaneProps) {
 	renderContent := func() {
 		design.Text(shown, design.RoleCode, p, style.TextColor(cfg.fg), style.Width(style.Percent(100)), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
 		if isLong && cfg.onToggle != nil {
-			lbl := design.PickLocale(cfg.zh, "展开全部输出", "Show full output")
+			lbl := locales.ChatShowFullOutput()
 			if cfg.outputExpanded {
-				lbl = design.PickLocale(cfg.zh, "收起", "Show less")
+				lbl = locales.WebBaseRichLess()
 			}
 			myui.ButtonBase().
 				Label(cfg.expandLabel).

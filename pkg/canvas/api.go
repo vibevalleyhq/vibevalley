@@ -312,23 +312,23 @@ const (
 
 // BoardAction represents a single user command executed via RunAction.
 type BoardAction struct {
-	Kind        BoardActionKind
-	AlignOp     AlignOp
-	DistAxis    DistributeAxis
-	ZDir        ZOrderDir
-	Title       string
-	ZoomDelta   float64
-	Grid        GridStyle
-	SketchMode  bool
-	Fill        WbFill
-	Shape       ShapeKind
-	Curve       ArrowCurve
-	StrokeStyle StrokeStyle
-	Sticker     *string
-	Template    TemplateKind
-	TemplateZh  bool
-	Actor       *string
-	ExportFmt   ExportFormat
+	Kind           BoardActionKind
+	AlignOp        AlignOp
+	DistAxis       DistributeAxis
+	ZDir           ZOrderDir
+	Title          string
+	ZoomDelta      float64
+	Grid           GridStyle
+	SketchMode     bool
+	Fill           WbFill
+	Shape          ShapeKind
+	Curve          ArrowCurve
+	StrokeStyle    StrokeStyle
+	Sticker        *string
+	Template       TemplateKind
+	TemplateLocale string
+	Actor          *string
+	ExportFmt      ExportFormat
 }
 
 // InteractionModeKind identifies the active pointer state-machine mode.

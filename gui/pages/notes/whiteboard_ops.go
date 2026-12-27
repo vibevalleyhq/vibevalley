@@ -3,8 +3,10 @@ package notes
 import (
 	"context"
 
+	"github.com/egoist/mygo/i18n"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
 
@@ -289,14 +291,14 @@ func (st *Page) applyCanvasTemplateRPC(s *state.App, tpl protocol.WhiteboardMeet
 		st.WBCtrl = newDefaultWhiteboardController()
 	}
 	st.WBCtrl.RunAction(wb.BoardAction{
-		Kind:       wb.ActionApplyTemplate,
-		Template:   kitTpl,
-		TemplateZh: s == nil || s.LocaleCode() != "en",
+		Kind:           wb.ActionApplyTemplate,
+		Template:       kitTpl,
+		TemplateLocale: i18n.Locale(),
 	})
 	st.WBCtrl.RebuildIndex()
 	st.WBCamera.Reset()
 	st.WBLastTemplate = tpl
-	st.LastStatusMsg = "已应用白板模板: " + string(tpl)
+	st.LastStatusMsg = locales.NotesWbTemplateApplied(string(tpl))
 	if st.wbTemplateSig != nil {
 		st.wbTemplateSig.Set(false)
 	}

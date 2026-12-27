@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/updater"
@@ -107,7 +108,7 @@ func (s *Shell) SyncIsland() island.GlancePulse {
 	if s == nil || s.Island == nil || s.Store == nil {
 		return island.GlancePulse{Kind: island.PulseNone}
 	}
-	isEn := s.LocaleCode() == "en"
+	locale := i18n.Locale()
 	inbox, panel, connected := s.computerSnapshot()
 	var board *protocol.BoardSlice
 	if s.Store.Board != nil {
@@ -125,7 +126,7 @@ func (s *Shell) SyncIsland() island.GlancePulse {
 		inbox,
 		s.Voice != nil && s.Voice.Snapshot().Active,
 		s.Island.Settings(),
-		isEn, panel.presentation(inbox, connected),
+		locale, panel.presentation(inbox, connected),
 	)
 	s.Island.RecordTargets(targets)
 	return s.Island.ApplyGlance(glance)

@@ -8,6 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // ExtractHudEditedFiles deduplicates and accumulates edited file stats across session tool calls.
@@ -230,12 +231,12 @@ func buildToolPreviewImpl(ev protocol.SessionEvent) chat.ToolPreviewData {
 }
 
 // ToolOperationVerb returns the short Chinese/English verb for a tool call (`读`/`改`/`写`/`删`/`搜`/`网`/`计划`).
-func toolOperationVerb(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) string {
+func toolOperationVerb(ev protocol.SessionEvent, pv chat.ToolPreviewData) string {
 	actText := ""
 	if ev.ActionText != nil {
 		actText = *ev.ActionText
 	}
-	return chat.ToolOperationVerb(actText, pv, zh)
+	return chat.ToolOperationVerb(actText, pv)
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -270,7 +271,7 @@ func extractChatTurnsImpl(entries []ChatFeedEntry) []chat.TurnAnchor {
 }
 
 // SummarizeActiveWork produces a live status label describing the currently executing tool call or thinking step.
-func summarizeActiveWorkImpl(events []protocol.SessionEvent, zh bool, nowMs int64) string {
+func summarizeActiveWorkImpl(events []protocol.SessionEvent, nowMs int64) string {
 	for _, ev := range slices.Backward(events) {
 		if ev.Type == protocol.SessionEventTypeUserMessage || ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
 			break
@@ -282,7 +283,7 @@ func summarizeActiveWorkImpl(events []protocol.SessionEvent, zh bool, nowMs int6
 		dur := chat.FormatDuration(elapsed)
 		if ev.Type == protocol.SessionEventTypeToolCall && ev.Ok == nil {
 			pv := BuildToolPreview(ev)
-			verb := toolOperationVerb(ev, pv, zh)
+			verb := toolOperationVerb(ev, pv)
 			head := pv.Title
 			if pv.Kind == ToolPreviewBash && pv.Description == "" && pv.Command != "" {
 				head = pv.Command
@@ -292,26 +293,17 @@ func summarizeActiveWorkImpl(events []protocol.SessionEvent, zh bool, nowMs int6
 			if body == "" {
 				body = pv.ToolName
 			}
-			line := body
-			if zh {
-				line = "正在" + body
-			}
+			line := locales.ProjectsActiveWorkTool(body)
 			if dur != "" {
 				return line + " · " + dur
 			}
 			return line + "..."
 		}
 		if ev.Type == protocol.SessionEventTypeAssistantThinking {
-			if zh {
-				if dur != "" {
-					return "正在深度思考 · " + dur
-				}
-				return "正在深度思考..."
-			}
 			if dur != "" {
-				return "Thinking · " + dur
+				return locales.ProjectsActiveWorkThinking(dur)
 			}
-			return "Thinking..."
+			return locales.ChatThinking()
 		}
 	}
 	return ""

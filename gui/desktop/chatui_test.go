@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -19,7 +20,10 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/dictation"
+	"vibevalley.dev/vibevalley/pkg/voiceio"
 )
 
 func TestChatSlashQueryAndRanking(t *testing.T) {
@@ -638,21 +642,103 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 	}
 	tester.Frame()
 
-	// Toggle microphone dictate.
+	// Wire a deterministic loopback dictation engine + main-thread UI queue (mirroring
+	// macOS host.Update) so clicking chat-voice-dictate exercises the real pkg/dictation
+	// controller, live dictation strip, and cursor insertion completely race-free.
+	uiQueue := make(chan func(), 64)
+	sh.Store.SetPostUI(func(fn func()) { uiQueue <- fn })
+	drainUI := func() {
+		for {
+			select {
+			case fn := <-uiQueue:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+	lb := voiceio.NewLoopbackBackend()
+	sh.SetDictationAudioHost(dictation.VoiceIOHost(voiceio.NewEngine(lb)))
+	sh.DictationEngineFactory = func(_ *state.App, _ string) (dictation.Engine, error) {
+		return &testDesktopDictationEngine{}, nil
+	}
+
+	// Toggle microphone dictate -> live dictation strip must appear and VoiceRecording=true.
 	if err := tester.Click("chat-voice-dictate"); err != nil {
 		t.Fatalf("click voice dictate: %v", err)
 	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		drainUI()
+		tester.Frame()
+		if sh.DictationState().Phase == dictation.PhaseListening && tester.HasText("正在听写") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	drainUI()
 	tester.Frame()
 
 	snap := wb.Projects.SnapshotChatUI()
 	if snap.ActiveModel != "claude-opus-4-6" || snap.ActiveEffort != "high" || !snap.VoiceRecording {
 		t.Fatalf("unexpected footer config state: model=%q effort=%q voice=%v", snap.ActiveModel, snap.ActiveEffort, snap.VoiceRecording)
 	}
+
+	// Click Done on the live dictation strip -> finalized text inserted into composer draft!
+	if err := tester.Click("chat-dictation-done"); err != nil {
+		t.Fatalf("click chat-dictation-done: %v", err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		drainUI()
+		tester.Frame()
+		if !sh.DictationState().Active() && strings.Contains(wb.Projects.ChatDraft.Peek(), "测试语音输入完成") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := wb.Projects.ChatDraft.Peek(); !strings.Contains(got, "测试语音输入完成") {
+		t.Fatalf("expected dictated text inserted into draft, got %q", got)
+	}
+
+	// Preemption check: starting a voice call while dictating must abort active dictation.
+	if err := tester.Click("chat-voice-dictate"); err != nil {
+		t.Fatalf("re-start voice dictate: %v", err)
+	}
+	drainUI()
+	tester.Frame()
+	sh.StartVoiceCall("projects")
+	drainUI()
+	tester.Frame()
+	if sh.DictationState().Active() {
+		t.Fatalf("expected StartVoiceCall to preempt active dictation, got %+v", sh.DictationState())
+	}
+	sh.StopVoiceCall("test-done")
+	drainUI()
+	tester.Frame()
+
 	tr.mu.Lock()
 	cfgCalls := tr.ops[protocol.OpSessionSetConfig.Op()]
 	tr.mu.Unlock()
 	if cfgCalls < 3 {
 		t.Fatalf("expected >= 3 session.setConfig calls (model+effort+mode), got %d", cfgCalls)
+	}
+}
+
+type testDesktopDictationEngine struct{}
+
+func (e *testDesktopDictationEngine) Name() string       { return "test-stream" }
+func (e *testDesktopDictationEngine) NeedsCapture() bool { return false }
+func (e *testDesktopDictationEngine) Run(stopCtx, abortCtx context.Context, _ dictation.AudioSource, emit func(dictation.Event)) error {
+	emit(dictation.Event{Kind: dictation.EventListening})
+	emit(dictation.Event{Kind: dictation.EventLevel, MicLevel: 0.6})
+	emit(dictation.Event{Kind: dictation.EventPartial, Text: "正在听写..."})
+	select {
+	case <-abortCtx.Done():
+		return context.Canceled
+	case <-stopCtx.Done():
+		emit(dictation.Event{Kind: dictation.EventSegment, Text: "测试语音输入完成"})
+		return nil
 	}
 }
 
@@ -1181,7 +1267,7 @@ func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
 	// 2. SummarizeActiveWork describes active in-flight tool with elapsed seconds.
 	activeLabel := pagesprojects.SummarizeActiveWork([]protocol.SessionEvent{
 		{Seq: 1, Time: 10_000, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"go test ./..."}`)},
-	}, true, 14_500)
+	}, 14_500)
 	if !strings.Contains(activeLabel, "go test") || !strings.Contains(activeLabel, "4s") {
 		t.Fatalf("unexpected SummarizeActiveWork label: %q", activeLabel)
 	}
@@ -1744,24 +1830,24 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 	// #013 Single tool concise verb (`读`/`写`/`改`/`删`) + clean file path.
 	readEv := protocol.SessionEvent{Seq: 10, Type: protocol.SessionEventTypeToolCall, Tool: new("read_file"), Input: new(`{"path":"internal/desktop/views/projects.go","StartLine":120,"EndLine":200}`), Ok: new(true)}
 	readPV := pagesprojects.BuildToolPreview(readEv)
-	v, h := pagesprojects.FormatToolNaturalSummary(readEv, readPV, true)
+	v, h := pagesprojects.FormatToolNaturalSummary(readEv, readPV)
 	if v != "读" || !strings.Contains(h, "projects.go") || readPV.LineRange != "L120–200" {
 		t.Fatalf("unexpected natural tool summary: verb=%q head=%q range=%q", v, h, readPV.LineRange)
 	}
 
 	// ACP "File <path>" / write / edit / delete titles collapse to 读/写/改/删 + clean path without repeating "File ...".
 	acpWriteEv := protocol.SessionEvent{Seq: 11, Type: protocol.SessionEventTypeToolCall, Tool: new("File internal/desktop/views/image_lightbox.go"), Input: new(`{"filePath":"internal/desktop/views/image_lightbox.go","kind":"write"}`), Ok: new(true)}
-	wv, wh := pagesprojects.FormatToolNaturalSummary(acpWriteEv, pagesprojects.BuildToolPreview(acpWriteEv), true)
+	wv, wh := pagesprojects.FormatToolNaturalSummary(acpWriteEv, pagesprojects.BuildToolPreview(acpWriteEv))
 	if wv != "写" || wh != "internal/desktop/views/image_lightbox.go" {
 		t.Fatalf("expected 写 + clean path, got verb=%q head=%q", wv, wh)
 	}
 	acpEditEv := protocol.SessionEvent{Seq: 12, Type: protocol.SessionEventTypeToolCall, Tool: new("File internal/desktop/views/chat_feed.go"), Ok: new(true)}
-	evVerb, evHead := pagesprojects.FormatToolNaturalSummary(acpEditEv, pagesprojects.BuildToolPreview(acpEditEv), true)
+	evVerb, evHead := pagesprojects.FormatToolNaturalSummary(acpEditEv, pagesprojects.BuildToolPreview(acpEditEv))
 	if evVerb != "改" || evHead != "internal/desktop/views/chat_feed.go" {
 		t.Fatalf("expected 改 + clean path for ACP File title, got verb=%q head=%q", evVerb, evHead)
 	}
 	acpDelEv := protocol.SessionEvent{Seq: 13, Type: protocol.SessionEventTypeToolCall, Tool: new("Delete internal/desktop/views/old.go"), Ok: new(true)}
-	dv, dh := pagesprojects.FormatToolNaturalSummary(acpDelEv, pagesprojects.BuildToolPreview(acpDelEv), true)
+	dv, dh := pagesprojects.FormatToolNaturalSummary(acpDelEv, pagesprojects.BuildToolPreview(acpDelEv))
 	if dv != "删" || dh != "internal/desktop/views/old.go" {
 		t.Fatalf("expected 删 + clean path, got verb=%q head=%q", dv, dh)
 	}
@@ -1845,7 +1931,7 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 	}
 
 	// #097 Next step suggestions after edit turn.
-	next := pagesprojects.SuggestNextStepActions(entries, protocol.SessionEvent{Type: protocol.SessionEventTypeAssistantMessage, Text: "Done"}, nil, true)
+	next := pagesprojects.SuggestNextStepActions(entries, protocol.SessionEvent{Type: protocol.SessionEventTypeAssistantMessage, Text: "Done"}, nil)
 	if len(next) < 2 || next[0].ID != "run-tests" || next[1].ID != "view-diff" {
 		t.Fatalf("unexpected SuggestNextStepActions: %+v", next)
 	}
@@ -2327,5 +2413,49 @@ func TestProjectComposerSelectionContinuity(t *testing.T) {
 				t.Fatalf("lost instruction %q", got)
 			}
 		})
+	}
+}
+
+func TestChatModelPopoverFixedHeightAndBrowseOnlyRuntime(t *testing.T) {
+	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+	if err := tester.Click("chat-model-select"); err != nil {
+		t.Fatalf("open model popover: %v", err)
+	}
+	tester.Frame()
+	base, ok := tester.Find("chat-model-popover")
+	if !ok {
+		t.Fatal("missing chat-model-popover")
+	}
+	before := wb.Projects.SnapshotChatUI()
+
+	// Browsing another provider/runtime must only change the catalog and keep
+	// the popover height fixed, without switching the active runtime/model.
+	for _, runtimeID := range []string{"claude", "codex", "antigravity"} {
+		if err := tester.Click("chat-agent-option-" + runtimeID); err != nil {
+			t.Fatalf("browse %s: %v", runtimeID, err)
+		}
+		tester.Frame()
+		rect, ok := tester.Find("chat-model-popover")
+		if !ok || rect.H != base.H {
+			t.Fatalf("popover height after browsing %s = %.1f, want %.1f", runtimeID, rect.H, base.H)
+		}
+		snap := wb.Projects.SnapshotChatUI()
+		if snap.ActiveRuntime != before.ActiveRuntime || snap.ActiveModel != before.ActiveModel {
+			t.Fatalf("browsing %s switched active runtime/model: %q/%q", runtimeID, snap.ActiveRuntime, snap.ActiveModel)
+		}
+	}
+	if err := tester.Click("chat-agent-option-claude"); err != nil {
+		t.Fatalf("browse claude: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-model-option-claude-opus-4-6"); err != nil {
+		t.Fatalf("pick claude model: %v", err)
+	}
+	tester.Frame()
+	snap := wb.Projects.SnapshotChatUI()
+	if snap.ActiveRuntime != "claude" || snap.ActiveModel != "claude-opus-4-6" {
+		t.Fatalf("model click did not commit runtime+model: %q/%q", snap.ActiveRuntime, snap.ActiveModel)
 	}
 }

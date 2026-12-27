@@ -151,36 +151,102 @@ func (pg *Page) selectChatAgent(s *state.App, agentID, runtimeID string) {
 	pg.bump(s)
 }
 
-func (pg *Page) selectChatModelRPC(s *state.App, sessionID, modelID string) {
+// selectChatModelRPC commits the model chosen from the picker. Browsing another
+// provider/runtime is only a filter; when the chosen model lives in a different
+// runtime this is the single point that switches runtime + model atomically.
+func (pg *Page) selectChatModelRPC(s *state.App, sessionID, runtimeID, modelID string) {
+	ui := pg.sessionUIOrActiveLocked(sessionID)
+	prevRuntime, prevAgentID := ui.ActiveRuntime, ui.ActiveAgentID
+	prevUserPicked := ui.UserPickedRuntime
+	prevModel, prevEffort := ui.ActiveModel, ui.ActiveEffort
+	prevPerm := ui.ActivePermissionMode
+
+	runtimeChanged := runtimeID != "" && !sameRuntimeID(prevRuntime, runtimeID)
+	if runtimeChanged && sessionID != "" && pg.isSessionBusyLocked(sessionID) {
+		return
+	}
 	if pg.ModelMenuSig != nil {
 		pg.ModelMenuSig.Set(false)
 	}
-	ui := pg.sessionUIOrActiveLocked(sessionID)
-	prevModel, prevEffort := ui.ActiveModel, ui.ActiveEffort
-	_, levels := runtimeModelsFor(pg.Runtimes, ui.ActiveRuntime, modelID)
-	nextEffort := modelEffort(pg.Runtimes, ui.ActiveRuntime, modelID, prevEffort, levels)
+	pg.ModelPickerRuntime = ""
+
+	var prevTabRuntime string
+	if runtimeChanged {
+		prevTabRuntime = pg.applySessionRuntimeLocked(ui, prevRuntime, runtimeID)
+	}
+	targetRuntime := runtimeID
+	if targetRuntime == "" {
+		targetRuntime = ui.ActiveRuntime
+	}
+	currentEffort := prevEffort
+	if runtimeChanged {
+		currentEffort = ""
+	}
+	_, levels := runtimeModelsFor(pg.Runtimes, targetRuntime, modelID)
+	nextEffort := modelEffort(pg.Runtimes, targetRuntime, modelID, currentEffort, levels)
 	ui.ActiveEffort = nextEffort
 	ui.ActiveModel = modelID
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
-		var effort *string
-		if prevEffort != nextEffort {
-			effort = &nextEffort
+		req := protocol.SessionSetConfigInput{
+			Id:    sessionID,
+			Model: new(modelID),
+		}
+		if runtimeChanged {
+			rt := targetRuntime
+			req.Runtime = &rt
+			req.Effort = new(nextEffort)
+			if ui.ActivePermissionMode != prevPerm && ui.ActivePermissionMode != "" {
+				pm := ui.ActivePermissionMode
+				req.PermissionMode = &pm
+			}
+		} else if prevEffort != nextEffort {
+			req.Effort = new(nextEffort)
 		}
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.OpSessionSetConfig, protocol.SessionSetConfigInput{
-			Id:    sessionID,
-			Model: new(modelID), Effort: effort,
-		}); err != nil {
+		if _, err := s.Bridge.Call(ctx, protocol.OpSessionSetConfig, req); err != nil {
+			ui.ActiveRuntime = prevRuntime
+			ui.ActiveAgentID = prevAgentID
+			ui.UserPickedRuntime = prevUserPicked
 			ui.ActiveModel = prevModel
 			ui.ActiveEffort = prevEffort
+			ui.ActivePermissionMode = prevPerm
+			if runtimeChanged {
+				if repo := pg.activeRepoLocked(); repo != nil {
+					if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+						sw.Runtime = prevTabRuntime
+					}
+				}
+			}
 			s.NotifyError(locales.CommonModel(), err)
 			pg.bump(s)
 			return
 		}
 	}
+	if runtimeChanged && runtimeID != "" {
+		pg.refreshModelPicker(s, runtimeID, false)
+	}
 	pg.bump(s)
+}
+
+// applySessionRuntimeLocked switches the session's runtime, resets the permission mode to the
+// runtime default when it was still inherited, and mirrors the change onto the workspace tab.
+func (pg *Page) applySessionRuntimeLocked(ui *SessionUIState, prevRuntime, runtimeID string) string {
+	ui.ActiveRuntime = runtimeID
+	ui.ActiveAgentID = runtimeID
+	ui.UserPickedRuntime = true
+	if ui.ActivePermissionMode == "" || ui.ActivePermissionMode == defaultPermissionModeForRuntime(prevRuntime) {
+		ui.ActivePermissionMode = defaultPermissionModeForRuntime(runtimeID)
+	}
+	var prevTabRuntime string
+	if repo := pg.activeRepoLocked(); repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			prevTabRuntime = sw.Runtime
+			sw.Runtime = runtimeID
+		}
+	}
+	return prevTabRuntime
 }
 
 func (pg *Page) selectChatEffortRPC(s *state.App, sessionID, effort string) {
@@ -292,7 +358,7 @@ func (pg *Page) cycleChatModelRPC(s *state.App, sessionID string) {
 			break
 		}
 	}
-	pg.selectChatModelRPC(s, sessionID, next)
+	pg.selectChatModelRPC(s, sessionID, ui.ActiveRuntime, next)
 }
 
 func (pg *Page) cycleChatEffortRPC(s *state.App, sessionID string) {
@@ -329,14 +395,59 @@ func (pg *Page) cycleChatEffortRPC(s *state.App, sessionID string) {
 	pg.bump(s)
 }
 
+func isDictationActive(s *state.App) bool {
+	return s != nil && s.DictationState().Active()
+}
+
 func (pg *Page) toggleVoiceDictate(s *state.App) {
-	pg.VoiceRecording = !pg.VoiceRecording
-	if pg.VoiceRecording {
-		pg.SessionStatusNotice = locales.ChatListeningForVoiceDictation()
-	} else {
-		pg.SessionStatusNotice = locales.ChatVoiceDictationStopped()
+	if s == nil {
+		return
 	}
-	pg.bump(s)
+	_, sid := pg.activeSessionTarget()
+	owner := "projects:draft"
+	if sid != "" {
+		owner = "projects:" + sid
+	}
+	s.ToggleDictation(owner, func(text string) { pg.insertDictatedText(s, sid, text) })
+	pg.bumpDomains(s, DomainComposer)
+}
+
+func (pg *Page) cancelVoiceDictate(s *state.App) {
+	if s != nil {
+		s.CancelDictation()
+	}
+	pg.bumpDomains(s, DomainComposer)
+}
+
+// insertDictatedText routes finalized speech text through the native text editor
+// so the entire dictated utterance is a single Cmd+Z undo step.
+func (pg *Page) insertDictatedText(s *state.App, sid, text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	if _, activeSID := pg.activeSessionTarget(); sid != "" && activeSID != sid {
+		return
+	}
+	if input, draft := pg.ux.ComposerInputRef, pg.ChatDraft.Peek(); input != nil && input.Valid() {
+		start, end := input.TextSelection()
+		prefix := ""
+		if start > 0 {
+			runes := []rune(draft)
+			if start <= len(runes) && runes[start-1] <= 127 && runes[start-1] != ' ' && runes[start-1] != '\n' && []rune(text)[0] <= 127 {
+				prefix = " "
+			}
+		}
+		input.ReplaceText(start, end, prefix+text)
+		input.Focus()
+	} else if strings.TrimSpace(draft) == "" {
+		pg.ChatDraft.Set(text)
+		pg.recordActiveDraftChanged(s, text)
+	} else {
+		pg.ChatDraft.Set(draft + " " + text)
+		pg.recordActiveDraftChanged(s, pg.ChatDraft.Peek())
+	}
+	pg.bumpDomains(s, DomainComposer)
 }
 
 // SnapshotChatUI returns a snapshot of `/projects` Agent ChatUI state.
@@ -369,7 +480,7 @@ func (pg *Page) SnapshotChatUI() ChatSnapshot {
 		SwarmOpen:       ui.SwarmOpen,
 		SwarmTab:        ui.SwarmTab,
 		SwarmMember:     ui.SwarmSelectedMember,
-		VoiceRecording:  pg.VoiceRecording,
+		VoiceRecording:  pg.lastDictationActive,
 		StatusNotice:    pg.SessionStatusNotice,
 		ExpandedKeys:    exp,
 		ResolvedCount:   len(pg.ResolvedRequests),
@@ -417,16 +528,16 @@ type projectsUXState struct {
 	NextSnippetSeq      int
 }
 
-func chatPermissionTriggerTooltip(mode protocol.SessionPermissionMode, zh bool) string {
-	return chat.PermissionTriggerTooltip(string(mode), zh)
+func chatPermissionTriggerTooltip(mode protocol.SessionPermissionMode) string {
+	return chat.PermissionTriggerTooltip(string(mode))
 }
 
-func chatThoughtLevelMeta(effort string, zh bool) (label, shortDesc, fullTip string) {
-	return chat.ThoughtLevelMeta(effort, zh)
+func chatThoughtLevelMeta(effort string) (label, shortDesc, fullTip string) {
+	return chat.ThoughtLevelMeta(effort)
 }
 
-func chatModelTriggerTooltip(modelLabel, effort string, zh bool) string {
-	return chat.ModelTriggerTooltip(modelLabel, effort, zh)
+func chatModelTriggerTooltip(modelLabel, effort string) string {
+	return chat.ModelTriggerTooltip(modelLabel, effort)
 }
 
 func (pg *Page) composerSentCount(opts chatComposerOptions) int {
@@ -434,9 +545,9 @@ func (pg *Page) composerSentCount(opts chatComposerOptions) int {
 	return max(local, opts.Telemetry.Turns)
 }
 
-func renderComposerShortcutHint(p design.Palette, s *state.App, pg *Page, opts chatComposerOptions, zh bool) {
+func renderComposerShortcutHint(p design.Palette, s *state.App, pg *Page, opts chatComposerOptions) {
 	hintOpen := pg.ux.ShortcutHintOpen
-	chat.ShortcutHint(p, opts.Working, pg.composerSentCount(opts), hintOpen, nil, zh, func() {
+	chat.ShortcutHint(p, opts.Working, pg.composerSentCount(opts), hintOpen, nil, func() {
 		pg.ux.ShortcutHintOpen = !pg.ux.ShortcutHintOpen
 		pg.bump(s)
 	})
@@ -485,23 +596,15 @@ func (pg *Page) appendSnippetLocked(item chat.PastedSnippet) {
 }
 
 func (pg *Page) handleSmartPaste(s *state.App, pastedText string) bool {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	if kind, title, url, ok := chat.ParseGitHubPRIssueURL(pastedText); ok {
 		pg.appendSnippetLocked(chat.PastedSnippet{Kind: kind, Title: title, Preview: url, Content: url, URL: url, Lines: 1})
 		pg.bump(s)
 		return true
 	}
 	if kind, lineCount, preview, ok := chat.ClassifyPastedCodeOrStack(pastedText); ok {
-		title := fmt.Sprintf("Code snippet · %d lines", lineCount)
+		title := locales.ProjectsPasteCodeSnippet(lineCount)
 		if kind == "stack" {
-			title = fmt.Sprintf("Stack trace · %d lines", lineCount)
-		}
-		if zh {
-			if kind == "stack" {
-				title = fmt.Sprintf("报错堆栈 · %d 行", lineCount)
-			} else {
-				title = fmt.Sprintf("代码片段 · %d 行", lineCount)
-			}
+			title = locales.ProjectsPasteStackTrace(lineCount)
 		}
 		pg.appendSnippetLocked(chat.PastedSnippet{Kind: kind, Title: title, Preview: preview, Content: pastedText, Lines: lineCount})
 		pg.bump(s)
@@ -759,10 +862,7 @@ func (pg *Page) clearDraftWithUndo(s *state.App, _ *RepoEntry) {
 
 	pg.ChatDraft.Set("")
 	if hasContent && s != nil {
-		title := "Draft cleared"
-		if s.Locale == protocol.LocaleZh {
-			title = "已清空草稿"
-		}
+		title := locales.SettingsDraftCleared()
 		body := design.TruncateRunes(strings.ReplaceAll(strings.TrimSpace(snap.Draft), "\n", " "), 42)
 		captured := snap
 		s.NotifyUndo(title, body, "", 5*time.Second, func() { pg.restoreClearedDraft(s, captured) })

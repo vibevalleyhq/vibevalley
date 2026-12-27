@@ -1,13 +1,13 @@
 package island
 
 import (
-	"fmt"
 	"strings"
 
 	"cmp"
 	"slices"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // ClickTargetForSession resolves the canonical click target for a session shown in the Dynamic Island.
@@ -71,9 +71,9 @@ func buildGlanceFromSlicesImpl(
 	inbox *protocol.InboxSlice,
 	voiceActive bool,
 	settings hostproto.HostIslandSettings,
-	isEnglish bool,
+	locale string,
 ) hostproto.HostIslandGlance {
-	glance, _ := BuildGlanceAndTargetsFromSlices(board, sessions, inbox, voiceActive, settings, isEnglish, ComputerIdle)
+	glance, _ := BuildGlanceAndTargetsFromSlices(board, sessions, inbox, voiceActive, settings, locale, ComputerIdle)
 	return glance
 }
 
@@ -86,9 +86,10 @@ func buildGlanceAndTargetsFromSlicesImpl(
 	inbox *protocol.InboxSlice,
 	voiceActive bool,
 	settings hostproto.HostIslandSettings,
-	isEnglish bool,
+	locale string,
 	feedback ComputerFeedback,
 ) (hostproto.HostIslandGlance, map[string]ClickTarget) {
+	msg := locales.In(locale)
 	type entry struct {
 		pinned bool
 		row    hostproto.HostIslandGlanceRow
@@ -111,9 +112,9 @@ func buildGlanceAndTargetsFromSlicesImpl(
 				continue
 			}
 			title := iss.Title
-			doing := defaultDoingForKind(kind, isEnglish)
+			doing := defaultDoingForKind(kind)
 			if settings.IslandRedactDetails {
-				title = fmt.Sprintf("Issue #%d", iss.Number)
+				title = msg.IslandIssueNumber(int(iss.Number))
 			}
 			var agentID, agentName *string
 			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent && strings.TrimSpace(iss.Owner.Id) != "" {
@@ -161,11 +162,11 @@ func buildGlanceAndTargetsFromSlicesImpl(
 			}
 			doing := sess.PhaseText
 			if doing == "" {
-				doing = defaultDoingForKind(kind, isEnglish)
+				doing = defaultDoingForKind(kind)
 			}
 			if settings.IslandRedactDetails {
-				title = "Active Session"
-				doing = defaultDoingForKind(kind, isEnglish)
+				title = msg.IslandActiveSession()
+				doing = defaultDoingForKind(kind)
 			}
 			targetID := string(sess.Id)
 			if sess.Issue != nil && *sess.Issue != "" {
@@ -203,59 +204,28 @@ func buildGlanceAndTargetsFromSlicesImpl(
 
 	if voiceActive || (inbox != nil && inbox.Call != "" && inbox.Call != protocol.CallStateIdle) {
 		ring := "water"
-		label := "Live Voice Call"
-		if !isEnglish {
-			label = "语音通话中"
-		}
+		label := msg.IslandVoiceCallLive()
 		doing := label
 		actKind := hostproto.HostIslandActivityKindAsking
 		if inbox != nil && inbox.VoiceCall != nil && !settings.IslandRedactDetails {
 			vc := inbox.VoiceCall
 			switch {
 			case vc.State == protocol.CallStateConnecting:
-				if isEnglish {
-					doing = "Connecting…"
-				} else {
-					doing = "正在接通…"
-				}
+				doing = msg.VoicePhaseConnecting()
 			case vc.ActiveTask != "":
 				actKind = hostproto.HostIslandActivityKindWorking
-				if isEnglish {
-					doing = "Running: " + vc.ActiveTask
-				} else {
-					doing = "执行中：" + vc.ActiveTask
-				}
+				doing = msg.VoicePhaseRunning(vc.ActiveTask)
 			case vc.Muted:
-				if isEnglish {
-					doing = "Muted"
-				} else {
-					doing = "已静音"
-				}
+				doing = msg.VoicePhaseMuted()
 			case vc.TurnPhase == "user_speaking":
-				if isEnglish {
-					doing = "Listening to you…"
-				} else {
-					doing = "你在说话…"
-				}
+				doing = msg.IslandVoiceListeningToYou()
 			case vc.TurnPhase == "speaking":
-				if isEnglish {
-					doing = "Speaking…"
-				} else {
-					doing = "回复中…"
-				}
+				doing = msg.VoicePhaseSpeaking()
 			case vc.TurnPhase == "thinking":
 				actKind = hostproto.HostIslandActivityKindThinking
-				if isEnglish {
-					doing = "Thinking…"
-				} else {
-					doing = "思考中…"
-				}
+				doing = msg.VoicePhaseThinking()
 			default:
-				if isEnglish {
-					doing = "Listening"
-				} else {
-					doing = "监听中"
-				}
+				doing = msg.VoicePhaseListening()
 			}
 		}
 		row := hostproto.HostIslandGlanceRow{
@@ -294,7 +264,7 @@ func buildGlanceAndTargetsFromSlicesImpl(
 
 	// Reserve the first visible row independently of pinned alerts and counters.
 	rows := make([]hostproto.HostIslandGlanceRow, 0, len(entries)+1)
-	if control := ComputerControl(inbox, feedback, isEnglish); control.Issue != "" {
+	if control := ComputerControl(inbox, feedback, locale); control.Issue != "" {
 		rows = append(rows, control)
 		targets[ComputerDetails] = ClickTarget{Kind: IslandTargetComputerDetails}
 	}
@@ -309,16 +279,9 @@ func buildGlanceAndTargetsFromSlicesImpl(
 	}
 
 	strip := hostproto.HostIslandGlanceStrip{
-		Working: fmt.Sprintf("%d working", working),
-		Waiting: fmt.Sprintf("%d waiting", waiting),
-		Idle:    "Quiet courtyard",
-	}
-	if !isEnglish {
-		strip = hostproto.HostIslandGlanceStrip{
-			Working: fmt.Sprintf("%d 在忙", working),
-			Waiting: fmt.Sprintf("%d 待定", waiting),
-			Idle:    "小院静悄悄",
-		}
+		Working: msg.IslandStripWorking(working),
+		Waiting: msg.IslandStripWaiting(waiting),
+		Idle:    msg.IslandStripIdle(),
 	}
 	if working == 0 {
 		strip.Working = ""
@@ -334,6 +297,7 @@ func buildGlanceAndTargetsFromSlicesImpl(
 		Rows:         rows,
 		CompactStyle: settings.IslandCompactStyle,
 		TriggerMode:  settings.IslandTriggerMode,
+		Locale:       locale,
 	}, targets
 }
 
@@ -386,39 +350,21 @@ func keepIslandRow(row hostproto.HostIslandGlanceRow, settings hostproto.HostIsl
 	return true, pinned
 }
 
-func defaultDoingForKind(kind hostproto.HostIslandActivityKind, isEnglish bool) string {
-	if isEnglish {
-		switch kind {
-		case hostproto.HostIslandActivityKindEditing:
-			return "Editing"
-		case hostproto.HostIslandActivityKindRunningCmd:
-			return "Running command"
-		case hostproto.HostIslandActivityKindThinking:
-			return "Thinking"
-		case hostproto.HostIslandActivityKindSearching:
-			return "Searching"
-		case hostproto.HostIslandActivityKindAsking:
-			return "Waiting on you"
-		case hostproto.HostIslandActivityKindError:
-			return "Needs attention"
-		default:
-			return "Working"
-		}
-	}
+func defaultDoingForKind(kind hostproto.HostIslandActivityKind) string {
 	switch kind {
 	case hostproto.HostIslandActivityKindEditing:
-		return "编辑中"
+		return locales.IslandDoingEditing()
 	case hostproto.HostIslandActivityKindRunningCmd:
-		return "执行命令"
+		return locales.IslandDoingRunningCmd()
 	case hostproto.HostIslandActivityKindThinking:
-		return "思考中"
+		return locales.IslandDoingThinking()
 	case hostproto.HostIslandActivityKindSearching:
-		return "检索中"
+		return locales.IslandDoingSearching()
 	case hostproto.HostIslandActivityKindAsking:
-		return "等你确认"
+		return locales.IslandDoingAsking()
 	case hostproto.HostIslandActivityKindError:
-		return "需要介入"
+		return locales.IslandDoingError()
 	default:
-		return "进行中"
+		return locales.IslandDoingDefault()
 	}
 }
