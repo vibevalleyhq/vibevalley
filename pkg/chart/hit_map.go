@@ -19,7 +19,7 @@ func (r NormRect) Contains(nx, ny float64) bool {
 	return nx >= r.X && nx <= r.X+r.Width && ny >= r.Y && ny <= r.Y+r.Height
 }
 
-// NewChartHitMap creates a HitMap for the given viewport dimensions.
+// newChartHitMap creates a HitMap for the given viewport dimensions.
 func newChartHitMap(width, height float64) HitMap {
 	return HitMap{
 		Width:  math.Max(width, 1.0),
@@ -111,6 +111,7 @@ func (m *HitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *HoverTa
 		}
 		cx := col.XNorm
 		return &HoverTarget{
+			Index:          col.Index,
 			Title:          col.Label,
 			CrosshairXNorm: &cx,
 			Entries:        entries,
@@ -121,20 +122,21 @@ func (m *HitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *HoverTa
 		for i := range m.Points {
 			p := &m.Points[i]
 			if !isHidden(p.SeriesIndex) && p.RectNorm != nil && p.RectNorm.Contains(nx, ny) {
-				return pointToTarget(p, nil)
+				return pointToTarget(i, p, nil)
 			}
 		}
 
 		for i := range m.Points {
 			p := &m.Points[i]
 			if !isHidden(p.SeriesIndex) && p.PieSector != nil && hitPieSector(p.PieSector, nx, ny, m.Width, m.Height) {
-				return pointToTarget(p, nil)
+				return pointToTarget(i, p, nil)
 			}
 		}
 
 		// Nearest scatter/bubble point in aspect-adjusted distance.
 		aspect := m.Width / m.Height
 		var best *PointHit
+		bestIdx := -1
 		bestDist := math.Inf(1)
 		for i := range m.Points {
 			p := &m.Points[i]
@@ -147,20 +149,79 @@ func (m *HitMap) HitTest(nx, ny float64, hiddenSeries map[int]struct{}) *HoverTa
 			if dist <= 0.085 && dist < bestDist {
 				bestDist = dist
 				best = p
+				bestIdx = i
 			}
 		}
 		if best != nil {
 			cx := best.XNorm
-			return pointToTarget(best, &cx)
+			return pointToTarget(bestIdx, best, &cx)
 		}
 	}
 
 	return nil
 }
 
-func pointToTarget(pt *PointHit, crosshairXNorm *float64) *HoverTarget {
+// TargetAtIndex resolves the highlight target for a selected 0-based category column or datum index.
+func (m *HitMap) TargetAtIndex(index int, hiddenSeries map[int]struct{}) *HoverTarget {
+	if m == nil || index < 0 {
+		return nil
+	}
+	if len(m.Columns) > 0 {
+		return m.columnTargetAtIndex(index, hiddenSeries)
+	}
+	if index >= len(m.Points) || isSeriesHidden(hiddenSeries, m.Points[index].SeriesIndex) {
+		return nil
+	}
+	pt := &m.Points[index]
+	cx := pt.XNorm
+	return pointToTarget(index, pt, &cx)
+}
+
+func (m *HitMap) columnTargetAtIndex(index int, hiddenSeries map[int]struct{}) *HoverTarget {
+	var col *ColumnHit
+	if index < len(m.Columns) && m.Columns[index].Index == index {
+		col = &m.Columns[index]
+	} else {
+		for i := range m.Columns {
+			if m.Columns[i].Index == index {
+				col = &m.Columns[i]
+				break
+			}
+		}
+	}
+	if col == nil {
+		return nil
+	}
+	var entries []DatumHit
+	for _, e := range col.Entries {
+		if !isSeriesHidden(hiddenSeries, e.SeriesIndex) && e.Value != nil {
+			entries = append(entries, e)
+		}
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	cx := col.XNorm
+	return &HoverTarget{
+		Index:          col.Index,
+		Title:          col.Label,
+		CrosshairXNorm: &cx,
+		Entries:        entries,
+	}
+}
+
+func isSeriesHidden(hiddenSeries map[int]struct{}, idx int) bool {
+	if hiddenSeries == nil {
+		return false
+	}
+	_, ok := hiddenSeries[idx]
+	return ok
+}
+
+func pointToTarget(index int, pt *PointHit, crosshairXNorm *float64) *HoverTarget {
 	val := pt.Value
 	return &HoverTarget{
+		Index:          index,
 		Title:          pt.Category,
 		CrosshairXNorm: crosshairXNorm,
 		Entries: []DatumHit{

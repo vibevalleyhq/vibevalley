@@ -1,91 +1,51 @@
 package genui
 
-import (
-	"slices"
-	"strings"
-)
+import "strings"
 
-// ComponentSpec is the single source of truth for one supported interactive UI XML tag.
-// Both ComponentStream validation and InteractivePrompt() derive from this catalog.
-type componentSpec struct {
-	Tag           string
-	Container     bool
-	RequiredAttrs []string
-	OptionalAttrs []string
-}
-
-// AllowsAttr reports whether attr is declared as required or optional for c.
-func (c componentSpec) AllowsAttr(attr string) bool {
-	return slices.Contains(c.RequiredAttrs, attr) || slices.Contains(c.OptionalAttrs, attr)
-}
-
-var componentCatalog = []componentSpec{
-	{Tag: "Slider", RequiredAttrs: []string{"label", "bind"}, OptionalAttrs: []string{"min", "max", "step", "initial", "unit"}},
-	{Tag: "Metric", RequiredAttrs: []string{"label", "value"}, OptionalAttrs: []string{"format"}},
-	{Tag: "Progress", RequiredAttrs: []string{"label", "value", "max"}},
-	{Tag: "Switch", RequiredAttrs: []string{"label", "bind"}, OptionalAttrs: []string{"initial"}},
-	{Tag: "Select", RequiredAttrs: []string{"label", "bind", "options"}, OptionalAttrs: []string{"initial"}},
-	{Tag: "Chart", RequiredAttrs: []string{"label", "bind", "categories", "values"}},
-	{Tag: "Diff", RequiredAttrs: []string{"label", "bind", "before", "after"}},
-	{Tag: "Grid", Container: true, RequiredAttrs: []string{"columns"}},
-	{Tag: "Tabs", Container: true},
-	{Tag: "Tab", Container: true, RequiredAttrs: []string{"label"}},
-	{Tag: "Table", Container: true, RequiredAttrs: []string{"columns"}},
-	{Tag: "Row", RequiredAttrs: []string{"cells"}},
-}
-
-// ComponentCatalog returns a copy of all supported interactive UI component definitions.
-func intComponentCatalog() []componentSpec {
-	out := make([]componentSpec, len(componentCatalog))
-	for i, spec := range componentCatalog {
-		out[i] = componentSpec{
-			Tag:           spec.Tag,
-			Container:     spec.Container,
-			RequiredAttrs: slices.Clone(spec.RequiredAttrs),
-			OptionalAttrs: slices.Clone(spec.OptionalAttrs),
-		}
-	}
-	return out
-}
-
-// LookupComponent looks up a tag in the single-source ComponentCatalog.
-func lookupComponent(tag string) (componentSpec, bool) {
-	for _, spec := range componentCatalog {
-		if spec.Tag == tag {
-			return spec, true
-		}
-	}
-	return componentSpec{}, false
-}
-
-// InteractivePrompt returns the canonical model system instructions derived directly from
-// ComponentCatalog so the model prompt and ComponentStream parser cannot drift.
 func interactivePromptImpl() string {
 	var b strings.Builder
-	b.WriteString("Answer in Markdown. For calculations, comparisons or review choices, give the conclusion and assumptions first. Optionally add one ui fence. Use only relevant components, one XML tag per line. Example:\n")
+	b.WriteString("Answer in Markdown. Give the conclusion and key numbers first. When an interactive chart, calculator, comparison, or review applet helps the user explore data or choose options, add one ```ui fence written in modern TypeScript/TSX (`export default function ...`, zero DOM/HTML/CSS, executed in an isolated zero-I/O moejs sandbox with streaming JSX auto-closing).\n\n")
+	b.WriteString("Available from `\"vv:ui\"` (also globally bound): `useState<T>(initial)`, `useMemo<T>(fn, deps)`, `useTheme()`, and components:\n")
+	b.WriteString("- Layout: `<Card title subtitle>`, `<Row gap align justify wrap>`, `<Col gap align>`, `<Grid columns={2|3}>`, `<Tabs active={id} onChange={setId}><Tab id label>...</Tab></Tabs>`, `<Divider label />`\n")
+	b.WriteString("- Data: `<Metric label value delta tone />`, `<Badge label tone />`, `<Chart title subtitle value delta deltaTone height selectedIndex={idx} onSelect={(hit) => setIdx(hit.index)} spec={{ type: \"area\"|\"line\"|\"bar\"|\"combo\"|\"pie\"|\"scatter\", categories, series: [{ name, data, color }], interpolation: \"smooth\", showPoints: true, yAxis: { format: \"number\"|\"compact\"|\"percent\"|\"currency\"|\"duration\", min, max }, annotations: [{ type: \"horizontalLine\", value, label, color }] }} />`, `<Table columns={[...]} rows={[[...]]} selectedRow={idx} onSelect={setIdx} />`, `<Progress label value max />`, `<Callout title tone>...</Callout>`, `<Text size tone mono bold>...</Text>`\n")
+	b.WriteString("- Controls: `<Slider label value min max step unit onChange={setVal} />`, `<Segmented label options={[{ value, label }]} value={v} onChange={setV} />`, `<Select label options={[...]} value={v} onChange={setV} />`, `<Switch label checked={on} onChange={setOn} />`, `<Diff label before after checked={ok} onChange={setOk} />`, `<Button label selected tone onPress={fn} />`, `<Input label value placeholder onChange={setVal} />`\n")
+	b.WriteString("- Progressive Card-first streaming: keep preamble before `return (<Card title=\"...\">)` compact (imports, compact data, `useState`, 1-line derived values) and inline `<Chart spec={...} />` / `<Table rows={...} />` props on their JSX tags so `<Card>`, headers, and `<Metric>` tiles appear immediately while downstream tokens stream.\n\n")
+	b.WriteString("Example:\n")
 	b.WriteString("```ui\n")
-	b.WriteString(`<Slider label="Workers" bind="n" min="1" max="6" step="1" initial="3"/>` + "\n")
-	b.WriteString(`<Metric label="Minutes" value="2+2*ceil(12/n)"/>` + "\n")
-	b.WriteString("<Tabs>\n")
-	b.WriteString(`<Tab label="Compare">` + "\n")
-	b.WriteString(`<Chart label="Plan (min)" bind="plan" categories="Serial|Parallel" values="26|2+2*ceil(12/n)"/>` + "\n")
-	b.WriteString(`<Table columns="Choice|Workers">` + "\n")
-	b.WriteString(`<Row cells="=plan|=n"/>` + "\n")
-	b.WriteString("</Table>\n")
-	b.WriteString("</Tab>\n")
-	b.WriteString(`<Tab label="Review">` + "\n")
-	b.WriteString(`<Diff label="Cache dependencies" bind="cache" before="cache: false" after="cache: true"/>` + "\n")
-	b.WriteString("</Tab>\n")
-	b.WriteString("</Tabs>\n")
+	b.WriteString("import { useState, Card, Grid, Metric, Slider, Tabs, Tab, Chart, Table, Diff } from \"vv:ui\";\n\n")
+	b.WriteString("export default function PlanExplorer() {\n")
+	b.WriteString("  const [workers, setWorkers] = useState(3);\n")
+	b.WriteString("  const [tab, setTab] = useState(\"compare\");\n")
+	b.WriteString("  const [planIdx, setPlanIdx] = useState(1);\n")
+	b.WriteString("  const [cache, setCache] = useState(false);\n")
+	b.WriteString("  const plans = [\"Serial\", \"Parallel\"];\n")
+	b.WriteString("  const parallelMin = 2 + 2 * Math.ceil(12 / workers);\n\n")
+	b.WriteString("  return (\n")
+	b.WriteString("    <Card title=\"CI Build Plan\">\n")
+	b.WriteString("      <Slider label=\"Workers\" value={workers} min={1} max={6} step={1} unit=\"cores\" onChange={setWorkers} />\n")
+	b.WriteString("      <Grid columns={2}>\n")
+	b.WriteString("        <Metric label=\"Minutes\" value={`${parallelMin} min`} tone=\"positive\" />\n")
+	b.WriteString("        <Metric label=\"Selected Plan\" value={plans[planIdx]} />\n")
+	b.WriteString("      </Grid>\n")
+	b.WriteString("      <Tabs active={tab} onChange={setTab}>\n")
+	b.WriteString("        <Tab id=\"compare\" label=\"Compare\">\n")
+	b.WriteString("          <Chart\n")
+	b.WriteString("            label=\"Plan\"\n")
+	b.WriteString("            selectedValue={plans[planIdx]}\n")
+	b.WriteString("            selectedIndex={planIdx}\n")
+	b.WriteString("            onSelect={(hit) => setPlanIdx(hit.index)}\n")
+	b.WriteString("            spec={{ type: \"bar\", categories: plans, series: [{ name: \"Minutes\", data: [26, parallelMin] }] }}\n")
+	b.WriteString("          />\n")
+	b.WriteString("          <Table columns={[\"Choice\", \"Workers\"]} rows={[[plans[planIdx], String(workers)]]} />\n")
+	b.WriteString("        </Tab>\n")
+	b.WriteString("        <Tab id=\"review\" label=\"Review\">\n")
+	b.WriteString("          <Diff label=\"Cache dependencies\" before=\"cache: false\" after=\"cache: true\" checked={cache} onChange={setCache} />\n")
+	b.WriteString("        </Tab>\n")
+	b.WriteString("      </Tabs>\n")
+	b.WriteString("    </Card>\n")
+	b.WriteString("  );\n")
+	b.WriteString("}\n")
 	b.WriteString("```\n")
-	b.WriteString(`Also: <Grid columns="2"> ... </Grid> around siblings, <Switch label="Cache" bind="useCache" initial="true"/>, <Select label="Mode" bind="mode" options="Basic|Pro"/>, <Progress label="Capacity" value="n" max="6"/> (optional Slider unit="..." and Metric format="number|currency|percent|compact|duration"). `)
-	b.WriteString("Allowed tags: ")
-	for i, spec := range componentCatalog {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		b.WriteString(spec.Tag)
-	}
-	b.WriteString(". Use unique ASCII bindings before references, short plain labels and XML escaping. Chart selects a category, values are numeric formulas separated by |. Row cells starting with = are formulas. Tabs only at top level. Diff shows suggested excerpts (&#10; for newline), initially unchecked. Only visible selections go to an editable draft on request. No scripts, actions or permissions. Use ordinary code fences for code examples.")
+	b.WriteString("Only `\"vv:ui\"` imports are allowed; no network, filesystem, or DOM APIs exist. Use ordinary code fences for non-UI code examples.")
 	return b.String()
 }

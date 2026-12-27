@@ -38,7 +38,7 @@ func isImageFilePath(raw string) bool {
 	parsed, _ := chat.ParseFileLineURL(trimmed)
 	ext := strings.ToLower(filepath.Ext(parsed))
 	switch ext {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tif", ".tiff":
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tif", ".tiff", ".avif", ".heic", ".heif":
 		return true
 	default:
 		return false

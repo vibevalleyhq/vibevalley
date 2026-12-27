@@ -1,9 +1,15 @@
 package story
 
 import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/components/ide"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/components/sharecard"
@@ -248,5 +254,323 @@ func stories08Artifacts() []Spec {
 				})
 			},
 		},
+		intelligentUI5KStory(),
 	}
+}
+
+func intelligentUI5KStory() Spec {
+	speeds := []string{"0.5x", "1x", "2x"}
+	declare := func(k *Knobs) {
+		k.Enum("speed", "Token Speed", "1x", speeds...)
+		k.Bool("autoPlay", "Auto Stream Tokens", true)
+	}
+	renderStageSnapshot := func(p design.Palette, doc string, cut int, streaming bool) {
+		prefix := doc
+		if cut >= 0 && cut < len(doc) {
+			prefix = doc[:cut]
+		}
+		rich.VvStreamingMarkdown(
+			p,
+			myui.NewSignal(prefix),
+			rich.VvMarkdownProps{
+				Width:              580,
+				Streaming:          streaming,
+				AllowInteractiveUI: true,
+				StreamEngine:       rich.NewStreamDocEngine(false, true),
+			},
+		)
+	}
+	return Spec{
+		ID: "intelligent-ui-5k", Title: "Intelligent UI · 5K Run Chart (moejs)", Group: GroupArtifacts, Ring: 2,
+		GoPath: "gui/components/rich.VvStreamingMarkdown",
+		Status: StatusReady, Summary: "OpenAI-style Card-first progressive token-streaming moejs TSX Intelligent UI: outer Card shell appears immediately, followed by header, KPI metrics, live clickable GPU chart, slider, and data table.",
+		Keywords: []string{"智能界面", "渐进式", "吐token", "先出卡片", "五公里", "跑步图表", "intelligent-ui", "moejs", "progressive", "streaming", "5k", "genui"},
+		Snippet:  "rich.VvStreamingMarkdownFunc(p, streamSrc, isStreaming, rich.VvMarkdownProps{Width: 580, AllowInteractiveUI: true})",
+		Knobs:    declare,
+		Render: func(p design.Palette, k *Knobs, d Dataset) {
+			declare(k)
+			renderIntelligentUI5KLiveSimulator(p, k, d)
+		},
+		Variants: []Variant{
+			{Name: "1 · 先出卡片骨架 (Card Shell First)", Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				doc := fixtureFiveKIntelligentUIMarkdown(d)
+				m := fiveKStreamMilestones(doc)
+				renderStageSnapshot(p, doc, m.cardFirstByte, true)
+			}},
+			{Name: "2 · 头部与指标先亮起 (Header & KPIs)", Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				doc := fixtureFiveKIntelligentUIMarkdown(d)
+				m := fiveKStreamMilestones(doc)
+				renderStageSnapshot(p, doc, m.metricsReadyByte, true)
+			}},
+			{Name: "3 · 图表就绪且流式可点 (Chart Live Mid-Stream)", Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				doc := fixtureFiveKIntelligentUIMarkdown(d)
+				m := fiveKStreamMilestones(doc)
+				renderStageSnapshot(p, doc, m.chartReadyByte, true)
+			}},
+			{Name: "4 · 流式收口完成 (Settled Applet)", Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				doc := fixtureFiveKIntelligentUIMarkdown(d)
+				renderStageSnapshot(p, doc, len(doc), false)
+			}},
+		},
+	}
+}
+
+type fiveKMilestones struct {
+	cardFirstByte    int
+	metricsReadyByte int
+	chartReadyByte   int
+}
+
+func fiveKStreamMilestones(doc string) fiveKMilestones {
+	cardIdx := strings.Index(doc, "const RUNS")
+	if cardIdx <= 0 {
+		cardIdx = min(len(doc), 260)
+	}
+	metricsIdx := strings.Index(doc, "<Chart")
+	if metricsIdx <= 0 {
+		metricsIdx = min(len(doc), len(doc)/2)
+	}
+	chartIdx := strings.Index(doc, "<Slider")
+	if chartIdx <= 0 {
+		chartIdx = min(len(doc), len(doc)*4/5)
+	}
+	return fiveKMilestones{
+		cardFirstByte:    cardIdx,
+		metricsReadyByte: metricsIdx,
+		chartReadyByte:   chartIdx,
+	}
+}
+
+func tokenizeMockStream(doc string) []int {
+	var offsets []int
+	i, n := 0, len(doc)
+	for i < n {
+		stepRunes := 0
+		for i < n && stepRunes < 6 {
+			r, w := utf8.DecodeRuneInString(doc[i:])
+			i += w
+			stepRunes++
+			if r == '\n' || r == '>' || r == ';' || r == '，' || r == '。' {
+				break
+			}
+		}
+		offsets = append(offsets, i)
+	}
+	if len(offsets) == 0 || offsets[len(offsets)-1] != n {
+		offsets = append(offsets, n)
+	}
+	return offsets
+}
+
+func tokenIndexAtOrAfter(offsets []int, targetByte int) int {
+	for i, off := range offsets {
+		if off >= targetByte {
+			return i + 1
+		}
+	}
+	return len(offsets)
+}
+
+func describeFiveKStreamPhase(bytePos int, m fiveKMilestones, fullLen int) string {
+	switch {
+	case bytePos >= fullLen:
+		return "流式完成"
+	case bytePos >= m.chartReadyByte:
+		return "图表已可交互 · 加载控件与表格"
+	case bytePos >= m.metricsReadyByte:
+		return "头部与 KPI 指标已就绪 · 生成图表"
+	case bytePos >= m.cardFirstByte-40:
+		return "先出卡片骨架"
+	default:
+		return "流式输出结论摘要"
+	}
+}
+
+func renderIntelligentUI5KLiveSimulator(p design.Palette, k *Knobs, d Dataset) {
+	speedSig := k.Enum("speed", "Token Speed", "1x", "0.5x", "1x", "2x")
+	autoSig := k.Bool("autoPlay", "Auto Stream Tokens", true)
+	fullDoc := fixtureFiveKIntelligentUIMarkdown(d)
+	offsets := tokenizeMockStream(fullDoc)
+	totalTokens := len(offsets)
+	milestones := fiveKStreamMilestones(fullDoc)
+
+	initTokens := totalTokens
+	if autoSig.Peek() {
+		initTokens = 1
+	}
+	tokenSig := myui.NewSignal(initTokens)
+	playingSig := myui.NewSignal(autoSig.Peek())
+
+	myui.Watch(autoSig.Get, func(on, _ bool) {
+		if on {
+			if tokenSig.Peek() >= totalTokens {
+				tokenSig.Set(1)
+			}
+			playingSig.Set(true)
+		} else {
+			playingSig.Set(false)
+		}
+	})
+
+	myui.Effect(func() {
+		playing := playingSig.Get()
+		speed := speedSig.Get()
+		if !playing {
+			return
+		}
+		c := myui.Current()
+		if c == nil {
+			return
+		}
+		interval := 38 * time.Millisecond
+		batch := 10
+		switch speed {
+		case "0.5x":
+			interval, batch = 48*time.Millisecond, 5
+		case "2x":
+			interval, batch = 24*time.Millisecond, 20
+		}
+		var cancel func()
+		var tick func()
+		tick = func() {
+			cur := tokenSig.Peek()
+			if cur >= totalTokens {
+				playingSig.Set(false)
+				return
+			}
+			next := min(totalTokens, cur+batch)
+			tokenSig.Set(next)
+			if next >= totalTokens {
+				playingSig.Set(false)
+				return
+			}
+			cancel = c.After(interval, tick)
+		}
+		cancel = c.After(interval, tick)
+		myui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+	})
+
+	streamSrc := myui.NewMemo(func() string {
+		idx := tokenSig.Get()
+		if idx <= 0 {
+			return ""
+		}
+		if idx >= totalTokens {
+			return fullDoc
+		}
+		return fullDoc[:offsets[idx-1]]
+	})
+	eng := rich.NewStreamDocEngine(false, true)
+
+	jumpToByte := func(byteTarget int, keepPlaying bool) {
+		playingSig.Set(keepPlaying)
+		tokenSig.Set(tokenIndexAtOrAfter(offsets, byteTarget))
+	}
+
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
+		renderFiveKStreamToolbar(p, tokenSig, playingSig, totalTokens, offsets, milestones, len(fullDoc), jumpToByte)
+		chat.MessageBubble(p, chat.MessageBubbleProps{
+			Seq:  1,
+			Text: "把我最近八次 5 公里跑的成绩画成图表。",
+		})
+		rich.VvStreamingMarkdownFunc(
+			p,
+			streamSrc.Get,
+			func() bool { return tokenSig.Get() < totalTokens },
+			rich.VvMarkdownProps{
+				Width:              580,
+				AllowInteractiveUI: true,
+				StreamEngine:       eng,
+			},
+		)
+	})
+}
+
+func renderFiveKStreamToolbar(
+	p design.Palette,
+	tokenSig *myui.Signal[int],
+	playingSig *myui.Signal[bool],
+	totalTokens int,
+	offsets []int,
+	m fiveKMilestones,
+	fullLen int,
+	jumpToByte func(int, bool),
+) {
+	myui.Column().
+		Label("story-5k-stream-toolbar").
+		Style(
+			style.Width(580),
+			style.Gap(8),
+			style.Padding(10, 12, 10, 12),
+			style.Radius(design.DefaultRadii.MD),
+			style.Background(p.Side),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
+				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					design.PillButton("重新吐 Token", p.Accent, p.Accent, style.RGB(255, 255, 255), func() {
+						playingSig.Set(false)
+						tokenSig.Set(1)
+						playingSig.Set(true)
+					}).Label("story-5k-replay")
+
+					myui.Dynamic(func() {
+						lbl := "继续"
+						if playingSig.Get() {
+							lbl = "暂停"
+						}
+						design.PillButton(lbl, p.Page, p.Line, p.Ink, func() {
+							if !playingSig.Peek() && tokenSig.Peek() >= totalTokens {
+								tokenSig.Set(1)
+							}
+							playingSig.Set(!playingSig.Peek())
+						}).Label("story-5k-play-toggle")
+					})
+				})
+
+				myui.Dynamic(func() {
+					idx := tokenSig.Get()
+					bytePos := 0
+					if idx > 0 && idx <= len(offsets) {
+						bytePos = offsets[idx-1]
+					}
+					phase := describeFiveKStreamPhase(bytePos, m, fullLen)
+					design.Text(
+						fmt.Sprintf("Tokens %d/%d · %s", idx, totalTokens, phase),
+						design.RoleCaption,
+						p,
+						design.FontMono(),
+						style.TextColor(p.Muted),
+					)
+				})
+			})
+
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
+				design.PillButton("1 · 先出卡片", p.Page, p.Line, p.Muted, func() { jumpToByte(m.cardFirstByte, false) }).Label("story-5k-stage-card")
+				design.PillButton("2 · 指标就绪", p.Page, p.Line, p.Muted, func() { jumpToByte(m.metricsReadyByte, false) }).Label("story-5k-stage-metrics")
+				design.PillButton("3 · 图表可点", p.Page, p.Line, p.Muted, func() { jumpToByte(m.chartReadyByte, false) }).Label("story-5k-stage-chart")
+				design.PillButton("4 · 完整收口", p.Page, p.Line, p.Muted, func() { jumpToByte(fullLen, false) }).Label("story-5k-stage-done")
+			})
+
+			myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(999), style.Background(p.Hover), style.Overflow(style.Clip)).Children(func() {
+				myui.Box().Style(
+					style.Height(4),
+					style.Radius(999),
+					style.Background(p.Accent),
+					style.Width(func() style.Length {
+						if totalTokens <= 0 {
+							return style.Percent(0)
+						}
+						pct := float32(tokenSig.Get()) * 100 / float32(totalTokens)
+						return style.Percent(max(0, min(100, pct)))
+					}),
+				)
+			})
+		})
 }

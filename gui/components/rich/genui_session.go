@@ -1,40 +1,48 @@
 package rich
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 
 	myui "github.com/egoist/mygo/ui"
 	kit "vibevalley.dev/vibevalley/pkg/genui"
 )
 
-// Session holds incremental ui-component stream state, reactive Runtime,
-// resolved snapshot cache, and persistent per-binding UI signals so live dragging
-// and keyboard focus survive both state edits and streaming chunk arrivals.
+// Selection carries the displayed label and scalar value of a visible user-configured control
+// for optional insertion into the chat composer draft.
+type Selection struct {
+	Label string
+	Value string
+}
+
+// Session holds stateful streaming TSX reconciliation (`pkg/genui.Session`) and persistent
+// per-slot MyGo signals so active slider drags and keyboard focus survive both state dispatches
+// and progressive streaming token arrivals.
 type Session struct {
-	components    *kit.ComponentStream
+	program       *kit.Session
+	ctxInfo       kit.Context
+	onStateChange func(string)
+	onAction      func(kit.Action)
 	lastSpec      string
 	lastStreaming bool
 	interrupted   bool
-	runtime       *kit.Runtime
-	errMsg        string
-	cachedDocGen  uint64
-	cachedRev     uint64
-	hasCache      bool
-	cachedDoc     kit.ResolvedDoc
 	rev           *myui.Signal[uint64]
 	docRev        *myui.Signal[uint64]
-	numSigs       map[string]*myui.Signal[float64]
+	f32Sigs       map[string]*myui.Signal[float32]
 	boolSigs      map[string]*myui.Signal[bool]
+	strSigs       map[string]*myui.Signal[string]
 }
 
-// NewSession creates a new empty interactive UI Session.
+// NewSession creates a new interactive TSX UI Session.
 func NewSession() *Session {
 	return &Session{
-		runtime:  kit.NewRuntime(),
+		program:  kit.NewSession(),
 		rev:      myui.NewSignal[uint64](0),
 		docRev:   myui.NewSignal[uint64](0),
-		numSigs:  make(map[string]*myui.Signal[float64]),
+		f32Sigs:  make(map[string]*myui.Signal[float32]),
 		boolSigs: make(map[string]*myui.Signal[bool]),
+		strSigs:  make(map[string]*myui.Signal[string]),
 	}
 }
 
@@ -51,19 +59,20 @@ func (s *Session) bumpDocRev() {
 }
 
 func (s *Session) resetControlSignals() {
-	s.numSigs = make(map[string]*myui.Signal[float64])
+	s.f32Sigs = make(map[string]*myui.Signal[float32])
 	s.boolSigs = make(map[string]*myui.Signal[bool])
+	s.strSigs = make(map[string]*myui.Signal[string])
 }
 
-func (s *Session) numberSignal(bind string, initial float64) *myui.Signal[float64] {
-	if s.numSigs == nil {
-		s.numSigs = make(map[string]*myui.Signal[float64])
+func (s *Session) float32Signal(bind string, initial float32) *myui.Signal[float32] {
+	if s.f32Sigs == nil {
+		s.f32Sigs = make(map[string]*myui.Signal[float32])
 	}
-	if sig, ok := s.numSigs[bind]; ok && sig != nil {
+	if sig, ok := s.f32Sigs[bind]; ok && sig != nil {
 		return sig
 	}
 	sig := myui.NewSignal(initial)
-	s.numSigs[bind] = sig
+	s.f32Sigs[bind] = sig
 	return sig
 }
 
@@ -79,32 +88,81 @@ func (s *Session) boolSignal(bind string, initial bool) *myui.Signal[bool] {
 	return sig
 }
 
-func (s *Session) syncControlSignal(key string, val kit.StateValue) {
-	switch val.Kind {
-	case kit.ValueNumber:
-		if sig, ok := s.numSigs[key]; ok && sig != nil && sig.Peek() != val.Number {
-			sig.Set(val.Number)
-		}
-	case kit.ValueBool:
-		if sig, ok := s.boolSigs[key]; ok && sig != nil && sig.Peek() != val.Bool {
-			sig.Set(val.Bool)
-		}
+func (s *Session) stringSignal(bind string, initial string) *myui.Signal[string] {
+	if s.strSigs == nil {
+		s.strSigs = make(map[string]*myui.Signal[string])
+	}
+	if sig, ok := s.strSigs[bind]; ok && sig != nil {
+		return sig
+	}
+	sig := myui.NewSignal(initial)
+	s.strSigs[bind] = sig
+	return sig
+}
+
+// Program returns the underlying pkg/genui.Session.
+func (s *Session) Program() *kit.Session {
+	if s.program == nil {
+		s.program = kit.NewSession()
+	}
+	return s.program
+}
+
+func (s *Session) configureHost(ctxInfo kit.Context, limits *kit.Limits, onStateChange func(string), onAction func(kit.Action)) {
+	s.ctxInfo = ctxInfo
+	s.onStateChange = onStateChange
+	s.onAction = onAction
+	if limits != nil {
+		s.Program().SetLimits(*limits)
 	}
 }
 
-// Runtime returns the underlying pkg/genui.Runtime.
-func (s *Session) Runtime() *kit.Runtime {
-	return s.runtime
+// ResetState clears all hook state and faults on s and notifies reactive subscribers.
+func (s *Session) ResetState() {
+	s.Program().ResetState()
+	s.lastSpec = ""
+	s.resetControlSignals()
+	if s.onStateChange != nil {
+		s.onStateChange("{}")
+	}
+	if s.onAction != nil {
+		s.onAction(kit.Action{Name: "resetState"})
+	}
+	s.bumpDocRev()
+	s.bumpRev()
 }
 
-// HasError reports whether parsing the current ui fence failed.
+func (s *Session) dispatch(handlerID string, payload json.RawMessage, dark bool) {
+	if handlerID == "" {
+		return
+	}
+	prog := s.Program()
+	prevRev := prog.StateRevision()
+	ctxInfo := s.ctxInfo
+	ctxInfo.Dark = dark
+	_, _ = prog.Dispatch(context.Background(), handlerID, payload, ctxInfo)
+	if prog.StateRevision() != prevRev && s.onStateChange != nil {
+		s.onStateChange(prog.StateJSON())
+	}
+	if actions := prog.DrainActions(); len(actions) > 0 && s.onAction != nil {
+		for _, act := range actions {
+			s.onAction(act)
+		}
+	}
+	s.bumpRev()
+}
+
+// HasError reports whether compiling or evaluating the current ui fence failed.
 func (s *Session) HasError() bool {
-	return s.errMsg != ""
+	return s.program != nil && s.program.Fault() != nil
 }
 
-// Error returns the parse error message if any.
+// Error returns the compile or runtime error message if any.
 func (s *Session) Error() string {
-	return s.errMsg
+	if s.program != nil && s.program.Fault() != nil {
+		return s.program.Fault().Error()
+	}
+	return ""
 }
 
 // Interrupted reports whether the surrounding Markdown ui fence ended unclosed.
@@ -112,52 +170,17 @@ func (s *Session) Interrupted() bool {
 	return s.interrupted
 }
 
-// Resolve returns the evaluated UI tree snapshot, reusing the cached snapshot when
-// neither the document generation nor state revision changed.
-func (s *Session) Resolve() kit.ResolvedDoc {
-	docGen := s.runtime.Doc().Generation
-	stateRev := s.runtime.StateRevision()
-	if s.hasCache && s.cachedDocGen == docGen && s.cachedRev == stateRev {
-		return s.cachedDoc
-	}
-	doc := s.runtime.ResolveTree()
-	s.cachedDocGen = docGen
-	s.cachedRev = stateRev
-	s.cachedDoc = doc
-	s.hasCache = true
-	return doc
+// Spec returns the latest raw TSX source string synced into s.
+func (s *Session) Spec() string {
+	return s.lastSpec
 }
 
-func (s *Session) resolveNodeByID(id string) (kit.ResolvedNode, bool) {
-	doc := s.Resolve()
-	if doc.Root == nil {
-		return kit.ResolvedNode{}, false
-	}
-	found := doc.FindNode(id)
-	if found == nil {
-		return kit.ResolvedNode{}, false
-	}
-	return *found, true
-}
-
-func (s *Session) updateState(key string, val kit.StateValue) bool {
-	if _, err := s.runtime.SetState(key, val); err != nil {
-		return false
-	}
-	s.hasCache = false
-	s.syncControlSignal(key, val)
-	s.bumpRev()
-	return true
-}
-
-// Feed incrementally pushes updated ui fence text into the mounted session and notifies
-// reactive subscribers (keyed myui.For rows + status footer) without remounting controls.
-// Call Feed from an Effect or event handler, never from inside a Render/Memo body.
+// Feed pushes updated TSX source into the mounted session from an Effect or event handler.
 func (s *Session) Feed(spec string, streaming bool) bool {
 	return s.FeedStatus(spec, streaming, false)
 }
 
-// FeedStatus is like Feed and also updates whether the surrounding Markdown fence ended unclosed.
+// FeedStatus updates TSX source, streaming flag, and fence-interrupted status.
 func (s *Session) FeedStatus(spec string, streaming, interrupted bool) bool {
 	changed := s.syncQuiet(spec, streaming, interrupted)
 	if changed {
@@ -167,34 +190,27 @@ func (s *Session) FeedStatus(spec string, streaming, interrupted bool) bool {
 	return changed
 }
 
-// syncQuiet applies incremental ui fence text to the runtime without writing reactive signals.
-// Safe to call synchronously during initial Render before reactive regions subscribe.
+// syncQuiet applies TSX source updates without mutating reactive signals so it is safe
+// to call inside tracked Render/For/Dynamic readers.
 func (s *Session) syncQuiet(spec string, streaming, interrupted bool) bool {
+	if s.program == nil {
+		s.program = kit.NewSession()
+	}
 	effectiveStreaming := streaming || interrupted
-	reset := s.components == nil ||
-		!strings.HasPrefix(spec, s.lastSpec) ||
-		(!s.lastStreaming && (spec != s.lastSpec || effectiveStreaming))
-	if reset {
-		s.components = &kit.ComponentStream{}
-		s.runtime = kit.NewRuntime()
-		s.lastSpec = ""
-		s.lastStreaming = true
-		s.interrupted = false
-		s.hasCache = false
-		s.errMsg = ""
+	// Reset hook state only when the document diverges onto a completely different prefix
+	// (e.g., an edited message or replaced block), preserving user state across forward
+	// streaming chunks AND backward/forward stream progress scrubbing.
+	diverged := s.lastSpec != "" &&
+		!strings.HasPrefix(spec, s.lastSpec) &&
+		!strings.HasPrefix(s.lastSpec, spec)
+	if diverged {
+		s.program = kit.NewSession()
 		s.resetControlSignals()
 	}
 	interruptedChanged := s.interrupted != interrupted
 	s.interrupted = interrupted
-	if s.errMsg != "" || (spec == s.lastSpec && effectiveStreaming == s.lastStreaming) {
-		return reset || interruptedChanged
-	}
-	prevGen := s.runtime.Doc().Generation
-	prevErr := s.errMsg
-	if err := s.components.Push(s.runtime, spec[len(s.lastSpec):], !effectiveStreaming); err != nil {
-		s.errMsg = err.Error()
-	}
-	s.hasCache = false
-	s.lastSpec, s.lastStreaming = spec, effectiveStreaming
-	return reset || interruptedChanged || s.runtime.Doc().Generation != prevGen || s.errMsg != prevErr
+	changed := s.program.Sync(context.Background(), spec, effectiveStreaming, s.ctxInfo)
+	s.lastSpec = spec
+	s.lastStreaming = effectiveStreaming
+	return diverged || interruptedChanged || changed
 }

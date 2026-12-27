@@ -58,28 +58,34 @@ flowchart TD
 - `go test ./pkg/... ./internal/store/... ./cmd/cse/...`
 - `go run ./cmd/cse guard`、`go run ./cmd/cse modernize`、`go run ./cmd/cse doctor`、`go run ./cmd/cse docs`
 
-## ChatUI 交互回答
+## 智能交互界面唯一收口（`pkg/genui`）
 
-桌面项目聊天在 `session.send` 标记 `interactiveUI`。打开运行时会话时，服务端把组件说明追加到角色提示，保留用户原文。助手先用 Markdown 写结论和假设，再按需输出顶层 `ui` 围栏。叶子组件自闭合，容器起止标签各占一行，先声明控件再引用变量。
+全仓所有 Intelligent UI（ChatUI ```` ```ui ```` 围栏、频道消息、工单与笔记文档 `BlockWidget`）统一收口于 `pkg/genui` + `gui/components/rich.Render`，不设第二套 Widget 沙箱或 VDOM。桌面项目、频道与移动端聊天在 `session.send` 标记 `interactiveUI` 时，服务端将 `genui.InteractivePrompt()` 追加至会话系统提示；助手先用 Markdown 写结论与关键数字，再按需嵌入单个现代 TypeScript/TSX ```` ```ui ```` 围栏（零 DOM/HTML/CSS，由纯 Go `moejs.CompileTS` + `"vv:ui"` 虚拟 ES 模块在隔离沙箱内编译执行）：
 
-```ui
-<Slider label="运行器" bind="n" min="1" max="6" initial="3"/>
-<Metric label="耗时（分钟）" value="2+2*ceil(12/n)"/>
-<Tabs>
-<Tab label="方案比较">
-<Chart label="预计分钟" categories="串行|并行" values="26|2+2*ceil(12/n)" bind="plan"/>
-<Table columns="方案|运行器">
-<Row cells="=plan|=n"/>
-</Table>
-</Tab>
-<Tab label="改动建议">
-<Diff label="启用依赖缓存" bind="cache" before="cache: false" after="cache: true"/>
-</Tab>
-</Tabs>
+```tsx
+import { useState, Card, Grid, Metric, Chart, Slider } from "vv:ui";
+
+export default function FiveKProgression() {
+  const runs = [{ id: "R1", sec: 1690 }, { id: "R8", sec: 1540 }];
+  const [idx, setIdx] = useState(1);
+  const [goalMin, setGoalMin] = useState(26.0);
+  return (
+    <Card title="最近八次 5 公里跑成绩">
+      <Grid columns={2}>
+        <Metric label="当前选中" value={runs[idx].id} delta="-2:30" tone="positive" />
+        <Metric label="目标线" value={`${goalMin} min`} />
+      </Grid>
+      <Chart
+        selectedIndex={idx}
+        onSelect={(hit) => setIdx(hit.index)}
+        spec={{ type: "area", categories: runs.map((r) => r.id), series: [{ name: "用时", data: runs.map((r) => r.sec) }], yAxis: { format: "duration" } }}
+      />
+      <Slider label="目标时间" value={goalMin} min={24.5} max={28.5} step={0.5} unit="min" onChange={setGoalMin} />
+    </Card>
+  );
+}
 ```
 
-- `pkg/genui.ComponentCatalog` 为唯一事实源，同时驱动 `ComponentStream` 校验与服务端 `genui.InteractivePrompt()`。每行一个 XML 标签，支持 `Slider`（可选 `unit`）、`Switch`、`Select`（选项用 `|` 分隔）、`Metric`（可选 `format`）、`Progress`、`Chart`（一等 `KindChartChoice`）、`Diff`（一等 `KindDiff`）、`Tabs`/`Tab`、`Grid`、`Table`/`Row`。每行 ≤ 4096 字节，每块 ≤ 64 KiB、64 个组件。公式沿用 GenUI 纯 Go 表达式引擎（容忍可选前导 `=`），拒绝未声明绑定、未知属性、脚本和动作。
-- 顶层 Tabs 包含 1–8 个带唯一标签的 Tab。`<Grid columns="2">` 包含 1–3 列，窄屏自动减列，Grid 不嵌套。容器必须闭合且非空。Chart 按 `|` 配对 2–12 个分类和数值公式，点击条形选择分类，默认第一项。Table 有 2–4 列，最多 24 行 Row，单元格以 `=` 开头时随绑定重算。
-- Diff 使用模型提供的前后片段，每侧最多 32 行，以 `&#10;` 换行。代码按字面显示，不读取或应用文件。默认未勾选，回填仅包含已勾选项的标签和选中状态。切页保留各页编辑，隐藏页不参与回填。
-- `rich.VvStreamingMarkdownFunc` 与 `gui/components/rich`（内聚 GenUI 渲染）通过按结构 key 保留的 `myui.For` 复用 `genui.Session`，流式分片追加与围栏闭合过程均不卸载已挂载控件（拖拽与键盘焦点不中断），仅改写前缀、缓存淘汰或重启后重置。`AllowInteractiveUI`（桌面项目、频道与移动端聊天开启；笔记与引用块渲染为代码）与 `OnInsertSelection`（仅决定是否显示底部回填按钮）解耦。
-- 语法错误、求值失败或围栏中断时禁用回填，保留已生成部分。显式点击「带入输入框」只插入当前可见控件的标签和值，使用编辑器原生撤销，不发送消息、不执行命令。命令草稿拒绝插入。
+- **流式自动闭合与零权限沙箱**：`pkg/genui`（`api.go` 窄门面）通过 `HealStreamingTSX` 跟踪统一括号与 JSX 标签栈，在完整标签检查点处自动闭合未完 TSX；`moejs.Link` 仅允许解析预编译 `"vv:ui"` 模块（拦截任意外部 `import`），每次求值在独立 `pkg/js` Realm（`16 MiB` 内存、`25ms` 抢占超时、剥离 `fetch`/`fs`/`process`/`WebSocket`）内运行并一次解码为强类型 `genui.Node`。
+- **跨流式分片状态和解与原生选点**：`genui.Session` 保护用户交互改写过的 `useState` 槽位不被后续流式 Token 覆盖；`gui/components/rich` 通过结构 key 保留的 `myui.For` 与持久 `Signal` 挂载控件（拖拽与键盘焦点在流式追加及围栏闭合时不中断）；`gui/components/charts.ChartCard` 经 `Scene.HitTestLocal` 原生支持 GPU 图表双环选中锚点、悬停准星浮窗与 `onSelect` 点击联动。
+- **回填边界**：仅当围栏完整闭合且无语法/运行时故障时，底部「带入输入框」收集当前激活页签下可见控件（`Slider`/`Select`/`Segmented`/`Switch`/已勾选 `Diff`）的标签与纯量值，使用编辑器原生撤销，不自动发送或执行命令。

@@ -667,18 +667,18 @@ func renderThinkingBlock(
 }
 
 func openRepoFileTarget(s *state.App, pg *Page, repo *RepoEntry, rawTarget string) {
-	if repo == nil || strings.TrimSpace(rawTarget) == "" {
+	if strings.TrimSpace(rawTarget) == "" {
 		return
 	}
-	parsedPath, line := chat.ParseFileLineURL(rawTarget)
-	rel := parsedPath
-	if repo.Path != "" && filepath.IsAbs(rel) {
-		if r, err := filepath.Rel(repo.Path, rel); err == nil && !strings.HasPrefix(r, "..") {
-			rel = r
-		}
+	if pg != nil && repo == nil {
+		repo = pg.activeRepoLocked()
 	}
-	if line > 0 {
-		rel = fmt.Sprintf("%s:%d", rel, line)
+	if repo != nil {
+		pg.openFileInPrimarySource(s, repo, rawTarget)
+		return
 	}
-	pg.openFileInPrimarySource(s, repo, rel)
+	parsedPath, _ := chat.ParseFileLineURL(rawTarget)
+	if isImageFilePath(parsedPath) && s != nil && s.CanOpenImageLightbox() {
+		s.OpenImageLightbox(parsedPath, filepath.Base(parsedPath))
+	}
 }

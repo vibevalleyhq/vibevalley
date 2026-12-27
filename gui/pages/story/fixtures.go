@@ -298,3 +298,132 @@ func fixtureChartSpec(kind chart.Type, d Dataset) *chart.Spec {
 	spec.Title = chart.StringPtr(title)
 	return &spec
 }
+
+func fixtureFiveKIntelligentUIJSX(d Dataset) string {
+	title := "最近八次 5 公里跑成绩"
+	if d == DataWorstCase {
+		title = "最近八次 5 公里耐力周期训练成绩 · 高原逆风压力测试样本"
+	}
+	return `import { useState, Card, Row, Grid, Metric, Badge, Chart, Segmented, Slider, Button, Table } from "vv:ui";
+
+type MetricView = "time" | "pace" | "hr";
+
+interface RunRecord {
+  id: string;
+  run: string;
+  date: string;
+  sec: number;
+  hr: number;
+  cad: number;
+  note: string;
+}
+
+const RUNS: RunRecord[] = [
+  { id: "R1", run: "Run 1", date: "11-02", sec: 1690, hr: 174, cad: 172, note: "恢复跑 · 后程掉速" },
+  { id: "R2", run: "Run 2", date: "11-09", sec: 1662, hr: 172, cad: 174, note: "湖滨匀速巡航" },
+  { id: "R3", run: "Run 3", date: "11-15", sec: 1678, hr: 175, cad: 173, note: "逆风爬坡路段" },
+  { id: "R4", run: "Run 4", date: "11-23", sec: 1630, hr: 171, cad: 176, note: "首次破 27:15" },
+  { id: "R5", run: "Run 5", date: "11-30", sec: 1605, hr: 169, cad: 177, note: "后半程负配速" },
+  { id: "R6", run: "Run 6", date: "12-07", sec: 1588, hr: 168, cad: 178, note: "阈值节奏达标" },
+  { id: "R7", run: "Run 7", date: "12-14", sec: 1564, hr: 167, cad: 180, note: "末公里冲刺提速" },
+  { id: "R8", run: "Run 8", date: "12-21", sec: 1540, hr: 165, cad: 182, note: "PB · 全程负配速" },
+];
+
+const fmtClock = (totalSec: number): string => {
+  const s = Math.round(Math.abs(totalSec));
+  const m = Math.floor(s / 60);
+  const rem = String(s % 60).padStart(2, "0");
+  return ` + "`${m}:${rem}`" + `;
+};
+
+export default function FiveKProgression() {
+  const [selected, setSelected] = useState(7);
+  const [metric, setMetric] = useState<MetricView>("time");
+  const [goalMin, setGoalMin] = useState(26.0);
+
+  const cur = RUNS[selected] ?? RUNS.at(-1)!;
+  const diffFirst = cur.sec - RUNS[0].sec;
+  const diffLabel = diffFirst === 0 ? "基准场次" : ` + "`较首场 ${diffFirst < 0 ? \"-\" : \"+\"}${fmtClock(diffFirst)}`" + `;
+  const goalSec = goalMin * 60;
+  const metGoalCount = RUNS.filter((r) => r.sec <= goalSec).length;
+
+  return (
+    <Card title="` + title + `" subtitle="11月02日 – 12月21日 · 点击图表上的任意数据点或表格行查看单场配速与心率">
+      <Row justify="between" align="center">
+        <Segmented
+          options={[
+            { value: "time", label: "完赛用时" },
+            { value: "pace", label: "单公里配速" },
+            { value: "hr", label: "平均心率" },
+          ]}
+          value={metric}
+          onChange={setMetric}
+        />
+        <Badge label={cur.sec <= goalSec ? ` + "`已达标 · ${cur.note}`" + ` : cur.note} tone={cur.sec <= goalSec ? "positive" : "default"} />
+      </Row>
+      <Grid columns={3}>
+        <Metric label={` + "`选中场次 (${cur.date})`" + `} value={` + "`${cur.run} · ${fmtClock(cur.sec)}`" + `} delta={diffLabel} tone={diffFirst <= 0 ? "positive" : "warning"} />
+        <Metric label="平均配速 / 心率" value={` + "`${fmtClock(cur.sec / 5)} /km`" + `} delta={` + "`${cur.hr} bpm · ${cur.cad} spm`" + `} />
+        <Metric label="目标完赛线" value={fmtClock(goalSec)} delta={` + "`达标 ${metGoalCount} / 8 场`" + `} tone="accent" />
+      </Grid>
+      <Chart
+        title={metric === "hr" ? "八场平均心率变化" : metric === "pace" ? "八场单公里配速趋势" : "八场 5 公里完赛趋势"}
+        subtitle="支持悬停准星预览、直接点击数据点切换场次"
+        value={metric === "hr" ? ` + "`${cur.run} · ${cur.hr} bpm`" + ` : metric === "pace" ? ` + "`${cur.run} · ${fmtClock(cur.sec / 5)} /km`" + ` : ` + "`${cur.run} · ${fmtClock(cur.sec)}`" + `}
+        delta={diffLabel}
+        deltaTone={diffFirst <= 0 ? "positive" : "warning"}
+        height={215}
+        selectedIndex={selected}
+        onSelect={(hit) => setSelected(hit.index)}
+        spec={metric === "hr"
+          ? {
+              type: "bar",
+              categories: RUNS.map((r) => r.id),
+              series: [{ name: "平均心率 (bpm)", data: RUNS.map((r) => r.hr), color: "#c26d3a" }],
+              legend: "none",
+              yAxis: { min: 155, max: 182 },
+            }
+          : metric === "pace"
+          ? {
+              type: "line",
+              categories: RUNS.map((r) => r.id),
+              series: [{ name: "单公里配速", data: RUNS.map((r) => Math.round(r.sec / 5)), color: "#2c6aa3" }],
+              interpolation: "smooth",
+              showPoints: true,
+              legend: "none",
+              yAxis: { format: "duration", min: 295, max: 350 },
+              annotations: [{ type: "horizontalLine", value: Math.round(goalSec / 5), label: ` + "`目标配速 ${fmtClock(goalSec / 5)}`" + `, color: "#4d7a2a" }],
+            }
+          : {
+              type: "area",
+              categories: RUNS.map((r) => r.id),
+              series: [{ name: "5K 完赛用时", data: RUNS.map((r) => r.sec), color: "#4d7a2a" }],
+              interpolation: "smooth",
+              showPoints: true,
+              fillOpacity: 0.16,
+              legend: "none",
+              yAxis: { format: "duration", min: 1470, max: 1740 },
+              annotations: [{ type: "horizontalLine", value: goalSec, label: ` + "`目标 ${fmtClock(goalSec)}`" + `, color: "#2c6aa3" }],
+            }}
+      />
+      <Slider label="目标完赛线 (分钟)" value={goalMin} min={24.5} max={28.5} step={0.5} unit="min" onChange={setGoalMin} />
+      <Row gap={6}>
+        {RUNS.map((r, idx) => (
+          <Button key={r.id} label={` + "`${r.id} · ${fmtClock(r.sec)}`" + `} selected={idx === selected} onPress={() => setSelected(idx)} />
+        ))}
+      </Row>
+      <Table
+        columns={["场次", "日期", "完赛用时", "配速", "心率 / 步频"]}
+        rows={RUNS.map((r) => [r.run, r.date, fmtClock(r.sec), ` + "`${fmtClock(r.sec / 5)}/km`" + `, ` + "`${r.hr} bpm · ${r.cad}`" + `])}
+        selectedRow={selected}
+        onSelect={setSelected}
+      />
+    </Card>
+  );
+}`
+}
+
+func fixtureFiveKIntelligentUIMarkdown(d Dataset) string {
+	intro := "过去 7 周你的 8 次 5 公里跑整体呈稳定提速趋势：完赛时间从首场的 **28:10** 缩短至第 8 场的 **25:40**（累计快了 **2 分 30 秒**，平均心率同步由 174 bpm 降至 165 bpm）。你可以直接点击下方图表中的数据点查看任意场次详情，或拖动滑块调整目标线：\n\n"
+	return intro + "```ui\n" + fixtureFiveKIntelligentUIJSX(d) + "\n```"
+}

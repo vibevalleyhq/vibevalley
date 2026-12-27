@@ -11,8 +11,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/genui"
 )
 
 func renderWidgetBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
@@ -35,14 +35,7 @@ func renderWidgetBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 			propsJSON = string(b)
 		}
 	}
-	stateKey := ""
-	if w.StateKey != nil {
-		stateKey = *w.StateKey
-	}
-	h := float32(220)
-	if w.Height != nil && *w.Height > 0 {
-		h = float32(*w.Height)
-	}
+	sess := rich.NewSession()
 
 	myui.Column().
 		Label("block-widget-"+blk.ID).
@@ -105,13 +98,13 @@ func renderWidgetBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 					})
 					return
 				}
-				Render(p, Props{
-					WidgetID:  w.WidgetId,
+				rich.Render(p, rich.Props{
 					Title:     title,
-					Source:    src,
-					PropsJSON: propsJSON,
-					StateKey:  stateKey,
-					Height:    h,
+					Spec:      src,
+					Frameless: true,
+					Session:   sess,
+					Width:     560,
+					Context:   genui.BuildContext(propsJSON, "", p.Dark, design.MotionDisabled()),
 				})
 			})
 		})

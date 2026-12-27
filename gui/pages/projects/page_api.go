@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,7 +9,6 @@ import (
 	"strings"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/state"
@@ -360,17 +358,7 @@ func (pg *Page) OpenFileInRightPane(s *state.App, absOrRelPath string) bool {
 	if repo == nil {
 		return false
 	}
-	parsedPath, line := chat.ParseFileLineURL(absOrRelPath)
-	target := parsedPath
-	if repo.Path != "" && filepath.IsAbs(target) {
-		if r, err := filepath.Rel(repo.Path, target); err == nil && !strings.HasPrefix(r, "..") {
-			target = r
-		}
-	}
-	if line > 0 {
-		target = fmt.Sprintf("%s:%d", target, line)
-	}
-	pg.openFileInPrimarySource(s, repo, target)
+	pg.openFileInPrimarySource(s, repo, absOrRelPath)
 	return true
 }
 

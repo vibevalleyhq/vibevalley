@@ -3,6 +3,7 @@ package story_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -235,5 +236,51 @@ func TestStoryPageSidebarSearchThemeAndDataset(t *testing.T) {
 	}
 	if staticFx := tt.StaticEffects(); len(staticFx) > 0 {
 		t.Fatalf("expected 0 StaticEffects on full workbench, got %d: %+v", len(staticFx), staticFx)
+	}
+}
+
+func TestIntelligentUI5KStoryLiveTokenSimulator(t *testing.T) {
+	spec, ok := story.ByID("intelligent-ui-5k")
+	if !ok {
+		t.Fatal("missing intelligent-ui-5k story")
+	}
+	layers := design.NewLayerStack()
+	knobs := story.NewKnobs(layers, nil)
+	if spec.Knobs != nil {
+		spec.Knobs(knobs)
+	}
+
+	tt := myui.NewTester(func() {
+		spec.Render(design.LightPalette, knobs, story.DataDemo)
+	}, 720, 1080)
+	defer tt.Close()
+	tt.Frame()
+
+	// Jump to Stage 1 ("① 先出卡片") and verify outer Card shell + skeletons render immediately.
+	if err := tt.Click("story-5k-stage-card"); err != nil {
+		t.Fatalf("click story-5k-stage-card: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("genui-card-shell"); !ok {
+		t.Fatal("expected genui-card-shell at Stage 1 (Card-first)")
+	}
+	if _, ok := tt.Find("genui-skeleton-metrics"); !ok {
+		t.Fatal("expected genui-skeleton-metrics at Stage 1")
+	}
+
+	// Click "⟳ 重新吐 Token" and advance virtual time until the full applet settles.
+	if err := tt.Click("story-5k-replay"); err != nil {
+		t.Fatalf("click story-5k-replay: %v", err)
+	}
+	tt.Frame()
+	for range 140 {
+		tt.Advance(45 * time.Millisecond)
+		tt.Frame()
+	}
+	if !tt.HasText("流式完成") || !tt.HasText("心率 / 步频") {
+		t.Fatalf("expected live token simulator to complete progressive stream, texts=%v", tt.Texts())
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive hygiene violation: untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
 }

@@ -22,17 +22,30 @@ type StatCardItem struct {
 	Icon  string
 }
 
+// ChartSelection describes a user-clicked data point or category column on an interactive chart.
+type ChartSelection struct {
+	Index          int
+	Label          string
+	SeriesIndex    int
+	SeriesName     string
+	Value          float64
+	FormattedValue string
+}
+
 // ChartCardOptions configures the shared header, KPI readout, range switcher, and height of a chart card.
 type ChartCardOptions struct {
-	Title       string
-	Subtitle    string
-	Value       string
-	Delta       string
-	DeltaTone   design.TagTone
-	Height      float32
-	Ranges      []string
-	ActiveRange string
-	OnRange     func(string)
+	Title         string
+	Subtitle      string
+	Value         string
+	Delta         string
+	DeltaTone     design.TagTone
+	Width         float32
+	Height        float32
+	Ranges        []string
+	ActiveRange   string
+	OnRange       func(string)
+	SelectedIndex *int
+	OnSelect      func(ChartSelection)
 }
 
 // BarListItem describes one ranked horizontal bar row in BarListCard.
@@ -173,32 +186,159 @@ func renderOptionsForPalette(p design.Palette) chart.RenderOptions {
 }
 
 // ChartCard renders a generic chart card hosting a compiled kit/chart.Spec
-// on gui/design.ChartHost.
+// on gui/design.ChartHost with optional hover crosshairs and click-to-select datum callbacks.
 func ChartCard(opts ChartCardOptions, spec *chart.Spec, p design.Palette) myui.Element {
 	h := opts.Height
 	if h <= 0 {
 		h = 220
 	}
-	var compiled *chart.Scene
-	if spec != nil {
-		ro := renderOptionsForPalette(p)
-		if sc, err := chart.CompileScene(spec, &ro); err == nil {
-			compiled = sc
-		}
-	}
+	compiled, selectedTarget := compileCardScene(opts, spec, h, p)
+	state := &chartCardInteraction{compiled: compiled}
+
 	return chartCardShell("chart-card", opts, p, func() {
 		myui.Box().Style(style.Width(style.Percent(100)), style.Height(h)).Children(func() {
-			design.ChartHost(p, func(pt *myui.Painter, viewport myui.Rect, _ design.CameraState) {
-				if compiled == nil {
-					return
-				}
-				chart.PaintScene(pt, compiled, &chart.PainterOptions{
-					Viewport: viewport,
-					Fit:      true,
-					Clip:     true,
-				})
-			}, nil)
+			state.hostEl = design.CanvasHost(p, design.CanvasHostOptions{
+				Label:      "chart-host",
+				Kind:       design.HostChart,
+				Background: p.Elevated,
+				Draw: func(pt *myui.Painter, viewport myui.Rect, _ design.CameraState) {
+					state.paint(pt, viewport, selectedTarget)
+				},
+				OnPointer: func(ev myui.PointerEvent, wx, wy float32) {
+					state.handlePointer(ev, wx, wy, opts.OnSelect)
+				},
+			})
+			if opts.OnSelect != nil {
+				state.hostEl.Style(style.Cursor(style.CursorPointer))
+			}
+			state.hostEl.OnPointerMove(state.updateHover)
+			state.hostEl.OnHover(state.handleHoverChange)
 		})
+	})
+}
+
+type chartCardInteraction struct {
+	compiled    *chart.Scene
+	hostEl      myui.Element
+	lastBoxW    float32
+	lastBoxH    float32
+	hoverTarget *chart.HoverTarget
+}
+
+func compileCardScene(opts ChartCardOptions, spec *chart.Spec, h float32, p design.Palette) (*chart.Scene, *chart.HoverTarget) {
+	if spec == nil {
+		return nil, nil
+	}
+	effSpec := *spec
+	if opts.Width > 0 && effSpec.Width == nil && effSpec.Height == nil {
+		effSpec.Width = new(float64(max(float32(220), opts.Width-32)))
+		effSpec.Height = new(float64(h))
+	}
+	ro := renderOptionsForPalette(p)
+	compiled, err := chart.CompileScene(&effSpec, &ro)
+	if err != nil || compiled == nil {
+		return nil, nil
+	}
+	var selected *chart.HoverTarget
+	if opts.SelectedIndex != nil {
+		selected = compiled.HitMap.TargetAtIndex(*opts.SelectedIndex, nil)
+	}
+	return compiled, selected
+}
+
+func (c *chartCardInteraction) boxSize() (float32, float32) {
+	if c.hostEl.Valid() {
+		b := c.hostEl.Bounds()
+		if b.W > 0 && b.H > 0 {
+			return b.W, b.H
+		}
+	}
+	return c.lastBoxW, c.lastBoxH
+}
+
+func (c *chartCardInteraction) repaint() {
+	if c.hostEl.Valid() {
+		c.hostEl.Repaint()
+	}
+}
+
+func (c *chartCardInteraction) paint(pt *myui.Painter, viewport myui.Rect, selected *chart.HoverTarget) {
+	if c.compiled == nil {
+		return
+	}
+	c.lastBoxW, c.lastBoxH = viewport.W, viewport.H
+	chart.PaintScene(pt, c.compiled, &chart.PainterOptions{
+		Viewport: viewport,
+		Fit:      true,
+		Clip:     true,
+		Selected: selected,
+		Hover:    c.hoverTarget,
+	})
+}
+
+func (c *chartCardInteraction) updateHover(wx, wy float32) {
+	if c.compiled == nil {
+		return
+	}
+	boxW, boxH := c.boxSize()
+	next := c.compiled.HitTestLocal(boxW, boxH, true, 1.0, wx, wy, nil)
+	if hoverTargetIndex(c.hoverTarget) != hoverTargetIndex(next) {
+		c.hoverTarget = next
+		c.repaint()
+	}
+}
+
+func hoverTargetIndex(t *chart.HoverTarget) int {
+	if t == nil {
+		return -2
+	}
+	return t.Index
+}
+
+func (c *chartCardInteraction) handleHoverChange(inside bool) {
+	if !inside && c.hoverTarget != nil {
+		c.hoverTarget = nil
+		c.repaint()
+	}
+}
+
+func (c *chartCardInteraction) handlePointer(ev myui.PointerEvent, wx, wy float32, onSelect func(ChartSelection)) {
+	if c.compiled == nil {
+		return
+	}
+	switch ev.Kind {
+	case myui.PointerMove:
+		c.updateHover(wx, wy)
+	case myui.PointerPress:
+		if ev.Button != 0 {
+			return
+		}
+		boxW, boxH := c.boxSize()
+		hit := c.compiled.HitTestLocal(boxW, boxH, true, 1.0, wx, wy, nil)
+		c.hoverTarget = hit
+		c.repaint()
+		emitChartSelection(hit, onSelect)
+	case myui.PointerCancel:
+		c.handleHoverChange(false)
+	}
+}
+
+func emitChartSelection(hit *chart.HoverTarget, onSelect func(ChartSelection)) {
+	if hit == nil || onSelect == nil || len(hit.Entries) == 0 {
+		return
+	}
+	first := hit.Entries[0]
+	val := 0.0
+	if first.Value != nil {
+		val = *first.Value
+	}
+	onSelect(ChartSelection{
+		Index:          hit.Index,
+		Label:          hit.Title,
+		SeriesIndex:    first.SeriesIndex,
+		SeriesName:     first.SeriesName,
+		Value:          val,
+		FormattedValue: first.FormattedValue,
 	})
 }
 

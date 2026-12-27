@@ -38,20 +38,29 @@ func TestInteractiveUISessionCapabilityReconciliationAndStreamPersistence(t *tes
 	var captured []capturedTurn
 
 	const uiBlock = "```ui\n" +
-		`<Slider label="Workers" bind="n" min="1" max="6" step="1" initial="3" unit="cores"/>` + "\n" +
-		`<Metric label="Minutes" value="=2+2*ceil(12/n)"/>` + "\n" +
-		`<Progress label="Capacity" value="=n" max="6"/>` + "\n" +
-		`<Tabs>` + "\n" +
-		`<Tab label="Compare">` + "\n" +
-		`<Chart label="Plan" bind="plan" categories="Serial|Parallel" values="26|=2+2*ceil(12/n)"/>` + "\n" +
-		`<Table columns="Choice|Workers">` + "\n" +
-		`<Row cells="=plan|=n"/>` + "\n" +
-		`</Table>` + "\n" +
-		`</Tab>` + "\n" +
-		`<Tab label="Review">` + "\n" +
-		`<Diff label="Cache" bind="cache" before="cache: false" after="cache: true"/>` + "\n" +
-		`</Tab>` + "\n" +
-		`</Tabs>` + "\n```"
+		`import { useState, Card, Slider, Metric, Progress, Tabs, Tab, Chart, Table, Diff } from "vv:ui";` + "\n" +
+		`export default function CIPlan() {` + "\n" +
+		`  const [n, setN] = useState(3);` + "\n" +
+		`  const [tab, setTab] = useState("compare");` + "\n" +
+		`  const [cache, setCache] = useState(false);` + "\n" +
+		`  const mins = 2 + 2 * Math.ceil(12 / n);` + "\n" +
+		`  return (` + "\n" +
+		`    <Card title="CI Sizing">` + "\n" +
+		`      <Slider label="Workers" value={n} min={1} max={6} step={1} unit="cores" onChange={setN} />` + "\n" +
+		`      <Metric label="Minutes" value={String(mins)} />` + "\n" +
+		`      <Progress label="Capacity" value={n} max={6} />` + "\n" +
+		`      <Tabs active={tab} onChange={setTab}>` + "\n" +
+		`        <Tab id="compare" label="Compare">` + "\n" +
+		`          <Chart spec={{ type: "bar", categories: ["Serial", "Parallel"], series: [{ name: "Minutes", data: [26, mins] }] }} />` + "\n" +
+		`          <Table columns={["Choice", "Workers"]} rows={[["Parallel", String(n)]]} />` + "\n" +
+		`        </Tab>` + "\n" +
+		`        <Tab id="review" label="Review">` + "\n" +
+		`          <Diff label="Cache" before="cache: false" after="cache: true" checked={cache} onChange={setCache} />` + "\n" +
+		`        </Tab>` + "\n" +
+		`      </Tabs>` + "\n" +
+		`    </Card>` + "\n" +
+		`  );` + "\n" +
+		`}` + "\n```"
 
 	script := oar.ComputedScript(func(ask *oar.TurnAsk) ([]oar.Step, error) {
 		var sys string
@@ -145,14 +154,9 @@ func TestInteractiveUISessionCapabilityReconciliationAndStreamPersistence(t *tes
 	if !ok || !closed {
 		t.Fatalf("malformed persisted ui fence: %q", foundUI)
 	}
-	var cs genui.ComponentStream
-	rt := genui.NewRuntime()
-	if err := cs.Push(rt, body, true); err != nil {
-		t.Fatalf("persisted ui block failed ComponentStream compile: %v", err)
-	}
-	doc := rt.ResolveTree()
-	if !doc.IsComplete || len(doc.Diagnostics) > 0 {
-		t.Fatalf("persisted ui block diagnostics: %+v", doc.Diagnostics)
+	out, fault := genui.Eval(ctx, body, nil, genui.Context{}, genui.DefaultLimits())
+	if fault != nil || out == nil || out.Tree.Kind != "card" {
+		t.Fatalf("persisted TSX ui block failed Eval: out=%+v fault=%v", out, fault)
 	}
 }
 

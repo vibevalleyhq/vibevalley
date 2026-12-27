@@ -11,10 +11,9 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-var toolCodeSpanBase = style.Of(
-	design.FontMono(),
-	style.FontSize(12),
-	style.FixedLineHeight(18),
+var (
+	toolCodeSpanBase  = style.Of(design.FontMono(), style.FontSize(12), style.FixedLineHeight(18))
+	toolParamChipGeom = style.Of(style.Align(style.Center), style.Gap(4), style.Padding(2, 7, 2, 7), style.Radius(5), style.BorderWidth(1))
 )
 
 // ToolUseBarProps configures a stable single-line collapsible tool-call row.
@@ -107,8 +106,9 @@ func ToolIconByName(toolName string) string {
 }
 
 func mediaIconForFilePath(fp string) string {
-	switch strings.ToLower(filepath.Ext(strings.TrimSpace(fp))) {
-	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico":
+	clean, _ := ParseFileLineURL(fp)
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(clean))) {
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico", ".tif", ".tiff", ".avif", ".heic", ".heif":
 		return "image"
 	case ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac":
 		return "audio"
@@ -117,6 +117,51 @@ func mediaIconForFilePath(fp string) string {
 	default:
 		return ""
 	}
+}
+
+func imageReadTargetPath(pv ToolPreviewData, actionText string) string {
+	if pv.Kind != ToolPreviewRead {
+		return ""
+	}
+	if fp := strings.TrimSpace(pv.FilePath); fp != "" {
+		clean, _ := ParseFileLineURL(fp)
+		return clean
+	}
+	for _, cand := range []string{actionText, pv.Title} {
+		if op, p := SplitPrefixedFileToolTitle(cand); (op == "read" || op == "file") && p != "" {
+			clean, _ := ParseFileLineURL(p)
+			return clean
+		}
+		if t := strings.TrimSpace(cand); looksLikeFilePath(t) {
+			clean, _ := ParseFileLineURL(t)
+			return clean
+		}
+	}
+	return ""
+}
+
+func isImageReadPreview(pv ToolPreviewData, actionText string) bool {
+	if pv.Kind != ToolPreviewRead {
+		return false
+	}
+	if mediaIconForFilePath(imageReadTargetPath(pv, actionText)) == "image" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(pv.Output), "showing binary file of type image/")
+}
+
+func shouldRenderToolPreviewBody(pv ToolPreviewData, actionText string) bool {
+	return !isImageReadPreview(pv, actionText) || pv.Failed
+}
+
+func openableImageReadTarget(props ToolUseBarProps) string {
+	if props.Denied || props.Preview.Failed || props.OnOpenFile == nil {
+		return ""
+	}
+	if !isImageReadPreview(props.Preview, props.ActionText) {
+		return ""
+	}
+	return imageReadTargetPath(props.Preview, props.ActionText)
 }
 
 // ToolKindIcon returns the canonical leading Kubai icon name for a parsed ToolPreviewData.
@@ -132,6 +177,9 @@ func ToolKindIcon(pv ToolPreviewData) string {
 	case ToolPreviewRead:
 		if ic := mediaIconForFilePath(pv.FilePath); ic != "" {
 			return ic
+		}
+		if isImageReadPreview(pv, "") {
+			return "image"
 		}
 		return "file"
 	case ToolPreviewEdit:
@@ -177,21 +225,17 @@ func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 	}
 
 	if props.Spine.Enabled {
-		myui.Row().
-			Style(style.Width(style.Percent(100)), style.Align(style.Stretch), style.Overflow(style.Clip)).
-			Children(func() {
-				renderToolBranchGutter(p, props.Spine, pv.Kind, props.Running, pv.Failed, props.Denied)
-				renderBody()
-			})
+		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Stretch), style.Overflow(style.Clip)).Children(func() {
+			renderToolBranchGutter(p, props.Spine, pv.Kind, props.Running, pv.Failed, props.Denied)
+			renderBody()
+		})
 		return
 	}
 	if props.Embedded {
-		myui.Row().
-			Style(style.Width(style.Percent(100)), style.Align(style.Stretch), style.PaddingLeft(6), style.Overflow(style.Clip)).
-			Children(func() {
-				renderSubBranchGutter(p, props.Spine.ConnectBelow, props.Running, pv.Failed)
-				renderBody()
-			})
+		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Stretch), style.PaddingLeft(6), style.Overflow(style.Clip)).Children(func() {
+			renderSubBranchGutter(p, props.Spine.ConnectBelow, props.Running, pv.Failed)
+			renderBody()
+		})
 		return
 	}
 	renderBody()
@@ -229,9 +273,10 @@ func renderToolUseBody(p design.Palette, props ToolUseBarProps, iconName string,
 				Style(style.MinHeight(rowMinH), rowPad, style.Gap(4), style.Align(style.Center), style.Width(style.Percent(100))).
 				Children(func() {
 					renderToolUseHeaderButton(p, props, iconName, iconCol, verb, headline)
+					renderToolOpenImageAction(p, props)
 					renderToolSubagentAction(p, props.Seq, props.Preview, props.ThreadID, props.OnOpenSubagent)
 				})
-			if props.Open {
+			if props.Open && shouldRenderToolPreviewBody(props.Preview, props.ActionText) {
 				ToolPreviewBody(p, props)
 			}
 			if props.RenderChildToolRows != nil {
@@ -244,18 +289,12 @@ func renderToolUseHeaderButton(p design.Palette, props ToolUseBarProps, iconName
 	pv := props.Preview
 	myui.ButtonBase().
 		Label(fmt.Sprintf("chat-tool-toggle-%d", props.Seq)).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Grow(1),
-			style.MinWidth(0),
-			style.Padding(1.5, 4, 1.5, 4),
-			style.Gap(6),
-			style.Align(style.Center),
-			style.Radius(5),
-			style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(p.Hover)),
-		).
+		Style(style.Direction(style.Horizontal), style.Grow(1), style.MinWidth(0), style.Padding(1.5, 4, 1.5, 4), style.Gap(6), style.Align(style.Center), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 		OnClick(func() {
+			if imgTarget := openableImageReadTarget(props); imgTarget != "" {
+				props.OnOpenFile(imgTarget)
+				return
+			}
 			if props.OnToggle != nil {
 				props.OnToggle()
 			}
@@ -309,12 +348,7 @@ func renderToolUseHeadline(p design.Palette, props ToolUseBarProps, headline str
 			agentShimmerText(displayHeadline, shimmerAttr, headCol, p.Ink, true)
 			return
 		}
-		myui.Text(displayHeadline).Style(
-			headFont,
-			style.FontSize(12),
-			style.TextColor(headCol),
-			style.SingleLine(true),
-		)
+		myui.Text(displayHeadline).Style(headFont, style.FontSize(12), style.TextColor(headCol), style.SingleLine(true))
 	})
 }
 
@@ -403,14 +437,23 @@ func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 	}
 }
 
+func renderToolOpenImageAction(p design.Palette, props ToolUseBarProps) {
+	target := openableImageReadTarget(props)
+	if target == "" {
+		return
+	}
+	tip := design.PickLocale(props.Zh, "在右侧打开图片", "Open image in right pane")
+	design.CompactIconButton("sidebarRight", tip, design.CompactToneDefault, p).
+		Label(fmt.Sprintf("chat-tool-open-image-%d", props.Seq)).
+		OnClick(func() { props.OnOpenFile(target) })
+}
+
 // ToolPreviewBody renders the expanded parameter-aware body of a ToolUseBar.
 func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
-	pv := props.Preview
-	copyFn := func(text string) {
-		if props.OnCopyText != nil {
-			props.OnCopyText(text)
-		}
+	if !shouldRenderToolPreviewBody(props.Preview, props.ActionText) {
+		return
 	}
+	pv := props.Preview
 	bodyPad := style.Padding(3, 4, 5, 16)
 	if pv.Kind == ToolPreviewTodo && props.Spine.Enabled {
 		bodyPad = style.Padding(2, 4, 6, 4)
@@ -419,122 +462,110 @@ func ToolPreviewBody(p design.Palette, props ToolUseBarProps) {
 		Label(fmt.Sprintf("chat-tool-preview-%d", props.Seq)).
 		Style(style.Width(style.Percent(100)), bodyPad, style.Gap(6)).
 		Children(func() {
-			hasRich := false
-			switch pv.Kind {
-			case ToolPreviewBash:
-				hasRich = true
-				renderBashToolCard(p, props)
-
-			case ToolPreviewRead:
-				if pv.Output != "" && !pv.Failed {
-					hasRich = true
-					code, startLn := CleanReadOutput(pv.Output, pv.StartLine)
-					design.CodeBlock(p, design.CodeBlockOptions{
-						Language:        pv.Language,
-						Code:            code,
-						Highlight:       design.ShikiHighlight,
-						ShowLineNumbers: true,
-						StartLine:       startLn,
-						OnCopy:          copyFn,
-					})
-				}
-
-			case ToolPreviewEdit:
-				if len(pv.DiffLines) > 0 {
-					hasRich = true
-					design.DiffView(p, design.DiffViewOptions{
-						Title:        pv.FilePath,
-						Mode:         design.DiffUnified,
-						Lines:        pv.DiffLines,
-						ContextLines: 3,
-						HideHeader:   true,
-						OnCopy:       copyFn,
-					})
-				} else if pv.IsWrite && pv.WriteContent != "" {
-					hasRich = true
-					design.CodeBlock(p, design.CodeBlockOptions{
-						Language:        pv.Language,
-						Code:            strings.TrimSuffix(pv.WriteContent, "\n"),
-						Highlight:       design.ShikiHighlight,
-						ShowLineNumbers: true,
-						OnCopy:          copyFn,
-					})
-				}
-
-			case ToolPreviewSearch:
-				hasRich = true
-				if pv.Output != "" {
-					renderToolOutputBox(p, props, pv.Output, pv.Failed, 1600)
-				}
-
-			case ToolPreviewWeb:
-				hasRich = true
-				if len(pv.WebSources) > 0 {
-					sources := make([]WebSearchSource, 0, len(pv.WebSources))
-					for _, src := range pv.WebSources {
-						sources = append(sources, WebSearchSource{
-							Title:   src.Title,
-							Domain:  src.Domain,
-							Snippet: src.Snippet,
-							URL:     src.URL,
-						})
-					}
-					SearchSourceList(SearchSourceListProps{
-						Sources:     sources,
-						OnOpenURL:   props.OnOpenURL,
-						LabelPrefix: fmt.Sprintf("chat-tool-web-%d", props.Seq),
-					}, p)
-				} else if pv.Output != "" {
-					design.Text(design.TruncateRunes(pv.Output, 600), design.RoleMuted, p, style.FixedLineHeight(18)).Selectable()
-				}
-
-			case ToolPreviewTodo:
-				hasRich = true
-				renderInlineTodoPreview(p, pv)
-
-			case ToolPreviewSubagent:
-				hasRich = true
-				if pv.SubagentRole != "" || pv.SubagentModel != "" {
-					myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(6)).Children(func() {
-						if pv.SubagentRole != "" {
-							renderToolMetaChip(p, pv.SubagentRole, false, p.Ink, p.Side)
-						}
-						if pv.SubagentModel != "" {
-							renderToolMetaChip(p, pv.SubagentModel, true, p.Muted, p.Side)
-						}
-					})
-				}
-				if pv.SubagentPrompt != "" {
-					myui.Box().
-						Style(style.Width(style.Percent(100)), style.Padding(6, 10, 6, 10), style.Radius(6), style.Background(p.Side)).
-						Children(func() {
-							design.Text(design.TruncateRunes(pv.SubagentPrompt, 280), design.RoleMuted, p, style.FixedLineHeight(17))
-						})
-				}
-				if props.ThreadID != "" && props.ActiveChildConvID == props.ThreadID && len(props.ChildSteps) > 0 {
-					myui.Column().
-						Style(style.Width(style.Percent(100)), style.Padding(4, 0, 2, 10), style.Gap(4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Line)).
-						Children(func() {
-							for _, child := range props.ChildSteps {
-								ChildStepRow(p, child)
-							}
-						})
-				}
-
-			case ToolPreviewMCP, ToolPreviewOther:
-				if pv.Subtitle != "" || len(pv.Params) > 0 {
-					hasRich = true
-					if pv.Subtitle != "" {
-						renderToolMetaChip(p, "MCP · "+pv.Subtitle, true, p.Muted, p.Side)
-					}
-					renderStructuredToolParams(p, props, pv.Params)
-				}
-			}
-
+			hasRich := renderRichToolPreviewKind(p, props)
 			if pv.Kind != ToolPreviewBash && (!hasRich || ShouldRenderPreviewFailureOutput(pv.Failed, hasRich, pv.Output) || pv.Kind == ToolPreviewMCP || pv.Kind == ToolPreviewOther) && pv.Output != "" {
 				renderToolOutputBox(p, props, pv.Output, pv.Failed, 700)
 			}
 		})
+}
+
+func renderRichToolPreviewKind(p design.Palette, props ToolUseBarProps) bool {
+	pv := props.Preview
+	copyFn := func(text string) {
+		if props.OnCopyText != nil {
+			props.OnCopyText(text)
+		}
+	}
+	switch pv.Kind {
+	case ToolPreviewBash:
+		renderBashToolCard(p, props)
+		return true
+	case ToolPreviewRead:
+		if pv.Output == "" || pv.Failed {
+			return false
+		}
+		code, startLn := CleanReadOutput(pv.Output, pv.StartLine)
+		design.CodeBlock(p, design.CodeBlockOptions{Language: pv.Language, Code: code, Highlight: design.ShikiHighlight, ShowLineNumbers: true, StartLine: startLn, OnCopy: copyFn})
+		return true
+	case ToolPreviewEdit:
+		return renderEditPreviewBody(p, pv, copyFn)
+	case ToolPreviewSearch:
+		if pv.Output != "" {
+			renderToolOutputBox(p, props, pv.Output, pv.Failed, 1600)
+		}
+		return true
+	case ToolPreviewWeb:
+		renderWebPreviewBody(p, props)
+		return true
+	case ToolPreviewTodo:
+		renderInlineTodoPreview(p, pv)
+		return true
+	case ToolPreviewSubagent:
+		renderSubagentPreviewBody(p, props)
+		return true
+	case ToolPreviewMCP, ToolPreviewOther:
+		if pv.Subtitle == "" && len(pv.Params) == 0 {
+			return false
+		}
+		if pv.Subtitle != "" {
+			renderToolMetaChip(p, "MCP · "+pv.Subtitle, true, p.Muted, p.Side)
+		}
+		renderStructuredToolParams(p, props, pv.Params)
+		return true
+	default:
+		return false
+	}
+}
+
+func renderEditPreviewBody(p design.Palette, pv ToolPreviewData, copyFn func(string)) bool {
+	if len(pv.DiffLines) > 0 {
+		design.DiffView(p, design.DiffViewOptions{Title: pv.FilePath, Mode: design.DiffUnified, Lines: pv.DiffLines, ContextLines: 3, HideHeader: true, OnCopy: copyFn})
+		return true
+	}
+	if pv.IsWrite && pv.WriteContent != "" {
+		design.CodeBlock(p, design.CodeBlockOptions{Language: pv.Language, Code: strings.TrimSuffix(pv.WriteContent, "\n"), Highlight: design.ShikiHighlight, ShowLineNumbers: true, OnCopy: copyFn})
+		return true
+	}
+	return false
+}
+
+func renderWebPreviewBody(p design.Palette, props ToolUseBarProps) {
+	pv := props.Preview
+	if len(pv.WebSources) > 0 {
+		sources := make([]WebSearchSource, 0, len(pv.WebSources))
+		for _, src := range pv.WebSources {
+			sources = append(sources, WebSearchSource{Title: src.Title, Domain: src.Domain, Snippet: src.Snippet, URL: src.URL})
+		}
+		SearchSourceList(SearchSourceListProps{Sources: sources, OnOpenURL: props.OnOpenURL, LabelPrefix: fmt.Sprintf("chat-tool-web-%d", props.Seq)}, p)
+	} else if pv.Output != "" {
+		design.Text(design.TruncateRunes(pv.Output, 600), design.RoleMuted, p, style.FixedLineHeight(18)).Selectable()
+	}
+}
+
+func renderSubagentPreviewBody(p design.Palette, props ToolUseBarProps) {
+	pv := props.Preview
+	if pv.SubagentRole != "" || pv.SubagentModel != "" {
+		myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(6)).Children(func() {
+			if pv.SubagentRole != "" {
+				renderToolMetaChip(p, pv.SubagentRole, false, p.Ink, p.Side)
+			}
+			if pv.SubagentModel != "" {
+				renderToolMetaChip(p, pv.SubagentModel, true, p.Muted, p.Side)
+			}
+		})
+	}
+	if pv.SubagentPrompt != "" {
+		myui.Box().Style(style.Width(style.Percent(100)), style.Padding(6, 10, 6, 10), style.Radius(6), style.Background(p.Side)).Children(func() {
+			design.Text(design.TruncateRunes(pv.SubagentPrompt, 280), design.RoleMuted, p, style.FixedLineHeight(17))
+		})
+	}
+	if props.ThreadID != "" && props.ActiveChildConvID == props.ThreadID && len(props.ChildSteps) > 0 {
+		myui.Column().Style(style.Width(style.Percent(100)), style.Padding(4, 0, 2, 10), style.Gap(4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Line)).Children(func() {
+			for _, child := range props.ChildSteps {
+				ChildStepRow(p, child)
+			}
+		})
+	}
 }
 
 func renderBashToolCard(p design.Palette, props ToolUseBarProps) {
@@ -550,41 +581,23 @@ func renderBashToolCard(p design.Palette, props ToolUseBarProps) {
 		TestResultCard(testRes, p)
 	}
 	CommandRunCard(CommandRunCardProps{
-		Label:          fmt.Sprintf("chat-tool-bash-%d", props.Seq),
-		CmdCopyLabel:   fmt.Sprintf("chat-tool-cmd-copy-%d", props.Seq),
-		OutCopyLabel:   fmt.Sprintf("chat-tool-out-copy-%d", props.Seq),
-		OutExpandLabel: fmt.Sprintf("chat-tool-out-expand-%d", props.Seq),
-		LocsSeq:        props.Seq,
-		Command:        pv.Command,
-		Cwd:            pv.Cwd,
-		Output:         pv.Output,
-		Failed:         pv.Failed,
-		Running:        props.Running,
-		HasWorkspace:   props.HasWorkspace,
-		OutputExpanded: props.OutputExpanded,
-		OutputCopied:   props.OutputCopied,
-		PreviewLimit:   1200,
-		Zh:             props.Zh,
-		OnCopyCommand:  props.OnCopyText,
-		OnCopyOutput:   props.OnCopyOutput,
-		OnToggleOutput: props.OnToggleOutput,
-		OnOpenFile:     props.OnOpenFile,
+		Label: fmt.Sprintf("chat-tool-bash-%d", props.Seq), CmdCopyLabel: fmt.Sprintf("chat-tool-cmd-copy-%d", props.Seq),
+		OutCopyLabel: fmt.Sprintf("chat-tool-out-copy-%d", props.Seq), OutExpandLabel: fmt.Sprintf("chat-tool-out-expand-%d", props.Seq),
+		LocsSeq: props.Seq, Command: pv.Command, Cwd: pv.Cwd, Output: pv.Output, Failed: pv.Failed, Running: props.Running,
+		HasWorkspace: props.HasWorkspace, OutputExpanded: props.OutputExpanded, OutputCopied: props.OutputCopied,
+		PreviewLimit: 1200, Zh: props.Zh, OnCopyCommand: props.OnCopyText, OnCopyOutput: props.OnCopyOutput,
+		OnToggleOutput: props.OnToggleOutput, OnOpenFile: props.OnOpenFile,
 	}, p)
 }
 
 func renderHighlightedCodeLine(p design.Palette, l design.CodeLine) {
-	spans := make([]myui.Span, 0, len(l.Tokens))
+	spans := make([]myui.Span, 0, max(1, len(l.Tokens)))
 	for _, tok := range l.Tokens {
 		fg := tok.Color
 		if fg.A == 0 {
 			fg = p.CodeInk
 		}
-		attrs := []style.Attr{
-			design.FontMono(),
-			style.FontSize(12),
-			style.FixedLineHeight(18),
-			style.TextColor(fg),
-		}
+		attrs := []style.Attr{toolCodeSpanBase, style.TextColor(fg)}
 		if tok.Bold {
 			attrs = append(attrs, style.FontWeight(design.FontWeightMedium))
 		}
@@ -594,27 +607,15 @@ func renderHighlightedCodeLine(p design.Palette, l design.CodeLine) {
 		if tok.Underline {
 			attrs = append(attrs, style.Underline(true))
 		}
-		spans = append(spans, myui.Span{
-			Text:  tok.Text,
-			Style: style.Of(attrs...),
-		})
+		spans = append(spans, myui.Span{Text: tok.Text, Style: style.Of(attrs...)})
 	}
 	if len(spans) == 0 {
-		attrs := []style.Attr{toolCodeSpanBase, style.TextColor(p.CodeInk)}
-		spans = append(spans, myui.Span{
-			Text:  " ",
-			Style: style.Of(attrs...),
-		})
+		emptyAttrs := []style.Attr{toolCodeSpanBase, style.TextColor(p.CodeInk)}
+		spans = append(spans, myui.Span{Text: " ", Style: style.Of(emptyAttrs...)})
 	}
-	myui.RichText(func() {
-		myui.Spans(spans)
-	}).Style(
-		style.Width(style.Percent(100)),
-		style.MinWidth(0),
-		design.FontMono(),
-		style.FontSize(12),
-		style.FixedLineHeight(18),
-	).PreserveSpaces().Selectable()
+	myui.RichText(func() { myui.Spans(spans) }).
+		Style(style.Width(style.Percent(100)), style.MinWidth(0), toolCodeSpanBase).
+		PreserveSpaces().Selectable()
 }
 
 func renderToolOutputBox(p design.Palette, props ToolUseBarProps, rawOutput string, failed bool, previewLimit int) {
@@ -631,14 +632,7 @@ func renderToolOutputBox(p design.Palette, props ToolUseBarProps, rawOutput stri
 		onCopy = props.OnCopyText
 	}
 	renderFloatingOutputPane(p, floatingOutputPaneProps{
-		wrapAttrs: []style.Attr{
-			commandRunOutWrap,
-			style.Radius(6),
-			style.Background(bg),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Overflow(style.Clip),
-		},
+		wrapAttrs:      []style.Attr{commandRunOutWrap, style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip)},
 		cleaned:        cleaned,
 		fg:             fg,
 		previewLimit:   previewLimit,
@@ -677,28 +671,22 @@ func renderInlineTodoPreview(p design.Palette, pv ToolPreviewData) {
 }
 
 func renderTodoActiveDot(col style.Color) {
-	myui.Box().
-		Style(style.Size(12, 12), style.NoShrink(true)).
-		Draw(func(pt *myui.Painter, r myui.Rect) {
-			cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
-			var halo myui.Path
-			halo.Circle(cx, cy, 4.8)
-			pt.FillPath(&halo, col.Alpha(0.18))
-			var core myui.Path
-			core.Circle(cx, cy, 2.4)
-			pt.FillPath(&core, col)
-		})
+	myui.Box().Style(style.Size(12, 12), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
+		cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
+		var halo, core myui.Path
+		halo.Circle(cx, cy, 4.8)
+		pt.FillPath(&halo, col.Alpha(0.18))
+		core.Circle(cx, cy, 2.4)
+		pt.FillPath(&core, col)
+	})
 }
 
 func renderTodoPendingRing(col style.Color) {
-	myui.Box().
-		Style(style.Size(12, 12), style.NoShrink(true)).
-		Draw(func(pt *myui.Painter, r myui.Rect) {
-			cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
-			var ring myui.Path
-			ring.Circle(cx, cy, 3.8)
-			pt.StrokePath(&ring, 1.2, col)
-		})
+	myui.Box().Style(style.Size(12, 12), style.NoShrink(true)).Draw(func(pt *myui.Painter, r myui.Rect) {
+		var ring myui.Path
+		ring.Circle(r.X+r.W*0.5, r.Y+r.H*0.5, 3.8)
+		pt.StrokePath(&ring, 1.2, col)
+	})
 }
 
 func renderStructuredToolParams(p design.Palette, props ToolUseBarProps, params []ToolParamKV) {
@@ -713,13 +701,17 @@ func renderStructuredToolParams(p design.Palette, props ToolUseBarProps, params 
 			shortParams = append(shortParams, kv)
 		}
 	}
+	renderChipText := func(item ToolParamKV, underline bool) {
+		myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+		myui.Text(design.TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(underline), style.SingleLine(true))
+	}
 	if len(shortParams) > 0 {
 		myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(6)).Children(func() {
 			for _, kv := range shortParams {
 				item := kv
 				if (item.IsPath && props.HasWorkspace && props.OnOpenFile != nil) || item.IsURL {
 					myui.ButtonBase().
-						Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Padding(2, 7, 2, 7), style.Radius(5), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+						Style(style.Direction(style.Horizontal), toolParamChipGeom, style.Background(p.Side), style.BorderColor(p.Line), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 						OnClick(func() {
 							if item.IsURL {
 								if props.OnOpenURL != nil {
@@ -731,17 +723,9 @@ func renderStructuredToolParams(p design.Palette, props ToolUseBarProps, params 
 								props.OnOpenFile(item.Value)
 							}
 						}).
-						Children(func() {
-							myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-							myui.Text(design.TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.SingleLine(true))
-						})
+						Children(func() { renderChipText(item, true) })
 				} else {
-					myui.Row().
-						Style(style.Align(style.Center), style.Gap(4), style.Padding(2, 7, 2, 7), style.Radius(5), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
-						Children(func() {
-							myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-							myui.Text(design.TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
-						})
+					myui.Row().Style(toolParamChipGeom, style.Background(p.Side), style.BorderColor(p.Line)).Children(func() { renderChipText(item, false) })
 				}
 			}
 		})
