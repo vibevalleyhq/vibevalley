@@ -35,8 +35,7 @@ func (s *Shell) renderLiveVoiceStrip(p design.Palette) {
 		if !snap.Active && !inboxActive {
 			return
 		}
-		isEn := s.Locale == protocol.LocaleEn
-		phaseText := VoiceTurnPhaseSummary(snap, isEn)
+		phaseText := VoiceTurnPhaseSummary(snap)
 		subtitle := strings.TrimSpace(snap.Said)
 		if snap.TurnPhase == "user_speaking" && strings.TrimSpace(snap.Heard) != "" {
 			subtitle = strings.TrimSpace(snap.Heard)
@@ -60,10 +59,7 @@ func (s *Shell) renderLiveVoiceStrip(p design.Palette) {
 
 		warnTxt := ""
 		if snap.MicSilentWarning && !snap.Muted {
-			warnTxt = "未检测到麦克风声音"
-			if isEn {
-				warnTxt = "Microphone silent"
-			}
+			warnTxt = locales.ShellMicSilentWarning()
 		}
 
 		design.LiveVoiceBar(p, design.LiveVoiceBarProps{

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // IsImageFilename reports whether name has a supported image file extension.
@@ -149,17 +150,13 @@ func BindPathDropTarget(el myui.Element, overSig *myui.Signal[bool], onDropPaths
 }
 
 // SessionDropOverlay renders a calm translucent drop cue across the ChatUI feed viewport when files/folders hover over it.
-func SessionDropOverlay(p design.Palette, visible func() bool, zh bool) {
+func SessionDropOverlay(p design.Palette, visible func() bool) {
 	if visible == nil {
 		return
 	}
 	myui.Show(visible, func() {
-		title := design.PickLocale(zh, "松手添加到当前对话", "Drop files or folders into chat")
-		sub := design.PickLocale(
-			zh,
-			"图片与文档自动转为附件 · 文件夹、代码与大文件引用路径",
-			"Images & documents attach · Folders, code & large files link by path",
-		)
+		title := locales.ChatDropFilesOrFoldersInto()
+		sub := locales.ChatImagesDocumentsAttachFoldersCode()
 		myui.Box().
 			Label("chat-session-drop-overlay").
 			PassThrough(true).

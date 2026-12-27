@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // RouteID identifies one top-level workbench destination.
@@ -185,7 +186,7 @@ func (a *App) NotifyError(title string, err error) {
 	}
 	title = strings.TrimSpace(title)
 	if title == "" {
-		title = a.Text("操作失败", "Operation failed")
+		title = locales.StateOperationFailed()
 	}
 	a.Toasts.Push(time.Now(), title, body, design.TagToneBad, 6*time.Second)
 	a.BumpChrome()
@@ -207,7 +208,7 @@ func (a *App) NotifyUndo(title, body, undoLabel string, ttl time.Duration, onUnd
 	}
 	title, body, undoLabel = strings.TrimSpace(title), strings.TrimSpace(body), strings.TrimSpace(undoLabel)
 	if undoLabel == "" {
-		undoLabel = a.Text("撤销", "Undo")
+		undoLabel = locales.NotesUndo()
 	}
 	if ttl <= 0 {
 		ttl = 5 * time.Second

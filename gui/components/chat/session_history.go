@@ -6,9 +6,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
@@ -32,7 +34,6 @@ type SessionHistoryProps struct {
 	ActiveID  string
 	SearchSig *myui.Signal[string]
 	NowMs     int64 // optional reference timestamp for Today/Earlier grouping and relative time
-	Zh        bool
 	OnSelect  func(id string)
 	OnRename  func(id string)
 	OnArchive func(id string)
@@ -147,16 +148,16 @@ func SessionHistory(p design.Palette, props SessionHistoryProps) myui.Element {
 					Children(func() {
 						design.Icon("search", 12, p.Faint)
 						inp := design.BareInput(searchSig, p)
-						inp.Placeholder(design.PickLocale(props.Zh, "搜索会话…", "Search sessions…"))
+						inp.Placeholder(locales.ChatSearchSessions())
 						inp.Label("chat-session-search").Style(sessionSearchInput, style.TextColor(p.Ink))
 						myui.Show(func() bool { return strings.TrimSpace(searchSig.Get()) != "" }, func() {
-							design.CompactIconButton("close", design.PickLocale(props.Zh, "清空搜索", "Clear search"), design.CompactToneDefault, p).
+							design.CompactIconButton("close", locales.ChatClearSearch(), design.CompactToneDefault, p).
 								Label("chat-session-search-clear").
 								OnClick(func() { searchSig.Set("") })
 						})
 					})
 				if props.OnNew != nil {
-					design.CompactIconButton("edit", design.PickLocale(props.Zh, "新建会话", "New session"), design.CompactToneDefault, p).
+					design.CompactIconButton("edit", locales.ChatNewSession(), design.CompactToneDefault, p).
 						Label("chat-session-new").
 						OnClick(props.OnNew)
 				}
@@ -171,9 +172,9 @@ func SessionHistory(p design.Palette, props SessionHistoryProps) myui.Element {
 						q := strings.ToLower(strings.TrimSpace(searchSig.Get()))
 						today, earlier := partitionSessionHistory(props.Items, q, nowMs)
 						if len(today) == 0 && len(earlier) == 0 {
-							emptyMsg := design.PickLocale(props.Zh, "暂无会话记录", "No sessions yet")
+							emptyMsg := locales.ChatNoSessionsYet()
 							if q != "" {
-								emptyMsg = design.PickLocale(props.Zh, "未找到匹配的会话", "No matching sessions")
+								emptyMsg = locales.ChatNoMatchingSessions()
 							}
 							myui.Column().Label("chat-session-empty").BaseStyle(sessionEmptyBox).Children(func() {
 								design.Icon("chat", 16, p.Faint)
@@ -182,10 +183,10 @@ func SessionHistory(p design.Palette, props SessionHistoryProps) myui.Element {
 							return
 						}
 						if len(today) > 0 {
-							renderSessionGroup(p, "today", design.PickLocale(props.Zh, "今天", "Today"), today, nowMs, props)
+							renderSessionGroup(p, "today", locales.NotesTodayLabel(), today, nowMs, props)
 						}
 						if len(earlier) > 0 {
-							renderSessionGroup(p, "earlier", design.PickLocale(props.Zh, "更早", "Earlier"), earlier, nowMs, props)
+							renderSessionGroup(p, "earlier", locales.ChatEarlier(), earlier, nowMs, props)
 						}
 					})
 				})
@@ -217,14 +218,14 @@ func renderSessionRow(p design.Palette, item SessionHistoryItem, nowMs int64, pr
 	relTime := strings.TrimSpace(cur.RelativeTime)
 	if relTime == "" && cur.UpdatedAtMs > 0 {
 		relTime = date.FormatRelativeTime(cur.UpdatedAtMs, nowMs, date.RelativeTimeOptions{
-			Locale:  date.Locale(props.Zh),
+			Locale:  i18n.Locale(),
 			Compact: true,
 			MaxDays: 7,
 		})
 	}
 	title := strings.TrimSpace(cur.Title)
 	if title == "" {
-		title = design.PickLocale(props.Zh, "未命名会话", "Untitled session")
+		title = locales.ChatUntitledSession()
 	}
 
 	row := myui.Row().
@@ -264,7 +265,7 @@ func renderSessionRow(p design.Palette, item SessionHistoryItem, nowMs int64, pr
 				if cur.PendingApproval > 0 {
 					myui.Row().
 						Label("chat-session-pending-"+cur.ID).
-						Tooltip(design.PickLocale(props.Zh, "待审批操作", "Pending approvals")).
+						Tooltip(locales.ChatPendingApprovals()).
 						BaseStyle(sessionPendingBadge, style.Background(p.WarnSoft)).
 						Children(func() {
 							design.Icon("lock", 9.5, p.WarnInk)
@@ -298,12 +299,12 @@ func renderSessionRow(p design.Palette, item SessionHistoryItem, nowMs int64, pr
 				BaseStyle(sessionActionsHidden).
 				Children(func() {
 					if props.OnRename != nil {
-						design.CompactIconButton("edit", design.PickLocale(props.Zh, "重命名", "Rename"), design.CompactToneDefault, p).
+						design.CompactIconButton("edit", locales.ChatRename(), design.CompactToneDefault, p).
 							Label("chat-session-rename-" + cur.ID).
 							OnClick(func() { props.OnRename(cur.ID) })
 					}
 					if props.OnArchive != nil {
-						design.CompactIconButton("archive", design.PickLocale(props.Zh, "归档", "Archive"), design.CompactToneDefault, p).
+						design.CompactIconButton("archive", locales.ChatArchive(), design.CompactToneDefault, p).
 							Label("chat-session-archive-" + cur.ID).
 							OnClick(func() { props.OnArchive(cur.ID) })
 					}

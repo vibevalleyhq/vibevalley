@@ -104,7 +104,6 @@ func activityWidgets(
 		Open:              open,
 		OutputExpanded:    opts.ExpandedKeys[outExpandKey],
 		OutputCopied:      opts.CopiedKeys[outCopyKey],
-		Zh:                s != nil && s.Locale == protocol.LocaleZh,
 		OnToggle:          func() { pg.toggleChatExpandedKey(s, key) },
 		OnToggleOutput:    func() { pg.toggleChatExpandedKey(s, outExpandKey) },
 		OnCopyText:        func(txt string) { platform.ClipboardWrite(txt) },
@@ -142,7 +141,6 @@ func renderSubagentTranscriptCard(
 	chat.SubagentTraceCard(p, chat.SubagentTraceCardProps{
 		ConversationID: convID,
 		Steps:          toChatChildSteps(steps),
-		Zh:             s != nil && s.Locale == protocol.LocaleZh,
 		OnClose: func() {
 			pg.activeUI().ActiveChildConvID = ""
 			pg.bumpDomains(s, DomainFeed)
@@ -226,7 +224,6 @@ func chatPromptDock(p design.Palette, s *state.App, pg *Page) {
 			SafePermCount:         len(safePerms),
 			ActiveIndex:           idx,
 			OptimisticNotices:     optNotices,
-			Zh:                    s != nil && s.Locale == protocol.LocaleZh,
 			RegisterPermShortcuts: true,
 			OnSetActiveIndex: func(next int) {
 				pg.ActivePromptIndex = next

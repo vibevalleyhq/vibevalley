@@ -8,6 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // Find returns window coordinates in DIPs, including the actual MyGo zoom.
@@ -45,7 +46,7 @@ func TestAppearanceWindowZoom(t *testing.T) {
 							t.Fatalf("keyboard focus not visible on %q: %v, focused %t", id, r, tt.Focused(id))
 						}
 					}
-					body := tr(locale == protocol.LocaleZh, "UI scale", "界面缩放")
+					body := locales.SettingsUiScale()
 					targets := []string{body, "settings-search-input", "settings-scale-125", "mono-font-trigger"}
 					before := make(map[string]float32)
 					for _, id := range targets {

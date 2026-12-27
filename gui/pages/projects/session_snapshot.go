@@ -134,7 +134,8 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 	taskHudOpen := ui.TaskHudOpen
 	taskHudPinned := ui.TaskHudPinned
 	followTail := pg.ChatFollowTail
-	voiceRec := pg.VoiceRecording
+	voiceRec := isDictationActive(s)
+	pg.lastDictationActive = voiceRec
 	verboseProcess := pg.VerboseProcess
 	autocompleteIdx := pg.AutocompleteIdx
 	autocompleteDismissed := pg.AutocompleteDismissed
@@ -199,6 +200,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		ActiveAgentID:    activeAgentID,
 		ActiveModel:      activeModel,
 		ActiveEffort:     activeEffort,
+		PickerRuntime:    pg.ModelPickerRuntime,
 		PermissionMode:   permMode,
 		UserQuestionsOff: userQuestionsOff,
 		Runtimes:         runtimes, ModelsLoading: probe.loading, ModelsFailed: probe.failed,

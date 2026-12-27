@@ -83,7 +83,7 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 			).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Icon("chat", 13, p.Water)
-					myui.Text(uxText(s, "与编排器对话", "Chat with Orchestrator")).Style(
+					myui.Text(locales.BoardChatWithOrchestrator()).Style(
 						design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 					design.KeyCap("⌘.", p)
 				})
@@ -98,10 +98,10 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 						myui.Show(func() bool {
 							return chatAsync != nil && myui.IsPending(func() { _ = chatAsync.Get() })
 						}, func() {
-							myui.Text(uxText(s, "加载消息中…", "Loading messages…")).Style(
+							myui.Text(locales.BoardLoadingMessages()).Style(
 								design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 						}, func() {
-							myui.Text(uxText(s, "向编排器发送指令或询问此工单进度。", "Message the orchestrator about this issue.")).Style(
+							myui.Text(locales.BoardMessageTheOrchestratorAboutThis()).Style(
 								design.FontSans(), style.FontSize(12), style.TextColor(p.Faint))
 						})
 						return
@@ -140,7 +140,7 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 			).Children(func() {
 				inp := design.BareInput(draft, p)
 				inp.Label("issue-chat-input")
-				inp.Placeholder(uxText(s, "发送消息给编排器…", "Message orchestrator…"))
+				inp.Placeholder(locales.BoardMessageOrchestrator())
 				inp.Style(style.Grow(1), style.Height(30), style.FontSize(12))
 				send := func() {
 					if sending {
@@ -149,7 +149,7 @@ func (pg *Page) renderIssueChatDrawer(s *state.App, p design.Palette, ex *boardE
 					_ = pg.SendIssueChatMessage(s, chID, draft.Peek())
 				}
 				inp.OnSubmit(send)
-				design.ActionButtonWithIcon("send", uxText(s, "发送", "Send"), design.ButtonPrimary, p).
+				design.ActionButtonWithIcon("send", locales.MobileSendAction(), design.ButtonPrimary, p).
 					Label("issue-chat-send").
 					Disabled(sending).
 					OnClick(send)

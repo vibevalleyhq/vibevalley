@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type profileDraftData struct {
@@ -471,8 +472,6 @@ func (pg *Page) trackSignals(s *state.App) {
 	}
 }
 
-func isZhLocale(s *state.App) bool { return s == nil || s.Locale != protocol.LocaleEn }
-
 func (pg *Page) cachedQRBitmap(text string) *myui.Bitmap {
 	if text == "" {
 		return nil
@@ -491,7 +490,7 @@ func (pg *Page) cachedQRBitmap(text string) *myui.Bitmap {
 
 func (pg *Page) setMcpNotice(s *state.App, err error, okMsg string) {
 	if err != nil {
-		pg.extra.mcpNotice = "操作失败: " + err.Error()
+		pg.extra.mcpNotice = locales.SettingsOperationFailed(err.Error())
 	} else {
 		pg.extra.mcpNotice = okMsg
 	}

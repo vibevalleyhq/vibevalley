@@ -7,15 +7,15 @@
 | `<sha256>[.<ext>]` 附件、`LocalFs`/`S3`/`Memory` 后端与沙箱 `Range` 读回 | 供应商密钥、6 路切片与过期清理（[core.md](core.md)） |
 | 单源媒体任务机（7 类多模态任务幂等准入、并发上限、防重计费与重启恢复）及 `/library` 媒体库 | 主助手多轮编排与审批门禁（[session.md](session.md)） |
 | `pkg/motion` TSX 动效、3D 合成与 VideoToolbox MP4/MOV 导出 | `/mcp` 网关与插件宿主（[plugin.md](plugin.md)） |
-| MOSS Live 语音、`pkg/voiceio` 零 CGo 采集播放、快工具与主助手委托桥 | 白板 `NotePresence`（[note.md](note.md)）、频道广播（[channel.md](channel.md)） |
+| MOSS Live 语音、`pkg/voiceio` 零 CGo 采集播放、`pkg/dictation` 端侧普适听写、快工具与主助手委托桥 | 白板 `NotePresence`（[note.md](note.md)）、频道广播（[channel.md](channel.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
 | `internal/media/storage/`、`internal/store/{storage,media}.go` | CAS 后端（本地原子文件、SigV4 S3、内存）与附件、输入引用钉（`media_input_pin`）、任务单事务准入/变更、媒体库及 `outbox_item` 落盘 |
-| `internal/media/` | 单一媒体与语音引擎：协议适配、`MediaHost` 装配、任务状态机（`image`/`speech`/`speakers`/`voiceDesign`/`clone`/`transcription`/`understanding` 唯一写入者与 SSRF/容器魔数护栏）、MOSS Live Sans-IO 会话与客户端委托帧、通话/听写状态机与快工具 |
-| `pkg/motion/`（`pkg/motion/world3d/`）、`pkg/voiceio/` | `vv:motion` + `vv:motion/kit`、`moejs` TSX 编译、时间轴、Metal PBR 3D、硬件编码与零 CGo 音频流 |
+| `internal/media/` | 媒体与语音引擎：协议适配、任务机（7 类任务唯一写入者与 SSRF/魔数护栏）、MOSS Live Sans-IO 会话、通话状态机、听写代理桥与快工具 |
+| `pkg/{motion,voiceio,dictation}/` | `vv:motion` TSX/3D/硬编、`pkg/voiceio` 零 CGo 音频流与 `pkg/dictation` 普适听写（`Engine`/`BatchTranscriber`/VAD/WS 流式） |
 | `gui/pages/media/`、`gui/desktop/` | `/library` 媒体库与跨页不断线语音宿主 |
 
 ## 多模态与存储主线
@@ -28,6 +28,8 @@ flowchart LR
   TSX["project.tsx (vv:motion + kit)"] -->|"moejs + World3D Metal"| Video["pkg/motion (4K Preview / VideoToolbox MP4)"]
   Video --> CAS
   PCM["pkg/voiceio (16kHz Full-Duplex)"] <-->|"Single WS"| MOSS["MOSS-Live-1.1 (Sans-IO + Client Delegation)"]
+  PCM -->|"Exclusive CaptureLease"| Dict["pkg/dictation (Controller + Engine)"]
+  Dict -->|"voice.transcribe / WS dictate"| MOSS
   MOSS -->|"Fast Tools / input_image / Vivian Action"| Work["Vivian + Browser/Computer Use"]
 ```
 

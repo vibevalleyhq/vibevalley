@@ -25,7 +25,7 @@ func newBotInputs() botInputs {
 func (pg *Page) setConnectorNotice(s *state.App, err error, okMsg string) {
 	pg.extra.connectorNotice = okMsg
 	if err != nil {
-		pg.extra.connectorNotice = tr(isZhLocale(s), "Connector request failed. Try again.", "渠道操作失败，请重试。")
+		pg.extra.connectorNotice = locales.SettingsConnectorRequestFailedTryAgain()
 	}
 	pg.bump(s)
 }
@@ -81,7 +81,7 @@ func (pg *Page) ConnectorLoginWithForce(s *state.App, connectorID, appID, secret
 	if sec := strings.TrimSpace(secret); sec != "" {
 		req.Secret = &sec
 	}
-	return pg.runConnectorOp(s, connectorID, protocol.OpConnectorLogin, req, "已发起连接器登录 "+connectorID)
+	return pg.runConnectorOp(s, connectorID, protocol.OpConnectorLogin, req, locales.SettingsConnectorLoginStarted(connectorID))
 }
 
 // ConnectorVerify dispatches connector.verify with a verification code.
@@ -92,7 +92,7 @@ func (pg *Page) ConnectorVerify(s *state.App, connectorID, code string) error {
 	return pg.runConnectorOp(s, connectorID, protocol.OpConnectorVerify, protocol.ConnectorVerifyInput{
 		Id:   connectorID,
 		Code: strings.TrimSpace(code),
-	}, "连接器校验完成 "+connectorID)
+	}, locales.SettingsConnectorVerifyDone(connectorID))
 }
 
 // ConnectorLogout dispatches connector.logout for a chat connector.
@@ -102,7 +102,7 @@ func (pg *Page) ConnectorLogout(s *state.App, connectorID string) error {
 	}
 	return pg.runConnectorOp(s, connectorID, protocol.OpConnectorLogout, protocol.ConnectorLogoutInput{
 		Id: connectorID,
-	}, "已登出连接器 "+connectorID)
+	}, locales.SettingsConnectorLoggedOut(connectorID))
 }
 
 // ConnectorSetChannel dispatches connector.channel.set to bind a connector to a VibeValley channel.
@@ -114,7 +114,7 @@ func (pg *Page) ConnectorSetChannel(s *state.App, connectorID, channelID string)
 	return pg.runConnectorOp(s, connectorID, protocol.OpConnectorChannelSet, protocol.ConnectorChannelSetInput{
 		Id:      connectorID,
 		Channel: ch,
-	}, "已绑定频道 #"+ch)
+	}, locales.SettingsConnectorChannelBound(ch))
 }
 
 func connectorStateTag(st protocol.ConnectorState) (string, design.TagTone) {

@@ -21,6 +21,7 @@ type chatComposerOptions struct {
 	ActiveAgentID               string
 	ActiveModel                 string
 	ActiveEffort                string
+	PickerRuntime               string
 	PermissionMode              protocol.SessionPermissionMode
 	UserQuestionsOff            bool
 	Runtimes                    []protocol.RuntimeInfo
@@ -140,8 +141,8 @@ func chatModelDisplayLabel(runtimes []protocol.RuntimeInfo, modelID, runtimeID s
 	return runtimeDisplayName(runtimes, runtimeID)
 }
 
-func chatPermissionModeDisplay(mode protocol.SessionPermissionMode, zh bool) (icon, label, hint string) {
-	return chat.PermissionModeDisplay(string(mode), zh)
+func chatPermissionModeDisplay(mode protocol.SessionPermissionMode) (icon, label, hint string) {
+	return chat.PermissionModeDisplay(string(mode))
 }
 
 func buildAgentOptions(opts chatComposerOptions) []chat.AgentOption {
@@ -239,7 +240,6 @@ func floatingTaskHud(p design.Palette, s *state.App, pg *Page, opts chatComposer
 		Working:     opts.Working,
 		Open:        opts.TaskHudOpen,
 		Pinned:      opts.TaskHudPinned,
-		Zh:          s != nil && s.Locale == protocol.LocaleZh,
 		ScrollState: pg.rightHubScrollState(s, "projects:task-hud:"+opts.SessionID),
 		OnExpand: func() {
 			pg.activeUI().TaskHudOpen = true
@@ -289,9 +289,18 @@ func floatingTaskHud(p design.Palette, s *state.App, pg *Page, opts chatComposer
 }
 
 func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) chat.ComposerSnapshot {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	rtName := runtimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
-	models, efforts := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel)
+	_, activeEfforts := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel)
+	pickerRuntime := opts.PickerRuntime
+	if pickerRuntime == "" {
+		pickerRuntime = opts.ActiveRuntime
+	}
+	pickerIsActive := sameRuntimeID(pickerRuntime, opts.ActiveRuntime)
+	pickerModel := ""
+	if pickerIsActive {
+		pickerModel = opts.ActiveModel
+	}
+	models, efforts := runtimeModelsFor(opts.Runtimes, pickerRuntime, pickerModel)
 
 	var branch string
 	if opts.Repo != nil {
@@ -328,7 +337,7 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) cha
 	compacted := opts.SessionID != "" && opts.SessionID == pg.ux.CompactedSessionID
 	_, steerLabel, steerRT, steerRunning := pg.crewSteerSnapshotLocked(opts.SessionID)
 	activeMachineID := pg.activeMachineIDLocked()
-	machines := machineOptionsForShell(s, zh)
+	machines := machineOptionsForShell(s)
 	machineMenuOpen := pg.MachineMenuSig != nil && pg.MachineMenuSig.Peek()
 	quoteText, quoteSource := getComposerQuote(pg, opts.SessionID)
 
@@ -339,9 +348,11 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) cha
 		ActiveAgentID:      opts.ActiveAgentID,
 		ActiveRuntime:      opts.ActiveRuntime,
 		ActiveModel:        opts.ActiveModel,
-		ActiveEffort:       modelEffort(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel, opts.ActiveEffort, efforts),
+		ActiveEffort:       modelEffort(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel, opts.ActiveEffort, activeEfforts),
+		PickerRuntime:      pickerRuntime,
+		PickerIsActive:     pickerIsActive,
 		ActiveMachineID:    activeMachineID,
-		ActiveMachineLabel: activeMachineLabel(machines, activeMachineID, zh),
+		ActiveMachineLabel: activeMachineLabel(machines, activeMachineID),
 		ModelsLoading:      opts.ModelsLoading, ModelsFailed: opts.ModelsFailed,
 		PermissionMode:        string(opts.PermissionMode),
 		UserQuestionsOff:      opts.UserQuestionsOff,
@@ -360,7 +371,7 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) cha
 		LastTurnMs:            opts.LastTurnMs,
 		TelemetryOpen:         opts.TelemetryOpen,
 		QuotaOpen:             opts.QuotaOpen,
-		Quota:                 buildRuntimeQuotaSummary(s, opts, zh),
+		Quota:                 buildRuntimeQuotaSummary(s, opts),
 		ModelMenuOpen:         opts.ModelMenuOpen,
 		MachineMenuOpen:       machineMenuOpen,
 		ModeMenuOpen:          opts.ModeMenuOpen,
@@ -385,11 +396,38 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) cha
 		SteerMemberLabel:      steerLabel,
 		SteerMemberRuntime:    steerRT,
 		SteerMemberRunning:    steerRunning,
-		Zh:                    zh,
 	}
 }
 
 // ChatComposer renders the persistent multi-line composer card + footer by assembling `gui/components/chat.Composer`.
+
+// refreshPickedRuntimeMarket reloads the model list for the runtime the picker is browsing.
+func (pg *Page) refreshPickedRuntimeMarket(s *state.App) {
+	runtimeID := pg.ModelPickerRuntime
+	if runtimeID == "" {
+		runtimeID = pg.snapshotComposerOptions(s).ActiveRuntime
+	}
+	pg.refreshModelPicker(s, runtimeID, true)
+}
+
+// watchModelMenuToggle clears the browsed runtime once the model popover closes.
+func (pg *Page) watchModelMenuToggle(s *state.App, open bool) {
+	if !open {
+		pg.ModelPickerRuntime = ""
+	}
+	pg.bumpDomains(s, DomainComposer)
+}
+
+// selectPickedModelRPC commits the clicked model against the runtime the picker is browsing.
+func (pg *Page) selectPickedModelRPC(s *state.App, modelID string) {
+	opts := pg.snapshotComposerOptions(s)
+	runtimeID := pg.ModelPickerRuntime
+	if runtimeID == "" {
+		runtimeID = opts.ActiveRuntime
+	}
+	pg.selectChatModelRPC(s, opts.SessionID, runtimeID, modelID)
+}
+
 func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
 	readOpts := func() chatComposerOptions {
 		s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
@@ -408,6 +446,7 @@ func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
 		TelemetryOpenSig: pg.TelemetryOpenSig,
 		QuotaOpenSig:     pg.QuotaOpenSig,
 		ModelSearchSig:   pg.ModelSearch,
+		DictationSig:     s.DictationSig,
 		ReadSnapshot: func() chat.ComposerSnapshot {
 			return buildComposerSnapshot(s, pg, readOpts())
 		},
@@ -552,12 +591,16 @@ func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
 				if pg.ModelSearch != nil {
 					pg.ModelSearch.Set("")
 				}
-				pg.refreshModelPicker(s, pg.snapshotComposerOptions(s).ActiveRuntime, false)
+				activeRuntime := pg.snapshotComposerOptions(s).ActiveRuntime
+				pg.ModelPickerRuntime = activeRuntime
+				pg.refreshModelPicker(s, activeRuntime, false)
+			} else {
+				pg.ModelPickerRuntime = ""
 			}
 			pg.bumpDomains(s, DomainComposer)
 		},
-		OnModelMenuWatch: func(_ bool) {
-			pg.bumpDomains(s, DomainComposer)
+		OnModelMenuWatch: func(open bool) {
+			pg.watchModelMenuToggle(s, open)
 		},
 		OnToggleMachineMenu: func() { pg.toggleMachineMenu(s) },
 		OnSelectMachine:     func(id string) { pg.selectChatMachine(s, id) },
@@ -581,14 +624,13 @@ func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
 			pg.bumpDomains(s, DomainComposer)
 		},
 		OnRefreshAgents: func() {
-			pg.refreshModelPicker(s, pg.snapshotComposerOptions(s).ActiveRuntime, true)
+			pg.refreshPickedRuntimeMarket(s)
 		},
-		OnSelectAgent: func(agentID, runtimeID string) {
-			pg.selectChatAgent(s, agentID, runtimeID)
+		OnBrowseAgent: func(_, runtimeID string) {
+			pg.browseModelPickerRuntime(s, runtimeID)
 		},
 		OnSelectModel: func(modelID string) {
-			opts := pg.snapshotComposerOptions(s)
-			pg.selectChatModelRPC(s, opts.SessionID, modelID)
+			pg.selectPickedModelRPC(s, modelID)
 		},
 		OnSelectEffort: func(effort string) {
 			opts := pg.snapshotComposerOptions(s)
@@ -613,6 +655,9 @@ func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
 		},
 		OnToggleVoice: func() {
 			pg.toggleVoiceDictate(s)
+		},
+		OnCancelVoice: func() {
+			pg.cancelVoiceDictate(s)
 		},
 		OnStop: func() {
 			opts := pg.snapshotComposerOptions(s)

@@ -129,26 +129,25 @@ type RunStatusAlertProps struct {
 	SettingsLabel  string
 	CanRetry       bool
 	RetryLabel     string
-	Zh             bool
 	OnOpenSettings func()
 	OnRetry        func()
 	OnDismiss      func()
 }
 
-func runAlertMeta(kind ErrorKind, zh bool) (badge string, warnTone bool) {
+func runAlertMeta(kind ErrorKind) (badge string, warnTone bool) {
 	switch kind {
 	case ErrorBusy:
-		return design.PickLocale(zh, "会话运行中", "Turn Active"), true
+		return locales.ChatTurnActive(), true
 	case ErrorRateLimit:
-		return design.PickLocale(zh, "请求限流", "Rate Limit"), true
+		return locales.ChatRateLimit(), true
 	case ErrorQuota:
-		return design.PickLocale(zh, "额度不足", "Quota Limit"), true
+		return locales.ChatQuotaLimit(), true
 	case ErrorNetwork:
-		return design.PickLocale(zh, "网络异常", "Network"), true
+		return locales.ChatNetwork(), true
 	case ErrorModel:
-		return design.PickLocale(zh, "模型异常", "Model Error"), false
+		return locales.ChatModelError(), false
 	default:
-		return design.PickLocale(zh, "执行中断", "Run Failed"), false
+		return locales.ChatRunFailed(), false
 	}
 }
 
@@ -165,7 +164,7 @@ func isRawEnumErrorBadge(b string) bool {
 // human summary, live 429 countdown chip, collapsible raw technical detail, Settings, and Retry actions.
 // Preserves labels: chat-error-banner-%d, chat-error-retry-%d, chat-error-fix-%d.
 func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
-	defaultBadge, isWarn := runAlertMeta(props.Kind, props.Zh)
+	defaultBadge, isWarn := runAlertMeta(props.Kind)
 	badge := strings.TrimSpace(props.Badge)
 	if isRawEnumErrorBadge(badge) {
 		badge = defaultBadge
@@ -176,7 +175,7 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 	}
 	settingsLabel := strings.TrimSpace(props.SettingsLabel)
 	if settingsLabel == "" {
-		settingsLabel = design.PickLocale(props.Zh, "设置", "Settings")
+		settingsLabel = locales.RuntimesSettings()
 	}
 	retryLabel := strings.TrimSpace(props.RetryLabel)
 	if retryLabel == "" {
@@ -186,7 +185,7 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 	summary := strings.TrimSpace(props.Summary)
 	rawDetail := strings.TrimSpace(props.Detail)
 	if rawDetail == "" {
-		humanSum, autoDetail := HumanizeRuntimeError(props.Kind, summary, props.Zh)
+		humanSum, autoDetail := HumanizeRuntimeError(props.Kind, summary)
 		summary = humanSum
 		rawDetail = autoDetail
 	}
@@ -240,9 +239,9 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 							if detailSig != nil {
 								myui.Text(func() string {
 									if detailSig.Get() {
-										return design.PickLocale(props.Zh, "收起", "Hide")
+										return locales.ChatHide()
 									}
-									return design.PickLocale(props.Zh, "详情", "Details")
+									return locales.ChatDetails()
 								}).Style(agentCaptionAttrs, style.TextColor(p.Muted))
 								design.IconReactive(func() string {
 									if detailSig.Get() {
@@ -251,10 +250,10 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 									return "chevronDown"
 								}, 10, func() style.Color { return p.Muted })
 							} else {
-								lbl := design.PickLocale(props.Zh, "详情", "Details")
+								lbl := locales.ChatDetails()
 								ic := "chevronDown"
 								if props.DetailOpen {
-									lbl = design.PickLocale(props.Zh, "收起", "Hide")
+									lbl = locales.ChatHide()
 									ic = "chevronUp"
 								}
 								design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
@@ -322,7 +321,7 @@ func renderRunAlertCountdown(p design.Palette, props RunStatusAlertProps, ink, b
 					design.Icon("clock", 10.5, ink)
 					myui.Text(func() string {
 						sec := max(0, props.RetryAfterSig.Get())
-						return design.PickLocale(props.Zh, fmt.Sprintf("%ds 后重试", sec), fmt.Sprintf("Retry in %ds", sec))
+						return locales.ChatRetryInSeconds(sec)
 					}).Style(agentMonoAttrs, style.TextColor(ink))
 				})
 		})
@@ -335,7 +334,7 @@ func renderRunAlertCountdown(p design.Palette, props RunStatusAlertProps, ink, b
 			BaseStyle(runAlertCountdownStyle, style.Background(p.Page), style.BorderColor(border)).
 			Children(func() {
 				design.Icon("clock", 10.5, ink)
-				txt := design.PickLocale(props.Zh, fmt.Sprintf("%ds 后重试", props.RetryAfterSec), fmt.Sprintf("Retry in %ds", props.RetryAfterSec))
+				txt := locales.ChatRetryInSeconds(props.RetryAfterSec)
 				myui.Text(txt).Style(agentMonoAttrs, style.TextColor(ink))
 			})
 	}
@@ -353,7 +352,6 @@ type SubagentTraceCardProps struct {
 	Model          string
 	Steps          []ChildStep
 	Expanded       *myui.Signal[bool]
-	Zh             bool
 	OnClose        func()
 }
 
@@ -445,7 +443,7 @@ func SubagentTraceCard(p design.Palette, props SubagentTraceCardProps) myui.Elem
 						design.Tag(props.Status, tone, p)
 					}
 					if len(props.Steps) > 0 {
-						stepLbl := design.PickLocale(props.Zh, fmt.Sprintf("%d 步", len(props.Steps)), fmt.Sprintf("%d steps", len(props.Steps)))
+						stepLbl := locales.ChatStepCount(len(props.Steps))
 						agentCaption(stepLbl, p.Muted)
 					}
 					if hasTokens {

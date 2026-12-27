@@ -17,7 +17,6 @@ type SubagentReportReceiptProps struct {
 	Seq      int64
 	Report   sessionmodel.SubagentReport
 	Expanded bool
-	Zh       bool
 	OnToggle func()
 }
 
@@ -31,14 +30,14 @@ func SubagentReportReceipt(p design.Palette, props SubagentReportReceiptProps) m
 		title = fmt.Sprintf("%s (%s)", title, rep.MemberID)
 	}
 	outcomeTone := design.TagToneOk
-	outcomeLbl := design.PickLocale(props.Zh, "已完成", "completed")
+	outcomeLbl := locales.ChatCompleted()
 	switch rep.Outcome {
 	case sessionmodel.SubagentOutcomeFailed:
 		outcomeTone = design.TagToneBad
-		outcomeLbl = design.PickLocale(props.Zh, "失败", "failed")
+		outcomeLbl = locales.SessionsFailed()
 	case sessionmodel.SubagentOutcomeAborted:
 		outcomeTone = design.TagToneNeutral
-		outcomeLbl = design.PickLocale(props.Zh, "已中断", "aborted")
+		outcomeLbl = locales.ChatAborted()
 	}
 	body := strings.TrimSpace(rep.Body)
 	if body == "" && rep.Reason != nil {
@@ -73,7 +72,7 @@ func SubagentReportReceipt(p design.Palette, props SubagentReportReceiptProps) m
 					}
 					hdr.Children(func() {
 						design.EngineLogo(rep.Runtime, 15, p)
-						badgeText := design.PickLocale(props.Zh, "队友交卷回执", "Subagent report")
+						badgeText := locales.ChatSubagentReport()
 						design.Text(badgeText+" · "+title, design.RoleBody, p, style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
 						if rep.Runtime != "" {
 							design.Tag(rep.Runtime, design.TagToneNeutral, p)
@@ -115,13 +114,13 @@ func SubagentReportReceipt(p design.Palette, props SubagentReportReceiptProps) m
 }
 
 // CrewSteerBanner renders the active targeted steer / follow-up strip at the top of PromptInput.
-func CrewSteerBanner(p design.Palette, memberLabel, runtimeID string, isRunning, zh bool, onCancel func()) {
+func CrewSteerBanner(p design.Palette, memberLabel, runtimeID string, isRunning bool, onCancel func()) {
 	if strings.TrimSpace(memberLabel) == "" {
 		return
 	}
-	verb := design.PickLocale(zh, "正在向队友继续追问", "Follow-up to crew member")
+	verb := locales.ChatFollowUpToCrewMember()
 	if isRunning {
-		verb = design.PickLocale(zh, "正在向运行中队友实时插话 (Steer)", "Steering active crew member")
+		verb = locales.ChatSteeringActiveCrewMember()
 	}
 	myui.Row().
 		Label("chat-crew-steer-banner").

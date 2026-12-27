@@ -210,7 +210,7 @@ func (pg *Page) saveModels(s *state.App, onSaved func()) {
 				cur.RemovingKey = false
 				ex.modelsDraft.Commit(cur)
 			}
-			ex.modelsDraft.Notice.Set(tr(isZhLocale(s), "Model assignments saved", "模型分配已保存"))
+			ex.modelsDraft.Notice.Set(locales.SettingsModelAssignmentsSaved())
 		}
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
@@ -268,7 +268,6 @@ func (pg *Page) switchModel(s *state.App, scene protocol.ProviderScene, b protoc
 }
 
 func (pg *Page) renderModelsPanel(s *state.App, p design.Palette, pickerOpen func(string) *myui.Signal[bool]) {
-	zh := isZhLocale(s)
 	ex := pg.extra
 	providers := pg.effectiveProviders(true)
 	var readiness map[protocol.Feature]protocol.Readiness
@@ -290,7 +289,6 @@ func (pg *Page) renderModelsPanel(s *state.App, p design.Palette, pickerOpen fun
 	}
 
 	props := ModelsPolicyPanelProps{
-		Zh:                 zh,
 		Providers:          providers,
 		Readiness:          readiness,
 		Bindings:           bindings,

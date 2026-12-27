@@ -85,7 +85,7 @@ func (pg *Page) UninstallMcpHost(s *state.App, host protocol.McpHostId) error {
 		if err == nil {
 			bumpRev(ex.mcpReloadRev)
 		}
-		pg.setMcpNotice(s, err, "已卸载 MCP 宿主 "+string(host))
+		pg.setMcpNotice(s, err, locales.SettingsMcpHostUninstalled(string(host)))
 	})
 	return retErr
 }
@@ -222,14 +222,13 @@ func (pg *Page) renderMcpSettingsPanel(s *state.App, p design.Palette, data mcpA
 		transport = protocol.McpServerTransportKindStdio
 	}
 
-	zh := isZhLocale(s)
 	myui.Column().Label("settings-mcp-panel").Style(style.Gap(20)).Children(func() {
 		// Group 1: Bridge Endpoint & Repository Scope
-		group(p, tr(zh, "Bridge Endpoint", "桥接端点"), "", func() {
+		group(p, locales.SettingsBridgeEndpoint(), "", func() {
 			myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
-					settingsSectionTitle(p, tr(zh, "Local MCP Bridge", "本机桥接"), locales.SettingsMcpEndpointDesc())
-					design.ActionButtonWithIcon("refresh", tr(zh, "Refresh", "刷新"), design.ButtonSecondary, p).
+					settingsSectionTitle(p, locales.SettingsLocalMCPBridge(), locales.SettingsMcpEndpointDesc())
+					design.ActionButtonWithIcon("refresh", locales.CommonRefresh(), design.ButtonSecondary, p).
 						Label("settings-mcp-refresh").
 						OnClick(func() {
 							_ = pg.RefreshMcpSettings(s, ex.mcpRepoPath.Peek())
@@ -262,7 +261,7 @@ func (pg *Page) renderMcpSettingsPanel(s *state.App, p design.Palette, data mcpA
 		})
 
 		// Group 2: External Coding Hosts with Brand EngineLogos
-		group(p, tr(zh, "Coding Hosts", "宿主同步"), tr(zh, "Inject VibeValley MCP into local agents", "一键注入外部编码宿主"), func() {
+		group(p, locales.SettingsCodingHosts(), locales.SettingsInjectVibeValleyMCPIntoLocal(), func() {
 			myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
 				hosts := make([]protocol.McpHostInfo, 0, len(protocol.AllMcpHostIds))
 				if mcpList != nil && len(mcpList.Hosts) > 0 {
@@ -345,11 +344,11 @@ func (pg *Page) renderMcpSettingsPanel(s *state.App, p design.Palette, data mcpA
 		})
 
 		// Group 3: Third-Party MCP Servers per Host
-		group(p, tr(zh, "Custom Servers", "外部服务"), "", func() {
+		group(p, locales.SettingsCustomServers(), "", func() {
 			myui.Column().Style(style.Padding(14, 16, 14, 16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
-					settingsSectionTitle(p, tr(zh, "Host Servers", "第三方服务"), locales.SettingsMcpServersDesc())
-					design.ActionButtonWithIcon("add", tr(zh, "Add Server", "新增服务"), design.ButtonSecondary, p).
+					settingsSectionTitle(p, locales.SettingsHostServers(), locales.SettingsMcpServersDesc())
+					design.ActionButtonWithIcon("add", locales.SettingsAddServer(), design.ButtonSecondary, p).
 						Label("settings-mcp-server-add").
 						OnClick(func() {
 							ex.mcpFormOpen = !ex.mcpFormOpen
@@ -545,11 +544,10 @@ func (pg *Page) notifyMcpServerRemovedUndo(s *state.App, host protocol.McpHostId
 	if s == nil || removed.Name == "" {
 		return
 	}
-	zh := isZhLocale(s)
 	s.NotifyUndo(
-		fmt.Sprintf(design.PickLocale(zh, "已移除 MCP 服务器 %s", "Removed MCP server %s"), removed.Name),
-		design.PickLocale(zh, "点击撤销可立即恢复该条 Server 的命令与参数配置。", "Click Undo to restore command and arguments immediately."),
-		design.PickLocale(zh, "撤销", "Undo"),
+		fmt.Sprintf(locales.SettingsRemovedMCPServerS(), removed.Name),
+		locales.SettingsClickUndoToRestoreCommand(),
+		locales.NotesUndo(),
 		8*time.Second,
 		func() { _ = pg.restoreHostMcpServer(s, host, removed) },
 	)
@@ -573,7 +571,7 @@ func (pg *Page) restoreHostMcpServer(s *state.App, host protocol.McpHostId, entr
 		if err == nil {
 			bumpRev(pg.extra.mcpReloadRev)
 		}
-		pg.setMcpNotice(s, err, design.PickLocale(isZhLocale(s), "已恢复 MCP 服务器 ", "Restored MCP server ")+entry.Name)
+		pg.setMcpNotice(s, err, locales.SettingsRestoredMCPServer()+entry.Name)
 	})
 	return retErr
 }

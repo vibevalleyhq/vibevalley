@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
@@ -22,55 +23,54 @@ type FailureRecoveryBannerProps struct {
 	RetryAfterSec    int
 	AdviceAction     string // "retry_backoff", "wait_until_reset", "reauthenticate", "top_up_billing", "compact_or_recycle", "switch_model", "switch_runtime", "abort"
 	Retryable        bool
-	Zh               bool
 	OnPrimaryAction  func(action string)
 	OnSecondaryRetry func()
 	OnDismiss        func()
 }
 
-func failureClassVisuals(p design.Palette, class string, zh bool) (icon, title string, bg, border, ink style.Color, tone design.TagTone) {
+func failureClassVisuals(p design.Palette, class string) (icon, title string, bg, border, ink style.Color, tone design.TagTone) {
 	switch strings.ToLower(strings.TrimSpace(class)) {
 	case "rate_limit":
-		return "clock", design.PickLocale(zh, "触发速率限制", "Rate Limit Reached"), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
+		return "clock", locales.ChatRateLimitReached(), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
 	case "quota":
-		return "spend", design.PickLocale(zh, "配额窗口已耗尽", "Usage Quota Exhausted"), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
+		return "spend", locales.ChatUsageQuotaExhausted(), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
 	case "auth":
-		return "key", design.PickLocale(zh, "认证已失效或未登录", "Authentication Required"), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
+		return "key", locales.ChatAuthenticationRequired(), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
 	case "billing":
-		return "spend", design.PickLocale(zh, "账户余额不足", "Billing Balance Exhausted"), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
+		return "spend", locales.ChatBillingBalanceExhausted(), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
 	case "context_length":
-		return "memory", design.PickLocale(zh, "超出上下文窗口上限", "Context Window Exceeded"), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
+		return "memory", locales.ChatContextWindowExceeded(), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
 	case "overloaded":
-		return "bolt", design.PickLocale(zh, "上游服务高负载", "Provider Overloaded"), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
+		return "bolt", locales.ChatProviderOverloaded(), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
 	case "model_unavailable":
-		return "runtimes", design.PickLocale(zh, "当前模型不可用", "Model Unavailable"), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
+		return "runtimes", locales.ChatModelUnavailable(), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
 	case "network", "timeout":
-		return "web", design.PickLocale(zh, "网络连接或请求超时", "Network or Timeout Failure"), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
+		return "web", locales.ChatNetworkOrTimeoutFailure(), p.WarnSoft, p.Wheat, p.WarnInk, design.TagToneWarn
 	case "runtime_exited":
-		return "terminal", design.PickLocale(zh, "运行时子进程异常退出", "Runtime Process Exited"), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
+		return "terminal", locales.ChatRuntimeProcessExited(), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
 	default:
-		return "warn", design.PickLocale(zh, "回合执行失败", "Turn Execution Failed"), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
+		return "warn", locales.ChatTurnExecutionFailed(), p.BadSoft, p.Berry, p.Berry, design.TagToneBad
 	}
 }
 
-func failureAdviceLabel(action string, zh bool) (btnIcon, btnLabel, hint string) {
+func failureAdviceLabel(action string) (btnIcon, btnLabel, hint string) {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "compact_or_recycle":
-		return "collapse", design.PickLocale(zh, "压缩上下文", "Compact Context"), design.PickLocale(zh, "建议执行 /compact 或开启新会话", "Recommended: /compact or recycle session")
+		return "collapse", locales.ChatCompactContext(), locales.ChatRecommendedCompactOrRecycleSession()
 	case "reauthenticate":
-		return "key", design.PickLocale(zh, "重新认证", "Sign In"), design.PickLocale(zh, "建议刷新 OAuth 令牌或检查 API Key", "Recommended: refresh OAuth login or API key")
+		return "key", locales.ChatSignIn(), locales.ChatRecommendedRefreshOAuthLoginOr()
 	case "top_up_billing":
-		return "spend", design.PickLocale(zh, "查看配额设置", "Check Billing"), design.PickLocale(zh, "建议充值余额或切换其他引擎", "Recommended: top up credits or switch runtime")
+		return "spend", locales.ChatCheckBilling(), locales.ChatRecommendedTopUpCreditsOr()
 	case "switch_model":
-		return "shuffle", design.PickLocale(zh, "切换模型", "Switch Model"), design.PickLocale(zh, "建议切换到当前账号可用的替代模型", "Recommended: switch to an available model")
+		return "shuffle", locales.ChatSwitchModel(), locales.ChatRecommendedSwitchToAnAvailable()
 	case "switch_runtime":
-		return "runtimes", design.PickLocale(zh, "切换引擎", "Switch Runtime"), design.PickLocale(zh, "当前引擎配额受限，建议改派其他引擎", "Recommended: dispatch turn to an alternate runtime")
+		return "runtimes", locales.ChatSwitchRuntime(), locales.ChatRecommendedDispatchTurnToAn()
 	case "wait_until_reset":
-		return "clock", design.PickLocale(zh, "重置后重试", "Queue on Reset"), design.PickLocale(zh, "等待配额窗口重置后继续执行", "Recommended: wait for rate-limit window reset")
+		return "clock", locales.ChatQueueOnReset(), locales.ChatRecommendedWaitForRateLimit()
 	case "retry_backoff":
-		return "retry", design.PickLocale(zh, "退避重试", "Retry Turn"), design.PickLocale(zh, "瞬态故障，可安全退避重试", "Transient failure; safe to retry with backoff")
+		return "retry", locales.ChatRetryTurn(), locales.ChatTransientFailureSafeToRetry()
 	default:
-		return "retry", design.PickLocale(zh, "重试", "Retry"), design.PickLocale(zh, "需人工检查失败原因", "Inspect error details before retrying")
+		return "retry", locales.ChatRetry(), locales.ChatInspectErrorDetailsBeforeRetrying()
 	}
 }
 
@@ -80,7 +80,7 @@ func FailureRecoveryBanner(p design.Palette, props FailureRecoveryBannerProps) {
 	if id == "" {
 		id = "default"
 	}
-	icon, title, bg, border, ink, tone := failureClassVisuals(p, props.Class, props.Zh)
+	icon, title, bg, border, ink, tone := failureClassVisuals(p, props.Class)
 	action := strings.TrimSpace(props.AdviceAction)
 	if action == "" {
 		switch props.Class {
@@ -96,7 +96,7 @@ func FailureRecoveryBanner(p design.Palette, props FailureRecoveryBannerProps) {
 			action = "retry_backoff"
 		}
 	}
-	btnIcon, btnLabel, hint := failureAdviceLabel(action, props.Zh)
+	btnIcon, btnLabel, hint := failureAdviceLabel(action)
 
 	myui.Column().
 		Label("oar-failure-banner-"+id).
@@ -123,14 +123,14 @@ func FailureRecoveryBanner(p design.Palette, props FailureRecoveryBannerProps) {
 					design.TagWithIcon("lock", cred, design.TagToneNeutral, p)
 				}
 				if props.RetryAfterSec > 0 {
-					retryTxt := fmt.Sprintf(design.PickLocale(props.Zh, "%ds 后可重试", "Retry in %ds"), props.RetryAfterSec)
+					retryTxt := fmt.Sprintf(locales.ChatRetryInDs(), props.RetryAfterSec)
 					design.TagWithIcon("clock", retryTxt, design.TagToneWait, p)
 				} else if rst := strings.TrimSpace(props.ResetsAt); rst != "" {
 					design.TagWithIcon("clock", design.TruncateRunes(rst, 26), design.TagToneWait, p)
 				}
 				myui.Box().Style(style.Grow(1))
 				if props.OnDismiss != nil {
-					design.CompactIconButton("close", design.PickLocale(props.Zh, "关闭提示", "Dismiss"), design.CompactToneDefault, p).
+					design.CompactIconButton("close", locales.ChatDismiss(), design.CompactToneDefault, p).
 						Label("oar-failure-dismiss-" + id).
 						OnClick(props.OnDismiss)
 				}
@@ -144,7 +144,7 @@ func FailureRecoveryBanner(p design.Palette, props FailureRecoveryBannerProps) {
 				design.Text(hint, design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(140))
 				myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
 					if props.OnSecondaryRetry != nil && action != "retry_backoff" && props.Retryable {
-						design.ActionButton(design.PickLocale(props.Zh, "直接重试", "Retry Now"), design.ButtonGhost, p).
+						design.ActionButton(locales.ChatRetryNow(), design.ButtonGhost, p).
 							Label("oar-failure-retry-" + id).
 							Style(style.Height(27)).
 							OnClick(props.OnSecondaryRetry)
@@ -178,7 +178,6 @@ type ContextBreakdownCardProps struct {
 	RSSMB        float64
 	ProcessCount int
 	CanCompact   bool
-	Zh           bool
 	OnCompact    func()
 }
 
@@ -228,7 +227,7 @@ func ContextBreakdownCard(p design.Palette, props ContextBreakdownCardProps) {
 				if props.RuntimeID != "" {
 					design.EngineLogo(props.RuntimeID, 16, p)
 				}
-				design.Text(design.PickLocale(props.Zh, "上下文构成与归因", "Context & Attribution"), design.RoleHeading, p)
+				design.Text(locales.ChatContextAttribution(), design.RoleHeading, p)
 				if m := strings.TrimSpace(props.Model); m != "" {
 					design.Tag(design.TruncateRunes(m, 26), design.TagToneNeutral, p)
 				}
@@ -236,8 +235,8 @@ func ContextBreakdownCard(p design.Palette, props ContextBreakdownCardProps) {
 				myui.Textf("%d%% · %s / %s", pct, design.FormatCompactTokens(used), design.FormatCompactTokens(window)).
 					Style(design.FontMono(), style.FontSize(11.5), style.TextColor(p.Ink), style.SingleLine(true))
 				if props.CanCompact && props.OnCompact != nil {
-					design.ActionButtonWithIcon("collapse", design.PickLocale(props.Zh, "压缩", "Compact"), design.ButtonGhost, p).
-						Label("oar-context-compact-" + id).
+					design.ActionButtonWithIcon("collapse", locales.ChatCompact(), design.ButtonGhost, p).
+						Label("oar-context-compact-"+id).
 						Style(style.Height(25), style.PaddingX(8)).
 						OnClick(props.OnCompact)
 				}
@@ -296,11 +295,11 @@ func ContextBreakdownCard(p design.Palette, props ContextBreakdownCardProps) {
 			if len(props.AgentUsage) > 0 {
 				design.Divider(p)
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
-					design.Text(design.PickLocale(props.Zh, "按智能体归因 (SessionUsage)", "Per-Agent Attribution"), design.RoleCaption, p, style.TextColor(p.Muted))
+					design.Text(locales.ChatPerAgentAttribution(), design.RoleCaption, p, style.TextColor(p.Muted))
 					for idx, ag := range props.AgentUsage {
 						name := strings.TrimSpace(ag.AgentName)
 						if ag.Unattributed || name == "" {
-							name = design.PickLocale(props.Zh, "未归因子调用 (unattributed)", "unattributed")
+							name = locales.ChatUnattributed()
 						}
 						myui.Row().
 							Label(fmt.Sprintf("oar-context-agent-%s-%d", id, idx)).
@@ -338,7 +337,7 @@ func ContextBreakdownCard(p design.Palette, props ContextBreakdownCardProps) {
 			if props.ProcessCount > 0 || props.RSSMB > 0 {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
 					design.Icon("terminal", 12, p.Faint)
-					design.Text(design.PickLocale(props.Zh, "进程树资源", "Process tree"), design.RoleCaption, p, style.TextColor(p.Muted))
+					design.Text(locales.ChatProcessTree(), design.RoleCaption, p, style.TextColor(p.Muted))
 					myui.Textf("RSS %.1f MB · %d procs", props.RSSMB, max(1, props.ProcessCount)).
 						Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
 				})
@@ -356,7 +355,6 @@ type SubagentCrewCardProps struct {
 	MaxConcurrent int
 	Members       []CrewMemberItem
 	ExpandedSig   *myui.Signal[string]
-	Zh            bool
 	OnInspect     func(memberID string)
 	OnSteer       func(memberID string)
 	OnStop        func(memberID string)
@@ -376,18 +374,18 @@ func crewAttributionBadge(tier sessionmodel.AttributionTier) (string, design.Tag
 	}
 }
 
-func crewStatusVisual(p design.Palette, status sessionmodel.CrewMemberStatus, zh bool) (dot style.Color, label string) {
+func crewStatusVisual(p design.Palette, status sessionmodel.CrewMemberStatus) (dot style.Color, label string) {
 	switch status {
 	case sessionmodel.CrewStatusRunning:
-		return p.Water, design.PickLocale(zh, "运行中", "running")
+		return p.Water, locales.ChatRunning2()
 	case sessionmodel.CrewStatusQueued:
-		return p.Wheat, design.PickLocale(zh, "排队中", "queued")
+		return p.Wheat, locales.ChatQueued()
 	case sessionmodel.CrewStatusDone:
-		return p.Leaf, design.PickLocale(zh, "已完成", "done")
+		return p.Leaf, locales.SessionsDone()
 	case sessionmodel.CrewStatusFailed:
-		return p.Berry, design.PickLocale(zh, "失败", "failed")
+		return p.Berry, locales.SessionsFailed()
 	case sessionmodel.CrewStatusStopped:
-		return p.Faint, design.PickLocale(zh, "已停止", "stopped")
+		return p.Faint, locales.ChatStopped()
 	default:
 		return p.Muted, string(status)
 	}
@@ -423,7 +421,7 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 	}
 	title := strings.TrimSpace(props.Title)
 	if title == "" {
-		title = design.PickLocale(props.Zh, "异构子智能体编队 (OAR Crew)", "Heterogeneous Subagent Crew")
+		title = locales.ChatHeterogeneousSubagentCrew()
 	}
 
 	myui.Column().
@@ -452,14 +450,14 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 					design.Icon("agents", 14, p.Accent)
 					design.Ellipsis(title, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
 					if runningCount > 0 {
-						design.Tag(fmt.Sprintf(design.PickLocale(props.Zh, "%d 运行中", "%d running"), runningCount), design.TagToneInfo, p)
+						design.Tag(fmt.Sprintf(locales.ChatDRunning(), runningCount), design.TagToneInfo, p)
 					}
 					design.CountPill(fmt.Sprintf("%d/%d", doneCount, len(props.Members)), runningCount > 0, p)
 					if props.MaxConcurrent > 0 {
 						design.Tag(fmt.Sprintf("max %d", props.MaxConcurrent), design.TagToneNeutral, p)
 					}
 					if props.OnCollapse != nil {
-						design.CompactIconButton("collapse", design.PickLocale(props.Zh, "收起编队面板", "Collapse crew panel"), design.CompactToneDefault, p).
+						design.CompactIconButton("collapse", locales.ChatCollapseCrewPanel(), design.CompactToneDefault, p).
 							Label("oar-crew-collapse-" + id).
 							OnClick(props.OnCollapse)
 					}
@@ -467,7 +465,7 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 
 			if len(props.Members) == 0 {
 				myui.Box().Style(style.Padding(14)).Children(func() {
-					design.Text(design.PickLocale(props.Zh, "当前无活跃子智能体", "No subagents spawned in this crew"), design.RoleMuted, p)
+					design.Text(locales.ChatNoSubagentsSpawnedInThis(), design.RoleMuted, p)
 				})
 				return
 			}
@@ -481,7 +479,7 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 						memberID = fmt.Sprintf("m-%d", idx)
 					}
 					isExpanded := expandedID == memberID
-					dotCol, statusLbl := crewStatusVisual(p, m.Status, props.Zh)
+					dotCol, statusLbl := crewStatusVisual(p, m.Status)
 					tierLbl, tierTone := crewAttributionBadge(m.Attribution)
 					isRunning := m.Status == sessionmodel.CrewStatusRunning
 
@@ -547,16 +545,16 @@ func SubagentCrewCard(p design.Palette, props SubagentCrewCardProps) {
 
 								canMessage := m.Status != sessionmodel.CrewStatusStopped
 								if canMessage && props.OnSteer != nil {
-									steerTip := design.PickLocale(props.Zh, "继续追问该队友 (Follow-up)", "Send follow-up to subagent")
+									steerTip := locales.ChatSendFollowUpToSubagent()
 									if isRunning {
-										steerTip = design.PickLocale(props.Zh, "追加引导 (Steer)", "Steer subagent")
+										steerTip = locales.ChatSteerSubagent()
 									}
 									design.CompactIconButton("send", steerTip, design.CompactToneDefault, p).
 										Label("oar-crew-steer-" + memberID).
 										OnClick(func() { props.OnSteer(memberID) })
 								}
 								if isRunning && props.OnStop != nil {
-									design.CompactIconButton("stop", design.PickLocale(props.Zh, "终止任务", "Stop subagent"), design.CompactToneDanger, p).
+									design.CompactIconButton("stop", locales.ChatStopSubagent(), design.CompactToneDanger, p).
 										Label("oar-crew-stop-" + memberID).
 										OnClick(func() { props.OnStop(memberID) })
 								}

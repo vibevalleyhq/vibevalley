@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 type boardReposAsyncKey struct {
@@ -175,7 +176,7 @@ func (pg *Page) newIssueChatAsync(s *state.App, ps *boardParityState) *myui.Asyn
 }
 
 func renderBoardAsyncErrorBanner(s *state.App, p design.Palette, section string, err error, reset func()) {
-	msg := uxText(s, "同步看板数据失败，请重试。", "Failed to sync board data.")
+	msg := locales.BoardFailedToSyncBoardData()
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = err.Error()
 	}
@@ -197,7 +198,7 @@ func renderBoardAsyncErrorBanner(s *state.App, p design.Palette, section string,
 				design.Icon("warn", 13, p.Berry)
 				design.Text(msg, design.RoleCaption, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
 			})
-			design.ActionButton(uxText(s, "重试", "Retry"), design.ButtonSecondary, p).
+			design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).
 				Label("board-async-retry-" + section).
 				OnClick(reset)
 		})

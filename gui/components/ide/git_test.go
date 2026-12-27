@@ -124,7 +124,6 @@ func TestChangesPaneStageDiscardCommitAndDiffMode(t *testing.T) {
 
 	tester := myui.NewTester(func() {
 		ide.ChangesPane(design.LightPalette, ide.ChangesPaneProps{
-			Zh:           true,
 			CommitMsg:    commitMsg,
 			CommitsCount: 3,
 			DiffMode:     diffMode,

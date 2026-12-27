@@ -7,6 +7,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/pages/settings"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func vmsClean(t *testing.T, tt *myui.Tester) {
@@ -132,7 +134,6 @@ func TestVoicePanelVerifyStates(t *testing.T) {
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			settings.VoicePanel(design.DarkPalette, settings.VoicePanelProps{
-				Zh:            true,
 				Readiness:     ready,
 				CallState:     callState.Get(),
 				CallReason:    "mic permission denied",
@@ -254,7 +255,7 @@ func TestMemorySourcesPanelCardsAndControls(t *testing.T) {
 	if !flags["nowledge:write"].Peek() || !flags["nowledge:removeKey"].Peek() {
 		t.Fatalf("write=%v removeKey=%v", flags["nowledge:write"].Peek(), flags["nowledge:removeKey"].Peek())
 	}
-	if !tt.HasText("Will be removed") {
+	if !tt.HasText(locales.SettingsWillBeRemoved()) {
 		t.Fatalf("expected staged-removal chip, texts=%v", tt.Texts())
 	}
 	// Collapse again.
@@ -273,7 +274,6 @@ func TestMemorySourcesPanelOffStateAndZh(t *testing.T) {
 	srcs[0].Enabled = false
 	tt := myui.NewTester(func() {
 		settings.MemorySourcesPanel(design.DarkPalette, settings.MemorySourcesPanelProps{
-			Zh:      true,
 			Sources: srcs,
 			Fields:  func(k string) *myui.Signal[string] { return fields[k] },
 			Flags:   func(k string) *myui.Signal[bool] { return flags[k] },
@@ -327,7 +327,7 @@ func TestGitHubTokenPanelGhStatusAndTokenForm(t *testing.T) {
 		"github-token", "github-token-status", "github-token-remove", "github-token-link", "github-savebar"} {
 		vmsHas(t, tt, l, true)
 	}
-	if !tt.HasText("Signed in · shenkuo · 2.62.0") {
+	if !tt.HasText(locales.SettingsSignedIn() + " · shenkuo · 2.62.0") {
 		t.Fatalf("expected gh user chip, texts=%v", tt.Texts())
 	}
 
@@ -353,7 +353,6 @@ func TestGitHubTokenPanelNoGhStates(t *testing.T) {
 	tt := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			props := settings.GitHubTokenPanelProps{
-				Zh:         true,
 				TokenDraft: myui.NewSignal(""),
 				Removing:   myui.NewSignal(false),
 				Refreshing: true,
@@ -522,7 +521,6 @@ func TestSkillsCatalogPanelBusyErrorAndZh(t *testing.T) {
 	var saves int
 	tt := myui.NewTester(func() {
 		settings.SkillsCatalogPanel(design.DarkPalette, settings.SkillsCatalogPanelProps{
-			Zh:         true,
 			Skills:     skills,
 			Filter:     "custom",
 			SelectedID: "triage",

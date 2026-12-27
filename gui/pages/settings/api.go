@@ -36,7 +36,6 @@ type BoolSource func(key string) *myui.Signal[bool]
 
 // SaveBarProps configures the sticky dirty/save/undo bar shared by every form panel.
 type SaveBarProps struct {
-	Zh     bool
 	Dirty  bool
 	Busy   bool
 	Error  string // shown in berry on the left; keeps the bar visible
@@ -49,7 +48,6 @@ type SaveBarProps struct {
 // KeyRowProps configures one secret-key field (provider key, GitHub token, memory key ...).
 type KeyRowProps struct {
 	AutoFocus   bool
-	Zh          bool
 	Title       string
 	Hint        string
 	Status      protocol.KeyStatus
@@ -63,7 +61,6 @@ type KeyRowProps struct {
 
 // ReadinessCardProps configures the per-page "what works / what is missing" card.
 type ReadinessCardProps struct {
-	Zh                 bool
 	Features           []protocol.Feature
 	All                map[protocol.Feature]protocol.Readiness
 	CollapseSameReason bool
@@ -73,7 +70,6 @@ type ReadinessCardProps struct {
 
 // UnsavedSwitchDialogProps configures the guard shown when leaving a dirty panel.
 type UnsavedSwitchDialogProps struct {
-	Zh          bool
 	Open        *myui.Signal[bool]
 	TargetLabel string // destination panel name, shown in the body
 	OnSave      func() // save, then switch
@@ -86,7 +82,6 @@ var RingTones = []string{"auto", "leaf", "wheat", "berry", "water"}
 
 // IslandPreviewStripProps configures the live notch preview.
 type IslandPreviewStripProps struct {
-	Zh        bool
 	Enabled   bool
 	Style     string // "full" | "compact" | "minimal"
 	HidePaths bool
@@ -97,7 +92,6 @@ type IslandPreviewStripProps struct {
 // MemorySourcesPanelProps configures the pure Memory sources panel.
 // Every draft is a caller-owned signal resolved by key through Fields / Flags.
 type MemorySourcesPanelProps struct {
-	Zh      bool
 	Sources []protocol.MemorySource // saved state; a kind with no entry is "unset"
 	Fields  FieldSource             // MemorySourceKey(kind, "url"|"user"|"key")
 	Flags   BoolSource              // MemorySourceKey(kind, "enabled"|"read"|"write"|"everything"|"open"|"removeKey")
@@ -111,8 +105,6 @@ type MemorySourcesPanelProps struct {
 
 // GitHubTokenPanelProps configures the pure GitHub access panel (gh CLI status + token form).
 type GitHubTokenPanelProps struct {
-	Zh bool
-
 	// gh CLI status.
 	GhInstalled bool
 	GhAuthed    bool
@@ -142,7 +134,6 @@ type GitHubTokenPanelProps struct {
 // primary-binding picker and "<scene>:fallback" for the fallback picker. A nil source keeps the
 // corresponding picker closed.
 type ModelsPolicyPanelProps struct {
-	Zh        bool
 	Providers []protocol.Provider
 	Readiness map[protocol.Feature]protocol.Readiness
 
@@ -200,8 +191,6 @@ var AvatarPresets = []string{
 
 // ProfilePanelProps configures the pure Profile settings panel.
 type ProfilePanelProps struct {
-	Zh bool
-
 	// Drafts are caller-owned signals; the preview reads them live.
 	DisplayName *myui.Signal[string]
 	Tagline     *myui.Signal[string]
@@ -245,8 +234,6 @@ type DataPath struct {
 
 // DataAboutExtrasProps configures the Data & About body.
 type DataAboutExtrasProps struct {
-	Zh bool
-
 	Version string
 	// RenderUpdateRow is an optional host slot rendered under Version (the self-updater UI is host-owned).
 	RenderUpdateRow func()
@@ -266,7 +253,6 @@ type DataAboutExtrasProps struct {
 // Every signal is caller-owned: per-provider drafts are resolved through FieldSource /
 // BoolSource keyed by the provider ID, and the panel never allocates signals while rendering.
 type ModelProvidersPanelProps struct {
-	Zh        bool
 	Providers []protocol.Provider
 	Readiness map[protocol.Feature]protocol.Readiness
 
@@ -331,7 +317,6 @@ type SkillItem struct {
 // SkillsCatalogPanelProps configures the pure Skills master/detail panel.
 // Selection, filter, search and editor drafts are caller-owned.
 type SkillsCatalogPanelProps struct {
-	Zh     bool
 	Skills []SkillItem
 
 	Filter   string // "installed" | "builtin" | "custom"; defaults to "installed"
@@ -396,8 +381,6 @@ type SidebarProps struct {
 // Optional blocks (Motion, UI Scale, Mono font picker, Terminal size, specimen) render only
 // when their callbacks/signals are supplied, so a Theme-only host keeps working.
 type AppearancePanelProps struct {
-	Zh bool
-
 	ThemeChoice   string // "light" | "dark" | "system"
 	OnSelectTheme func(id string)
 
@@ -438,8 +421,6 @@ type IslandAgentPolicy struct {
 
 // GeneralPanelProps configures the pure General settings panel.
 type GeneralPanelProps struct {
-	Zh bool
-
 	Locale          string // "zh" | "en"
 	StartupLanding  string // "workbench" | "farm"
 	OnSelectLocale  func(id string)
@@ -449,8 +430,6 @@ type GeneralPanelProps struct {
 // IslandPanelProps configures the pure Dynamic Island settings panel.
 // All toggle signals must be owned outside render (never allocated per frame).
 type IslandPanelProps struct {
-	Zh bool
-
 	IslandEnabled        *myui.Signal[bool]
 	IslandTriggerMode    string // "always" | "active" | "alerts"
 	IslandCompactStyle   string // "full" | "compact" | "minimal"
@@ -483,8 +462,6 @@ type MossVerifyState struct {
 // VoicePanelProps configures the pure Voice settings panel.
 // Drafts are caller-owned signals; the panel never allocates form state.
 type VoicePanelProps struct {
-	Zh bool
-
 	// Readiness card. Features defaults to call/live/speech/transcription/speakers/voiceDesign.
 	Features  []protocol.Feature
 	Readiness map[protocol.Feature]protocol.Readiness
@@ -661,11 +638,6 @@ func SkillsCatalogPanel(p design.Palette, props SkillsCatalogPanelProps) {
 // using the active locale (all Chinese titles <= 4 characters).
 func DefaultNavGroups() []NavGroup {
 	return defaultNavGroupsImpl()
-}
-
-// NavGroupsForLocale returns the 5-domain × 2-level indented Settings tree for zh or en.
-func NavGroupsForLocale(zh bool) []NavGroup {
-	return navGroupsForLocaleImpl(zh)
 }
 
 // VoicePanel renders the Voice settings page: readiness, call / MOSS verification,

@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -221,7 +222,6 @@ func nativeUpgradeDisplayCommand(rtID, binPath string) string {
 }
 
 func renderRuntimeOarSections(s *state.App, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
-	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	installed := rt.Installation.Status == protocol.InstallationStatusAvailable
 	var installedVer, binPath string
 	var oarInst core.Installation
@@ -266,7 +266,7 @@ func renderRuntimeOarSections(s *state.App, p design.Palette, st *Page, rt proto
 	pasteSig := oarAuthCodeSignalForRuntime(st, rt.Id)
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-		design.Text(design.PickLocale(zh, "OAR 生命周期与版本基线", "OAR Lifecycle & Version Floor"), design.RoleMuted, p, style.PaddingX(2))
+		design.Text(locales.RuntimesOarLifecycleVersionFloor(), design.RoleMuted, p, style.PaddingX(2))
 		chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{
 			RuntimeID:         rt.Id,
 			RuntimeLabel:      rt.Preset.Label,
@@ -291,21 +291,20 @@ func renderRuntimeOarSections(s *state.App, p design.Palette, st *Page, rt proto
 			BusyAction:        life.busyAction,
 			ActionMessage:     life.message,
 			ActionIsError:     life.isError,
-			Zh:                zh,
 			OnInstall: func() {
-				runOarInstallAsync(s, st, rt.Id, zh)
+				runOarInstallAsync(s, st, rt.Id)
 			},
 			OnUpgrade: func() {
-				runOarUpgradeAsync(s, st, rt.Id, zh)
+				runOarUpgradeAsync(s, st, rt.Id)
 			},
 			OnLogin: func() {
-				startOarLoginAsync(s, st, rt.Id, zh)
+				startOarLoginAsync(s, st, rt.Id)
 			},
 			OnCancelLogin: func() {
-				cancelOarLoginAsync(s, st, rt.Id, zh)
+				cancelOarLoginAsync(s, st, rt.Id)
 			},
 			OnLogout: func() {
-				runOarLogoutAsync(s, st, rt.Id, zh)
+				runOarLogoutAsync(s, st, rt.Id)
 			},
 			OnOpenLoginURL: func(url string) {
 				if c := myui.Current(); c != nil {
@@ -315,16 +314,16 @@ func renderRuntimeOarSections(s *state.App, p design.Palette, st *Page, rt proto
 			OnCopyDeviceCode: func(code string) {
 				platform.ClipboardWrite(code)
 				if s != nil {
-					s.NotifyInfo(design.PickLocale(zh, "已复制设备码", "Copied device code"), code)
+					s.NotifyInfo(locales.RuntimesCopiedDeviceCode(), code)
 				}
 			},
 			OnSubmitAuthCode: func(code string) {
-				submitOarLoginCodeAsync(s, st, rt.Id, code, zh)
+				submitOarLoginCodeAsync(s, st, rt.Id, code)
 			},
 			OnCopyCommand: func(cmd string) {
 				platform.ClipboardWrite(cmd)
 				if s != nil {
-					s.NotifyInfo(design.PickLocale(zh, "已复制命令", "Copied command"), cmd)
+					s.NotifyInfo(locales.RuntimesCopiedCommand(), cmd)
 				}
 			},
 			OnOpenSource: func(url string) {
@@ -338,7 +337,7 @@ func renderRuntimeOarSections(s *state.App, p design.Palette, st *Page, rt proto
 	inv := ensureOarInventoryLoaded(s, st, rt, false)
 	tabSig := oarTabSignalForRuntime(st, rt.Id)
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-		design.Text(design.PickLocale(zh, "原生资产目录 (OAR Zero-Turn Inventory)", "Native Inventory (Skills · Commands · MCP · Tools)"), design.RoleMuted, p, style.PaddingX(2))
+		design.Text(locales.RuntimesNativeInventorySkillsCommandsMCP(), design.RoleMuted, p, style.PaddingX(2))
 		chat.RuntimeInventoryCard(p, chat.RuntimeInventoryCardProps{
 			RuntimeID:    rt.Id,
 			ActiveTabSig: tabSig,
@@ -346,7 +345,6 @@ func renderRuntimeOarSections(s *state.App, p design.Palette, st *Page, rt proto
 			Commands:     inv.commands,
 			MCP:          inv.mcp,
 			Tools:        inv.tools,
-			Zh:           zh,
 			OnRefresh: func() {
 				ensureOarInventoryLoaded(s, st, rt, true)
 				st.bump(s)

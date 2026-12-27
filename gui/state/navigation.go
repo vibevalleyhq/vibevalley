@@ -276,11 +276,7 @@ func (a *App) RecordSelection(route RouteID, id string) {
 }
 
 func (a *App) unavailable(route RouteID) {
-	title, body := "无法打开", "目标已移除或尚未同步。请刷新后重试。"
-	if a.LocaleCode() == "en" {
-		title, body = "Unable to open", "This item was removed or has not synced yet. Refresh and try again."
-	}
-	a.NotifyInfo(title+" · "+RouteDisplayName(route), body)
+	a.NotifyInfo(locales.StateUnableOpenTitle()+" · "+RouteDisplayName(route), locales.StateUnableOpenBody())
 }
 
 // BeginTarget guards asynchronous link resolution against later navigation.
@@ -439,8 +435,5 @@ func (a *App) ReturnLabel() string {
 			}
 		}
 	}
-	if a.LocaleCode() == "en" {
-		return "Back to " + name
-	}
-	return "返回" + name
+	return locales.StateBackTo(name)
 }

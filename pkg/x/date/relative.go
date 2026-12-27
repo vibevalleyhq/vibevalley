@@ -25,42 +25,41 @@ func FormatRelativeTime(tsMs, nowMs int64, opts RelativeTimeOptions) string {
 	if tsMs <= 0 {
 		return ""
 	}
-	zh := isZh(opts.Locale)
 	diffMs := max(int64(0), nowMs-tsMs)
 	secs := diffMs / 1000
 	if opts.IncludeSeconds {
 		if secs < 5 {
 			if opts.Compact {
-				return pick(zh, "刚刚", "now")
+				return pick(opts.Locale, "刚刚", "now")
 			}
-			return pick(zh, "刚刚", "just now")
+			return pick(opts.Locale, "刚刚", "just now")
 		}
 		if secs < 60 {
 			if opts.Compact {
-				return pick(zh, fmt.Sprintf("%d秒前", secs), fmt.Sprintf("%ds", secs))
+				return pick(opts.Locale, fmt.Sprintf("%d秒前", secs), fmt.Sprintf("%ds", secs))
 			}
-			return pick(zh, fmt.Sprintf("%d秒前", secs), fmt.Sprintf("%ds ago", secs))
+			return pick(opts.Locale, fmt.Sprintf("%d秒前", secs), fmt.Sprintf("%ds ago", secs))
 		}
 	} else if diffMs < 60_000 {
 		if opts.Compact {
-			return pick(zh, "刚刚", "now")
+			return pick(opts.Locale, "刚刚", "now")
 		}
-		return pick(zh, "刚刚", "just now")
+		return pick(opts.Locale, "刚刚", "just now")
 	}
 
 	mins := diffMs / 60_000
 	if mins < 60 {
 		if opts.Compact {
-			return pick(zh, fmt.Sprintf("%d分钟前", mins), fmt.Sprintf("%dm", mins))
+			return pick(opts.Locale, fmt.Sprintf("%d分钟前", mins), fmt.Sprintf("%dm", mins))
 		}
-		return pick(zh, fmt.Sprintf("%d 分钟前", mins), fmt.Sprintf("%dm ago", mins))
+		return pick(opts.Locale, fmt.Sprintf("%d 分钟前", mins), fmt.Sprintf("%dm ago", mins))
 	}
 	hours := mins / 60
 	if hours < 24 {
 		if opts.Compact {
-			return pick(zh, fmt.Sprintf("%d小时前", hours), fmt.Sprintf("%dh", hours))
+			return pick(opts.Locale, fmt.Sprintf("%d小时前", hours), fmt.Sprintf("%dh", hours))
 		}
-		return pick(zh, fmt.Sprintf("%d 小时前", hours), fmt.Sprintf("%dh ago", hours))
+		return pick(opts.Locale, fmt.Sprintf("%d 小时前", hours), fmt.Sprintf("%dh ago", hours))
 	}
 	days := hours / 24
 	if opts.MaxDays > 0 && int(days) >= opts.MaxDays {
@@ -73,9 +72,9 @@ func FormatRelativeTime(tsMs, nowMs int64, opts RelativeTimeOptions) string {
 		return FormatMonthDay(tsMs, opts.Locale)
 	}
 	if opts.Compact {
-		return pick(zh, fmt.Sprintf("%d天前", days), fmt.Sprintf("%dd", days))
+		return pick(opts.Locale, fmt.Sprintf("%d天前", days), fmt.Sprintf("%dd", days))
 	}
-	return pick(zh, fmt.Sprintf("%d 天前", days), fmt.Sprintf("%dd ago", days))
+	return pick(opts.Locale, fmt.Sprintf("%d 天前", days), fmt.Sprintf("%dd ago", days))
 }
 
 // RelativeAgo renders a localized, compact age for timestamps in milliseconds.
@@ -83,25 +82,24 @@ func RelativeAgo(tsMs, nowMs int64, locale string) string {
 	if tsMs <= 0 {
 		return ""
 	}
-	zh := isZh(locale)
 	diff := nowMs - tsMs
 	if diff < 60_000 {
-		return pick(zh, "刚刚", "just now")
+		return pick(locale, "刚刚", "just now")
 	}
 	mins := diff / 60_000
 	if mins < 60 {
-		return pick(zh, fmt.Sprintf("%d 分钟前", mins), fmt.Sprintf("%dm ago", mins))
+		return pick(locale, fmt.Sprintf("%d 分钟前", mins), fmt.Sprintf("%dm ago", mins))
 	}
 	hours := mins / 60
 	if hours < 24 {
-		return pick(zh, fmt.Sprintf("%d 小时前", hours), fmt.Sprintf("%dh ago", hours))
+		return pick(locale, fmt.Sprintf("%d 小时前", hours), fmt.Sprintf("%dh ago", hours))
 	}
 	days := hours / 24
-	return pick(zh, fmt.Sprintf("%d 天前", days), fmt.Sprintf("%dd ago", days))
+	return pick(locale, fmt.Sprintf("%d 天前", days), fmt.Sprintf("%dd ago", days))
 }
 
-func pick(zh bool, zhVal, enVal string) string {
-	if zh {
+func pick(locale string, zhVal, enVal string) string {
+	if isZh(locale) {
 		return zhVal
 	}
 	return enVal

@@ -111,7 +111,7 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 								design.NoticeStrip(
 									"key",
 									locales.ChannelsCanTReplyYet(),
-									s.Text("配置 API Key", "Configure API Key"),
+									locales.ChannelsConfigureAPIKey(),
 									design.TagToneWarn,
 									func() { s.Navigate("/settings/providers") },
 									p,
@@ -326,11 +326,10 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 								menu := design.Menu(nil, p)
 								menu.Trigger.Label("channel-composer-command").Tooltip(locales.ChannelsSlashCommand()).Style(style.Padding(6), style.Cursor(style.CursorPointer)).Children(func() { design.Icon("command", 16, p.Muted) })
 								menu.Popup(236, func() {
-									zh := isChannelZh(s)
-									menu.Item("terminal", design.PickLocale(zh, "Bot 状态 (/status)", "Bot Status (/status)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/status") })
-									menu.Item("settings", design.PickLocale(zh, "切换编辑模式 (/mode edits)", "Edits Mode (/mode edits)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode edits") })
-									menu.Item("notes", design.PickLocale(zh, "切换规划模式 (/mode plan)", "Plan Mode (/mode plan)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode plan") })
-									menu.Item("refresh", design.PickLocale(zh, "重置会话 (/reset)", "Reset Session (/reset)"), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/reset") })
+									menu.Item("terminal", locales.ChannelsBotStatusStatus(), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/status") })
+									menu.Item("settings", locales.ChannelsEditsModeModeEdits(), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode edits") })
+									menu.Item("notes", locales.ChannelsPlanModeModePlan(), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/mode plan") })
+									menu.Item("refresh", locales.ChannelsResetSessionReset(), "", false, func() { _ = pg.SendChannelBotCommand(s, tl.ActiveID, "/reset") })
 									menu.Item("search", locales.ChannelsSearchChannel(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelSearch, nil) })
 									menu.Item("pin", locales.ChannelsPinnedMessages(), "", false, func() { pg.OpenChannelPanel(s, ChannelPanelPins, nil); _ = pg.LoadChannelPins(s, tl.ActiveID) })
 									menu.Item("react", locales.ChannelsEmoji(), "", false, func() { pg.OpenEmojiPicker(s, "") })
@@ -467,7 +466,7 @@ func (pg *Page) renderChannelComposer(s *state.App, p design.Palette, ex *channe
 func (pg *Page) channelAutocompleteCandidates(s *state.App, match ChannelTriggerMatch) []ChannelNameable {
 	switch match.Trigger {
 	case '/':
-		return FilterChannelNameables(buildChannelSlashCommandCandidates(isChannelZh(s)), match.Query)
+		return FilterChannelNameables(buildChannelSlashCommandCandidates(), match.Query)
 	case '@':
 		ex := pg.getExtra()
 		var sessions []protocol.SessionView

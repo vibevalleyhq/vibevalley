@@ -44,7 +44,7 @@ func (pg *Page) finishRemote(s *state.App, err error, update func(*remoteAccess)
 	r.busy = false
 	r.failed = err != nil
 	if err != nil {
-		r.notice = tr(isZhLocale(s), "Request failed. Check the connection and retry.", "操作未确认，请检查连接后重试。")
+		r.notice = locales.SettingsRequestFailedCheckTheConnection()
 	} else {
 		update(r)
 		r.notice = msg
@@ -113,19 +113,19 @@ func (pg *Page) RevokeRemoteDevice(s *state.App, deviceID string) {
 	s.CallOpVoid("settings-remote-revoke", 10*time.Second, protocol.OpRemoteDeviceRevoke, protocol.RemoteDeviceRevokeRequest{Id: deviceID}, func(err error) {
 		pg.finishRemote(s, err, func(r *remoteAccess) {
 			r.status.Devices = slices.DeleteFunc(r.status.Devices, func(device protocol.RemoteDeviceSummary) bool { return device.Id == deviceID })
-		}, tr(isZhLocale(s), "Device revoked.", "已吊销设备。"))
+		}, locales.SettingsDeviceRevoked())
 	})
 }
 
-func remoteTokenField(p design.Palette, zh bool, token *myui.Signal[string]) {
+func remoteTokenField(p design.Palette, token *myui.Signal[string]) {
 	show := myui.NewSignal(false)
 	myui.Row().Style(style.Align(style.Center), style.Gap(8)).OnFocusLeave(func() { show.Set(false) }).Children(func() {
 		in := design.TextField(token, "vv_...", p).Password(func() bool { return !show.Get() })
 		in.Label("remote-token").Style(style.MinWidth(0), style.Grow(1), style.Basis(0))
 		myui.Dynamic(func() {
-			label := tr(zh, "Show", "查看")
+			label := locales.SettingsShow()
 			if show.Get() {
-				label = tr(zh, "Hide", "隐藏")
+				label = locales.SettingsHide2()
 			}
 			design.ActionButton(label, design.ButtonSecondary, p).Label("remote-reveal").OnClick(func() {
 				show.Set(!show.Peek())
@@ -137,18 +137,17 @@ func remoteTokenField(p design.Palette, zh bool, token *myui.Signal[string]) {
 
 func (pg *Page) renderRemoteAccess(s *state.App, p design.Palette) {
 	r := pg.remote
-	zh := isZhLocale(s)
 	now := time.Now()
 	myui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
-		btn := tr(zh, "Enable remote access", "启用远程访问")
+		btn := locales.SettingsEnableRemoteAccess()
 		if r.status.Enabled {
-			btn = tr(zh, "Disable remote access", "关闭远程访问")
+			btn = locales.SettingsDisableRemoteAccess()
 		}
 		if r.retryToggle {
 			if r.status.Enabled {
-				btn = tr(zh, "Retry disabling access", "重试关闭远程访问")
+				btn = locales.SettingsRetryDisablingAccess()
 			} else {
-				btn = tr(zh, "Retry enabling access", "重试启用远程访问")
+				btn = locales.SettingsRetryEnablingAccess()
 			}
 		}
 		design.ActionButton(btn, design.ButtonSecondary, p).Label("remote-toggle").Disabled(r.busy).OnClick(func() {
@@ -167,10 +166,10 @@ func (pg *Page) renderRemoteAccess(s *state.App, p design.Palette) {
 		design.Text(*r.status.Url, design.RoleCode, p)
 	}
 	myui.Row().Style(style.Padding(12), style.Gap(12), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.Wrap(true), style.Align(style.Center)).Children(func() {
-		code := tr(zh, "Not generated yet", "尚未生成")
+		code := locales.SettingsNotGeneratedYet()
 		if r.pair.Code != "" && r.pair.ExpiresAt > now.UnixMilli() {
 			exp := time.UnixMilli(r.pair.ExpiresAt)
-			code = r.pair.Code + tr(zh, " · Expires ", " · 有效期至 ") + date.FormatDateTimeSeconds(r.pair.ExpiresAt)
+			code = r.pair.Code + locales.SettingsExpires() + date.FormatDateTimeSeconds(r.pair.ExpiresAt)
 			myui.OnCleanup(myui.Current().After(exp.Sub(now), func() {
 				if pg.remote.pair.Code == r.pair.Code && pg.remote.pair.ExpiresAt == r.pair.ExpiresAt {
 					pg.remote.pair = protocol.RemotePairCode{}
@@ -227,7 +226,7 @@ func (pg *Page) renderRemotePairingPanel(s *state.App, p design.Palette) {
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
 						design.Text(locales.SettingsBearerToken(), design.RoleMuted, p)
-						remoteTokenField(p, isZhLocale(s), pg.RemoteTokenInput)
+						remoteTokenField(p, pg.RemoteTokenInput)
 					})
 
 					myui.Row().Style(style.Gap(8)).Children(func() {
@@ -403,24 +402,24 @@ func (pg *Page) renderUpdatesPanel(s *state.App, p design.Palette) {
 		})
 }
 
-func detectReleaseChannel(st state.UpdateInfo, zh bool) (string, design.TagTone, string, design.TagTone) {
+func detectReleaseChannel(st state.UpdateInfo) (string, design.TagTone, string, design.TagTone) {
 	isAlpha := strings.Contains(strings.ToLower(st.CurrentVersion), "alpha") || strings.Contains(strings.ToLower(st.BundlePath), "alpha")
-	chLbl, chTone := design.PickLocale(zh, "Stable 正式通道", "Stable Channel"), design.TagToneOk
+	chLbl, chTone := locales.SettingsStableChannel(), design.TagToneOk
 	if isAlpha {
-		chLbl, chTone = design.PickLocale(zh, "Alpha 预览通道", "Alpha Channel"), design.TagToneWait
+		chLbl, chTone = locales.SettingsAlphaChannel(), design.TagToneWait
 	}
 	switch {
 	case strings.HasPrefix(st.FeedURL, "file://"):
-		return chLbl, chTone, design.PickLocale(zh, "本地 Feed (file://)", "Local Feed"), design.TagToneInfo
+		return chLbl, chTone, locales.SettingsLocalFeed(), design.TagToneInfo
 	case strings.HasPrefix(st.FeedURL, "http://") || strings.HasPrefix(st.FeedURL, "https://"):
-		return chLbl, chTone, design.PickLocale(zh, "远程 Feed 已就绪", "Remote Feed Active"), design.TagToneOk
+		return chLbl, chTone, locales.SettingsRemoteFeedActive(), design.TagToneOk
 	default:
-		return chLbl, chTone, design.PickLocale(zh, "本地 Feed 未配置", "Feed Unconfigured"), design.TagToneNeutral
+		return chLbl, chTone, locales.SettingsFeedUnconfigured(), design.TagToneNeutral
 	}
 }
 
 func (pg *Page) renderUpdateEnvBadges(s *state.App, p design.Palette, st state.UpdateInfo) {
-	chLbl, chTone, feedLbl, feedTone := detectReleaseChannel(st, isZhLocale(s))
+	chLbl, chTone, feedLbl, feedTone := detectReleaseChannel(st)
 	ver := st.CurrentVersion
 	if ver == "" {
 		ver = "dev"
@@ -437,9 +436,9 @@ func (pg *Page) renderUpdateEnvBadges(s *state.App, p design.Palette, st state.U
 func (pg *Page) renderUpdateChangelogButton(s *state.App, p design.Palette, _ state.UpdateInfo) {
 	ux := pg.ux
 	open := ux.updateNotesHighlighted
-	lbl := design.PickLocale(isZhLocale(s), "查看变更", "View Changes")
+	lbl := locales.SettingsViewChanges()
 	if open {
-		lbl = design.PickLocale(isZhLocale(s), "收起变更", "Hide Changes")
+		lbl = locales.SettingsHideChanges()
 	}
 	design.ActionButtonWithIcon("info", lbl, design.ButtonSecondary, p).Label("settings-update-view-notes").OnClick(func() {
 		ux.updateNotesHighlighted = !ux.updateNotesHighlighted
@@ -451,19 +450,18 @@ func (pg *Page) renderUpdateChangelogHighlight(s *state.App, p design.Palette, s
 	if !pg.ux.updateNotesHighlighted {
 		return
 	}
-	zh := isZhLocale(s)
 	notes := st.Notes
 	if len(notes) == 0 {
 		notes = []string{
-			design.PickLocale(zh, "已启用当前通道环境识别与本地 Feed 状态校验", "Environment-aware release channel and local feed status detection"),
-			design.PickLocale(zh, "支持原生 SHA-512 校验与断点续传原子热更新", "SHA-512 verified atomic self-update with range resume"),
+			locales.SettingsEnvironmentAwareReleaseChannelAnd(),
+			locales.SettingsShaVerifiedAtomicSelfUpdate(),
 		}
 	}
 	myui.Column().Label("settings-update-notes-highlighted").
 		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(6), style.Radius(design.DefaultRadii.LG),
 			style.Background(p.Selected), style.BorderWidth(1, 1, 1, 3), style.BorderColor(p.Accent)).
 		Children(func() {
-			design.Text(design.PickLocale(zh, "本次修复与变更要点", "Highlighted Fix Notes"), design.RoleHeading, p)
+			design.Text(locales.SettingsHighlightedFixNotes(), design.RoleHeading, p)
 			for _, note := range notes {
 				myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
 					myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() { design.Icon("check", 11.5, p.Accent) })

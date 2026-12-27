@@ -273,7 +273,6 @@ func TestRuntimeLifecycleCardActionButtons(t *testing.T) {
 				Installed:      false,
 				InstallKind:    "plan",
 				InstallCommand: "npm install -g @openai/codex",
-				Zh:             true,
 				OnInstall:      func() { installed = true },
 			})
 			chat.RuntimeLifecycleCard(p, chat.RuntimeLifecycleCardProps{
@@ -282,7 +281,6 @@ func TestRuntimeLifecycleCardActionButtons(t *testing.T) {
 				Installed:      true,
 				UpgradeCommand: "claude update",
 				AuthStatus:     "unauthenticated",
-				Zh:             true,
 				OnUpgrade:      func() { upgraded = true },
 				OnLogin:        func() { loggedIn = true },
 			})
@@ -292,7 +290,6 @@ func TestRuntimeLifecycleCardActionButtons(t *testing.T) {
 				Installed:      true,
 				UpgradeCommand: "kimi upgrade -y",
 				AuthStatus:     "authenticated",
-				Zh:             true,
 				OnLogout:       func() { loggedOut = true },
 			})
 		})

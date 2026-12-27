@@ -107,7 +107,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 				style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
 			).Children(func() {
 				design.Icon("clock", 13, p.Water)
-				myui.Text(uxText(s, "定时编排", "Orchestrator Schedule")).Style(
+				myui.Text(locales.BoardOrchestratorSchedule()).Style(
 					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				design.Tag(*iss.Cron, design.TagToneNeutral, p)
 			})
@@ -128,12 +128,12 @@ func (pg *Page) renderOrchestratorDetailMain(
 
 		myui.Column().Label("orchestrator-runs-list").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				myui.Text(uxText(s, "执行记录", "Runs")).Style(
+				myui.Text(locales.BoardRuns()).Style(
 					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 				design.CountPill(fmt.Sprintf("%d", len(runs)), false, p)
 			})
 			if len(runs) == 0 {
-				myui.Text(uxText(s, "暂无运行记录", "No runs recorded yet.")).Style(
+				myui.Text(locales.BoardNoRunsRecordedYet()).Style(
 					design.FontSans(), style.FontSize(12), style.TextColor(p.Faint))
 				return
 			}

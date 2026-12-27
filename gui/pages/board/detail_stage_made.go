@@ -51,36 +51,36 @@ func hasDeliveryRecord(d *protocol.DeliveryEvidence) bool {
 func stageToneAndCopy(s *state.App, iss protocol.Issue) (tone, head, line string) {
 	switch iss.Stage.State {
 	case protocol.IssueStageKindAsking:
-		return "wheat", locales.MobileAwaitingReply(), uxText(s, "回复后助手将继续处理工单。", "Reply below so the agent can keep going.")
+		return "wheat", locales.MobileAwaitingReply(), locales.BoardReplyBelowSoTheAgent()
 	case protocol.IssueStageKindReviewing:
-		progress := uxText(s, "未设置验收项", "No acceptance criteria")
+		progress := locales.BoardNoAcceptanceCriteria()
 		if a := iss.Acceptance; a != nil && a.Total > 0 {
-			progress = fmt.Sprintf(uxText(s, "已通过 %d/%d", "Passed %d/%d"), a.Passed, a.Total)
+			progress = fmt.Sprintf(locales.BoardPassedDD(), a.Passed, a.Total)
 		}
-		evidence := uxText(s, "未附交付记录", "No delivery evidence attached")
+		evidence := locales.BoardNoDeliveryEvidenceAttached()
 		switch d := iss.DeliveryEvidence; {
 		case iss.PullRequest != nil:
 			evidence = fmt.Sprintf("PR #%d", iss.PullRequest.Number)
 		case d != nil && d.Check != nil:
-			evidence = uxText(s, "检查结果 ", "Checks ") + string(d.Check.Status)
+			evidence = locales.BoardChecks() + string(d.Check.Status)
 		case d != nil && d.MergedCommit != nil && *d.MergedCommit != "":
-			evidence = uxText(s, "合并提交 ", "Merged commit ") + bizboard.DeliveryShortSha(*d.MergedCommit)
+			evidence = locales.BoardMergedCommit() + bizboard.DeliveryShortSha(*d.MergedCommit)
 		case d != nil && len(d.Reviews) > 0:
-			evidence = fmt.Sprintf(uxText(s, "%d 条代码评审", "Code reviews: %d"), len(d.Reviews))
+			evidence = fmt.Sprintf(locales.BoardCodeReviewsD(), len(d.Reviews))
 		case len(iss.Attachments) > 0:
-			evidence = fmt.Sprintf(uxText(s, "%d 个工单附件", "Issue attachments: %d"), len(iss.Attachments))
+			evidence = fmt.Sprintf(locales.BoardIssueAttachmentsD(), len(iss.Attachments))
 		}
 		return "wheat", locales.SharedStatusInReview(), progress + " · " + evidence
 	case protocol.IssueStageKindStuck:
-		msg := uxText(s, "助手遇到问题，等待处理。", "The agent hit a blocker.")
+		msg := locales.BoardTheAgentHitABlocker()
 		if iss.Stage.Stuck != nil && strings.TrimSpace(string(*iss.Stage.Stuck)) != "" {
 			msg = string(*iss.Stage.Stuck)
 		}
 		return "berry", locales.BoardStuck(), msg
 	case protocol.IssueStageKindWorking:
-		return "water", locales.CommonWorking(), uxText(s, "助手正在处理这张工单。", "Agent is actively working on this issue.")
+		return "water", locales.CommonWorking(), locales.BoardAgentIsActivelyWorkingOn()
 	case protocol.IssueStageKindCanceled:
-		return "muted", locales.SharedStatusCanceled(), uxText(s, "如需继续，请补充说明后重新打开工单。", "Reopen with guidance if work should resume.")
+		return "muted", locales.SharedStatusCanceled(), locales.BoardReopenWithGuidanceIfWork()
 	default:
 		return "muted", "", ""
 	}
@@ -339,7 +339,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		actBadge := fmt.Sprintf("%d", diffCount)
 		myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
 			parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
-				Title: uxText(s, "文件变更", "Changed files"), Badge: actBadge, Icon: "log",
+				Title: locales.BoardChangedFiles(), Badge: actBadge, Icon: "log",
 			}, func() {
 				if ch != nil && diffCount > 0 {
 					myui.Column().Label("issue-diff-panel").Style(
@@ -413,7 +413,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 		},
 		OnDeleteComment: func(commentID string) {
 			if err := pg.DeleteIssueComment(s, iss.Id, commentID); err != nil {
-				s.NotifyError(uxText(s, "评论删除失败", "Could not delete comment"), err)
+				s.NotifyError(locales.BoardCouldNotDeleteComment(), err)
 			}
 		},
 		OnOpenRun: func(sessionID, _ string) {

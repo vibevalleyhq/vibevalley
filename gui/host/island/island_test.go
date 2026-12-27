@@ -391,7 +391,7 @@ func TestBuildGlanceFromSlicesSortingAndPolicies(t *testing.T) {
 			{Id: "i-4", Number: 4, Title: "Done", Stage: protocol.IssueStage{State: protocol.IssueStageKindDone}},
 		},
 	}
-	out := island.BuildGlanceFromSlices(board, nil, nil, false, island.DefaultIslandSettings(), true)
+	out := island.BuildGlanceFromSlices(board, nil, nil, false, island.DefaultIslandSettings(), "en")
 	if out.Working != 1 || out.Waiting != 2 || len(out.Rows) != 3 {
 		t.Fatalf("unexpected counts: working=%d waiting=%d rows=%d", out.Working, out.Waiting, len(out.Rows))
 	}
@@ -405,7 +405,7 @@ func TestBuildGlanceFromSlicesSortingAndPolicies(t *testing.T) {
 	cfg := island.DefaultIslandSettings()
 	cfg.IslandTriggerMode = hostproto.HostIslandTriggerModeAlertsOnly
 	cfg.IslandRedactDetails = true
-	redacted := island.BuildGlanceFromSlices(board, nil, nil, true, cfg, true)
+	redacted := island.BuildGlanceFromSlices(board, nil, nil, true, cfg, "en")
 	if redacted.Working != 0 || redacted.Waiting != 3 {
 		t.Fatalf("expected alertsOnly + voice to show 0 working, 3 waiting; got %d/%d", redacted.Working, redacted.Waiting)
 	}
@@ -430,10 +430,7 @@ func TestIslandLocalizedCTAOverflowAndInboxClick(t *testing.T) {
 	}
 
 	// English glance
-	en := island.BuildGlanceFromSlices(board, nil, nil, false, island.DefaultIslandSettings(), true)
-	if island.GlancePrefersChinese(en) {
-		t.Fatalf("expected English glance to not prefer Chinese")
-	}
+	en := island.BuildGlanceFromSlices(board, nil, nil, false, island.DefaultIslandSettings(), "en")
 	if got := island.RowCTALabel(en.Rows[0], en); got != "Decide" {
 		t.Fatalf("expected English waiting CTA Decide, got %q", got)
 	}
@@ -445,10 +442,7 @@ func TestIslandLocalizedCTAOverflowAndInboxClick(t *testing.T) {
 	}
 
 	// Chinese glance
-	zh := island.BuildGlanceFromSlices(board, nil, nil, false, island.DefaultIslandSettings(), false)
-	if !island.GlancePrefersChinese(zh) {
-		t.Fatalf("expected Chinese glance to prefer Chinese")
-	}
+	zh := island.BuildGlanceFromSlices(board, nil, nil, false, island.DefaultIslandSettings(), "zh-Hans")
 	if got := island.RowCTALabel(zh.Rows[0], zh); got != "去拍板" {
 		t.Fatalf("expected Chinese waiting CTA 去拍板, got %q", got)
 	}
@@ -547,7 +541,7 @@ func TestBuildGlanceProjectsComputerTakeoverAndKillSwitchTargets(t *testing.T) {
 		board.Issues = append(board.Issues, issue)
 	}
 	inbox := &protocol.InboxSlice{ComputerTakeover: &protocol.ComputerTakeoverStatus{Active: true, Summary: "click(500,500)"}}
-	active, targets := island.BuildGlanceAndTargetsFromSlices(board, nil, inbox, false, settings, false, island.ComputerIdle)
+	active, targets := island.BuildGlanceAndTargetsFromSlices(board, nil, inbox, false, settings, "zh-Hans", island.ComputerIdle)
 	if len(active.Rows) != 8 || active.Waiting != 7 || active.Working != 0 || active.Rows[0].Issue != island.ComputerStop || active.Rows[0].Tone == "stuck" || active.Rows[0].Title != "最近有桌面操作" || *active.Rows[0].CtaLabel != "急停桌面操控" {
 		t.Fatalf("control must precede pinned alerts and stay out of counts: %+v", active)
 	}
@@ -555,7 +549,7 @@ func TestBuildGlanceProjectsComputerTakeoverAndKillSwitchTargets(t *testing.T) {
 		t.Fatal("missing details or exposed raw input")
 	}
 	inbox.ComputerTakeover = &protocol.ComputerTakeoverStatus{Tripped: true, Reason: "private"}
-	halted := island.BuildGlanceFromSlices(nil, nil, inbox, false, settings, true)
+	halted := island.BuildGlanceFromSlices(nil, nil, inbox, false, settings, "en")
 	if len(halted.Rows) != 1 || halted.Rows[0].Issue != island.ComputerResume || *halted.Rows[0].CtaLabel != "Clear stop…" || strings.Contains(halted.Rows[0].ActivityDetail, "private") {
 		t.Fatalf("unexpected stop presentation: %+v", halted)
 	}
@@ -563,7 +557,7 @@ func TestBuildGlanceProjectsComputerTakeoverAndKillSwitchTargets(t *testing.T) {
 
 func TestDesktopControlSeparatesDetailsAndStop(t *testing.T) {
 	inbox := &protocol.InboxSlice{ComputerTakeover: &protocol.ComputerTakeoverStatus{Active: true, Summary: "key:private"}}
-	glance := island.BuildGlanceFromSlices(nil, nil, inbox, false, island.DefaultIslandSettings(), false)
+	glance := island.BuildGlanceFromSlices(nil, nil, inbox, false, island.DefaultIslandSettings(), "zh-Hans")
 	for _, expanded := range []bool{false, true} {
 		var id string
 		tt := myui.NewTester(func() {

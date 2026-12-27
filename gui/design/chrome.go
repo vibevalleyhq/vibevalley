@@ -140,14 +140,6 @@ func LiveVoiceBar(p Palette, props LiveVoiceBarProps) myui.Element {
 	})
 }
 
-// PickLocale returns zhVal when zh is true, otherwise enVal.
-func PickLocale(zh bool, zhVal, enVal string) string {
-	if zh {
-		return zhVal
-	}
-	return enVal
-}
-
 // FormatHumanBytes formats a byte count into human-readable B/KB/MB/GB text.
 func FormatHumanBytes(n int64) string {
 	if n < 0 {

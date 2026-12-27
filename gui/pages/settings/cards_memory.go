@@ -31,21 +31,21 @@ func memorySourceAddress(kind protocol.MemorySourceKind) string {
 	return "http://127.0.0.1:14242/mcp/"
 }
 
-func memorySourceNote(zh bool, kind protocol.MemorySourceKind) string {
+func memorySourceNote(kind protocol.MemorySourceKind) string {
 	if kind == protocol.MemorySourceKindEveros {
-		return tr(zh, "Long-term memory service (EverOS)", "长期记忆服务（EverOS）")
+		return locales.SettingsLongTermMemoryServiceEverOS()
 	}
-	return tr(zh, "Local knowledge base over MCP (Nowledge Mem)", "本地知识库（MCP 协议）")
+	return locales.SettingsLocalKnowledgeBaseOverMCP()
 }
 
 // vmsSourceMark renders the saved-state dot: unset (hollow), on (leaf) or off (grey).
-func vmsSourceMark(p design.Palette, zh bool, saved *protocol.MemorySource) {
-	state, tip := "unset", tr(zh, "Not set up", "未设置")
+func vmsSourceMark(p design.Palette, saved *protocol.MemorySource) {
+	state, tip := "unset", locales.SettingsNotSetUp()
 	if saved != nil {
 		if saved.Enabled {
-			state, tip = "on", tr(zh, "On", "已开启")+" · "+saved.Url
+			state, tip = "on", locales.SettingsOn()+" · "+saved.Url
 		} else {
-			state, tip = "off", tr(zh, "Off", "已关闭")
+			state, tip = "off", locales.SettingsOff()
 		}
 	}
 	myui.Box().
@@ -76,7 +76,6 @@ func vmsFlagRow(p design.Palette, flags BoolSource, kind protocol.MemorySourceKi
 }
 
 func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protocol.MemorySourceKind) {
-	zh := props.Zh
 	var saved *protocol.MemorySource
 	for i := range props.Sources {
 		if props.Sources[i].Kind == kind {
@@ -90,18 +89,18 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 	removing := props.Flags.Bind(MemorySourceKey(kind, "removeKey"))
 
 	myui.Column().Label("source-" + string(kind)).Style(style.Width(style.Percent(100))).Children(func() {
-		group(p, label, memorySourceNote(zh, kind), func() {
+		group(p, label, memorySourceNote(kind), func() {
 			intRow(p, label, memorySourceAddress(kind), open == nil, func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					vmsSourceMark(p, zh, saved)
+					vmsSourceMark(p, saved)
 					if enabled != nil {
-						design.Switch(enabled, tr(zh, "Enable "+label, "启用 "+label), p).Label("source-enable-" + string(kind))
+						design.Switch(enabled, locales.SettingsEnable(label), p).Label("source-enable-" + string(kind))
 					}
 					if open != nil {
 						myui.Dynamic(func() {
-							txt := tr(zh, "Configure", "配置")
+							txt := locales.SettingsConfigure()
 							if open.Get() {
-								txt = tr(zh, "Hide", "收起")
+								txt = locales.ChatHide()
 							}
 							design.ActionButtonWithIcon("settings", txt, design.ButtonSecondary, p).
 								Label("source-configure-" + string(kind)).
@@ -115,7 +114,7 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 			}
 			myui.Show(func() bool { return open.Get() }, func() {
 				myui.Column().Label("source-form-"+string(kind)).Style(style.Width(style.Percent(100)), style.Background(p.Side)).Children(func() {
-					inputRow(p, tr(zh, "Address", "服务地址"), tr(zh, "Where "+label+" listens.", label+" 监听端点"),
+					inputRow(p, locales.SettingsAddress(), locales.SettingsWhereListens(label),
 						memorySourceAddress(kind), "source-address-"+string(kind), props.Fields.Bind(MemorySourceKey(kind, "url")), false)
 					var key protocol.KeyStatus
 					if saved != nil {
@@ -124,12 +123,11 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 					myui.Dynamic(func() {
 						isRemoving := removing != nil && removing.Get()
 						KeyRow(p, KeyRowProps{
-							Zh:          zh,
-							Title:       tr(zh, "API key", "访问密钥"),
-							Hint:        tr(zh, "Optional. Leave empty to keep the saved key.", "可选；留空保留原密钥"),
+							Title:       locales.SettingsApiKey(),
+							Hint:        locales.SettingsOptionalLeaveEmptyToKeep(),
 							Status:      key,
 							Draft:       props.Fields.Bind(MemorySourceKey(kind, "key")),
-							Placeholder: tr(zh, "Paste a new key", "粘贴新密钥"),
+							Placeholder: locales.SettingsPasteANewKey(),
 							TestID:      "source-key-" + string(kind),
 							Removing:    isRemoving,
 							OnRemove: func(r bool) {
@@ -140,14 +138,14 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 						})
 					})
 					if kind == protocol.MemorySourceKindEveros {
-						inputRow(p, tr(zh, "User", "用户标识"), tr(zh, "EverOS user id that owns the memories.", "所属 EverOS 用户 ID"),
+						inputRow(p, locales.SettingsUser(), locales.SettingsEverosUserIdThatOwns(),
 							"", "source-user-"+string(kind), props.Fields.Bind(MemorySourceKey(kind, "user")), false)
 					}
 					everything := kind == protocol.MemorySourceKindNowledge
-					vmsFlagRow(p, props.Flags, kind, "read", tr(zh, "Read", "记忆召回"), tr(zh, "Recall memories from this source", "对话时从该来源检索上下文"), false)
-					vmsFlagRow(p, props.Flags, kind, "write", tr(zh, "Write", "记忆写入"), tr(zh, "Save new memories to this source", "结项后自动沉淀新经验"), !everything)
+					vmsFlagRow(p, props.Flags, kind, "read", locales.SettingsRead(), locales.SettingsRecallMemoriesFromThisSource(), false)
+					vmsFlagRow(p, props.Flags, kind, "write", locales.SettingsWrite(), locales.SettingsSaveNewMemoriesToThis(), !everything)
 					if everything {
-						vmsFlagRow(p, props.Flags, kind, "everything", tr(zh, "Everything", "全量同步"), tr(zh, "Also sync transcripts, not just distilled notes", "同步完整对话记录"), true)
+						vmsFlagRow(p, props.Flags, kind, "everything", locales.SettingsEverything(), locales.SettingsAlsoSyncTranscriptsNotJust(), true)
 					}
 				})
 			})
@@ -165,8 +163,7 @@ func memorySourcesPanelImpl(p design.Palette, props MemorySourcesPanelProps) {
 				vmsMemoryCard(p, props, kind)
 			}
 			SaveBar(p, SaveBarProps{
-				Zh: props.Zh, Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice,
-				TestID: "memory", OnSave: props.OnSave, OnUndo: props.OnUndo,
+				Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice, TestID: "memory", OnSave: props.OnSave, OnUndo: props.OnUndo,
 			})
 		})
 }
@@ -190,39 +187,38 @@ func vmsGitHubMode(props GitHubTokenPanelProps) protocol.GitHubAuthMode {
 // GitHubTokenPanel renders the GitHub access page: how pull requests are delivered,
 // the local gh CLI state with a refresh button, and the personal access token form.
 func gitHubTokenPanelImpl(p design.Palette, props GitHubTokenPanelProps) {
-	zh := props.Zh
 	mode := vmsGitHubMode(props)
 	myui.Column().
 		Label("settings-github-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			group(p, "GitHub", tr(zh, "Pull-request delivery", "PR 交付"), func() {
-				intRow(p, tr(zh, "Status", "状态"), props.Reason, false, func() {
+			group(p, "GitHub", locales.SettingsPullRequestDelivery(), func() {
+				intRow(p, locales.BoardLookStatus(), props.Reason, false, func() {
 					switch mode {
 					case protocol.GitHubAuthModeToken:
-						vmsChip(p, "check", tr(zh, "Token", "令牌"), design.TagToneOk, "github-mode-token")
+						vmsChip(p, "check", locales.SettingsToken(), design.TagToneOk, "github-mode-token")
 					case protocol.GitHubAuthModeGh:
-						vmsChip(p, "check", tr(zh, "gh CLI", "gh 命令行"), design.TagToneOk, "github-mode-gh")
+						vmsChip(p, "check", locales.SettingsGhCLI(), design.TagToneOk, "github-mode-gh")
 					default:
-						vmsChip(p, "warn", tr(zh, "Not connected", "未连接"), design.TagToneWait, "github-mode-none")
+						vmsChip(p, "warn", locales.SettingsConnectorStateOff(), design.TagToneWait, "github-mode-none")
 					}
 				})
 				hint := locales.SettingsRefreshLocalGhAuthentication()
 				if !props.GhAuthed {
-					hint = tr(zh, "In Terminal, run gh auth login to sign in for PR delivery. Then refresh here.", "在终端运行 gh auth login，按提示登录后点刷新，即可用命令行交付 PR。")
+					hint = locales.SettingsInTerminalRunGhAuth()
 					if !props.GhInstalled {
-						hint = tr(zh, "Install GitHub CLI first. ", "请先安装 GitHub CLI。") + hint
+						hint = locales.SettingsInstallGitHubCLIFirst() + hint
 					}
 				}
-				intRow(p, tr(zh, "GitHub CLI", "GitHub 命令行"), hint, true, func() {
+				intRow(p, locales.SettingsGithubCLI(), hint, true, func() {
 					vmsControls(func() {
 						switch {
 						case !props.GhInstalled:
-							vmsChip(p, "cross", tr(zh, "gh not installed", "未安装 gh"), design.TagToneNeutral, "github-gh-state")
+							vmsChip(p, "cross", locales.SettingsGhNotInstalled(), design.TagToneNeutral, "github-gh-state")
 						case !props.GhAuthed:
-							vmsChip(p, "warn", tr(zh, "Not signed in", "未登录"), design.TagToneWait, "github-gh-state")
+							vmsChip(p, "warn", locales.SettingsNotSignedIn(), design.TagToneWait, "github-gh-state")
 						default:
-							txt := tr(zh, "Signed in", "已登录")
+							txt := locales.SettingsSignedIn()
 							if u := strings.TrimSpace(props.GhUser); u != "" {
 								txt += " · " + u
 							}
@@ -245,13 +241,12 @@ func gitHubTokenPanelImpl(p design.Palette, props GitHubTokenPanelProps) {
 				})
 			})
 
-			group(p, tr(zh, "Personal access token", "个人访问令牌"), tr(zh, "Used for the GitHub REST API", "用于 GitHub REST API"), func() {
+			group(p, locales.SettingsPersonalAccessToken(), locales.SettingsUsedForTheGitHubREST(), func() {
 				myui.Dynamic(func() {
 					removing := props.Removing != nil && props.Removing.Get()
 					KeyRow(p, KeyRowProps{
-						Zh:          zh,
-						Title:       tr(zh, "Token", "令牌"),
-						Hint:        tr(zh, "Needs repo scope. The saved token is never shown again.", "需要 repo 权限。已保存的令牌不会再次显示。"),
+						Title:       locales.SettingsToken(),
+						Hint:        locales.SettingsNeedsRepoScopeTheSaved(),
 						Status:      props.Status,
 						Draft:       props.TokenDraft,
 						Placeholder: "ghp_…",
@@ -266,8 +261,8 @@ func gitHubTokenPanelImpl(p design.Palette, props GitHubTokenPanelProps) {
 					})
 				})
 				if props.OnOpenTokenPage != nil {
-					intRow(p, tr(zh, "Create a token", "创建令牌"), "github.com/settings/tokens", true, func() {
-						design.ActionButtonWithIcon("link", tr(zh, "Open GitHub", "打开 GitHub"), design.ButtonGhost, p).
+					intRow(p, locales.SettingsCreateAToken(), "github.com/settings/tokens", true, func() {
+						design.ActionButtonWithIcon("link", locales.SettingsOpenGitHub(), design.ButtonGhost, p).
 							Label("github-token-link").
 							OnClick(props.OnOpenTokenPage)
 					})
@@ -275,8 +270,7 @@ func gitHubTokenPanelImpl(p design.Palette, props GitHubTokenPanelProps) {
 			})
 
 			SaveBar(p, SaveBarProps{
-				Zh: zh, Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice,
-				TestID: "github", OnSave: props.OnSave, OnUndo: props.OnUndo,
+				Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice, TestID: "github", OnSave: props.OnSave, OnUndo: props.OnUndo,
 			})
 		})
 }

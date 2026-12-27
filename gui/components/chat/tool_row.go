@@ -35,7 +35,6 @@ type ToolUseBarProps struct {
 	Open                bool
 	OutputExpanded      bool
 	OutputCopied        bool
-	Zh                  bool
 	OnToggle            func()
 	OnToggleOutput      func()
 	OnCopyText          func(string)
@@ -215,7 +214,7 @@ func ToolKindIcon(pv ToolPreviewData) string {
 func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 	pv := props.Preview
 	iconName := ToolKindIcon(pv)
-	verb, headline := FormatToolNaturalSummary(props.ActionText, pv, props.Zh)
+	verb, headline := FormatToolNaturalSummary(props.ActionText, pv)
 	if pv.Kind == ToolPreviewTodo && props.Open {
 		headline = ""
 	}
@@ -367,7 +366,7 @@ func formatToolUseDisplayHeadline(props ToolUseBarProps, headline string) string
 func renderToolUseTrailingStatus(p design.Palette, props ToolUseBarProps) {
 	pv := props.Preview
 	myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
-		RenderToolHeaderChips(p, pv, props.Zh)
+		RenderToolHeaderChips(p, pv)
 		if props.DurationMs >= 2000 {
 			if dur := FormatDuration(props.DurationMs); dur != "" {
 				design.Text(dur, design.RoleCaption, p, style.SingleLine(true))
@@ -398,7 +397,7 @@ func renderToolMetaChip(p design.Palette, text string, mono bool, fg, bg style.C
 }
 
 // RenderToolHeaderChips renders compact header metadata (diff stats, match count, progress).
-func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
+func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData) {
 	switch pv.Kind {
 	case ToolPreviewEdit:
 		if pv.Added > 0 {
@@ -414,12 +413,12 @@ func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 		}
 	case ToolPreviewSearch:
 		if pv.SearchMatchCount > 0 {
-			lbl := design.PickLocale(zh, fmt.Sprintf("%d 处 · %d 文件", pv.SearchMatchCount, len(pv.SearchGroups)), fmt.Sprintf("%d hits · %d files", pv.SearchMatchCount, len(pv.SearchGroups)))
+			lbl := locales.ChatSearchHitsFiles(pv.SearchMatchCount, len(pv.SearchGroups))
 			design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Faint), style.SingleLine(true))
 		}
 	case ToolPreviewWeb:
 		if len(pv.WebSources) > 0 {
-			lbl := design.PickLocale(zh, fmt.Sprintf("已阅读 %d 个网页", len(pv.WebSources)), fmt.Sprintf("%d pages", len(pv.WebSources)))
+			lbl := locales.ChatPagesRead(len(pv.WebSources))
 			design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
 		}
 	case ToolPreviewTodo:
@@ -442,7 +441,7 @@ func renderToolOpenImageAction(p design.Palette, props ToolUseBarProps) {
 	if target == "" {
 		return
 	}
-	tip := design.PickLocale(props.Zh, "在右侧打开图片", "Open image in right pane")
+	tip := locales.ChatOpenImageInRightPane()
 	design.CompactIconButton("sidebarRight", tip, design.CompactToneDefault, p).
 		Label(fmt.Sprintf("chat-tool-open-image-%d", props.Seq)).
 		OnClick(func() { props.OnOpenFile(target) })
@@ -581,12 +580,24 @@ func renderBashToolCard(p design.Palette, props ToolUseBarProps) {
 		TestResultCard(testRes, p)
 	}
 	CommandRunCard(CommandRunCardProps{
-		Label: fmt.Sprintf("chat-tool-bash-%d", props.Seq), CmdCopyLabel: fmt.Sprintf("chat-tool-cmd-copy-%d", props.Seq),
-		OutCopyLabel: fmt.Sprintf("chat-tool-out-copy-%d", props.Seq), OutExpandLabel: fmt.Sprintf("chat-tool-out-expand-%d", props.Seq),
-		LocsSeq: props.Seq, Command: pv.Command, Cwd: pv.Cwd, Output: pv.Output, Failed: pv.Failed, Running: props.Running,
-		HasWorkspace: props.HasWorkspace, OutputExpanded: props.OutputExpanded, OutputCopied: props.OutputCopied,
-		PreviewLimit: 1200, Zh: props.Zh, OnCopyCommand: props.OnCopyText, OnCopyOutput: props.OnCopyOutput,
-		OnToggleOutput: props.OnToggleOutput, OnOpenFile: props.OnOpenFile,
+		Label:          fmt.Sprintf("chat-tool-bash-%d", props.Seq),
+		CmdCopyLabel:   fmt.Sprintf("chat-tool-cmd-copy-%d", props.Seq),
+		OutCopyLabel:   fmt.Sprintf("chat-tool-out-copy-%d", props.Seq),
+		OutExpandLabel: fmt.Sprintf("chat-tool-out-expand-%d", props.Seq),
+		LocsSeq:        props.Seq,
+		Command:        pv.Command,
+		Cwd:            pv.Cwd,
+		Output:         pv.Output,
+		Failed:         pv.Failed,
+		Running:        props.Running,
+		HasWorkspace:   props.HasWorkspace,
+		OutputExpanded: props.OutputExpanded,
+		OutputCopied:   props.OutputCopied,
+		PreviewLimit:   1200,
+		OnCopyCommand:  props.OnCopyText,
+		OnCopyOutput:   props.OnCopyOutput,
+		OnToggleOutput: props.OnToggleOutput,
+		OnOpenFile:     props.OnOpenFile,
 	}, p)
 }
 
@@ -638,7 +649,6 @@ func renderToolOutputBox(p design.Palette, props ToolUseBarProps, rawOutput stri
 		previewLimit:   previewLimit,
 		outputExpanded: props.OutputExpanded,
 		outputCopied:   props.OutputCopied,
-		zh:             props.Zh,
 		copyLabel:      fmt.Sprintf("chat-tool-out-copy-%d", props.Seq),
 		expandLabel:    fmt.Sprintf("chat-tool-out-expand-%d", props.Seq),
 		onCopy:         onCopy,

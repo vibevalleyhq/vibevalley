@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderComposerMachineChip(p design.Palette, props PromptInputProps, readSnap func() ComposerSnapshot, snap ComposerSnapshot, tier func() uint8) {
@@ -19,7 +20,7 @@ func renderComposerMachineChip(p design.Palette, props PromptInputProps, readSna
 	isRemote := snap.ActiveMachineID != "" && snap.ActiveMachineID != "local"
 	label := snap.ActiveMachineLabel
 	if label == "" {
-		label = design.PickLocale(snap.Zh, "本机", "Local")
+		label = locales.RuntimesLocal()
 	}
 	ink := p.Muted
 	if isRemote {
@@ -27,7 +28,7 @@ func renderComposerMachineChip(p design.Palette, props PromptInputProps, readSna
 	}
 	btn := myui.ButtonBase().
 		Label("chat-machine-select").
-		Tooltip(design.PickLocale(snap.Zh, "执行机器（支持 !cmd 直接运行 bash）", "Target machine (use !cmd for direct bash)")).
+		Tooltip(locales.ChatTargetMachineUseCmdFor()).
 		Style(
 			style.Direction(style.Horizontal),
 			style.Height(28),
@@ -75,7 +76,7 @@ func renderComposerMachineChip(p design.Palette, props PromptInputProps, readSna
 func renderMachinePopoverContent(p design.Palette, snap ComposerSnapshot, onSelect func(string)) {
 	myui.Column().Style(style.Width(260), style.Padding(6, 6, 6, 6), style.Gap(2)).Children(func() {
 		myui.Row().Style(style.Padding(4, 8, 4, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			design.Text(design.PickLocale(snap.Zh, "执行机器", "Execution Machine"), design.RoleCaption, p, style.TextColor(p.Muted))
+			design.Text(locales.ChatExecutionMachine(), design.RoleCaption, p, style.TextColor(p.Muted))
 			design.Text("!cmd = bash", design.RoleCaption, p, style.TextColor(p.Faint))
 		})
 		for _, m := range snap.Machines {
@@ -101,7 +102,7 @@ func renderMachinePopoverContent(p design.Palette, snap ComposerSnapshot, onSele
 				if meta != "" {
 					meta += " · "
 				}
-				meta += design.PickLocale(snap.Zh, "离线", "offline")
+				meta += locales.SessionsOffline()
 			}
 			cursor := style.CursorPointer
 			if locked {
@@ -121,7 +122,7 @@ func renderMachinePopoverContent(p design.Palette, snap ComposerSnapshot, onSele
 					style.Cursor(cursor),
 				)
 			if locked {
-				row = row.Tooltip(design.PickLocale(snap.Zh, "当前轮次运行中，停止后可切换机器", "Stop the active turn before switching machines"))
+				row = row.Tooltip(locales.ChatStopTheActiveTurnBefore())
 			} else {
 				row = row.Style(style.Hover(style.Background(p.Hover))).OnClick(func() {
 					if onSelect != nil {
@@ -130,24 +131,24 @@ func renderMachinePopoverContent(p design.Palette, snap ComposerSnapshot, onSele
 				})
 			}
 			row.Children(func() {
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(7)).Children(func() {
-						myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
-						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-							design.Ellipsis(opt.Name, design.RoleBody, p, style.MinWidth(0))
-							if meta != "" {
-								design.Ellipsis(meta, design.RoleCaption, p, style.TextColor(p.Faint), style.MinWidth(0))
-							}
-						})
+				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(7)).Children(func() {
+					myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
+					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+						design.Ellipsis(opt.Name, design.RoleBody, p, style.MinWidth(0))
+						if meta != "" {
+							design.Ellipsis(meta, design.RoleCaption, p, style.TextColor(p.Faint), style.MinWidth(0))
+						}
 					})
-					if selected {
-						design.Icon("check", 12, p.Accent)
-					}
 				})
+				if selected {
+					design.Icon("check", 12, p.Accent)
+				}
+			})
 		}
 		if len(snap.Machines) <= 1 {
 			myui.Box().Style(style.Padding(6, 8, 4, 8)).Children(func() {
 				design.Text(
-					design.PickLocale(snap.Zh, "远端运行 vibevalley-cli machine up 即可接入", "Run `vibevalley-cli machine up` on a remote host"),
+					locales.ChatRunVibevalleyCliMachineUp(),
 					design.RoleCaption,
 					p,
 					style.TextColor(p.Faint),

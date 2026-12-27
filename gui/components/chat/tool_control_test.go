@@ -3,6 +3,8 @@ package chat_test
 import (
 	"testing"
 
+	"github.com/egoist/mygo/i18n"
+
 	"vibevalley.dev/vibevalley/gui/components/chat"
 )
 
@@ -14,8 +16,10 @@ func TestControlToolSummary(t *testing.T) {
 		{"mcp__vv__vv_call_tool", `{"namespace":"computer","tool":"computer_type","args":{"text":"private"}}`, "桌面 · 输入文字", "Desktop · Type text"},
 	} {
 		pv := chat.BuildToolPreview(chat.ToolStepInput{Tool: tc.tool, Input: tc.input, ActionText: "private", Output: "step result"})
-		zh, _ := chat.FormatToolNaturalSummary("private", pv, true)
-		en, _ := chat.FormatToolNaturalSummary("private", pv, false)
+		i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+		zh, _ := chat.FormatToolNaturalSummary("private", pv)
+		i18n.SetLocaleFunc(func() string { return "en" })
+		en, _ := chat.FormatToolNaturalSummary("private", pv)
 		if zh != tc.zh || en != tc.en || pv.Title != "" || len(pv.Params) != 0 || pv.Output != "step result" {
 			t.Errorf("%s: got %q %q %+v", tc.tool, zh, en, pv)
 		}

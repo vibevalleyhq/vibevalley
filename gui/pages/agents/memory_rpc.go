@@ -6,10 +6,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/x/date"
 )
 
@@ -303,14 +305,14 @@ func filterMemoriesByScope(memories []protocol.Memory, scope string) []protocol.
 	return out
 }
 
-func memoryScopeLabel(mem protocol.Memory, zh bool) string {
+func memoryScopeLabel(mem protocol.Memory) string {
 	if mem.Repo != nil && *mem.Repo != "" {
 		return *mem.Repo
 	}
 	if mem.Scope != nil && *mem.Scope != "" {
 		return *mem.Scope
 	}
-	return design.PickLocale(zh, "全局 (*)", "Everywhere (*)")
+	return locales.AgentsEverywhere()
 }
 
 func memoryKindTone(kind protocol.MemoryKind) design.TagTone {
@@ -326,13 +328,13 @@ func memoryKindTone(kind protocol.MemoryKind) design.TagTone {
 	}
 }
 
-func formatMemoryRecallCounter(recalled int64, recalledAt *int64, zh bool) string {
+func formatMemoryRecallCounter(recalled int64, recalledAt *int64) string {
 	if recalled <= 0 {
-		return design.PickLocale(zh, "从未召回", "never recalled")
+		return locales.AgentsNeverRecalled()
 	}
 	if recalledAt != nil && *recalledAt > 0 {
-		ago := date.FormatRelativeTime(*recalledAt, time.Now().UnixMilli(), date.RelativeTimeOptions{Locale: date.Locale(zh)})
-		return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次 · 最近 %s", "recalled %d times · last %s"), recalled, ago)
+		ago := date.FormatRelativeTime(*recalledAt, time.Now().UnixMilli(), date.RelativeTimeOptions{Locale: i18n.Locale()})
+		return fmt.Sprintf(locales.AgentsRecalledDTimesLastS(), recalled, ago)
 	}
-	return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次", "recalled %d times"), recalled)
+	return fmt.Sprintf(locales.AgentsRecalledDTimes(), recalled)
 }

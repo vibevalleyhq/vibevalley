@@ -205,16 +205,9 @@ func (s *Shell) View() {
 				})
 
 				paletteLabels := design.CommandPaletteLabels{
-					Placeholder: "搜索页面、工单、频道或命令…",
-					EmptyText:   "没有匹配的命令",
+					Placeholder: locales.PaletteSearchPlaceholder(),
+					EmptyText:   locales.PaletteEmptyText(),
 					ClearLabel:  locales.CommonClose(),
-				}
-				if ok.locale == protocol.LocaleEn {
-					paletteLabels = design.CommandPaletteLabels{
-						Placeholder: "Search pages, issues, channels, or commands...",
-						EmptyText:   "No matching commands",
-						ClearLabel:  locales.CommonClose(),
-					}
 				}
 				design.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, func() []design.CommandItem {
 					if s.Store.Board != nil {

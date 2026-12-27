@@ -12,6 +12,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) refreshAfterProviderMutation(_ *state.App) {
@@ -155,7 +157,7 @@ func (pg *Page) saveProfile(s *state.App, onSaved func()) {
 			ex.settingsHasData = true
 		}
 		ex.profileDraft.Acknowledge(submitted, submitted)
-		ex.profileDraft.Notice.Set(tr(isZhLocale(s), "Profile saved", "个人资料已保存"))
+		ex.profileDraft.Notice.Set(locales.SettingsProfileSaved())
 		pg.bump(s)
 		if onSaved != nil {
 			onSaved()
@@ -171,8 +173,7 @@ func (pg *Page) uploadProfileAvatar(s *state.App) {
 	if s == nil || !s.CanPickFiles() {
 		return
 	}
-	zh := isZhLocale(s)
-	s.PickFilesAsync(tr(zh, "Choose avatar image", "选择头像图片"), false, func(paths []string) {
+	s.PickFilesAsync(locales.SettingsChooseAvatarImage(), false, func(paths []string) {
 		if len(paths) == 0 {
 			return
 		}
@@ -223,11 +224,9 @@ func (pg *Page) uploadProfileAvatarBytes(s *state.App, name, mimeType string, ra
 }
 
 func (pg *Page) buildProfilePanelProps(s *state.App) ProfilePanelProps {
-	zh := isZhLocale(s)
 	ex := pg.extra
 	cur := ex.profileDraft.Value()
 	return ProfilePanelProps{
-		Zh:                 zh,
 		DisplayName:        ex.profileDisplayName,
 		Tagline:            ex.profileTagline,
 		AvatarPreset:       cur.AvatarPreset,
@@ -312,7 +311,7 @@ func (pg *Page) saveVoice(s *state.App, onSaved func()) {
 				ActionModel: actionModel,
 			})
 		}
-		ex.voiceDraft.Notice.Set(tr(isZhLocale(s), "Voice settings saved", "语音设置已保存"))
+		ex.voiceDraft.Notice.Set(locales.SettingsVoiceSettingsSaved())
 		pg.bump(s)
 		if onSaved != nil {
 			onSaved()
@@ -354,7 +353,6 @@ func (pg *Page) verifyVoiceCall(s *state.App) {
 func (pg *Page) renderVoicePanelAsync(s *state.App, p design.Palette, voiceCatalogAsync *myui.Async[[]string]) {
 	ex := pg.extra
 	renderAsyncPanel(pg, s, p, "voice", voiceCatalogAsync, nil, func(names []string) {
-		zh := isZhLocale(s)
 
 		callState := protocol.CallStateIdle
 		callReason := ""
@@ -381,7 +379,6 @@ func (pg *Page) renderVoicePanelAsync(s *state.App, p design.Palette, voiceCatal
 		}
 		voices := append([]string(nil), names...)
 		props := VoicePanelProps{
-			Zh:                 zh,
 			Features:           defaultVoiceFeatures(),
 			Readiness:          readiness,
 			OnFix:              func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },

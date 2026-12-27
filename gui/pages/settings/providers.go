@@ -159,7 +159,7 @@ func (pg *Page) saveProviderDraft(s *state.App, enableID string, onSaved func())
 					}
 				}
 			}
-			ex.providerNotice = tr(isZhLocale(s), "Providers saved", "供应商配置已保存")
+			ex.providerNotice = locales.SettingsProvidersSaved()
 		}
 		if err == nil {
 			pg.refreshAfterProviderMutation(s)
@@ -334,7 +334,6 @@ func (pg *Page) removeProvider(s *state.App, id string) {
 }
 
 func (pg *Page) renderProvidersPanel(s *state.App, p design.Palette) {
-	zh := isZhLocale(s)
 	ex := pg.extra
 	providers := pg.effectiveProviders(true)
 	var readiness map[protocol.Feature]protocol.Readiness
@@ -344,7 +343,6 @@ func (pg *Page) renderProvidersPanel(s *state.App, p design.Palette) {
 	removing := make(map[string]bool, len(ex.providerRemovingKeys))
 	maps.Copy(removing, ex.providerRemovingKeys)
 	props := ModelProvidersPanelProps{
-		Zh:                zh,
 		Providers:         providers,
 		Readiness:         readiness,
 		KeyDrafts:         func(id string) *myui.Signal[string] { return pg.fieldSig("prov:key:" + id) },
@@ -434,18 +432,17 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *state.App, p design.Palette)
 		}
 		choices := pg.effectiveProviders(true)
 		choosing := pg.extra.providerChoosing.Get()
-		zh := isZhLocale(s)
 		myui.Column().Label("no-provider-onboarding-banner").
 			Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(10),
 				style.Radius(design.DefaultRadii.LG), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat)).
 			Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					design.Icon("key", 14, p.WarnInk)
-					design.Text(design.PickLocale(zh, "尚无可用于对话的模型服务", "No chat provider is ready"), design.RoleHeading, p)
+					design.Text(locales.SettingsNoChatProviderIsReady(), design.RoleHeading, p)
 				})
-				design.Text(design.PickLocale(zh, "选择服务商，填写 API Key 并检查配置。也可以使用本机已安装的 Claude Code 或 Codex。", "Choose a provider and check its API key, or use a locally installed CLI such as Claude Code or Codex."), design.RoleMuted, p)
+				design.Text(locales.SettingsChooseAProviderAndCheck(), design.RoleMuted, p)
 				myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					design.ActionButtonWithIcon("key", design.PickLocale(zh, "配置 API Key", "Configure API Key"), design.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
+					design.ActionButtonWithIcon("key", locales.SettingsConfigureAPIKey(), design.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
 						if len(choices) == 0 {
 							pg.extra.providerAddOpen.Set(true)
 							s.Navigate("/settings/providers")

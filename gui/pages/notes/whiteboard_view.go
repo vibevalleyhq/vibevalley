@@ -372,7 +372,7 @@ func renderWhiteboardHUD(
 
 						// Focus the current selection.
 						myui.ButtonBase().
-							Label("wb-guidance-focus").Tooltip(design.PickLocale(!notesIsEn(s), "聚焦所选对象", "Focus selection")).Disabled(st.ServerSynced && len(ctrl.Selection) == 0).
+							Label("wb-guidance-focus").Tooltip(locales.NotesFocusSelection()).Disabled(st.ServerSynced && len(ctrl.Selection) == 0).
 							Style(
 								style.Direction(style.Horizontal),
 								style.Height(28),
@@ -393,7 +393,7 @@ func renderWhiteboardHUD(
 										st.WBGuidance.SetHighlights(ids...)
 									}
 								} else {
-									st.WBGuidance.FocusElement("wb-node-crdt", "已聚焦 core-gateway 鉴权层")
+									st.WBGuidance.FocusElement("wb-node-crdt", locales.NotesWbFocusedNode("core-gateway 鉴权层"))
 									st.WBGuidance.SetHighlights("wb-node-crdt", "wb-node-note")
 								}
 								if target, ok := st.WBGuidance.ResolveCamera(st.WBCtrl); ok {
@@ -449,16 +449,16 @@ func renderWhiteboardHUD(
 								}
 								for _, e := range st.Entries {
 									if e.ID == selID && e.Title != "" {
-										wbContext = "白板：" + e.Title
+										wbContext = locales.NotesWbContextTitle(e.Title)
 										break
 									}
 								}
 								if wbContext == "" {
-									wbContext = "白板画布"
+									wbContext = locales.NotesWbCanvas()
 								}
 								if st.WBFollowActive {
 									if !st.ServerSynced && len(st.WBCtrl.Doc.Presences) == 0 {
-										status := "实时语音协作就绪"
+										status := locales.NotesWbVoiceReady()
 										st.WBCtrl.Doc.Presences = []wb.Presence{{
 											ID: "agent-codex", Name: "小谷", Kind: wb.PresenceKindCursor,
 											Color: wb.PresenceCoral, X: 455, Y: 190, Status: &status,
@@ -467,7 +467,7 @@ func renderWhiteboardHUD(
 									if !st.ServerSynced {
 										st.WBGuidance.Follow("agent-codex")
 									}
-									st.WBGuidance.Banner = "实时语音已开启 · " + wbContext
+									st.WBGuidance.Banner = locales.NotesWbVoiceBanner(wbContext)
 									if target, ok := st.WBGuidance.ResolveCamera(st.WBCtrl); ok {
 										st.WBCamera.PanX = float32(target.PanX)
 										st.WBCamera.PanY = float32(target.PanY)

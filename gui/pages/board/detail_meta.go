@@ -70,7 +70,7 @@ func (pg *Page) renderIssueRightRailCoreProperties(
 		Options: pg.collectOwnerOptions(s, board),
 		OnSelect: func(next *protocol.ActorRef) {
 			if err := pg.UpdateIssueOwner(s, iss.Id, next); err != nil {
-				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+				s.NotifyError(locales.BoardPropertyUpdateFailed(), err)
 			}
 		},
 	})
@@ -92,22 +92,22 @@ func (pg *Page) renderIssueRightRailDateAndTagProperties(
 		duePtr = &v
 	}
 	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
-		Label: uxText(s, "开始日期", "Start"),
+		Label: locales.BoardStart(),
 		Value: startPtr, MaxDay: duePtr,
 		TestIDPrefix: "issue-start",
 		OnChange: func(next *int64) {
 			if err := pg.UpdateIssueDates(s, iss.Id, next, nil, true, false); err != nil {
-				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+				s.NotifyError(locales.BoardPropertyUpdateFailed(), err)
 			}
 		},
 	})
 	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
-		Label: uxText(s, "截止日期", "Due"),
+		Label: locales.BoardDue(),
 		Value: duePtr, MinDay: startPtr,
 		TestIDPrefix: "issue-due",
 		OnChange: func(next *int64) {
 			if err := pg.UpdateIssueDates(s, iss.Id, nil, next, false, true); err != nil {
-				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+				s.NotifyError(locales.BoardPropertyUpdateFailed(), err)
 			}
 		},
 	})
@@ -115,15 +115,15 @@ func (pg *Page) renderIssueRightRailDateAndTagProperties(
 	// TagEditor
 	bizboard.TagEditor(p, bizboard.TagEditorProps{
 		Tags:        iss.Tags,
-		Placeholder: uxText(s, "添加标签...", "Add tag..."),
+		Placeholder: locales.BoardAddTag(),
 		OnAdd: func(tag string) {
 			if err := pg.AddIssueTag(s, iss, tag); err != nil {
-				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+				s.NotifyError(locales.BoardPropertyUpdateFailed(), err)
 			}
 		},
 		OnRemove: func(tag string) {
 			if err := pg.RemoveIssueTag(s, iss, tag); err != nil {
-				s.NotifyError(uxText(s, "属性更新失败", "Property update failed"), err)
+				s.NotifyError(locales.BoardPropertyUpdateFailed(), err)
 			}
 		},
 	})
@@ -208,7 +208,7 @@ func (pg *Page) pickIssueFiles(s *state.App, id protocol.IssueId) {
 	if !s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
 		s.UpdateOnMain(func() { pg.attachPickedIssueFiles(s, id, paths) })
 	}) {
-		s.NotifyError(uxText(s, "无法打开文件选择器", "Unable to open the file picker"), nil)
+		s.NotifyError(locales.BoardUnableToOpenTheFile(), nil)
 	}
 }
 

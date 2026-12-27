@@ -490,7 +490,7 @@ func (pg *Page) writeIssueBody(s *state.App, noteID protocol.NoteId, blocks []pr
 		}
 	}
 	if firstFailure {
-		s.NotifyError(uxText(s, "正文未保存，草稿保留在本窗口", "Body not saved. Draft kept in this window"), err)
+		s.NotifyError(locales.BoardBodyNotSavedDraftKept(), err)
 	}
 	if refresh || firstFailure || recovered {
 		ex.bumpModalMeta(s)
@@ -890,7 +890,7 @@ func (pg *Page) SuggestBoardTriage(s *state.App, issueID protocol.IssueId) error
 	if issueID == "" {
 		return nil
 	}
-	summary := uxText(s, "建议排期并进入待办", "Suggest moving from Backlog to Todo")
+	summary := locales.BoardSuggestMovingFromBacklogTo()
 	todoStatus := protocol.IssueStatusTodo
 	item, err := s.Bridge.Call(context.Background(), protocol.OpIssueTriageSuggest, protocol.BacklogTriageSuggestInput{
 		IssueId: string(issueID),

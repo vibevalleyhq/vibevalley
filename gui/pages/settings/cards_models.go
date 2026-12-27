@@ -42,42 +42,42 @@ type modelsSceneGroup struct {
 	scenes      []protocol.ProviderScene
 }
 
-func modelsSceneGroups(zh bool) []modelsSceneGroup {
+func modelsSceneGroups() []modelsSceneGroup {
 	return []modelsSceneGroup{
-		{tr(zh, "Chat", "对话"), tr(zh, "Reasoning and rewriting", "推理与润色"),
+		{locales.MobileTabChat(), locales.SettingsReasoningAndRewriting(),
 			[]protocol.ProviderScene{protocol.ProviderSceneOrchestrator, protocol.ProviderScenePolish}},
-		{tr(zh, "Speech", "语音"), tr(zh, "Dictation and read-aloud", "听写与朗读"),
+		{locales.MediaSpeech(), locales.SettingsDictationAndReadAloud(),
 			[]protocol.ProviderScene{protocol.ProviderSceneTranscription, protocol.ProviderSceneSpeech}},
-		{tr(zh, "Voices & Live", "声音与实时"), tr(zh, "Characters and realtime calls", "角色声音与实时通话"),
+		{locales.SettingsVoicesLive(), locales.SettingsCharactersAndRealtimeCalls(),
 			[]protocol.ProviderScene{protocol.ProviderSceneSpeakers, protocol.ProviderSceneVoiceDesign, protocol.ProviderSceneLive}},
-		{tr(zh, "Vision & Media", "视觉与媒体"), tr(zh, "Seeing, understanding and drawing", "看图、理解与生成"),
+		{locales.SettingsVisionMedia(), locales.SettingsSeeingUnderstandingAndDrawing(),
 			[]protocol.ProviderScene{protocol.ProviderSceneVision, protocol.ProviderSceneUnderstanding, protocol.ProviderSceneImage}},
 	}
 }
 
 // SceneLabel returns the concise <=4-char human title of a provider scene.
-func sceneLabel(zh bool, s protocol.ProviderScene) string {
+func sceneLabel(s protocol.ProviderScene) string {
 	switch s {
 	case protocol.ProviderSceneOrchestrator:
-		return tr(zh, "Primary Chat (Vivian)", "主力对话（Vivian）")
+		return locales.SettingsPrimaryChatVivian()
 	case protocol.ProviderScenePolish:
-		return tr(zh, "Polish", "文本润色")
+		return locales.SettingsPolish()
 	case protocol.ProviderSceneTranscription:
-		return tr(zh, "Transcription", "语音转写")
+		return locales.SettingsTranscription()
 	case protocol.ProviderSceneSpeech:
-		return tr(zh, "Speech", "语音合成")
+		return locales.SettingsSpeech()
 	case protocol.ProviderSceneSpeakers:
-		return tr(zh, "Speakers", "说话音色")
+		return locales.SettingsSpeakers2()
 	case protocol.ProviderSceneVoiceDesign:
-		return tr(zh, "Voice design", "声音设计")
+		return locales.SettingsVoiceDesign()
 	case protocol.ProviderSceneLive:
-		return tr(zh, "Live", "实时对话")
+		return locales.SettingsLive()
 	case protocol.ProviderSceneVision:
-		return tr(zh, "Vision", "视觉理解")
+		return locales.SettingsVision2()
 	case protocol.ProviderSceneUnderstanding:
-		return tr(zh, "Understanding", "媒体理解")
+		return locales.SettingsUnderstanding()
 	case protocol.ProviderSceneImage:
-		return tr(zh, "Image", "图像生成")
+		return locales.SettingsImage()
 	default:
 		return string(s)
 	}
@@ -99,11 +99,11 @@ func modelsBindingKind(providers []protocol.Provider, b protocol.ProviderBinding
 	return b.Provider
 }
 
-func modelsSceneHint(zh bool, s protocol.ProviderScene) string {
+func modelsSceneHint(s protocol.ProviderScene) string {
 	if s == protocol.ProviderSceneOrchestrator {
-		return tr(zh, "Default provider & model for Vivian and built-in chat", "Vivian 与内置主力对话默认使用的模型商与模型")
+		return locales.SettingsDefaultProviderModelForVivian()
 	}
-	return tr(zh, "Needs a "+string(s.RequiredCapability())+" model", "需要 "+string(s.RequiredCapability())+" 模型")
+	return locales.SettingsNeedsModel(string(s.RequiredCapability()))
 }
 
 var searchEngineLabels = map[protocol.WebSearchEngine]string{
@@ -114,9 +114,9 @@ var searchEngineLabels = map[protocol.WebSearchEngine]string{
 	protocol.WebSearchEngineSearxng: "SearXNG",
 }
 
-func modelsEngineLabel(zh bool, e protocol.WebSearchEngine) string {
+func modelsEngineLabel(e protocol.WebSearchEngine) string {
 	if e == protocol.WebSearchEngineAuto {
-		return tr(zh, "Auto", "自动")
+		return locales.SettingsAuto()
 	}
 	if lbl, ok := searchEngineLabels[e]; ok {
 		return lbl
@@ -146,7 +146,6 @@ func modelsPolicyPanelImpl(p design.Palette, props ModelsPolicyPanelProps) {
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
 			ReadinessCard(p, ReadinessCardProps{
-				Zh: props.Zh,
 				Features: []protocol.Feature{
 					protocol.FeatureOrchestrator, protocol.FeatureImage, protocol.FeatureUnderstanding,
 					protocol.FeatureSpeech, protocol.FeatureTranscription,
@@ -172,16 +171,16 @@ func modelsPolicyPanelImpl(p design.Palette, props ModelsPolicyPanelProps) {
 					protocol.ProviderSceneSpeakers,
 					protocol.ProviderSceneVoiceDesign,
 				}
-				group(p, tr(props.Zh, "Default Models", "默认模型"), tr(props.Zh, "Instant apply", "即选即生效"), func() {
+				group(p, locales.SettingsDefaultModels(), locales.SettingsInstantApply(), func() {
 					for _, sc := range coreScenes {
 						modelsSceneRow(p, props, sc, fallbacks[sc], false)
 					}
 					myui.Dynamic(func() {
 						open := props.AdvancedOpen.Get()
-						rightTxt := tr(props.Zh, "Advanced routing", "高级路由")
+						rightTxt := locales.SettingsAdvancedRouting()
 						chev := "chevronDown"
 						if open {
-							rightTxt = tr(props.Zh, "Hide routing", "收起路由")
+							rightTxt = locales.SettingsHideRouting()
 							chev = "chevronUp"
 						}
 						myui.ButtonBase().
@@ -200,7 +199,7 @@ func modelsPolicyPanelImpl(p design.Palette, props ModelsPolicyPanelProps) {
 								props.AdvancedOpen.Set(!props.AdvancedOpen.Peek())
 							}).
 							Children(func() {
-								caption(p, tr(props.Zh, "Sub-scene overrides & fallback chains", "细分场景覆盖与容灾回退"), 12.5, 400, p.Muted)
+								caption(p, locales.SettingsSubSceneOverridesFallbackChains(), 12.5, 400, p.Muted)
 								myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 									caption(p, rightTxt, 12, design.FontWeightMedium, p.Ink)
 									design.Icon(chev, 11.5, p.Ink)
@@ -218,7 +217,7 @@ func modelsPolicyPanelImpl(p design.Palette, props ModelsPolicyPanelProps) {
 					})
 				})
 			} else {
-				for _, g := range modelsSceneGroups(props.Zh) {
+				for _, g := range modelsSceneGroups() {
 					grp := g
 					group(p, grp.title, grp.note, func() {
 						for i, scene := range grp.scenes {
@@ -231,8 +230,7 @@ func modelsPolicyPanelImpl(p design.Palette, props ModelsPolicyPanelProps) {
 			modelsSearchGroup(p, props)
 
 			SaveBar(p, SaveBarProps{
-				Zh: props.Zh, Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice,
-				TestID: "models", OnSave: props.OnSave, OnUndo: props.OnUndo,
+				Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice, TestID: "models", OnSave: props.OnSave, OnUndo: props.OnUndo,
 			})
 		})
 }
@@ -247,8 +245,8 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 	myui.Column().Label("models-scene-" + sid).Style(attrs...).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				caption(p, sceneLabel(props.Zh, scene), 13.5, design.FontWeightRegular, p.Ink)
-				caption(p, modelsSceneHint(props.Zh, scene), 12, 400, p.Muted)
+				caption(p, sceneLabel(scene), 13.5, design.FontWeightRegular, p.Ink)
+				caption(p, modelsSceneHint(scene), 12, 400, p.Muted)
 			})
 			if bound {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -256,13 +254,13 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 					design.Tag(modelsBindingText(props.Providers, binding), design.TagToneOk, p).Label("models-binding-" + sid)
 				})
 			} else {
-				inheritTxt := tr(props.Zh, "Not set", "未设置")
+				inheritTxt := locales.SettingsNotSet()
 				if props.AdvancedOpen != nil && scene != protocol.ProviderSceneOrchestrator && scene != protocol.ProviderSceneVision && scene != protocol.ProviderSceneImage {
-					inheritTxt = tr(props.Zh, "Auto inherit", "自动继承")
+					inheritTxt = locales.SettingsAutoInherit()
 				}
 				design.Tag(inheritTxt, design.TagToneNeutral, p).Label("models-binding-" + sid)
 			}
-			pickBtn := design.ActionButton(tr(props.Zh, "Choose", "选择"), design.ButtonSecondary, p).
+			pickBtn := design.ActionButton(locales.SettingsChoose(), design.ButtonSecondary, p).
 				Label("models-pick-" + sid).
 				OnClick(func() { modelsTogglePicker(props.PickerOpen, sid+":bind") })
 			modelsPicker(pickBtn, p, props, scene, "bind", "models-option-", func(b protocol.ProviderBinding) {
@@ -271,7 +269,7 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 				}
 			})
 			if bound {
-				design.ActionButton(tr(props.Zh, "Clear", "清除"), design.ButtonGhost, p).
+				design.ActionButton(locales.AgentsClear(), design.ButtonGhost, p).
 					Label("models-clear-" + sid).
 					OnClick(func() {
 						if props.OnClearBinding != nil {
@@ -291,10 +289,10 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 		if scene == protocol.ProviderSceneOrchestrator && props.WebSearchOn != nil {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					caption(p, tr(props.Zh, "Web search", "联网搜索"), 13, design.FontWeightRegular, p.Ink)
-					caption(p, tr(props.Zh, "Let the orchestrator search the web while answering.", "允许编排器在回答时联网搜索。"), 12, 400, p.Muted)
+					caption(p, locales.SettingsWebSearch(), 13, design.FontWeightRegular, p.Ink)
+					caption(p, locales.SettingsLetTheOrchestratorSearchThe(), 12, 400, p.Muted)
 				})
-				design.Switch(props.WebSearchOn, tr(props.Zh, "Web search", "联网搜索"), p).Label("models-websearch")
+				design.Switch(props.WebSearchOn, locales.SettingsWebSearch(), p).Label("models-websearch")
 			})
 		}
 
@@ -308,9 +306,9 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 	sid := string(scene)
 	myui.Column().Label("models-fallbacks-"+sid).Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-			caption(p, tr(props.Zh, "Fallbacks", "备用模型"), 12, design.FontWeightRegular, p.Muted)
+			caption(p, locales.SettingsFallbacks(), 12, design.FontWeightRegular, p.Muted)
 			myui.Box().Style(style.Grow(1))
-			addFbBtn := design.ActionButtonWithIcon("add", tr(props.Zh, "Add fallback", "添加备用"), design.ButtonGhost, p).
+			addFbBtn := design.ActionButtonWithIcon("add", locales.SettingsAddFallback(), design.ButtonGhost, p).
 				Label("models-fallback-add-" + sid).
 				OnClick(func() { modelsTogglePicker(props.PickerOpen, sid+":fallback") })
 			modelsPicker(addFbBtn, p, props, scene, "fallback", "models-fb-option-", func(b protocol.ProviderBinding) {
@@ -331,7 +329,7 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 					caption(p, fmt.Sprintf("%d", idx+1), 11, design.FontWeightRegular, p.Faint)
 					design.Ellipsis(modelsBindingText(props.Providers, bind), design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 					if idx > 0 {
-						design.IconButton("moveUp", tr(props.Zh, "Move up", "上移"), false, p).
+						design.IconButton("moveUp", locales.NotesMoveUp(), false, p).
 							Label(fmt.Sprintf("models-fallback-up-%s-%d", sid, idx)).
 							OnClick(func() {
 								if props.OnFallbackMove != nil {
@@ -340,7 +338,7 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 							})
 					}
 					if idx < len(fb)-1 {
-						design.IconButton("moveDown", tr(props.Zh, "Move down", "下移"), false, p).
+						design.IconButton("moveDown", locales.NotesMoveDown(), false, p).
 							Label(fmt.Sprintf("models-fallback-down-%s-%d", sid, idx)).
 							OnClick(func() {
 								if props.OnFallbackMove != nil {
@@ -348,7 +346,7 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 								}
 							})
 					}
-					design.IconButton("close", tr(props.Zh, "Remove fallback", "移除备用"), false, p).
+					design.IconButton("close", locales.SettingsRemoveFallback(), false, p).
 						Label(fmt.Sprintf("models-fallback-remove-%s-%d", sid, idx)).
 						OnClick(func() {
 							if props.OnFallbackRemove != nil {
@@ -411,7 +409,7 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 				cursor := myui.NewSignal(0)
 				var visible []protocol.ProviderBinding
 				if query != nil {
-					filter := design.TextField(query, tr(props.Zh, "Filter models…", "筛选模型…"), p)
+					filter := design.TextField(query, locales.SettingsFilterModels(), p)
 					filter.Label("models-filter-" + key).Style(style.Width(style.Percent(100))).AutoFocus()
 					filter.OnTextKey(func(k myui.TextKey) bool {
 						if len(visible) == 0 {
@@ -458,14 +456,14 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 									target := item
 									if props.OnVerifyProvider != nil {
 										design.ActionButton(
-											tr(props.Zh, "Add models in "+pmProviderTitle(target), "去 "+pmProviderTitle(target)+" 添加模型"),
+											locales.SettingsAddModelsInProvider(pmProviderTitle(target)),
 											design.ButtonPrimary, p,
 										).Label("models-add-models-" + target.Id).OnClick(func() {
 											open.Set(false)
 											props.OnVerifyProvider(target.Id, key)
 										})
 									}
-									caption(p, tr(props.Zh, "This provider has no models yet. Add models in Model Providers first.", "该供应商下暂无模型，请先在模型服务商页添加模型。"), 12, 400, p.Muted).Label("models-empty-" + key)
+									caption(p, locales.SettingsThisProviderHasNoModels(), 12, 400, p.Muted).Label("models-empty-" + key)
 									return
 								}
 							}
@@ -476,7 +474,7 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 								props.OnVerifyProvider(target.Id, key)
 							})
 						}
-						caption(p, tr(props.Zh, "No matching models. Verify a provider first.", "没有匹配的模型，请先验证服务商。"), 12, 400, p.Muted).Label("models-empty-" + key)
+						caption(p, locales.SettingsNoMatchingModelsVerifyA(), 12, 400, p.Muted).Label("models-empty-" + key)
 						return
 					}
 					visible = matches
@@ -521,7 +519,7 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 								})
 						}
 						if extra := len(matches) - len(visible); extra > 0 {
-							caption(p, tr(props.Zh, fmt.Sprintf("+%d more — refine the filter", extra), fmt.Sprintf("另有 %d 个，请缩小筛选范围", extra)), 11, 400, p.Faint)
+							caption(p, locales.SettingsMoreRefineFilter(extra), 11, 400, p.Faint)
 						}
 					})
 				})
@@ -536,11 +534,11 @@ func modelsSearchGroup(p design.Palette, props ModelsPolicyPanelProps) {
 	}
 	showKey := engine != protocol.WebSearchEngineAuto && engine != protocol.WebSearchEngineSearxng
 	showBase := engine == protocol.WebSearchEngineSearxng || props.SearchBaseURLSet
-	group(p, tr(props.Zh, "Web Search", "联网检索"), "", func() {
-		intRow(p, tr(props.Zh, "Search engine", "搜索引擎"), tr(props.Zh, "Auto uses the best engine available.", "自动模式选用当前最合适的检索源"), !showKey && !showBase, func() {
+	group(p, locales.SettingsWebSearch2(), "", func() {
+		intRow(p, locales.SettingsSearchEngine(), locales.SettingsAutoUsesTheBestEngine(), !showKey && !showBase, func() {
 			opts := make([]design.SegmentedOption, 0, len(protocol.AllWebSearchEngines))
 			for _, e := range protocol.AllWebSearchEngines {
-				opts = append(opts, design.SegmentedOption{ID: string(e), TestLabel: "models-search-engine-" + string(e), Label: modelsEngineLabel(props.Zh, e)})
+				opts = append(opts, design.SegmentedOption{ID: string(e), TestLabel: "models-search-engine-" + string(e), Label: modelsEngineLabel(e)})
 			}
 			sel := myui.NewSignal(max(0, slices.IndexFunc(opts, func(o design.SegmentedOption) bool { return o.ID == string(engine) })))
 			design.Segmented(sel, opts, false, p).OnChange(func() {
@@ -551,11 +549,10 @@ func modelsSearchGroup(p design.Palette, props ModelsPolicyPanelProps) {
 		})
 		if showKey {
 			KeyRow(p, KeyRowProps{
-				Zh:          props.Zh,
-				Title:       tr(props.Zh, "Search API key", "搜索 API 密钥"),
+				Title:       locales.SettingsSearchAPIKey(),
 				Status:      props.SearchKeyStatus,
 				Draft:       props.SearchKeyDraft,
-				Placeholder: tr(props.Zh, "Paste a key to replace the saved one", "粘贴密钥以替换已保存的密钥"),
+				Placeholder: locales.SettingsPasteAKeyToReplace(),
 				TestID:      "models-search-key",
 				Removing:    props.SearchKeyRemoving,
 				OnRemove:    props.OnRemoveSearchKey,
@@ -563,7 +560,7 @@ func modelsSearchGroup(p design.Palette, props ModelsPolicyPanelProps) {
 			})
 		}
 		if showBase && props.SearchBaseURLDraft != nil {
-			inputRow(p, tr(props.Zh, "Search base URL", "搜索服务地址"), tr(props.Zh, "Your SearXNG instance, e.g. http://127.0.0.1:8080", "你的 SearXNG 实例地址，如 http://127.0.0.1:8080"), "https://", "models-search-baseurl", props.SearchBaseURLDraft, true)
+			inputRow(p, locales.SettingsSearchBaseURL(), locales.SettingsYourSearXNGInstanceEG(), "https://", "models-search-baseurl", props.SearchBaseURLDraft, true)
 		}
 	})
 }

@@ -156,7 +156,7 @@ func (pg *Page) RenderShikiCodeCard(s *state.App, p design.Palette, blockKey, la
 						myui.ButtonBase().Label("code-copy-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 							platform.ClipboardWrite(code)
 							if s != nil && s.Toasts != nil {
-								s.Toasts.Push(time.Now(), locales.ChannelsCopiedCode(), fmt.Sprintf("%s (%d 行)", langLabel, len(codeLines)), design.TagToneOk, 1800*time.Millisecond)
+								s.Toasts.Push(time.Now(), locales.ChannelsCopiedCode(), locales.ChannelsCopiedCodeLines(langLabel, len(codeLines)), design.TagToneOk, 1800*time.Millisecond)
 							}
 							if s != nil {
 								s.BumpChrome()
@@ -279,11 +279,7 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 	confirmDelOpen := ex.confirmDeleteMsgID == msg.ID
 	pinnedOpen := selected || quickReactOpen || moreOpen || confirmDelOpen
 
-	zh := isChannelZh(s)
-	shareTip, toChatLabel := "分享卡片", "转到项目对话"
-	if !zh {
-		shareTip, toChatLabel = "Share card", "Continue in Projects"
-	}
+	shareTip, toChatLabel := "Share card", "Continue in Projects"
 	pinLabel := locales.ChannelsPinMessage()
 	if msg.Pinned {
 		pinLabel = locales.ChannelsUnpin()

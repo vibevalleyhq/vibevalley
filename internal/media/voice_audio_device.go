@@ -167,10 +167,3 @@ func outputReserved() bool {
 	audioHostMu.RUnlock()
 	return h != nil && h.OutputReserved()
 }
-
-func captureReserved() bool {
-	audioHostMu.RLock()
-	h := audioHost
-	audioHostMu.RUnlock()
-	return h != nil && h.CaptureReserved()
-}

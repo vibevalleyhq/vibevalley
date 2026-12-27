@@ -240,13 +240,8 @@ func renderChannelTimelineSkeleton(p design.Palette) {
 
 // #080: rich empty state for Pins right drawer with guidance and quick back button.
 func (pg *Page) renderChannelPinsEmptyState(s *state.App, p design.Palette) {
-	zh := isChannelZh(s)
-	hint := "在消息操作菜单中点击「置顶」，重要结论与关键链接会集中展示在这里。"
-	backLbl := "返回消息流"
-	if !zh {
-		hint = "Pin important decisions or links from any message's More menu to keep them handy here."
-		backLbl = "Back to timeline"
-	}
+	hint := locales.ChannelsPinImportantDecisionsOrLinks()
+	backLbl := locales.ChannelsBackToTimeline()
 	myui.Column().Label("channel-pins-empty").Style(
 		style.Width(style.Percent(100)), style.Padding(16), style.Gap(8), style.Align(style.Center),
 		style.Radius(10), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
@@ -265,15 +260,10 @@ func (pg *Page) renderChannelPinsEmptyState(s *state.App, p design.Palette) {
 
 // #080: helpful discovery & no-results states for Search right drawer.
 func (pg *Page) renderChannelSearchEmptyState(s *state.App, p design.Palette, ex *channelComposerExtra, query string, chanMsgs []protocol.ChatMessage) {
-	zh := isChannelZh(s)
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
-		title := "检索频道消息"
-		hint := "支持按关键词、发言人姓名、工单号（如 #12）或 @提及 快速过滤。"
-		if !zh {
-			title = "Search channel messages"
-			hint = "Search by keyword, author name, issue ref (e.g. #12), or @mention."
-		}
+		title := locales.ChannelsSearchChannelMessages()
+		hint := locales.ChannelsSearchByKeywordAuthorName()
 		var authors []string
 		seen := make(map[string]bool)
 		for _, m := range chanMsgs {
@@ -316,16 +306,10 @@ func (pg *Page) renderChannelSearchEmptyState(s *state.App, p design.Palette, ex
 		return
 	}
 
-	title := fmt.Sprintf("未找到匹配「%s」的消息", trimmed)
-	hint := "试试缩短关键词，或按发言人姓名、工单号（#N）重新检索。"
-	clearLbl := "清空搜索"
-	backLbl := "返回消息流"
-	if !zh {
-		title = fmt.Sprintf("No messages matching %q", trimmed)
-		hint = "Try a shorter keyword, an author name, or an issue reference (#N)."
-		clearLbl = "Clear search"
-		backLbl = "Back to timeline"
-	}
+	title := locales.ChannelsSearchNoMatch(trimmed)
+	hint := locales.ChannelsSearchNoMatchHint()
+	clearLbl := locales.ChatClearSearch()
+	backLbl := locales.ChannelsBackToTimeline()
 	myui.Column().Label("channel-search-empty").Style(
 		style.Width(style.Percent(100)), style.Padding(16), style.Gap(8), style.Align(style.Center),
 		style.Radius(10), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
@@ -355,21 +339,14 @@ func buildComposerPlaceholderImpl(s *state.App, tl TimelineSnapshot) string {
 
 // #090: dynamic context-aware composer placeholder showing bound repo & responder.
 func buildChannelComposerPlaceholder(s *state.App, tl TimelineSnapshot) string {
-	zh := isChannelZh(s)
 	if tl.Unavailable && (tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect) {
 		return fmt.Sprintf("%s #%s: %s", locales.ChannelsMessage(), tl.DisplayName, locales.ChannelsOrchestratorUnavailableHumansOnly())
 	}
 	if tl.ActiveCh != nil && tl.ActiveCh.Type == protocol.ChannelTypeDirect {
-		if zh {
-			if tl.RepoName != "" {
-				return fmt.Sprintf("给 %s 发消息，默认关联 %s", tl.DisplayName, tl.RepoName)
-			}
-			return fmt.Sprintf("给 %s 发消息", tl.DisplayName)
-		}
 		if tl.RepoName != "" {
-			return fmt.Sprintf("Message %s (repo: %s)", tl.DisplayName, tl.RepoName)
+			return locales.ChannelsComposerMsgDMRepo(tl.DisplayName, tl.RepoName)
 		}
-		return fmt.Sprintf("Message %s", tl.DisplayName)
+		return locales.ChannelsComposerMsgDM(tl.DisplayName)
 	}
 
 	responder := ""
@@ -377,27 +354,15 @@ func buildChannelComposerPlaceholder(s *state.App, tl TimelineSnapshot) string {
 		responder = "@" + strings.TrimPrefix(members[0], "@")
 	}
 
-	if zh {
-		switch {
-		case tl.RepoName != "" && responder != "":
-			return fmt.Sprintf("在 #%s 提问，默认关联 %s · %s 会自动响应", tl.DisplayName, tl.RepoName, responder)
-		case tl.RepoName != "":
-			return fmt.Sprintf("在 #%s 提问，默认关联 %s", tl.DisplayName, tl.RepoName)
-		case responder != "":
-			return fmt.Sprintf("在 #%s 提问 · %s 会自动响应", tl.DisplayName, responder)
-		default:
-			return fmt.Sprintf("在 #%s 发消息，输入 @ 提及队友或 # 关联工单", tl.DisplayName)
-		}
-	}
 	switch {
 	case tl.RepoName != "" && responder != "":
-		return fmt.Sprintf("Ask in #%s (repo: %s) · %s responds automatically", tl.DisplayName, tl.RepoName, responder)
+		return locales.ChannelsComposerAskRepoResponder(tl.DisplayName, tl.RepoName, responder)
 	case tl.RepoName != "":
-		return fmt.Sprintf("Ask in #%s (repo: %s)", tl.DisplayName, tl.RepoName)
+		return locales.ChannelsComposerAskRepo(tl.DisplayName, tl.RepoName)
 	case responder != "":
-		return fmt.Sprintf("Ask in #%s · %s responds automatically", tl.DisplayName, responder)
+		return locales.ChannelsComposerAskResponder(tl.DisplayName, responder)
 	default:
-		return fmt.Sprintf("Message #%s — type @ to mention or # for issues", tl.DisplayName)
+		return locales.ChannelsComposerAskDefault(tl.DisplayName)
 	}
 }
 
@@ -418,7 +383,7 @@ func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
 	if author == "" {
 		author = "member"
 	}
-	fmt.Fprintf(&b, "来源频道: #%s · 发言人: %s\n\n%s", ch, author, strings.TrimSpace(msg.Text))
+	fmt.Fprintf(&b, "%s", locales.ChannelsMsgContextFromSource(ch, author, strings.TrimSpace(msg.Text)))
 
 	var replies []LocalChatMessage
 	if msg.ID != "" {
@@ -429,7 +394,7 @@ func (pg *Page) buildChannelMessageContextMarkdown(msg MessageView) string {
 	}
 
 	if len(replies) > 0 {
-		b.WriteString("\n\n### Thread 讨论上下文\n")
+		b.WriteString(locales.ChannelsMsgContextThreadHeading())
 		for _, rep := range replies {
 			fmt.Fprintf(&b, "- %s: %s\n", rep.Author, strings.TrimSpace(rep.Body))
 		}
@@ -461,11 +426,7 @@ func (pg *Page) openPromoteChannelMessageIssue(s *state.App, msg MessageView) {
 func (pg *Page) renderChannelPromoteIssueDialog(s *state.App, p design.Palette) {
 	ux := getChannelUX(pg.getExtra())
 
-	zh := isChannelZh(s)
-	dlgTitle, titleLbl, descLbl, repoLbl, submitLbl := "转为工单（已带入上下文）", "工单标题", "上下文与描述", "关联仓库", "创建工单"
-	if !zh {
-		dlgTitle, titleLbl, descLbl, repoLbl, submitLbl = "Promote to Issue (with Context)", "Issue Title", "Context & Description", "Linked Repository", "Create Issue"
-	}
+	dlgTitle, titleLbl, descLbl, repoLbl, submitLbl := "Promote to Issue (with Context)", "Issue Title", "Context & Description", "Linked Repository", "Create Issue"
 
 	design.Dialog(ux.promoteIssueOpenSig, design.DialogOptions{
 		ID:         "channel-promote-issue-dialog",
@@ -597,18 +558,11 @@ func formatIntWithCommas(n int64) string {
 }
 
 func connectorDisplayLabel(s *state.App, id protocol.ConnectorID) string {
-	zh := isChannelZh(s)
 	switch strings.ToLower(string(id)) {
 	case "weixin", "wechat":
-		if zh {
-			return "微信"
-		}
-		return "WeChat"
+		return locales.SettingsWechat()
 	case "feishu", "lark":
-		if zh {
-			return "飞书"
-		}
-		return "Feishu"
+		return locales.NotesFeishu()
 	case "qq":
 		return "QQ"
 	default:
@@ -625,7 +579,6 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palet
 		return
 	}
 
-	zh := isChannelZh(s)
 	var totalPending int64
 	for _, cs := range backlogged {
 		totalPending += cs.Pending
@@ -639,23 +592,12 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palet
 	var headline string
 	if len(backlogged) == 1 {
 		name := connectorDisplayLabel(s, primary.Id)
-		if zh {
-			headline = fmt.Sprintf("%s渠道有 %s 条未投递消息", name, formatIntWithCommas(primary.Pending))
-		} else {
-			headline = fmt.Sprintf("%s connector has %s undelivered messages", name, formatIntWithCommas(primary.Pending))
-		}
+		headline = locales.ChannelsBacklogSingle(name, formatIntWithCommas(primary.Pending))
 	} else {
-		if zh {
-			headline = fmt.Sprintf("%d 个外部渠道累计 %s 条未投递消息", len(backlogged), formatIntWithCommas(totalPending))
-		} else {
-			headline = fmt.Sprintf("%d connectors have %s undelivered messages", len(backlogged), formatIntWithCommas(totalPending))
-		}
+		headline = locales.ChannelsBacklogMultiple(len(backlogged), formatIntWithCommas(totalPending))
 	}
 
-	clearLbl, autoLbl, dismissTip := "清理未投递队列", "开启自动清理", "稍后提醒"
-	if !zh {
-		clearLbl, autoLbl, dismissTip = "Clear Queue", "Enable Auto-Clean", "Dismiss"
-	}
+	clearLbl, autoLbl, dismissTip := "Clear Queue", "Enable Auto-Clean", "Dismiss"
 
 	myui.Row().Label("channel-connector-backlog-banner").Style(
 		style.Width(style.Percent(100)), style.Padding(7, 14, 7, 14), style.Gap(10),
@@ -691,11 +633,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *state.App, p design.Palet
 					}
 					cfg := protocol.ConnectorOutboxSettings{AutoDropExcess: true, MaxPending: 50, MaxAgeHours: 24}
 					s.CallOp("channels-connector-outbox-settings-save", 5*time.Second, protocol.OpSettingUpdate, protocol.SettingsUpdate{ConnectorOutbox: &cfg}, nil)
-					if zh {
-						s.NotifyInfo("已开启自动清理", "超过上限的未投递消息将自动丢弃")
-					} else {
-						s.NotifyInfo("Auto-clean enabled", "Excess undelivered messages will be dropped automatically")
-					}
+					s.NotifyInfo(locales.ChannelsBacklogAutoCleanDoneTitle(), locales.ChannelsBacklogAutoCleanDoneBody())
 					pg.bump(s)
 				})
 			design.IconButton("close", dismissTip, false, p).Label("channel-backlog-dismiss-btn").OnClick(func() {
@@ -724,17 +662,10 @@ func (pg *Page) renderPendingCronUndoStrip(s *state.App, p design.Palette, ex *c
 	slices.SortStableFunc(pending, func(a, b protocol.CronView) int {
 		return strings.Compare(a.Id, b.Id)
 	})
-	zh := isChannelZh(s)
-	undoLbl, confirmNowLbl := "撤销", "立即删除"
-	if !zh {
-		undoLbl, confirmNowLbl = "Undo", "Delete now"
-	}
+	undoLbl, confirmNowLbl := locales.NotesUndo(), locales.ChannelsCronDeleteNow()
 	for _, cr := range pending {
 		cur := cr
-		msg := fmt.Sprintf("已移除定时任务「%s」，5 秒后永久删除", cur.Name)
-		if !zh {
-			msg = fmt.Sprintf("Removed %q — permanently deleting in 5s", cur.Name)
-		}
+		msg := locales.ChannelsCronPendingDeleted(cur.Name)
 		myui.Row().Label("cron-pending-undo-"+cur.Id).Style(
 			style.Width(style.Percent(100)), style.Padding(8, 12, 8, 12), style.Gap(8),
 			style.Align(style.Center), style.Radius(8), style.Background(p.Side),
@@ -777,10 +708,7 @@ func (pg *Page) softDeleteChannelCron(s *state.App, cur protocol.CronView) {
 		return
 	}
 
-	title, undoLabel := "已删除定时任务", "撤销"
-	if !isChannelZh(s) {
-		title, undoLabel = "Scheduled task deleted", "Undo"
-	}
+	title, undoLabel := "Scheduled task deleted", "Undo"
 	s.NotifyUndo(title, cur.Name, undoLabel, channelUndoDeleteDelay, func() {
 		pg.undoPendingCronDelete(s, cur.Id)
 	})

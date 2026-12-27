@@ -323,7 +323,7 @@ func allNotesSlashCommands(s *state.App) []bizblock.SlashCommand {
 	for i := range items {
 		items[i].Keywords = append(items[i].Keywords, aliases[items[i].ID]...)
 	}
-	return append(items, bizblock.SlashCommand{ID: "share", Label: design.PickLocale(!notesIsEn(s), "生成分享卡片", "Share card"), Group: bizblock.SlashGroupEmbeds, Keywords: []string{"share", "分享", "卡片"}})
+	return append(items, bizblock.SlashCommand{ID: "share", Label: locales.NotesShareCard(), Group: bizblock.SlashGroupEmbeds, Keywords: []string{"share", "分享", "卡片"}})
 }
 
 func extractSlashQuery(draft string) (string, bool) {
@@ -436,7 +436,7 @@ func (st *Page) optimisticRenameNoteRPC(s *state.App, noteID, rawTitle string) b
 		st.ActiveNote.Title = newTitle
 	}
 	ux.RenamingNoteID = ""
-	st.LastStatusMsg = "已重命名为 " + newTitle
+	st.LastStatusMsg = locales.NotesRenamedTo(newTitle)
 	st.bump(s)
 	if s == nil || s.Bridge == nil {
 		return true
@@ -469,9 +469,9 @@ func (st *Page) optimisticRenameNoteRPC(s *state.App, noteID, rawTitle string) b
 		ux := st.uxLocked()
 		ux.RenamingNoteID = noteID
 		ux.RenameDraft.Set(newTitle)
-		st.LastStatusMsg = "重命名失败，已回滚: " + err.Error()
+		st.LastStatusMsg = locales.NotesRenameFailedRolledBack(err.Error())
 		if s.Toasts != nil {
-			s.Toasts.Push(time.Now(), "重命名失败", err.Error(), design.TagToneBad, 4*time.Second)
+			s.Toasts.Push(time.Now(), locales.NotesRenameFailed(), err.Error(), design.TagToneBad, 4*time.Second)
 		}
 		st.bump(s)
 	})
@@ -524,7 +524,7 @@ func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) 
 		st.TreeCollapsed[newParentID] = false
 	}
 	ux.MovingNoteID = ""
-	st.LastStatusMsg = "已移动笔记目录"
+	st.LastStatusMsg = locales.NotesMovedToFolder()
 	st.bump(s)
 	if s == nil || s.Bridge == nil {
 		return true
@@ -547,9 +547,9 @@ func (st *Page) optimisticMoveNoteRPC(s *state.App, noteID, newParentID string) 
 			}
 		}
 		st.uxLocked().MovingNoteID = noteID
-		st.LastStatusMsg = "移动目录失败，已回滚: " + err.Error()
+		st.LastStatusMsg = locales.NotesMoveFailedRolledBack(err.Error())
 		if s.Toasts != nil {
-			s.Toasts.Push(time.Now(), "移动目录失败", err.Error(), design.TagToneBad, 4*time.Second)
+			s.Toasts.Push(time.Now(), locales.NotesMoveFailed(), err.Error(), design.TagToneBad, 4*time.Second)
 		}
 		st.bump(s)
 	})
@@ -593,15 +593,12 @@ func (st *Page) softDeleteNoteRPC(s *state.App, target noteEntry) string {
 	if prevSel == target.ID && len(kept) > 0 {
 		nextSel, st.ActiveTab = kept[0].ID, kept[0].Default
 	}
-	st.LastStatusMsg = "已移至回收站: " + target.Title
+	st.LastStatusMsg = locales.NotesMovedToTrash(target.Title)
 	if nextSel != "" {
 		st.SelectedNoteID.Set(nextSel)
 	}
 	if s != nil {
-		title := "已移至回收站"
-		if notesIsEn(s) {
-			title = "Moved note to trash"
-		}
+		title := locales.SettingsMovedNoteToTrash()
 		s.NotifyUndo(title, target.Title, "", notesSoftDeleteTTL, func() { st.restoreSoftDeletedNote(s, trashID) })
 	}
 	if s != nil && s.IsLiveUI() {
@@ -635,7 +632,7 @@ func (st *Page) restoreSoftDeletedNote(s *state.App, trashID string) bool {
 	restored = append(restored, rec.Children...)
 	restored = append(restored, st.Entries[idx:]...)
 	st.Entries, st.ActiveTab = restored, rec.PrevTab
-	st.LastStatusMsg = "已恢复笔记: " + rec.Entry.Title
+	st.LastStatusMsg = locales.NotesRestoredNote(rec.Entry.Title)
 	prevSel := rec.PrevSel
 	if prevSel != "" {
 		st.SelectedNoteID.Set(prevSel)
@@ -681,15 +678,12 @@ func (st *Page) softDeleteNoteFileRPC(s *state.App, noteID string, meta protocol
 	}
 	ux.PendingTrashFiles[trashID] = &softDeletedNoteFile{TrashID: trashID, NoteID: noteID, Meta: meta, Index: origIdx, Content: cached}
 	st.NoteFiles, st.ConfirmDeleteFilePath, st.FileOpError = next, "", ""
-	st.LastStatusMsg = "已删除文件: " + meta.Path
+	st.LastStatusMsg = locales.NotesDeletedFile(meta.Path)
 	if cached != "" {
 		st.FileEditorDraft.Set("")
 	}
 	if s != nil {
-		title := "已删除文件"
-		if notesIsEn(s) {
-			title = "Deleted file"
-		}
+		title := locales.SettingsDeletedFile()
 		s.NotifyUndo(title, meta.Path, "", notesSoftDeleteTTL, func() { st.restoreSoftDeletedNoteFile(s, trashID) })
 	}
 	if s != nil && s.IsLiveUI() {
@@ -725,7 +719,7 @@ func (st *Page) restoreSoftDeletedNoteFile(s *state.App, trashID string) bool {
 	if rec.Content != "" {
 		st.SelectedFilePath = rec.Meta.Path
 	}
-	st.LastStatusMsg = "已恢复文件: " + rec.Meta.Path
+	st.LastStatusMsg = locales.NotesRestoredFile(rec.Meta.Path)
 	if rec.Content != "" {
 		st.FileEditorDraft.Set(rec.Content)
 	}

@@ -60,10 +60,10 @@ func (st *Page) setCoverRPC(s *state.App, noteID, assetOrPreset string, clear bo
 	if clear {
 		st.CoverCleared = true
 		st.CoverCustom = ""
-		st.LastStatusMsg = "已清除封面"
+		st.LastStatusMsg = locales.NotesCoverCleared()
 	} else {
 		st.applyCoverPresetLocked(assetOrPreset)
-		st.LastStatusMsg = "已切换封面 " + assetOrPreset
+		st.LastStatusMsg = locales.NotesCoverSwitched(assetOrPreset)
 	}
 	if st.coverPickerSig != nil {
 		st.coverPickerSig.Set(false)
@@ -102,7 +102,7 @@ func (st *Page) previewHistoryRPC(s *state.App, noteID, frontiers string) {
 		}); err == nil && preview.Frontiers != "" {
 			st.HistorySelected = frontiers
 			st.HistoryPreview = &preview
-			st.LastStatusMsg = "正在预览修订 " + design.TruncateRunes(frontiers, 16)
+			st.LastStatusMsg = locales.NotesPreviewingRevision(design.TruncateRunes(frontiers, 16))
 			st.bump(s)
 			return
 		}
@@ -177,7 +177,7 @@ func buildPresenceReq(noteID, blockID, status string) protocol.NotePresenceUpdat
 		ID: protocol.NoteId(noteID),
 		Presence: &protocol.NotePresence{
 			ID:        "human-1",
-			Name:      "你",
+			Name:      locales.CommonYou(),
 			Color:     &color,
 			Kind:      protocol.NotePresenceKindCursor,
 			NodeId:    &blockID,
@@ -249,7 +249,7 @@ func (st *Page) unfurlURLRPC(s *state.App, noteID, rawURL string) {
 		},
 	}
 	st.DocBlocks = append(st.DocBlocks, embedBlock)
-	st.LastStatusMsg = "已解析链接预览: " + meta.CanonicalUrl
+	st.LastStatusMsg = locales.NotesLinkPreviewResolved(meta.CanonicalUrl)
 
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{{
 		Op:          protocol.DocMutationOpInsertBlock,
@@ -344,7 +344,7 @@ func (st *Page) importAttachmentRPC(s *state.App, noteID string, att protocol.At
 	if setAsCover {
 		st.applyCoverPresetLocked(assetPath)
 	}
-	st.LastStatusMsg = "已导入附件: " + assetPath
+	st.LastStatusMsg = locales.NotesAttachmentImported(assetPath)
 	// AssetImport writes the binary. The document needs its own undoable insertion.
 	if !setAsCover && impRes.Note.NoteType == protocol.NoteTypeDoc {
 		st.insertDocBlockAtRPC(s, noteID, anchor, mediaBlock, true)
@@ -391,7 +391,7 @@ func (st *Page) getNoteFileRPC(s *state.App, noteID, path string) {
 		content = st.currentMarkdownLocked()
 	}
 	st.SelectedFilePath = path
-	st.LastStatusMsg = "已加载文件 " + path
+	st.LastStatusMsg = locales.NotesFileLoaded(path)
 	st.FileEditorDraft.Set(content)
 	st.bump(s)
 }

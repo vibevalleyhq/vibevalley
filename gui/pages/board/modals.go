@@ -98,12 +98,12 @@ func (pg *Page) renderBoardShortcutsModal(s *state.App, p design.Palette) {
 			myui.Column().Label("shortcuts").Style(style.Gap(8), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
 				for _, pair := range [][2]string{
 					{"j / k", locales.BoardNextPreviousIssue()},
-					{"h / l", uxText(s, "左右切换泳道列", "Switch Kanban column left / right")},
+					{"h / l", locales.BoardSwitchKanbanColumnLeftRight()},
 					{"Shift+H / L", locales.BoardMoveIssueLaneLeft()},
-					{"Enter / Space", uxText(s, "打开工单详情 / 快速预览", "Open detail / Quick peek")},
+					{"Enter / Space", locales.BoardOpenDetailQuickPeek()},
 					{"s + 1..6", locales.BoardOpenStatusMenu()},
-					{"p + 1..4", uxText(s, "快速修改优先级", "Quick change priority")},
-					{"Cmd+Z", uxText(s, "撤销上次移动或删除", "Undo last move or delete")},
+					{"p + 1..4", locales.BoardQuickChangePriority()},
+					{"Cmd+Z", locales.BoardUndoLastMoveOrDelete()},
 					{"c / e / Esc", locales.BoardCreateEditClose()},
 				} {
 					myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {

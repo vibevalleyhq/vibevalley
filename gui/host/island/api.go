@@ -238,8 +238,8 @@ type GlanceActions struct {
 
 // ComputerControl shares a localized presentation between the main window,
 // native island and MyGo flyout. Never display keys, coordinates or raw reasons.
-func ComputerControl(inbox *protocol.InboxSlice, feedback ComputerFeedback, en bool) hostproto.HostIslandGlanceRow {
-	return computerControlImpl(inbox, feedback, en)
+func ComputerControl(inbox *protocol.InboxSlice, feedback ComputerFeedback, locale string) hostproto.HostIslandGlanceRow {
+	return computerControlImpl(inbox, feedback, locale)
 }
 
 // DefaultIslandSettings returns VibeValley's canonical HostIslandSettings defaults.
@@ -326,9 +326,9 @@ func BuildGlanceFromSlices(
 	inbox *protocol.InboxSlice,
 	voiceActive bool,
 	settings hostproto.HostIslandSettings,
-	isEnglish bool,
+	locale string,
 ) hostproto.HostIslandGlance {
-	return buildGlanceFromSlicesImpl(board, sessions, inbox, voiceActive, settings, isEnglish)
+	return buildGlanceFromSlicesImpl(board, sessions, inbox, voiceActive, settings, locale)
 }
 
 // BuildGlanceAndTargetsFromSlices projects live slices into both a HostIslandGlance and a map
@@ -340,10 +340,10 @@ func BuildGlanceAndTargetsFromSlices(
 	inbox *protocol.InboxSlice,
 	voiceActive bool,
 	settings hostproto.HostIslandSettings,
-	isEnglish bool,
+	locale string,
 	feedback ComputerFeedback,
 ) (hostproto.HostIslandGlance, map[string]ClickTarget) {
-	return buildGlanceAndTargetsFromSlicesImpl(board, sessions, inbox, voiceActive, settings, isEnglish, feedback)
+	return buildGlanceAndTargetsFromSlicesImpl(board, sessions, inbox, voiceActive, settings, locale, feedback)
 }
 
 // DiffGlance mirrors apps/island/Sources/IslandCore/Transitions.swift GlanceDiff.pulse 1:1.
@@ -376,11 +376,6 @@ func CompileObsidianAuraShader() (*ObsidianAuraShader, error) {
 // WaveformBarFractions computes the exact 3-bar harmonic amplitudes from LivingWaveformView in IslandVisuals.swift.
 func WaveformBarFractions(kind hostproto.HostIslandActivityKind, tSec float64, active, reduceMotion bool) [3]float32 {
 	return waveformBarFractionsImpl(kind, tSec, active, reduceMotion)
-}
-
-// GlancePrefersChinese reports whether the host-supplied strip/row text is in Chinese.
-func GlancePrefersChinese(g hostproto.HostIslandGlance) bool {
-	return islandGlancePrefersChineseImpl(g)
 }
 
 // RowCTALabel returns the localized action pill label for a waiting/stuck island row.

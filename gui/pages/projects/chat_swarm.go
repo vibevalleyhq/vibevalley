@@ -121,7 +121,6 @@ func swarmPanel(
 		BoardReversed:     boardReversed,
 		BoardQuerySig:     pg.SwarmBoardQuery,
 		TranscriptSteps:   toChatChildSteps(transcriptSteps),
-		Zh:                s != nil && s.Locale == protocol.LocaleZh,
 		OverviewScroll:    pg.rightHubScrollState(s, "projects:swarm:overview:"+sessionID),
 		RosterListScroll:  pg.rightHubScrollState(s, "projects:swarm:roster:"+sessionID),
 		RosterStepsScroll: pg.rightHubScrollState(s, "projects:swarm:steps:"+sessionID+":"+selectedMember),

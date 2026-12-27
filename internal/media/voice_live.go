@@ -422,7 +422,6 @@ func (rt *VoiceRuntime) runLiveCall(ctx context.Context, port LiveVoicePort) err
 		return nil
 	}
 	rt.PreemptSpeechForCall(ctx)
-	rt.PreemptASRForCall(ctx)
 	if ctx.Err() != nil {
 		return nil
 	}

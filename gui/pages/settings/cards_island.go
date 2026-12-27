@@ -31,18 +31,18 @@ func ringColor(p design.Palette, tone string) style.Color {
 	}
 }
 
-func ringToneLabel(zh bool, tone string) string {
+func ringToneLabel(tone string) string {
 	switch tone {
 	case "leaf":
-		return tr(zh, "Leaf", "叶绿")
+		return locales.SettingsLeaf()
 	case "wheat":
-		return tr(zh, "Wheat", "麦黄")
+		return locales.SettingsWheat()
 	case "berry":
-		return tr(zh, "Berry", "莓红")
+		return locales.SettingsBerry()
 	case "water":
-		return tr(zh, "Water", "水蓝")
+		return locales.SettingsWater()
 	default:
-		return tr(zh, "Auto", "自动")
+		return locales.SettingsAuto()
 	}
 }
 
@@ -88,7 +88,7 @@ func previewAgents(agents []IslandAgent, policies map[string]IslandAgentPolicy) 
 // compact style, honoring per-agent ring tone, pin/mute order, hide-paths and enabled dimming.
 func islandPreviewStripImpl(p design.Palette, props IslandPreviewStripProps) {
 	agents := previewAgents(props.Agents, props.Policies)
-	action := tr(props.Zh, "Editing file", "编辑文件")
+	action := locales.SettingsEditingFile()
 	if !props.HidePaths {
 		action += " · island.go"
 	}
@@ -128,9 +128,9 @@ func islandPreviewStripImpl(p design.Palette, props IslandPreviewStripProps) {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							design.StatusDot(6, p.Leaf)
 							design.StatusDot(6, p.Wheat)
-							mono(p, strconv.Itoa(count)+" "+tr(props.Zh, "working", "工作中"), 10, islandCream)
+							mono(p, strconv.Itoa(count)+" "+locales.SettingsWorking(), 10, islandCream)
 						})
-						mono(p, "1 "+tr(props.Zh, "asking", "待回复"), 10, p.Wheat)
+						mono(p, "1 "+locales.SettingsAsking(), 10, p.Wheat)
 					case "minimal":
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							myui.Box().Style(style.Width(16), style.Height(4), style.Radius(design.DefaultRadii.Full), style.Background(p.Leaf))
@@ -162,7 +162,6 @@ func islandPreviewStripImpl(p design.Palette, props IslandPreviewStripProps) {
 
 // AgentPolicyRowProps configures one row of the per-agent island policy table.
 type agentPolicyRowProps struct {
-	Zh         bool
 	Agent      IslandAgent
 	Policy     IslandAgentPolicy
 	Last       bool
@@ -228,7 +227,7 @@ func agentPolicyRow(p design.Palette, props agentPolicyRowProps) {
 				}
 				myui.ButtonBase().
 					Label("settings-island-agent-ring-"+a.ID+"-"+tone).
-					Tooltip(ringToneLabel(props.Zh, tone)).
+					Tooltip(ringToneLabel(tone)).
 					Style(
 						style.Width(16),
 						style.Height(16),
@@ -291,7 +290,6 @@ func agentPolicyTable(p design.Palette, props IslandPanelProps) {
 				})
 			for i, a := range props.Agents {
 				agentPolicyRow(p, agentPolicyRowProps{
-					Zh:         props.Zh,
 					Agent:      a,
 					Policy:     props.AgentPolicies[a.ID],
 					Last:       i == len(props.Agents)-1,
@@ -309,14 +307,13 @@ func islandAgentsPanel(p design.Palette, props IslandPanelProps) {
 		Label("settings-island-agents-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			group(p, tr(props.Zh, "Teammate Priority", "队友优先级"), tr(props.Zh, "Pinned first on notch", "置顶优先居左"), func() {
+			group(p, locales.SettingsTeammatePriority(), locales.SettingsPinnedFirstOnNotch(), func() {
 				if len(props.Agents) == 0 {
-					intRow(p, tr(props.Zh, "No teammates", "暂无队友"), "", true, nil)
+					intRow(p, locales.SettingsNoTeammates(), "", true, nil)
 					return
 				}
 				for i, a := range props.Agents {
 					agentPolicyRow(p, agentPolicyRowProps{
-						Zh:         props.Zh,
 						Agent:      a,
 						Policy:     props.AgentPolicies[a.ID],
 						Last:       i == len(props.Agents)-1,
@@ -345,7 +342,7 @@ func islandPanelImpl(p design.Palette, props IslandPanelProps) {
 		Label("settings-island").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			group(p, tr(props.Zh, "Dynamic Island", "刘海样式"), tr(props.Zh, "This device only", "仅当前设备"), func() {
+			group(p, locales.SettingsDynamicIsland(), locales.SettingsThisDeviceOnly(), func() {
 				// Top live notch stage (matches approved v3 UX prototype).
 				myui.Column().
 					Style(
@@ -360,7 +357,6 @@ func islandPanelImpl(p design.Palette, props IslandPanelProps) {
 					Children(func() {
 						myui.Dynamic(func() {
 							IslandPreviewStrip(p, IslandPreviewStripProps{
-								Zh:        props.Zh,
 								Enabled:   props.IslandEnabled == nil || props.IslandEnabled.Get(),
 								Style:     compactStyle,
 								HidePaths: props.IslandHidePaths != nil && props.IslandHidePaths.Get(),
@@ -368,20 +364,20 @@ func islandPanelImpl(p design.Palette, props IslandPanelProps) {
 								Policies:  props.AgentPolicies,
 							})
 						})
-						caption(p, tr(props.Zh, "Live compact notch preview", "收起态实时预览"), 11.5, 400, p.Faint)
+						caption(p, locales.SettingsLiveCompactNotchPreview(), 11.5, 400, p.Faint)
 					})
 
-				intRow(p, tr(props.Zh, "Enable Island", "启用灵动岛"), locales.SettingsDisplayActiveAndWaiting(), false, func() {
+				intRow(p, locales.SettingsEnableIsland(), locales.SettingsDisplayActiveAndWaiting(), false, func() {
 					if props.IslandEnabled != nil {
-						design.Switch(props.IslandEnabled, tr(props.Zh, "Enable Island", "启用灵动岛"), p).
+						design.Switch(props.IslandEnabled, locales.SettingsEnableIsland(), p).
 							Label("settings-island-enabled")
 					}
 				})
-				intRow(p, tr(props.Zh, "Trigger", "出现时机"), tr(props.Zh, "Auto-hide when idle to reduce distraction", "空闲时自动收起，减少视觉打扰"), false, func() {
+				intRow(p, locales.SettingsTrigger(), locales.SettingsAutoHideWhenIdleTo(), false, func() {
 					triggerOpts := []design.SegmentedOption{
-						{ID: "active", TestLabel: "settings-island-trigger-active", Label: tr(props.Zh, "Active", "活跃时")},
-						{ID: "alerts", TestLabel: "settings-island-trigger-alerts", Label: tr(props.Zh, "Alerts", "仅告警")},
-						{ID: "always", TestLabel: "settings-island-trigger-always", Label: tr(props.Zh, "Always", "常驻")},
+						{ID: "active", TestLabel: "settings-island-trigger-active", Label: locales.SettingsActive()},
+						{ID: "alerts", TestLabel: "settings-island-trigger-alerts", Label: locales.SettingsAlerts2()},
+						{ID: "always", TestLabel: "settings-island-trigger-always", Label: locales.SettingsAlways()},
 					}
 					triggerSel := myui.NewSignal(max(0, slices.IndexFunc(triggerOpts, func(o design.SegmentedOption) bool { return o.ID == triggerMode })))
 					design.Segmented(triggerSel, triggerOpts, false, p).OnChange(func() {
@@ -390,11 +386,11 @@ func islandPanelImpl(p design.Palette, props IslandPanelProps) {
 						}
 					})
 				})
-				intRow(p, tr(props.Zh, "Style", "收起样式"), "", false, func() {
+				intRow(p, locales.SettingsStyle(), "", false, func() {
 					styleOpts := []design.SegmentedOption{
-						{ID: "full", TestLabel: "settings-island-style-full", Label: tr(props.Zh, "Avatars", "头像动作")},
-						{ID: "compact", TestLabel: "settings-island-style-compact", Label: tr(props.Zh, "Dots", "计数点")},
-						{ID: "minimal", TestLabel: "settings-island-style-minimal", Label: tr(props.Zh, "Minimal", "极简条")},
+						{ID: "full", TestLabel: "settings-island-style-full", Label: locales.SettingsAvatars()},
+						{ID: "compact", TestLabel: "settings-island-style-compact", Label: locales.SettingsDots()},
+						{ID: "minimal", TestLabel: "settings-island-style-minimal", Label: locales.SettingsMinimal()},
 					}
 					styleSel := myui.NewSignal(max(0, slices.IndexFunc(styleOpts, func(o design.SegmentedOption) bool { return o.ID == compactStyle })))
 					design.Segmented(styleSel, styleOpts, false, p).OnChange(func() {
@@ -403,9 +399,9 @@ func islandPanelImpl(p design.Palette, props IslandPanelProps) {
 						}
 					})
 				})
-				intRow(p, tr(props.Zh, "Screen Privacy", "录屏脱敏"), locales.SettingsShowOnlyActivityCategories(), !showTable && props.RenderAgentPolicies == nil, func() {
+				intRow(p, locales.SettingsScreenPrivacy(), locales.SettingsShowOnlyActivityCategories(), !showTable && props.RenderAgentPolicies == nil, func() {
 					if props.IslandHidePaths != nil {
-						design.Switch(props.IslandHidePaths, tr(props.Zh, "Screen Privacy", "录屏脱敏"), p).
+						design.Switch(props.IslandHidePaths, locales.SettingsScreenPrivacy(), p).
 							Label("settings-island-hide-paths")
 					}
 				})

@@ -18,18 +18,12 @@ import (
 // extractSelectedText reads the currently highlighted text inside a Selectable container.
 func extractSelectedText(el myui.Element) string { return state.ExtractSelectedText(el) }
 
-func shareMenuLabel(s *state.App) string {
-	if s != nil && s.Locale == protocol.LocaleEn {
-		return "Create VibeValley Share Card…"
-	}
-	return "生成 VibeValley 分享卡片…"
+func shareMenuLabel() string {
+	return locales.SettingsCreateVibeValleyShareCard()
 }
 
-func shareImageMenuLabel(s *state.App) string {
-	if s != nil && s.Locale == protocol.LocaleEn {
-		return "Create Watermark Share Card…"
-	}
-	return "生成 VibeValley 水印分享卡片…"
+func shareImageMenuLabel() string {
+	return locales.ProjectsShareCardImageMenu()
 }
 
 func repoNameOf(repo *RepoEntry) string {
@@ -92,7 +86,7 @@ func (pg *Page) attachShareContextMenu(el myui.Element, s *state.App, reqFn func
 	el.ContextMenu(func(m *myui.Menu) {
 		m.EditItems()
 		m.Separator()
-		m.Item(shareMenuLabel(s)).OnClick(func() {
+		m.Item(shareMenuLabel()).OnClick(func() {
 			pg.openShareCard(s, reqFn(extractSelectedText(el)))
 		})
 	})
@@ -120,7 +114,7 @@ func (pg *Page) attachImageWatermarkShareMenu(el myui.Element, s *state.App, raw
 		return
 	}
 	el.ContextMenu(func(m *myui.Menu) {
-		m.Item(shareImageMenuLabel(s)).OnClick(func() {
+		m.Item(shareImageMenuLabel()).OnClick(func() {
 			pg.openShareCard(s, state.ShareCardRequest{
 				ImageRaw:       rawBytes,
 				ImageName:      name,

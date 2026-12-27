@@ -54,7 +54,7 @@ func defaultVibeValleyTopology() cse.TopologyConfig {
 		CompositionRoots:        []string{"internal/server", "internal/cli", "gui/desktop", "gui/mobile", "cmd"},
 		TestSupportPackages:     []string{"gui/testkit", "internal/server/servertest"},
 		AllowedSeamPrefixes:     []string{"pkg", "internal/protocol", "gui/design", "gui/engine", "gui/testkit"},
-		AdvocatedC4SeamPrefixes: []string{"pkg/voiceio", "pkg/browser", "pkg/computer", "pkg/oar", "pkg/agent/ai", "internal/client/bridge", "internal/media/storage", "gui/host"},
+		AdvocatedC4SeamPrefixes: []string{"pkg/voiceio", "pkg/dictation", "pkg/browser", "pkg/computer", "pkg/oar", "pkg/agent/ai", "internal/client/bridge", "internal/media/storage", "gui/host"},
 		ContractVocabPrefixes:   []string{"internal/protocol", "pkg/sessionmodel", "gui/design", "gui/components", "gui/state"},
 		GlobalUtilityPrefixes:   []string{"pkg/x", "locales"},
 		Encapsulated: []cse.EncapsulationRule{

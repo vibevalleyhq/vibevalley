@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) renderAppearanceSettingsPanelAsync(s *state.App, p design.Palette, fontsAsync *myui.Async[[]string]) {
@@ -29,7 +30,6 @@ func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette, in
 	uiScale := int(myui.Untrack(myui.Current().Zoom)*100 + 0.5)
 
 	AppearancePanel(p, AppearancePanelProps{
-		Zh:          isZhLocale(s),
 		ThemeChoice: s.ThemeChoice,
 		OnSelectTheme: func(id string) {
 			s.SetTheme(id)
@@ -157,17 +157,13 @@ func (pg *Page) pushIslandAgentPolicies(s *state.App) {
 
 func (pg *Page) renderGeneralSettingsPanel(s *state.App, p design.Palette) {
 	ex := pg.extra
-	activeLang := "zh"
-	if s.Locale == protocol.LocaleEn {
-		activeLang = "en"
-	}
+	activeLang := locales.SettingsEn()
 
 	myui.Column().
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
 			pg.renderCompactProfileGroup(s, p)
 			GeneralPanel(p, GeneralPanelProps{
-				Zh:             isZhLocale(s),
 				Locale:         activeLang,
 				StartupLanding: ex.startupLanding,
 				OnSelectLocale: func(id string) {
@@ -196,7 +192,6 @@ func (pg *Page) buildIslandPanelProps(s *state.App, rawAgents []protocol.Agent, 
 	maps.Copy(policies, ex.islandAgentPolicies)
 
 	return IslandPanelProps{
-		Zh:                 isZhLocale(s),
 		IslandEnabled:      ex.islandEnabled,
 		IslandTriggerMode:  ex.islandTriggerMode,
 		IslandCompactStyle: ex.islandCompactStyle,

@@ -66,7 +66,6 @@ type FileChangeTreeProps struct {
 	Spine         TreeSpineProps
 	Open          bool
 	ShowAll       bool
-	Zh            bool
 	OnToggleGroup func()
 	OnToggleAll   func()
 	OnToggleItem  func(seq int64)
@@ -516,12 +515,12 @@ func FileChangeTree(p design.Palette, props FileChangeTreeProps) {
 	var heading string
 	switch {
 	case anyRunning:
-		heading = design.PickLocale(props.Zh, fmt.Sprintf("正在修改 %d 个文件…", fileCount), fmt.Sprintf("Editing %d files…", fileCount))
+		heading = locales.ChatEditingFiles(fileCount)
 	case fileCount == 1 && firstRelPath != "":
 		shortRel := MiddleTruncatePath(firstRelPath, 44)
-		heading = design.PickLocale(props.Zh, fmt.Sprintf("已修改 %s（%d 处）", shortRel, len(props.Items)), fmt.Sprintf("Edited %s (%d edits)", shortRel, len(props.Items)))
+		heading = locales.ChatEditedFile(shortRel, len(props.Items))
 	default:
-		heading = design.PickLocale(props.Zh, fmt.Sprintf("已修改 %d 个文件", fileCount), fmt.Sprintf("Edited %d files", fileCount))
+		heading = locales.ChatEditedFiles(fileCount)
 	}
 
 	iconCol := p.Faint
@@ -641,7 +640,7 @@ func renderEditGroupSubRow(p design.Palette, props FileChangeTreeProps, it FileC
 	pv := it.Preview
 	rawPath := pv.FilePath
 	if rawPath == "" {
-		_, rawPath = FormatToolNaturalSummary(it.ActionText, pv, props.Zh)
+		_, rawPath = FormatToolNaturalSummary(it.ActionText, pv)
 	}
 	relPath := RelativizeWorkspacePath(rawPath, props.WorkspaceRoot)
 	displayPath := MiddleTruncatePath(relPath, 60)
@@ -699,7 +698,7 @@ func renderEditGroupSubRow(p design.Palette, props FileChangeTreeProps, it FileC
 										}
 									})
 									myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
-										RenderToolHeaderChips(p, pv, props.Zh)
+										RenderToolHeaderChips(p, pv)
 										if it.Running {
 											design.Text(locales.ChatRunning(), design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
 										} else if it.Denied {
@@ -721,7 +720,6 @@ func renderEditGroupSubRow(p design.Palette, props FileChangeTreeProps, it FileC
 							Denied:       it.Denied,
 							HasWorkspace: props.HasWorkspace,
 							Open:         true,
-							Zh:           props.Zh,
 							OnCopyText:   props.OnCopyText,
 							OnOpenFile:   props.OnOpenFile,
 							OnOpenDiff:   props.OnOpenDiff,
@@ -752,12 +750,12 @@ func renderEditGroupMoreRow(p design.Palette, props FileChangeTreeProps, hidden 
 			if len(hidden) > len(hints) {
 				hintStr += ", …"
 			}
-			label = design.PickLocale(props.Zh, fmt.Sprintf("… 其余 %d 个文件（%s）", len(hidden), hintStr), fmt.Sprintf("… %d more files (%s)", len(hidden), hintStr))
+			label = locales.ChatMoreFilesWithHint(len(hidden), hintStr)
 		} else {
-			label = design.PickLocale(props.Zh, fmt.Sprintf("… 其余 %d 个文件", len(hidden)), fmt.Sprintf("… %d more files", len(hidden)))
+			label = locales.ChatMoreFilesEllipsis(len(hidden))
 		}
 	} else {
-		label = design.PickLocale(props.Zh, "收起其余文件", "Show fewer files")
+		label = locales.ChatShowFewerFiles()
 	}
 
 	myui.Row().

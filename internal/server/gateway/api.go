@@ -391,6 +391,7 @@ type GatewayPorts struct {
 	Media      MediaPort
 	Storage    storage.Backend
 	MachineWS  http.Handler
+	DictateWS  http.Handler
 }
 
 // GatewayMeta carries optional RPC instrumentation and fault injection hooks.

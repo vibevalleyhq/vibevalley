@@ -45,8 +45,8 @@ func TestSidebarKeyedReuseAndMenuZeroListRebuild(t *testing.T) {
 				_ = navRev.Get()
 				readSessionsCalls++
 				return []ide.SessionItem{
-					{RowKey: "sess-1", RepoID: repoID, RepoName: "demo", SessionIdx: 0, SessionID: "sess-1", Title: "Session One", LocaleZh: true},
-					{RowKey: "sess-2", RepoID: repoID, RepoName: "demo", SessionIdx: 1, SessionID: "sess-2", Title: "Session Two", LocaleZh: true},
+					{RowKey: "sess-1", RepoID: repoID, RepoName: "demo", SessionIdx: 0, SessionID: "sess-1", Title: "Session One"},
+					{RowKey: "sess-2", RepoID: repoID, RepoName: "demo", SessionIdx: 1, SessionID: "sess-2", Title: "Session Two"},
 				}
 			},
 			OnSelectSession: func(it ide.SessionItem) {

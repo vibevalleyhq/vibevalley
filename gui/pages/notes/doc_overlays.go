@@ -97,7 +97,7 @@ func (st *Page) generateAIImageRPC(s *state.App, noteID, blockID, prompt string)
 			}
 			return cp
 		})
-		st.LastStatusMsg = "已生成图片: " + design.TruncateRunes(prompt, 24)
+		st.LastStatusMsg = locales.NotesImageGenerated(design.TruncateRunes(prompt, 24))
 		st.commitDocBlocksMutationRPC(s, noteID, prev, next, "generate ai image", false)
 		st.bumpDoc(s)
 	}
@@ -182,161 +182,161 @@ func renderNotesDocOverlays(p design.Palette, s *state.App, st *Page, activeEntr
 	if ux.PresentMode {
 		return
 	}
-		selCount := len(ux.SelectedBlockIDs)
-		selMap := maps.Clone(ux.SelectedBlockIDs)
-		wikiOpen := ux.WikilinkMenuOpen
-		wikiQuery := ux.WikilinkQuery
-		slashOpen := st.SlashMenuOpen
-		slashBlockID := st.SlashAfterBlockID
-		if slashBlockID == "" {
-			slashBlockID = st.EditingBlockID
-		}
+	selCount := len(ux.SelectedBlockIDs)
+	selMap := maps.Clone(ux.SelectedBlockIDs)
+	wikiOpen := ux.WikilinkMenuOpen
+	wikiQuery := ux.WikilinkQuery
+	slashOpen := st.SlashMenuOpen
+	slashBlockID := st.SlashAfterBlockID
+	if slashBlockID == "" {
+		slashBlockID = st.EditingBlockID
+	}
 
-		mentionOpen := st.MentionMenuOpen
-		mentionIdx := st.MentionMenuIdx
-		lbOpen := ux.LightboxOpen
-		lbBlockID := ux.LightboxBlockID
-		lbSrc := ux.LightboxSrc
-		lbCaption := ux.LightboxCaption
-		lbPins := append([]bizblock.MediaPin(nil), ux.MediaPinsByBlock[lbBlockID]...)
-		anchorBlockID := st.EditingBlockID
-		if wikiOpen && ux.WikilinkBlockID != "" {
-			anchorBlockID = ux.WikilinkBlockID
-		} else if slashOpen && slashBlockID != "" {
-			anchorBlockID = slashBlockID
-		}
-		boundsReg := ux.BlockBounds
+	mentionOpen := st.MentionMenuOpen
+	mentionIdx := st.MentionMenuIdx
+	lbOpen := ux.LightboxOpen
+	lbBlockID := ux.LightboxBlockID
+	lbSrc := ux.LightboxSrc
+	lbCaption := ux.LightboxCaption
+	lbPins := append([]bizblock.MediaPin(nil), ux.MediaPinsByBlock[lbBlockID]...)
+	anchorBlockID := st.EditingBlockID
+	if wikiOpen && ux.WikilinkBlockID != "" {
+		anchorBlockID = ux.WikilinkBlockID
+	} else if slashOpen && slashBlockID != "" {
+		anchorBlockID = slashBlockID
+	}
+	boundsReg := ux.BlockBounds
 
-		if selCount == 0 && !slashOpen && !mentionOpen && !wikiOpen && !lbOpen {
-			return
-		}
+	if selCount == 0 && !slashOpen && !mentionOpen && !wikiOpen && !lbOpen {
+		return
+	}
 
-		offset := style.Top(12)
-		if selCount > 0 {
-			offset = style.Bottom(12)
-		}
-		overlayTop := float32(12)
-		if (slashOpen || wikiOpen || mentionOpen) && selCount == 0 && !lbOpen && boundsReg != nil && anchorBlockID != "" {
-			if rect, ok := boundsReg.Bounds(anchorBlockID); ok && rect.H > 0 {
-				// Anchor menu directly below the editing block within the editor pane, clamped to viewport.
-				overlayTop = max(rect.Y-44+rect.H+6, 12)
-				if slashOpen && overlayTop+320 > myui.Current().Size().Peek().Height-44 {
-					overlayTop = max(12, rect.Y-364)
-				}
+	offset := style.Top(12)
+	if selCount > 0 {
+		offset = style.Bottom(12)
+	}
+	overlayTop := float32(12)
+	if (slashOpen || wikiOpen || mentionOpen) && selCount == 0 && !lbOpen && boundsReg != nil && anchorBlockID != "" {
+		if rect, ok := boundsReg.Bounds(anchorBlockID); ok && rect.H > 0 {
+			// Anchor menu directly below the editing block within the editor pane, clamped to viewport.
+			overlayTop = max(rect.Y-44+rect.H+6, 12)
+			if slashOpen && overlayTop+320 > myui.Current().Size().Peek().Height-44 {
+				overlayTop = max(12, rect.Y-364)
 			}
 		}
+	}
 
-		if selCount == 0 {
-			offset = style.Top(overlayTop)
-		}
-		maxWidth := float32(720)
-		if slashOpen && selCount == 0 {
-			maxWidth = 338
-		}
-		myui.Column().
-			KeepFocus().
-			Style(
-				style.Position(style.Absolute),
-				offset,
-				style.Left(44),
-				style.Right(44),
-				style.Align(style.Center),
-				style.ZIndex(20),
-			).
-			Children(func() {
-				myui.Column().
-					Style(style.Width(style.Percent(100)), style.MaxWidth(maxWidth), style.Gap(6)).
-					Children(func() {
-						if selCount > 0 {
-							bizblock.BatchBar(p, bizblock.BatchBarProps{
-								SelectedCount: selCount,
-								OnTurnInto: func(kind protocol.BlockKindType) {
-									for id := range selMap {
-										st.turnIntoDocBlockRPC(s, activeEntry.ID, id, kind, 0)
-									}
-								},
-								OnCopyMarkdown: func() {
-									selected := bizblock.CollectSelectedBlocks(st.DocBlocks, selMap)
-									if ctx.OnCopyMarkdown != nil {
-										ctx.OnCopyMarkdown(bizblock.BlocksToMarkdown(selected))
-									}
-								},
-								OnIndent: func() {
-									for id := range selMap {
-										st.indentDocBlockRPC(s, activeEntry.ID, id)
-									}
-								},
-								OnOutdent: func() {
-									for id := range selMap {
-										st.outdentDocBlockRPC(s, activeEntry.ID, id)
-									}
-								},
-								OnDelete: func() {
-									ids := make([]string, 0, len(selMap))
-									for id := range selMap {
-										ids = append(ids, id)
-									}
-									st.deleteDocBlocksBatchRPC(s, activeEntry.ID, ids)
-								},
-								OnClear: ctx.OnClearSelection,
-							})
-						}
-
-						if mentionOpen {
-							myui.Row().Label("notes-mention-menu").Style(
-								style.Gap(4), style.Wrap(true), style.Align(style.Center),
-								style.Padding(6, 8), style.Radius(design.DefaultRadii.MD),
-								style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),
-							).Children(func() {
-								for i, ref := range notesMentionItems {
-									cur := ref
-									variant := design.ButtonSecondary
-									if i == mentionIdx {
-										variant = design.ButtonPrimary
-									}
-									design.ActionButton(cur.token, variant, p).
-										Label("notes-mention-" + cur.id).
-										OnClick(func() { st.insertInlineMention(s, cur.token) })
+	if selCount == 0 {
+		offset = style.Top(overlayTop)
+	}
+	maxWidth := float32(720)
+	if slashOpen && selCount == 0 {
+		maxWidth = 338
+	}
+	myui.Column().
+		KeepFocus().
+		Style(
+			style.Position(style.Absolute),
+			offset,
+			style.Left(44),
+			style.Right(44),
+			style.Align(style.Center),
+			style.ZIndex(20),
+		).
+		Children(func() {
+			myui.Column().
+				Style(style.Width(style.Percent(100)), style.MaxWidth(maxWidth), style.Gap(6)).
+				Children(func() {
+					if selCount > 0 {
+						bizblock.BatchBar(p, bizblock.BatchBarProps{
+							SelectedCount: selCount,
+							OnTurnInto: func(kind protocol.BlockKindType) {
+								for id := range selMap {
+									st.turnIntoDocBlockRPC(s, activeEntry.ID, id, kind, 0)
 								}
-							})
-						}
+							},
+							OnCopyMarkdown: func() {
+								selected := bizblock.CollectSelectedBlocks(st.DocBlocks, selMap)
+								if ctx.OnCopyMarkdown != nil {
+									ctx.OnCopyMarkdown(bizblock.BlocksToMarkdown(selected))
+								}
+							},
+							OnIndent: func() {
+								for id := range selMap {
+									st.indentDocBlockRPC(s, activeEntry.ID, id)
+								}
+							},
+							OnOutdent: func() {
+								for id := range selMap {
+									st.outdentDocBlockRPC(s, activeEntry.ID, id)
+								}
+							},
+							OnDelete: func() {
+								ids := make([]string, 0, len(selMap))
+								for id := range selMap {
+									ids = append(ids, id)
+								}
+								st.deleteDocBlocksBatchRPC(s, activeEntry.ID, ids)
+							},
+							OnClear: ctx.OnClearSelection,
+						})
+					}
 
-						if slashOpen {
-							renderNotesSlashMenu(p, s, st, activeEntry)
-						}
+					if mentionOpen {
+						myui.Row().Label("notes-mention-menu").Style(
+							style.Gap(4), style.Wrap(true), style.Align(style.Center),
+							style.Padding(6, 8), style.Radius(design.DefaultRadii.MD),
+							style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),
+						).Children(func() {
+							for i, ref := range notesMentionItems {
+								cur := ref
+								variant := design.ButtonSecondary
+								if i == mentionIdx {
+									variant = design.ButtonPrimary
+								}
+								design.ActionButton(cur.token, variant, p).
+									Label("notes-mention-" + cur.id).
+									OnClick(func() { st.insertInlineMention(s, cur.token) })
+							}
+						})
+					}
 
-						if wikiOpen {
-							bizblock.WikilinkMenu(p, bizblock.WikilinkMenuProps{
-								Query:  wikiQuery,
-								Notes:  ctx.Notes,
-								Issues: ctx.Issues,
-								OnSelect: func(_ bizblock.LinkCandidate, wikilinkText string) {
-									st.insertWikilinkSelection(s, activeEntry.ID, wikilinkText)
-								},
-								OnClose: func() {
-									st.uxLocked().WikilinkMenuOpen = false
-									st.bumpOverlay(s)
-								},
-							})
-						}
+					if slashOpen {
+						renderNotesSlashMenu(p, s, st, activeEntry)
+					}
 
-						if lbOpen {
-							bizblock.VisualReviewLightbox(p, bizblock.LightboxProps{
-								BlockID: lbBlockID,
-								Src:     lbSrc,
-								Caption: lbCaption,
-								Pins:    lbPins,
-								OnAddPin: func(x, y float64, comment string) {
-									st.addMediaPinRPC(s, activeEntry.ID, lbBlockID, x, y, comment)
-								},
-								OnClose: func() {
-									st.uxLocked().LightboxOpen = false
-									st.bumpDoc(s)
-								},
-							})
-						}
-					})
-			})
+					if wikiOpen {
+						bizblock.WikilinkMenu(p, bizblock.WikilinkMenuProps{
+							Query:  wikiQuery,
+							Notes:  ctx.Notes,
+							Issues: ctx.Issues,
+							OnSelect: func(_ bizblock.LinkCandidate, wikilinkText string) {
+								st.insertWikilinkSelection(s, activeEntry.ID, wikilinkText)
+							},
+							OnClose: func() {
+								st.uxLocked().WikilinkMenuOpen = false
+								st.bumpOverlay(s)
+							},
+						})
+					}
+
+					if lbOpen {
+						bizblock.VisualReviewLightbox(p, bizblock.LightboxProps{
+							BlockID: lbBlockID,
+							Src:     lbSrc,
+							Caption: lbCaption,
+							Pins:    lbPins,
+							OnAddPin: func(x, y float64, comment string) {
+								st.addMediaPinRPC(s, activeEntry.ID, lbBlockID, x, y, comment)
+							},
+							OnClose: func() {
+								st.uxLocked().LightboxOpen = false
+								st.bumpDoc(s)
+							},
+						})
+					}
+				})
+		})
 }
 
 func renderNotesPresentView(p design.Palette, s *state.App, st *Page, activeEntry noteEntry, blocks []protocol.DocBlock) bool {

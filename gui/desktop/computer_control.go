@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -165,7 +166,7 @@ func (s *Shell) renderComputerControl(p design.Palette) {
 		_ = s.Store.ConnStatus.Get()
 		inbox, panel, connected := s.computerSnapshot()
 		feedback := panel.presentation(inbox, connected)
-		row := island.ComputerControl(inbox, feedback, s.Locale == protocol.LocaleEn)
+		row := island.ComputerControl(inbox, feedback, i18n.Locale())
 		if row.Issue == "" {
 			return
 		}

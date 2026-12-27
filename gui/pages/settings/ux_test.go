@@ -33,13 +33,13 @@ func TestSetupUXProviderSourceAndOnboarding(t *testing.T) {
 
 	srcConfig := protocol.KeySourceConfig
 	srcSettings := protocol.KeySourceSettings
-	if lbl, _ := pmVerifyTag(true, protocol.Provider{Id: "deepseek", Key: protocol.KeyStatus{Source: &srcConfig}}); lbl != "环境变量" {
+	if lbl, _ := pmVerifyTag(protocol.Provider{Id: "deepseek", Key: protocol.KeyStatus{Source: &srcConfig}}); lbl != "环境变量" {
 		t.Fatalf("expected env var tag for config source, got %q", lbl)
 	}
-	if lbl, _ := pmVerifyTag(true, protocol.Provider{Id: "openai", Key: protocol.KeyStatus{Source: &srcSettings}}); lbl != "待验证" {
+	if lbl, _ := pmVerifyTag(protocol.Provider{Id: "openai", Key: protocol.KeyStatus{Source: &srcSettings}}); lbl != "待验证" {
 		t.Fatalf("expected unverified tag for saved unverified key, got %q", lbl)
 	}
-	if lbl, _ := pmVerifyTag(true, protocol.Provider{Id: "xai"}); lbl != "未配置" {
+	if lbl, _ := pmVerifyTag(protocol.Provider{Id: "xai"}); lbl != "未配置" {
 		t.Fatalf("expected unconfigured tag for empty key, got %q", lbl)
 	}
 

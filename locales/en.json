@@ -7,10 +7,580 @@
       }
     }
   },
+  "@boardBlockedTooltip": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@boardCanceledIssue": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "@boardClosedLoadedRecent": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "@boardColumnNoMatches": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@boardDeletedIssue": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "@boardHiddenByFilters": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@boardMatchesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@boardMovedTo": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@boardNewIssueInColumn": {
+    "placeholders": {
+      "column": {
+        "type": "String"
+      }
+    }
+  },
+  "@boardRepoTag": {
+    "placeholders": {
+      "repo": {
+        "type": "String"
+      }
+    }
+  },
+  "@boardSearchTag": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "@boardUndoneMoved": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsBacklogMultiple": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsBacklogSingle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsComposerAskDefault": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsComposerAskRepo": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsComposerAskRepoResponder": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      },
+      "responder": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsComposerAskResponder": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "responder": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsComposerMsgDM": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsComposerMsgDMRepo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "repo": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsConfirmDeleteChannel": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsConfirmDeleteIssue": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsCopiedCodeLines": {
+    "placeholders": {
+      "lang": {
+        "type": "String"
+      },
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
+  "@channelsCronPendingDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsMsgContextFromSource": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "author": {
+        "type": "String"
+      },
+      "body": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceEditingFile": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceMcpLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceReadingFile": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceReplyingLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceRunningCommand": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceSearchingLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceWaitingLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceWebLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPresenceWorkingLabel": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsPreviewDeleteFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "@channelsSearchNoMatch": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "@chatAttachmentCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatCacheHitPct": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatCacheHitSummary": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      },
+      "hit": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatContextAtCompact": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatContextCompactTip": {
+    "placeholders": {
+      "pct": {
+        "type": "int"
+      },
+      "tip": {
+        "type": "String"
+      }
+    }
+  },
+  "@chatEditedFile": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatEditedFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatEditingFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatMediumRisk": {
+    "placeholders": {
+      "perm": {
+        "type": "String"
+      }
+    }
+  },
+  "@chatMoreFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatMoreFilesEllipsis": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatMoreFilesWithHint": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "hint": {
+        "type": "String"
+      }
+    }
+  },
+  "@chatMoreIssues": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatPagesRead": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatPendingApproval": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatPendingPager": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatPermTriggerTooltip": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "hint": {
+        "type": "String"
+      }
+    }
+  },
+  "@chatQuotaResetsInDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatQuotaResetsInHours": {
+    "placeholders": {
+      "hrs": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatQuotaResetsInHoursMins": {
+    "placeholders": {
+      "hrs": {
+        "type": "int"
+      },
+      "mins": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatQuotaResetsInMinutes": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatRetryInSeconds": {
+    "placeholders": {
+      "sec": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatRuntimeActiveSuffix": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@chatSearchHitsFiles": {
+    "placeholders": {
+      "hits": {
+        "type": "int"
+      },
+      "files": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatShowMoreLines": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatStepCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatSummarizeCommands": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatSummarizeEdited": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatSummarizeMCPTools": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatSummarizeReadFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatSummarizeSearches": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatSummarizeSteps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatSummarizeSubagents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatSummarizeWebLookups": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatThoughtFor": {
+    "placeholders": {
+      "dur": {
+        "type": "String"
+      }
+    }
+  },
   "@dashboard1fh": {
     "placeholders": {
       "hours": {
         "type": "String"
+      }
+    }
+  },
+  "@dashboardActiveAgents": {
+    "placeholders": {
+      "count": {
+        "type": "int"
       }
     }
   },
@@ -49,9 +619,357 @@
       }
     }
   },
+  "@dashboardHighPriorityReady": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@dashboardInboxWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@dashboardIssuesAwaitingReview": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "@dashboardViewReviews": {
     "placeholders": {
       "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@inboxArchiveScope": {
+    "placeholders": {
+      "scope": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@inboxArchivedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@inboxMarkRead": {
+    "placeholders": {
+      "scope": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@inboxReplyPlaceholder": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "@islandIssueNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "@islandOverflowMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@islandStripWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@islandStripWorking": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@notesAttachmentImported": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesBlockDeleted": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesBlockDuplicated": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesBlockMoved": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesBlockUpdated": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesCitedByBoth": {
+    "placeholders": {
+      "issues": {
+        "type": "int"
+      },
+      "chats": {
+        "type": "int"
+      }
+    }
+  },
+  "@notesCitedByChats": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@notesCitedByIssues": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@notesConvertedTo": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesCoverSwitched": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesCreatedTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesDeletedFile": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesDispatchPrompt": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "body": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesFileLoaded": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesIgnoredSuggestion": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesImageGenerated": {
+    "placeholders": {
+      "prompt": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesImagePathUpdated": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesInlineSuggestionSubmitted": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesInsertedBlock": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesLinkPreviewResolved": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesMoveFailedRolledBack": {
+    "placeholders": {
+      "err": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesMovedToTrash": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesNewSubpage": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@notesNewTable": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@notesNewWhiteboard2": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@notesOpenedTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesPreviewingRevision": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesQuoteInserted": {
+    "placeholders": {
+      "token": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesRenameFailedRolledBack": {
+    "placeholders": {
+      "err": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesRenamedTo": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesRestoredFile": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesRestoredNote": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesRevealedInFinder": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesRevertedOps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@notesStatusUnsavedVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesSuggestionSummary": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesUntitledNote": {
+    "placeholders": {
+      "n": {
         "type": "int"
       }
     }
@@ -63,10 +981,204 @@
       }
     }
   },
+  "@notesWbContextTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesWbFocusedNode": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesWbTemplateApplied": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@notesWbVoiceBanner": {
+    "placeholders": {
+      "context": {
+        "type": "String"
+      }
+    }
+  },
+  "@outboxClearAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@outboxClearCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@outboxClearMsgAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@outboxClearMsgThis": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@outboxCleared": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@outboxCredsSaved": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "@outboxSavedAutoClean": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "@projectsActiveWorkThinking": {
+    "placeholders": {
+      "dur": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsActiveWorkTool": {
+    "placeholders": {
+      "body": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsCrewInstructionSent": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsCrewMemberInterrupted": {
+    "placeholders": {
+      "member": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsFollowUpCommitPrompt": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsFollowUpCommitTitle": {
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
   "@projectsGitChangedFiles": {
     "placeholders": {
       "count": {
         "type": "int"
+      }
+    }
+  },
+  "@projectsLargeFileLinked": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsPasteCodeSnippet": {
+    "placeholders": {
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
+  "@projectsPasteStackTrace": {
+    "placeholders": {
+      "lines": {
+        "type": "int"
+      }
+    }
+  },
+  "@projectsReviewChangesPrompt": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsReviewChangesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "top": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsWorkOnIssuePrompt": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@projectsWorkOnIssueTitle": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@runtimesMissingExecutable": {
+    "placeholders": {
+      "bin": {
+        "type": "String"
+      }
+    }
+  },
+  "@runtimesRequiresSetup": {
+    "placeholders": {
+      "bin": {
+        "type": "String"
       }
     }
   },
@@ -112,6 +1224,199 @@
       }
     }
   },
+  "@settingsAddModelsInProvider": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsConnectorChannelBound": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsConnectorLoggedOut": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsConnectorLoginStarted": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsConnectorVerifyDone": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsEnable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsLeaveUnsavedConfirm": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsMcpHostUninstalled": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsMoreCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@settingsMoreRefineFilter": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@settingsNamesNeeds": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      },
+      "missing": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsNamesReady": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsNeedsModel": {
+    "placeholders": {
+      "cap": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsOperationFailed": {
+    "placeholders": {
+      "err": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsWhereListens": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@shareCardCopiedRetina": {
+    "placeholders": {
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
+  "@shareCardSavedImage": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
+  "@shellCmdCurrentVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@shellCmdUpdateReadyBody": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@shellConnLostWithDetail": {
+    "placeholders": {
+      "msg": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "@shellDraftPreserved": {
+    "placeholders": {
+      "base": {
+        "type": "String"
+      }
+    }
+  },
+  "@shellDraftPreservedRetry": {
+    "placeholders": {
+      "base": {
+        "type": "String"
+      },
+      "countdown": {
+        "type": "int"
+      }
+    }
+  },
+  "@shellWorkingSuffix": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@stateBackTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@voicePhaseRunning": {
+    "placeholders": {
+      "task": {
+        "type": "String"
+      }
+    }
+  },
   "@webBaseRichLines": {
     "placeholders": {
       "n": {
@@ -119,55 +1424,99 @@
       }
     }
   },
+  "agentsAddAMemoryNote": "Add a memory note...",
   "agentsAddedView": "Added · View",
+  "agentsAgentConfigurationSaved": "Agent configuration saved",
   "agentsAlwaysOn": "Coordinates work. Replies require a model or local runtime.",
   "agentsApprovalResolved": "Approval resolved",
   "agentsApproveTool": "Approve Tool",
+  "agentsAuto": "Auto",
   "agentsCancelCreate": "Cancel create",
+  "agentsCapCanEditCode": "Can edit code",
+  "agentsCapCron": "Scheduled runs",
+  "agentsCapIssues": "Manages issues",
+  "agentsCapMedia": "Media creation",
+  "agentsCapMemory": "Long-term memory",
+  "agentsCapNotes": "Edits notes",
+  "agentsCapPlansDelegates": "Plans & delegates",
+  "agentsCapReadOnlyReview": "Read-only review",
+  "agentsCapWebResearch": "Web research",
   "agentsChat": "Chat",
   "agentsChatWithOrchestrator": "Chat with orchestrator",
+  "agentsClear": "Clear",
   "agentsClearFilters": "Clear filters",
+  "agentsClickUndoWithinSTo": "Click Undo within 8s to rebuild this teammate from cached JSON.",
   "agentsCloseDetail": "Close detail",
   "agentsCloseWorkspace": "Close Workspace",
   "agentsComment": "Comment",
   "agentsCommentOnAssignedIssue": "Comment on assigned issue...",
+  "agentsConfirmForgettingThisMemory": "Confirm forgetting this memory?",
   "agentsCreateDirect": "Create now",
   "agentsCreateEval": "Create Eval",
   "agentsCreateFailed": "Could not create teammate",
   "agentsCreateTeammate": "Create teammate",
+  "agentsDefaultWorkdirOptional": "Default workdir (optional)",
   "agentsDeleteImpact": "Remove the profile of {name}? Chats, memory and issues will remain. You can undo for 8 seconds. To pause, disable this teammate instead.",
+  "agentsDescribeThisBotSRole": "Describe this Bot's role, coding standards, reply style, and handoff rules...",
   "agentsDuty": "Duty",
   "agentsDutyDescription": "Duty description",
+  "agentsEnabledVibeValleyMCPToolsets": "Enabled VibeValley MCP Toolsets",
   "agentsEngineering": "Engineering",
   "agentsEvalCaseCreated": "Eval case created",
+  "agentsEverywhere": "Everywhere (*)",
   "agentsExternal": "External",
+  "agentsForget": "Forget",
+  "agentsHandleEGBackend": "@handle (e.g. backend)",
   "agentsHideTemplates": "Hide templates",
   "agentsInspectAgent": "Inspect agent",
   "agentsInspectOrchestrator": "Inspect orchestrator",
+  "agentsInstalling": "Installing...",
   "agentsIssueCommentPosted": "Issue comment posted",
   "agentsIssueStatusUpdated": "Issue status updated",
   "agentsManaged": "Managed",
+  "agentsMemoryUnavailable": "Memory unavailable: ",
+  "agentsModelBlankRuntimeDefault": "Model (blank = runtime default)",
+  "agentsModels": "Models:",
   "agentsMoveToReview": "Move to Review",
   "agentsName": "Name",
   "agentsNameRequired": "Enter a teammate name.",
+  "agentsNeverRecalled": "never recalled",
   "agentsNewOrchestrator": "New Orchestrator",
   "agentsNewOrchestrator2": "New orchestrator",
   "agentsNewWorker": "New Worker",
   "agentsNewWorkerTeammate": "New worker teammate",
   "agentsNoMatchingTeammatesOr": "No matching teammates or templates",
+  "agentsNoMemoriesInThisScope": "No memories in this scope.",
+  "agentsNoMemoriesRecordedYet": "No memories recorded yet.",
+  "agentsOarRuntime": "OAR Runtime",
+  "agentsOpenTrajectory": "Open Trajectory",
   "agentsOpenWorkspace": "Open Workspace",
   "agentsOpenedSession": "Opened session ",
   "agentsOrchestration": "Orchestration",
   "agentsOrchestrator": "Orchestrator",
   "agentsOrchestrators": "Orchestrators",
+  "agentsPersonaSystemPrompt": "Persona / System Prompt",
   "agentsPickATemplateBy": "Pick a template by discipline: comes with style, persona, and skills ready to dispatch.",
+  "agentsPreviewRecallForContext": "Preview recall for context...",
   "agentsProduct": "Product",
+  "agentsReady": "Ready",
   "agentsReadyToUseTemplates": "Ready-to-use templates",
+  "agentsRecall": "Recall",
+  "agentsRecall2": "Recall",
+  "agentsRecallPreviewDLinesD": "Recall preview: %d lines · %d/%d chars",
+  "agentsRecalledDTimes": "recalled %d times",
+  "agentsRecalledDTimesLastS": "recalled %d times · last %s",
   "agentsRecordSessionEvalExpectation": "Record session eval expectation...",
   "agentsRefreshRuntime": "Refresh Runtime",
+  "agentsRemovedTeammateS": "Removed teammate %s",
   "agentsResearch": "Research",
+  "agentsRun": "Run",
   "agentsRuntimeRefreshTriggered": "Runtime refresh triggered",
+  "agentsScopeBlank": "Scope (blank = *)",
+  "agentsSearch": "Search",
   "agentsSearchCodeNameDuty": "Search code, name, duty, runtime...",
+  "agentsSearchMatchesD": "Search matches (%d)",
+  "agentsSearchMemories": "Search memories...",
   "agentsShowTemplates": "Show templates",
   "agentsStopSession": "Stop Session",
   "agentsStopSignalSent": "Stop signal sent",
@@ -182,6 +1531,7 @@
   "agentsWorkersUnavailable": "Disabled or unavailable",
   "agentsWorkspaceClosed": "Workspace closed",
   "boardAccept": "Accept",
+  "boardAccept2": "Accept",
   "boardAcceptance": "Acceptance",
   "boardAcceptanceTemplate": "Acceptance template",
   "boardActive": "Active",
@@ -200,31 +1550,54 @@
   "boardActivityReading": "Reading…",
   "boardActivitySetBeforeShot": "Set as before shot",
   "boardActivityTrajectoryComments": "Activity, Trajectory & Comments",
+  "boardAddADescriptionOrType": "Add a description or type / for blocks…",
+  "boardAddATitleFirst": "Add a title first",
   "boardAddContext": "Add context",
   "boardAddIssueFiles": "Attach to issue",
+  "boardAddTag": "Add tag...",
   "boardAddTags": "Add tags",
   "boardAdjustSearchOrFilters": "Adjust search or filters, or create a new issue.",
+  "boardAgentIsActivelyWorkingOn": "Agent is actively working on this issue.",
   "boardApplyDate": "Set",
   "boardAssignee": "Assignee",
   "boardAttach": "Attach",
   "boardAttachFiles": "Attach Files",
   "boardAttachmentUploaded": "Attachment uploaded",
   "boardBacklog": "Backlog",
+  "boardBacklogUnscheduledIdeasDragTo": "Backlog: unscheduled ideas. Drag to Todo when ready.",
   "boardBlocked": "Blocked by",
+  "boardBlocked2": "Blocked",
   "boardBlockedBy": "Blocked by:",
+  "boardBlockedTooltip": "{count} blocked or stuck issues",
   "boardBlocksIssue": "Blocks",
   "boardBoardShortcuts": "Board Shortcuts",
+  "boardBodyNotSavedDraftKept": "Body not saved. Draft kept in this window",
   "boardBringToProjectChat": "Bring to project chat",
   "boardCancelDrag": "Cancel Drag",
+  "boardCancelIssue": "Cancel Issue",
+  "boardCanceledIssue": "Canceled issue #{number}",
+  "boardCanceledStoppedWorkSupportsCmd": "Canceled: stopped work. Supports Cmd+Z or Undo toast.",
+  "boardChangedFiles": "Changed files",
   "boardChangesRequested": "Changes requested",
+  "boardChatWithOrchestrator": "Chat with Orchestrator",
+  "boardChatWithOrchestrator2": "Chat with Orchestrator (⌘.)",
+  "boardChecks": "Checks ",
   "boardChooseProject": "Choose project",
   "boardClearDate": "Clear",
+  "boardClearFilters": "Clear Filters",
   "boardCloseIssueDetail": "Close Issue Detail",
   "boardClosed": "Closed",
+  "boardClosedLoadedRecent": "Showing {shown} recent of {total} total",
   "boardClosedReadOnly": "Closed · read only",
+  "boardCodeReviewsD": "Code reviews: %d",
+  "boardColumnNoMatches": "No matches · {count} hidden",
   "boardCommentFailed": "Comment failed: ",
   "boardComparePreview": "Compare Preview",
+  "boardConfirm": "Confirm",
   "boardConfirmTriage": "Apply",
+  "boardCopyDraft": "Copy draft",
+  "boardCouldNotDeleteComment": "Could not delete comment",
+  "boardCouldNotUpdateSuggestion": "Could not update suggestion",
   "boardCreate": "Create",
   "boardCreateBodyNote": "Create Spec Note",
   "boardCreateEditClose": "Create / Edit / Close",
@@ -232,14 +1605,23 @@
   "boardDateFormat": "Jan 2, 2006",
   "boardDeleteFailed": "Delete failed: ",
   "boardDeleteIssue": "Delete Issue",
+  "boardDeleteThisIssue": "Delete this issue?",
+  "boardDeletedIssue": "Deleted issue #{number}",
   "boardDeliveryEvidence": "Delivery Evidence",
+  "boardDiscusses": "Discusses",
   "boardDismissTriage": "Dismiss",
   "boardDispatchToAgent": "Dispatch to Agent",
   "boardDisplay": "Display",
+  "boardDoneAcceptedDeliveriesIncludedIn": "Done: accepted deliveries included in Digest and Retro.",
   "boardDragging": "Dragging",
   "boardDropTarget": "Drop target",
+  "boardDue": "Due",
+  "boardDueDate": "Due Date",
   "boardDuplicateOf": "Duplicates",
   "boardExpandIssue": "Expand",
+  "boardFailedToDeleteIssue": "Failed to delete issue",
+  "boardFailedToSaveIssueUpdate": "Failed to save issue update",
+  "boardFailedToSyncBoardData": "Failed to sync board data.",
   "boardFewerProperties": "Fewer properties",
   "boardFilter": "Filter",
   "boardFilterAny": "Any",
@@ -250,13 +1632,23 @@
   "boardFilterReset": "Clear filters",
   "boardFilterScope": "Scope",
   "boardFindings": "Findings",
+  "boardFirstColumn": "← First column",
+  "boardHelper": "Helper",
+  "boardHiddenByFilters": "{count} issues are hidden by active filters.",
+  "boardHigh": "2. High",
+  "boardInProgressWIPActiveWork": "In Progress (WIP <= 5): active work moving to In Review.",
+  "boardInReviewAwaitingHumanReview": "In Review: awaiting human review to Accept or Request Changes.",
   "boardInvalidRange": "Due date must be on or after the start date",
   "boardIssueAccepted": "Issue accepted",
+  "boardIssueAttachmentsD": "Issue attachments: %d",
   "boardIssueCreated": "Issue created",
   "boardIssueDeleted": "Issue deleted",
+  "boardIssueRemovedOrNotYet": "Issue removed or not yet synced",
   "boardIssueTitle": "Issue title...",
   "boardLaneEmpty": "{lane} is empty",
   "boardLinkIssue": "Link issue",
+  "boardLoadingDescription": "Loading description…",
+  "boardLoadingMessages": "Loading messages…",
   "boardLookAutoOrder": "Automatic sorting disables drag to reorder.",
   "boardLookComfortable": "Comfortable",
   "boardLookCompact": "Compact",
@@ -285,66 +1677,118 @@
   "boardLookStatus": "Status",
   "boardLookTopLevel": "Top level",
   "boardLookUpdated": "Updated",
+  "boardLow": "4. Low",
+  "boardMarkReady": "Mark ready",
   "boardMarkdownBodySupportsChecklists": "Markdown body (supports - [ ] checklists)...",
+  "boardMatchesCount": "Matches: {count}",
+  "boardMaterializeBodyNote": "Materialize Body Note",
   "boardMediaPreview": "Media Preview",
+  "boardMedium": "3. Medium",
+  "boardMergedCommit": "Merged commit ",
+  "boardMessageOrchestrator": "Message orchestrator…",
+  "boardMessageTheOrchestratorAboutThis": "Message the orchestrator about this issue.",
   "boardMonthDayFormat": "Jan 2",
   "boardMoreProperties": "More properties",
+  "boardMoveConflictRestoredCard": "Move conflict — restored card",
   "boardMoveIssueLaneLeft": "Move issue lane left / right",
+  "boardMovedTo": "Moved #{number} to {status}",
   "boardNewIssue": "New Issue",
+  "boardNewIssueInColumn": "New issue in {column}",
   "boardNewIssueTitle": "New issue title...",
   "boardNextItem": "Next issue",
   "boardNextPreviousIssue": "Next / previous issue",
+  "boardNoAcceptanceCriteria": "No acceptance criteria",
+  "boardNoDeliveryEvidenceAttached": "No delivery evidence attached",
   "boardNoDescription": "(No description)",
+  "boardNoIssuesMatchTheCurrent": "No issues match the current filters",
   "boardNoLinks": "None",
   "boardNoMatchingIssues": "No matching issues",
   "boardNoOwners": "No matching assignees",
+  "boardNoRepo": "No Repo",
+  "boardNoRunsRecordedYet": "No runs recorded yet.",
   "boardNoScheduledIssues": "No scheduled issues",
+  "boardNone": "None",
+  "boardNone2": "None",
   "boardOpen": "open",
   "boardOpenBodyNote": "Open Body Note",
+  "boardOpenBodySuggestions": "Open Body Suggestions",
+  "boardOpenDescriptionInNotes": "Open description in Notes",
+  "boardOpenDetailQuickPeek": "Open detail / Quick peek",
   "boardOpenProject": "Open project",
   "boardOpenStatusMenu": "Open status menu",
+  "boardOpenWorkspaceTerminal": "Open Workspace Terminal",
   "boardOptionalDescription": "Optional description...",
+  "boardOrchestratorSchedule": "Orchestrator Schedule",
+  "boardOutsideFilters": "Outside filters",
+  "boardParent": "Parent:",
   "boardParentIssue": "Parent",
+  "boardPassedDD": "Passed %d/%d",
   "boardPickTargetStatus1": "Pick target status (1-6 / Esc)",
+  "boardPleaseWorkOnIssue": "Please work on issue",
   "boardPreview": "Preview",
   "boardPreviousItem": "Previous issue",
   "boardPriority": "Priority",
   "boardPriorityHigh": "High priority",
+  "boardProjects": "Projects",
   "boardProperties": "Properties",
+  "boardPropertyUpdateFailed": "Property update failed",
   "boardQueueChooseRepo": "Choose a project to start",
+  "boardQuickChangePriority": "Quick change priority",
+  "boardQuickPriority": "Quick Priority (1-4):",
   "boardRefineFailed": "Refine failed: ",
   "boardRefreshBoard": "Refresh board",
+  "boardRefreshRepos": "Refresh repos",
   "boardRelated": "Related",
+  "boardReopenWithGuidanceIfWork": "Reopen with guidance if work should resume.",
+  "boardReplyBelowSoTheAgent": "Reply below so the agent can keep going.",
+  "boardRepoTag": "Repo: {repo}",
   "boardRequestChanges": "Request Changes",
   "boardResultUnknown": "Result unconfirmed. Refresh to check.",
+  "boardReview": "Review ",
   "boardReviewComment": "Describe the changes needed",
   "boardReviewFailed": "Could not submit review",
+  "boardRuns": "Runs",
   "boardSchedule": "Schedule",
   "boardScheduled": "scheduled",
+  "boardSearchTag": "Search: {query}",
   "boardSetDate": "Set date",
   "boardSplitCreatedNotice": "Sub-issues created",
   "boardSplitSubIssues": "Split Sub-issues",
   "boardSplitTasksPlaceholder": "One sub-issue title per line...",
+  "boardStart": "Start",
+  "boardStartDate": "Start Date",
   "boardStartHint": "Open a project or write down an idea and link a repository later.",
   "boardStartTitle": "Start your first issue",
   "boardStuck": "Stuck",
   "boardSubIssues": "Sub-issues:",
   "boardSubIssuesDependencies": "Sub-issues & Dependencies",
   "boardSubmitting": "Submitting…",
+  "boardSuggestMovingFromBacklogTo": "Suggest moving from Backlog to Todo",
+  "boardSwitchKanbanColumnLeftRight": "Switch Kanban column left / right",
   "boardTags": "Tags",
   "boardTemplateGeneral": "General review",
   "boardTemplateUI": "UI review",
+  "boardTheAgentHitABlocker": "The agent hit a blocker.",
   "boardTimelineMonth": "Month",
   "boardTimelineQuarter": "Quarter",
   "boardTimelineWeek": "Week",
   "boardToday": "Today ",
+  "boardTodoRefinedIssuesReadyTo": "Todo: refined issues ready to dispatch or start in Projects.",
   "boardToggleSplitPane": "Toggle split pane",
+  "boardTotal": "Total",
   "boardTriageSuggestions": "Triage Suggestions",
+  "boardUnableToLoadDescriptionRetry": "Unable to load description · Retry",
+  "boardUnableToOpenTheFile": "Unable to open the file picker",
+  "boardUnassigned": "Unassigned",
+  "boardUndoLastMoveOrDelete": "Undo last move or delete",
+  "boardUndoneMoved": "Undone: #{number} restored to {status}",
   "boardUnqueue": "Unqueue",
+  "boardUnsavedDraftInThisWindow": "Unsaved · Draft in this window",
   "boardUnscheduled": "Unscheduled",
   "boardUnscheduledIssues": "Unscheduled issues",
   "boardUpdateFailed": "Update failed: ",
   "boardUploadFailed": "Upload failed: ",
+  "boardUrgent": "1. Urgent",
   "boardVoiceDictate": "Voice Dictate",
   "boardWaitingInQueue": "In the queue",
   "boardWeekFri": "Fri",
@@ -359,14 +1803,31 @@
   "channelPickerUnavailable": "File picker unavailable",
   "channelReplyNotSent": "Delivery unconfirmed. Your reply is saved.",
   "channelThreadNotReady": "Thread unavailable. Your reply is saved.",
+  "channelsAgentsPickOneHint": "Agents (pick 1 with no name for DM)",
   "channelsAll": "All",
+  "channelsAllow": "Allow",
+  "channelsAlwaysAllow": "Always Allow",
+  "channelsAlwaysAllowed": "Always allowed",
+  "channelsApprovalResolved": "Approval resolved",
+  "channelsApprove": "Approve",
+  "channelsApprovedOnce": "Approved once",
   "channelsArchive2": "Archive",
   "channelsArchived": "ARCHIVED",
   "channelsAttachFile": "Attach File",
   "channelsAttachFile2": "Attach File",
+  "channelsBackToTimeline": "Back to timeline",
+  "channelsBacklogAutoClean": "Enable Auto-Clean",
+  "channelsBacklogAutoCleanDoneBody": "Excess undelivered messages will be dropped automatically",
+  "channelsBacklogAutoCleanDoneTitle": "Auto-clean enabled",
+  "channelsBacklogClearQueue": "Clear Queue",
+  "channelsBacklogMultiple": "{count} connectors have {total} undelivered messages",
+  "channelsBacklogSingle": "{name} connector has {count} undelivered messages",
   "channelsBindAgent": "Bind Agent",
+  "channelsBotControls": "Bot Controls",
+  "channelsBotStatusStatus": "Bot Status (/status)",
   "channelsCanTReplyYet": "Set up a model or local runtime to get replies",
   "channelsCancelReply": "Cancel reply",
+  "channelsChannelAgents": "Channel Agents",
   "channelsChannelInfo": "Channel Info",
   "channelsChannelName": "Channel name",
   "channelsChannelName2": "Channel name",
@@ -378,10 +1839,23 @@
   "channelsCheckDelivery": "Delivery unconfirmed. Refresh or retry this message.",
   "channelsCloseEmojipicker": "Close EmojiPicker",
   "channelsClosePanel": "Close Panel",
+  "channelsComposerAskDefault": "Message #{channel} — type @ to mention or # for issues",
+  "channelsComposerAskRepo": "Ask in #{channel} (repo: {repo})",
+  "channelsComposerAskRepoResponder": "Ask in #{channel} (repo: {repo}) · {responder} responds automatically",
+  "channelsComposerAskResponder": "Ask in #{channel} · {responder} responds automatically",
+  "channelsComposerMsgDM": "Message {name}",
+  "channelsComposerMsgDMRepo": "Message {name} (repo: {repo})",
+  "channelsConfigure": "Configure",
+  "channelsConfigureAPIKey": "Configure API Key",
+  "channelsConfirmDeleteChannel": "Confirm deleting #{channel}",
+  "channelsConfirmDeleteIssue": "Confirm deleting #{channel} ({items})",
   "channelsCopiedCode": "Copied Code",
+  "channelsCopiedCodeLines": "{lang} ({lines} lines)",
   "channelsCopyText": "Copy text",
   "channelsCreate": "Create",
   "channelsCreateIssue": "Create Issue",
+  "channelsCronDeleteNow": "Delete now",
+  "channelsCronPendingDeleted": "Removed {name} — permanently deleting in 5s",
   "channelsCrons": "Crons",
   "channelsDailyEngineeringDigest": "Daily Engineering Digest",
   "channelsDefaultRepo": "Default repo ",
@@ -391,6 +1865,7 @@
   "channelsDirect": "Direct",
   "channelsDoc": "Doc",
   "channelsEditMessage": "Edit message",
+  "channelsEditsModeModeEdits": "Edits Mode (/mode edits)",
   "channelsEmoji": "Emoji",
   "channelsEmojiGroupCelebrate": "Celebrate",
   "channelsEmojiGroupFaces": "Faces",
@@ -400,12 +1875,16 @@
   "channelsEnable": "Enable",
   "channelsEnterToSaveEsc": "Enter to save · Esc to cancel",
   "channelsError": "Error",
+  "channelsEveryoneName": "Everyone",
+  "channelsEveryoneNote": "Notify all channel members",
+  "channelsFailedToLoadAgentsRepositories": "Failed to load agents & repositories.",
   "channelsIssues": "Issues",
   "channelsJumpTo": "Jump to...",
   "channelsLabel": "",
   "channelsLines": "lines",
   "channelsLinkedRepo": "Linked repository",
   "channelsListening": "Listening",
+  "channelsLocalLocal": "Local (local)",
   "channelsMarkRead": "Mark Read",
   "channelsMarkUnreadHere": "Mark unread here",
   "channelsMedia": "Media",
@@ -414,9 +1893,12 @@
   "channelsMentions": "Mentions",
   "channelsMessage": "Message",
   "channelsMoreEmojis": "More emojis",
+  "channelsMsgContextFromSource": "Source channel: #{channel} · Author: {author}\n\n{body}",
+  "channelsMsgContextThreadHeading": "### Thread discussion context\n",
   "channelsNameAndDescription": "Save name and description",
   "channelsNameGroupHint": "Name this group to continue.",
   "channelsNewChannel": "New Channel",
+  "channelsNoDirectChannel": "No direct channel returned. Refresh and try again.",
   "channelsNoLinkedIssuesIn": "No linked issues in this channel",
   "channelsNoMatchingChannels": "No matching channels",
   "channelsNoMatchingChannelsOr": "No matching channels or teammates",
@@ -446,12 +1928,41 @@
   "channelsNoticeSettingsSaved": "Channel settings saved",
   "channelsNoticeSpeechQueued": "Voice playback queued",
   "channelsNoticeThreadCreated": "Thread created",
+  "channelsOpenProjectFirst": "Open the associated project first",
   "channelsOrchestrator": "Orchestrator",
+  "channelsOrchestratorName": "Omni Orchestrator",
+  "channelsOrchestratorNote": "Channel orchestrator",
   "channelsOrchestratorUnavailableHumansOnly": "orchestrator unavailable, humans only",
+  "channelsPinImportantDecisionsOrLinks": "Pin important decisions or links from any message's More menu to keep them handy here.",
   "channelsPinMessage": "Pin message",
   "channelsPinned": "Pinned",
   "channelsPinnedMessages": "Pinned Messages",
+  "channelsPlanModeModePlan": "Plan Mode (/mode plan)",
+  "channelsPrefixContinue": "Continue · ",
+  "channelsPrefixNewDM": "New DM · ",
+  "channelsPrefixViewRun": "View run · ",
+  "channelsPresenceCallingTool": "Calling a tool…",
+  "channelsPresenceEditing": "Editing files…",
+  "channelsPresenceEditingFile": "Editing {label}",
+  "channelsPresenceMcpLabel": "Calling {label}",
+  "channelsPresenceNeedsHuman": "Needs a human…",
+  "channelsPresenceReading": "Reading a file…",
+  "channelsPresenceReadingFile": "Reading {label}",
+  "channelsPresenceReplying": "Writing a reply…",
+  "channelsPresenceReplyingLabel": "Replying: {label}",
+  "channelsPresenceRunningCmdPlain": "Running a command…",
+  "channelsPresenceRunningCommand": "Running {label}",
+  "channelsPresenceSearching": "Searching code…",
+  "channelsPresenceSearchingLabel": "Searching {label}",
+  "channelsPresenceThinking": "Thinking…",
+  "channelsPresenceTyping": "Typing / executing...",
+  "channelsPresenceWaiting": "Waiting for approval…",
+  "channelsPresenceWaitingLabel": "Waiting for approval: {label}",
+  "channelsPresenceWebLabel": "Browsing {label}",
+  "channelsPresenceWebPlain": "Searching the web…",
+  "channelsPresenceWorkingLabel": "Executing: {label}",
   "channelsPreviewDelete": "Preview Delete",
+  "channelsPreviewDeleteFailed": "Preview failed: {error}",
   "channelsPromoteToIssue": "Promote to issue",
   "channelsQuickCreateLinkedIssue": "Quick create linked issue...",
   "channelsQuickSwitcherJ": "Quick Switcher (⌘J)",
@@ -465,21 +1976,44 @@
   "channelsReplyInThread": "Reply in thread",
   "channelsReplyInThread2": "Reply in thread...",
   "channelsReplyingTo": "Replying to",
+  "channelsResetSessionReset": "Reset Session (/reset)",
   "channelsResidentAgent": "Resident Agent",
   "channelsRunsSessions": "Runs & Sessions",
   "channelsSaveToMemory": "Save to memory",
   "channelsSaySomethingOrMention": "Say something or @mention a teammate or orchestrator to get started.",
   "channelsSearch": "Search",
+  "channelsSearchByKeywordAuthorName": "Search by keyword, author name, issue ref (e.g. #12), or @mention.",
   "channelsSearchChannel": "Search channel",
+  "channelsSearchChannelMessages": "Search channel messages",
   "channelsSearchEmojiGroups": "Search emoji groups...",
   "channelsSearchMessages": "Search Messages",
   "channelsSearchMessages2": "Search messages...",
+  "channelsSearchNoMatch": "No messages matching \"{query}\"",
+  "channelsSearchNoMatchHint": "Try a shorter keyword, an author name, or an issue reference (#N).",
   "channelsSend": "Send",
   "channelsSending": "Sending",
+  "channelsSlashApproveAlwaysName": "Always approve this tool",
+  "channelsSlashApproveName": "Approve pending tool request once",
+  "channelsSlashBashName": "Run bash directly on active machine (or !cmd)",
   "channelsSlashCommand": "Slash command (/)",
+  "channelsSlashDenyName": "Deny pending tool request",
+  "channelsSlashMachineName": "List or switch target machine (/machine <id>)",
+  "channelsSlashModeAskName": "Switch to ask-before-tool mode",
+  "channelsSlashModeBypassName": "Switch to full bypass mode",
+  "channelsSlashModeEditsName": "Switch to acceptEdits mode",
+  "channelsSlashModePlanName": "Switch to read-only plan mode",
+  "channelsSlashNoteCtrl": "ctrl",
+  "channelsSlashNoteMode": "mode",
+  "channelsSlashNotePerm": "perm",
+  "channelsSlashNoteZeroToken": "0-token",
+  "channelsSlashResetName": "Reset channel/thread session context",
+  "channelsSlashStatusName": "Inspect Bot status, permission mode & queue",
+  "channelsSlashStopName": "Interrupt current turn & clear queue",
+  "channelsStop": "Stop",
   "channelsStopReply": "Stop reply",
   "channelsTasksUnavailable": "Could not load scheduled tasks. Check the connection.",
   "channelsThreadReplies": "Thread Replies",
+  "channelsTrace": "Trace",
   "channelsTypeAChannelThread": "Type a channel, thread, or teammate...",
   "channelsUnarchive": "Unarchive",
   "channelsUnavailable": "Unavailable",
@@ -491,88 +2025,417 @@
   "channelsWhiteboard": "Whiteboard",
   "channelsWrap": "Wrap",
   "channelsWrapped": "Wrapped",
+  "chatAborted": "aborted",
+  "chatAccountBalance": "Account Balance",
+  "chatActiveRuntime": "Active Runtime",
   "chatAddSelection": "Insert selection",
   "chatAgent": "Agent",
+  "chatAllowAgentQuestionsHost": "Allow agent questions (host)",
   "chatAllowAlways": "Allow Always",
   "chatAllowOnce": "Allow Once",
   "chatAllowSafe": "Allow Safe",
+  "chatAllowedWaitingToExecute": "Allowed · waiting to execute",
+  "chatAlwaysAllowedWaitingToExecute": "Always allowed · waiting to execute",
   "chatAnswerCommandBlocked": "Finish the command before inserting a selection.",
   "chatAnswerIncomplete": "Interactive answer incomplete",
   "chatAnswerPreview": "Suggested change",
   "chatAnswerSelected": "Selected",
   "chatAnswerSelection": "My selection",
+  "chatAnswered": "Answered",
+  "chatAnswered2": "Answered: ",
   "chatApprovePlan": "Approve Plan",
+  "chatApproved": "Approved",
+  "chatArchive": "Archive",
   "chatAskForRevisions": "Ask for revisions...",
   "chatAskTheWorkspaceAssistant": "Ask the workspace assistant to inspect files, run checks, or edit code",
+  "chatAttachActiveFile": "Attach active file",
+  "chatAttachmentCount": "{count} attachments",
+  "chatAuthenticated": "Authenticated",
+  "chatAuthenticationRequired": "Authentication Required",
+  "chatAutoApprove": "Auto-approve",
+  "chatAutoApprove2": "Auto-approve",
+  "chatAwaitingOAuth": "Awaiting OAuth",
+  "chatBack": "Back",
+  "chatBillingBalanceExhausted": "Billing Balance Exhausted",
   "chatBoard": "Board",
+  "chatBrowser": "Browser",
+  "chatCache": "Cache",
+  "chatCacheHit": "Cache hit",
+  "chatCacheHitPct": "Cache {pct}%",
+  "chatCacheHitSummary": "{pct}% · {hit}% hit",
   "chatCached": "Cached",
+  "chatCached2": "Cached",
+  "chatCancelSignIn": "Cancel Sign-in",
+  "chatChangedFiles": "Changed Files",
+  "chatCheckBilling": "Check Billing",
+  "chatCheckStatus": "Check status",
+  "chatClearDraftUndoable": "Clear draft (undoable)",
+  "chatClearSearch": "Clear search",
   "chatClearedDraft": "Cleared draft",
+  "chatClickToSendManually": "Click to send manually",
   "chatCloseSwarmPanel": "Close Swarm Panel",
   "chatCollapse": "Collapse",
+  "chatCollapseCrewPanel": "Collapse crew panel",
+  "chatCollapseWorkspace": "Collapse workspace",
+  "chatCommands": "Commands",
+  "chatCompact": "Compact",
   "chatCompactCompact": "Compact /compact",
+  "chatCompactContext": "Compact Context",
   "chatCompactDone": "Context compressed",
   "chatCompactNow": "Run compression now",
+  "chatCompactNow2": "Compact now",
+  "chatCompareDiff": "Compare / Diff",
+  "chatCompleted": "completed",
+  "chatConcise": "Concise",
+  "chatConnectingMicrophone": "Connecting microphone…",
+  "chatContextAtCompact": "Context {pct}% — /compact recommended",
+  "chatContextAttribution": "Context & Attribution",
+  "chatContextCompactTip": "Context {pct}% ({tip}) — /compact recommended",
   "chatContextCompacted": "Context compacted · ",
   "chatContextWindow": "Context Window",
+  "chatContextWindow2": "Context window",
+  "chatContextWindowExceeded": "Context Window Exceeded",
+  "chatControlBrowserClick": "Click",
+  "chatControlBrowserConsole": "Read console",
+  "chatControlBrowserNavigate": "Navigate",
+  "chatControlBrowserNetwork": "Read network requests",
+  "chatControlBrowserPress": "Press key",
+  "chatControlBrowserScreenshot": "Capture page",
+  "chatControlBrowserScroll": "Scroll",
+  "chatControlBrowserSelect": "Select option",
+  "chatControlBrowserSnapshot": "Inspect page",
+  "chatControlBrowserTabClose": "Close tab",
+  "chatControlBrowserTabOpen": "Open tab",
+  "chatControlBrowserTabSwitch": "Switch tab",
+  "chatControlBrowserTabs": "List tabs",
+  "chatControlBrowserType": "Type text",
+  "chatControlBrowserWait": "Wait for page",
+  "chatControlComputerAxSnapshot": "Inspect controls",
+  "chatControlComputerClick": "Click",
+  "chatControlComputerDisplays": "Read displays",
+  "chatControlComputerKey": "Press key",
+  "chatControlComputerKillSwitch": "Emergency stop control",
+  "chatControlComputerMove": "Move pointer",
+  "chatControlComputerPermissions": "Check permissions",
+  "chatControlComputerScreenshot": "Capture screen",
+  "chatControlComputerScroll": "Scroll",
+  "chatControlComputerType": "Type text",
+  "chatControlComputerWindows": "Read windows",
   "chatCopy": "Copy",
+  "chatCopy2": "Copy",
+  "chatCopyCode": "Copy Code",
   "chatCopyThinking": "Copy thinking",
   "chatCost": "Cost",
+  "chatCouldNotLoadModelsRefresh": "Could not load models. Refresh to retry.",
   "chatCustomAnswer": "Custom answer...",
+  "chatDLeft": "%d%% left",
+  "chatDMoreEntries": "+%d more entries",
+  "chatDRunning": "%d running",
+  "chatDecline": "Decline",
+  "chatDelete": "Delete",
+  "chatDeliveredToRuntimeRecordedAs": "Delivered to runtime; recorded as [REDACTED] in OAR stream & session history",
+  "chatDeliveryUnconfirmed": "Delivery unconfirmed",
   "chatDenied": "Denied",
+  "chatDeniedWaitingToContinue": "Denied · waiting to continue",
   "chatDeny": "Deny",
   "chatDenyAll": "Deny All",
+  "chatDesktop": "Desktop",
+  "chatDetails": "Details",
+  "chatDismiss": "Dismiss",
+  "chatDismissedQuestion": "Dismissed question",
+  "chatDropFilesFoldersImagesOr": "Drop files, folders, images, or documents (large files link by path)",
+  "chatDropFilesOrFoldersInto": "Drop files or folders into chat",
+  "chatEarlier": "Earlier",
+  "chatEdit": "Edit",
+  "chatEditedFile": "Edited {path} ({count} edits)",
+  "chatEditedFiles": "Edited {count} files",
+  "chatEditingFiles": "Editing {count} files…",
+  "chatEditingMessage": "Editing message",
+  "chatEffortBalancedDesc": "Balanced",
+  "chatEffortDeepDesc": "Deep",
+  "chatEffortDeepestDesc": "Deepest",
+  "chatEffortDirectDesc": "Direct",
+  "chatEffortFastDesc": "Fast",
+  "chatEffortFastestDesc": "Fastest",
+  "chatEffortHighTip": "High effort: deep reasoning, higher latency",
+  "chatEffortLowTip": "Low effort: fastest replies for quick edits",
+  "chatEffortMaxLabel": "Max",
+  "chatEffortMaxTip": "Max effort: deepest reasoning, highest latency",
+  "chatEffortMedLabel": "Med",
+  "chatEffortMedTip": "Medium effort: balanced speed & quality (default)",
+  "chatEffortMinLabel": "Min",
+  "chatEffortMinTip": "Minimal reasoning: fastest replies, lowest cost",
+  "chatEffortOffLabel": "Off",
+  "chatEffortOffTip": "Reasoning off: instant replies, lowest cost",
+  "chatEffortPersistentDesc": "Persistent",
+  "chatEffortPersistentLabel": "Persistent",
+  "chatEffortPersistentTip": "Persistent",
+  "chatEffortUltraDesc": "Ultra",
+  "chatEffortUltraLabel": "Ultra",
+  "chatEffortUltraTip": "Ultra",
+  "chatEffortXHighLabel": "XHigh",
+  "chatEffortXHighTip": "Extra high reasoning effort",
+  "chatEnterApproveEscRevise": "Enter Approve · Esc Revise",
+  "chatEnterSecretValueRedactedIn": "Enter secret value (redacted in logs)...",
+  "chatEnterSendShiftEnterNewline": "Enter send · Shift+Enter newline · Shift+Tab mode · Up/Down history · / focus · Cmd+. stop",
+  "chatEnterSubmitEscDecline": "Enter Submit · Esc Decline",
   "chatEnterToSendShift": "Enter to send · Shift+Enter newline · Shift+Tab mode",
+  "chatExecutionMachine": "Execution Machine",
+  "chatExpandWorkspace": "Expand workspace",
   "chatFilterBoardMessages": "Filter board messages...",
+  "chatFinishingDictation": "Finishing dictation…",
+  "chatFollowUpToCrewMember": "Follow-up to crew member",
   "chatForwardToGeneral": "Forward to #general",
   "chatForwardedToGeneral": "Forwarded to #general",
+  "chatGit": "Git",
+  "chatHeadlessOAuthDeviceCodeLogin": "Headless OAuth / Device-Code Login",
+  "chatHeterogeneousSubagentCrew": "Heterogeneous Subagent Crew",
+  "chatHide": "Hide",
   "chatHighRisk": "High Risk",
   "chatHookNotice": "Hook notice",
+  "chatImagesDocumentsAttachFoldersCode": "Images & documents attach · Folders, code & large files link by path",
   "chatInput": "Input",
+  "chatInspectErrorDetailsBeforeRetrying": "Inspect error details before retrying",
+  "chatInstall": "Install",
+  "chatInstalled": "Installed",
+  "chatInstalled2": "Installed: ",
+  "chatInstalling": "Installing…",
+  "chatInterruptCurrentTurnSendNow": "Interrupt current turn & send now",
+  "chatJumpToLatest": "Jump to latest",
   "chatKeepPlanning": "Keep Planning",
+  "chatLast": "Last",
+  "chatLifecycleVersionBaseline": "Lifecycle & Version Baseline",
+  "chatListening": "Listening…",
   "chatListeningForVoiceDictation": "Listening for voice dictation...",
+  "chatLiveQuota": "Live Quota",
   "chatLlmRetry": "LLM retry",
   "chatLoadEarlierMessages": "Load earlier messages",
+  "chatLoadingConversation": "Loading conversation…",
+  "chatLoadingModels": "Loading models…",
+  "chatLowRisk": "Low risk",
+  "chatLowestRemainingQuota": "Lowest remaining quota ",
+  "chatMaskSecret": "Mask secret",
+  "chatMediumRisk": "Medium risk · {perm}",
+  "chatMeetsS": "Meets >= %s",
   "chatMemoryRecalled": "Memory recalled",
   "chatMessageSForCommands": "Message %s, / for commands, @ for files",
+  "chatModelError": "Model Error",
+  "chatModelServiceError": "Model service returned an error. Retry or switch model.",
+  "chatModelUnavailable": "Model Unavailable",
+  "chatMoreFiles": "+{count} more",
+  "chatMoreFilesEllipsis": "… {count} more files",
+  "chatMoreFilesWithHint": "… {count} more files ({hint})",
+  "chatMoreIssues": "+{count} more",
   "chatMultiSelect": "Multi-select",
+  "chatNetwork": "Network",
+  "chatNetworkInterrupted": "Network interrupted or timed out. Check connection and retry.",
+  "chatNetworkOrTimeoutFailure": "Network or Timeout Failure",
   "chatNewPermissions": "Permissions changed",
+  "chatNewSession": "New session",
   "chatNewest": "Newest",
+  "chatNext": "Next",
+  "chatNoEntriesDiscoveredInProject": "No entries discovered in project or user scope",
+  "chatNoLiveQuotaDataYet": "No live quota data yet. Click Refresh to probe.",
+  "chatNoMatchingBoardMessages": "No matching board messages",
+  "chatNoMatchingModels": "No matching models",
+  "chatNoMatchingSessions": "No matching sessions",
+  "chatNoModelsAvailable": "No models available",
+  "chatNoSessionsYet": "No sessions yet",
+  "chatNoSubagentsSpawnedInThis": "No subagents spawned in this crew",
   "chatNoTranscriptStepsRecorded": "No transcript steps recorded yet.",
+  "chatOarExecutionPolicy": "OAR Execution Policy",
+  "chatOarFloor": "OAR floor: >= ",
+  "chatOfficialNativeUpgradeCommand": "Official Native Upgrade Command",
+  "chatOfficialVendorInstallPlan": "Official Vendor Install Plan",
   "chatOldest": "Oldest",
+  "chatOpen": "Open ",
+  "chatOpenAuthURL": "Open Auth URL",
+  "chatOpenImageInRightPane": "Open image in right pane",
+  "chatOptionalReasonIfDenying": "Optional reason if denying...",
   "chatOrchestrator": "Orchestrator",
   "chatOutput": "Output",
+  "chatPagesRead": "{count} pages",
+  "chatPartial": "partial",
+  "chatPasteOAuthAuthorizationCode": "Paste OAuth authorization code...",
   "chatPattern": "Pattern: ",
+  "chatPendingApproval": "{count} pending approval",
+  "chatPendingApprovals": "Pending approvals",
+  "chatPendingPager": "Pending {index} / {total}",
   "chatPendingPermissions": "Pending permissions",
+  "chatPerAgentAttribution": "Per-Agent Attribution",
+  "chatPermAcceptEditsHint": "Auto-edit workspace files only; ask before running commands",
+  "chatPermAcceptEditsLabel": "Accept edits",
+  "chatPermAskHint": "Ask before editing files or running commands",
+  "chatPermAskLabel": "Ask",
+  "chatPermBypassHint": "Auto-approve tools & commands by default; only questions wait",
+  "chatPermBypassLabel": "YOLO",
+  "chatPermPlanHint": "Analyze and propose a plan first; edit only after approval",
+  "chatPermPlanLabel": "Plan",
+  "chatPermTriggerTooltip": "{label}: {hint} (Shift+Tab to switch)",
   "chatPermission": "Permission",
   "chatPermissionAgentScope": "Always allow lets %s reuse this %s permission. Its rules may extend beyond this session. Revoke it in the agent’s permission settings. If unsure, deny.",
   "chatPermissionOnceScope": "This agent applies %s approval to this request only. It expires when the request finishes.",
   "chatPermissionSessionScope": "Always allow gives this session permission for matching %s requests until the session ends. End this session to revoke.",
   "chatPinHud": "Pin HUD",
+  "chatPlan": "Plan",
+  "chatPressEscAgainToStop": "Press Esc again to stop current turn",
+  "chatPreviewOnlyWhileATurn": "Preview only while a turn is running; stop to switch runtimes",
+  "chatPreviousTurnRunning": "Previous turn is still running. Wait for it to finish or stop it first.",
+  "chatProcessTree": "Process tree",
   "chatProposedPlan": "Proposed Plan",
+  "chatProviderOverloaded": "Provider Overloaded",
   "chatQuestion": "Question",
+  "chatQueueFollowUpEnter": "Queue follow-up (Enter)",
+  "chatQueueOnReset": "Queue on Reset",
+  "chatQueued": "queued",
+  "chatQuota": "Quota",
+  "chatQuotaLimit": "Quota Limit",
+  "chatQuotaReached": "Quota reached. Check provider settings or switch model.",
+  "chatQuotaResetsInDays": "resets in {days}d",
+  "chatQuotaResetsInHours": "resets in {hrs}h",
+  "chatQuotaResetsInHoursMins": "resets in {hrs}h {mins}m",
+  "chatQuotaResetsInMinutes": "resets in {min}m",
+  "chatQuote": "Quote",
+  "chatRateLimit": "Rate Limit",
+  "chatRateLimitReached": "Rate Limit Reached",
+  "chatRead": "Read",
   "chatReasoning": "Reasoning",
+  "chatRecommendedCompactOrRecycleSession": "Recommended: /compact or recycle session",
+  "chatRecommendedDispatchTurnToAn": "Recommended: dispatch turn to an alternate runtime",
+  "chatRecommendedRefreshOAuthLoginOr": "Recommended: refresh OAuth login or API key",
+  "chatRecommendedSwitchToAnAvailable": "Recommended: switch to an available model",
+  "chatRecommendedTopUpCreditsOr": "Recommended: top up credits or switch runtime",
+  "chatRecommendedWaitForRateLimit": "Recommended: wait for rate-limit window reset",
+  "chatRefreshFailedPreviousList": "Refresh failed · previous list",
+  "chatRefreshQuota": "Refresh quota",
   "chatRefreshRuntimes": "Refresh Runtimes",
+  "chatRefreshingInBackground": "Refreshing in background…",
+  "chatRelatedIssues": "Related Issues",
+  "chatRemoveQuote": "Remove quote",
+  "chatRename": "Rename",
+  "chatRescanInventory": "Rescan inventory",
   "chatRetry": "Retry",
+  "chatRetry2": "Retry",
   "chatRetryCountdown": "Retry in %ds",
+  "chatRetryInDs": "Retry in %ds",
+  "chatRetryInSeconds": "Retry in {sec}s",
+  "chatRetryNow": "Retry Now",
+  "chatRetryTurn": "Retry Turn",
+  "chatRevealSecret": "Reveal secret",
   "chatReviewUncommittedGitChanges": "Review uncommitted Git changes for bugs or risks",
   "chatRoster": "Roster",
+  "chatRun": "Run",
+  "chatRunFailed": "Run Failed",
+  "chatRunInTerminal": "Run in Terminal",
   "chatRunTheTestSuite": "Run the test suite and diagnose any failures",
+  "chatRunVibevalleyCliMachineUp": "Run `vibevalley-cli machine up` on a remote host",
   "chatRunning": "Running",
+  "chatRunning2": "running",
+  "chatRuntimeActiveSuffix": "{name} · active runtime",
+  "chatRuntimeError": "Runtime error",
+  "chatRuntimeProcessExited": "Runtime Process Exited",
+  "chatScanningNativeRuntimeInventory": "Scanning native runtime inventory...",
+  "chatSearch": "Search",
+  "chatSearchHitsFiles": "{hits} hits · {files} files",
   "chatSearchModels": "Search models...",
+  "chatSearchSessions": "Search sessions…",
+  "chatSecretRedactedInStream": "Secret · redacted in stream",
   "chatSelectASwarmMember": "Select a swarm member to inspect its child transcript.",
+  "chatSelectEnterConfirmEscDecline": "1-9 Select · Enter Confirm · Esc Decline",
+  "chatSendEnter": "Send (Enter)",
+  "chatSendFailed": "Send failed",
+  "chatSendFollowUpToSubagent": "Send follow-up to subagent",
+  "chatSendNow": "Send now",
+  "chatSending": "Sending…",
+  "chatShare": "Share",
+  "chatShareCard": "Share Card",
+  "chatShowFewerFiles": "Show fewer files",
+  "chatShowFullCommand": "Show full command",
+  "chatShowFullOutput": "Show full output",
+  "chatShowMoreLines": "Show more ({count} lines)",
+  "chatSignIn": "Sign In",
+  "chatSignIn2": "Sign in",
+  "chatSignInNeeded": "Sign-in needed",
+  "chatSignInToThisRuntime": "Sign in to this runtime to inspect live quota.",
+  "chatSignOut": "Sign out",
+  "chatSigningOut": "Signing out…",
+  "chatSkills": "Skills",
+  "chatSlashClearDesc": "Clear the draft and start a new conversation",
+  "chatSlashCompactDesc": "Compress the current conversation context",
+  "chatSlashCrewDesc": "Mix engines across teammates (Codex / Claude / MiniMax / Pi)",
+  "chatSlashEffortDesc": "Change reasoning effort (low/medium/high)",
+  "chatSlashModelDesc": "Switch runtime and model",
+  "chatSlashPlanDesc": "Switch to Plan mode",
+  "chatSlashReviewDesc": "Review the current workspace Git changes",
+  "chatSlashStopDesc": "Stop the running turn",
   "chatStartANewConversation": "Start a new conversation",
+  "chatStartingSignIn": "Starting sign-in…",
+  "chatSteerSubagent": "Steer subagent",
   "chatSteerTheCurrentRun": "Steer the current run...",
+  "chatSteeringActiveCrewMember": "Steering active crew member",
+  "chatStepCount": "{count} steps",
+  "chatSteps": "steps",
+  "chatSteps2": "Steps",
+  "chatStopCurrentTurn": "Stop current turn",
+  "chatStopDictationInsert": "Stop dictation & insert",
+  "chatStopNow": "Stop now",
+  "chatStopSubagent": "Stop subagent",
+  "chatStopTheActiveTurnBefore": "Stop the active turn before switching machines",
+  "chatStopped": "stopped",
+  "chatSubagent": "Subagent",
+  "chatSubagentReport": "Subagent report",
   "chatSubagentTranscript": "Subagent Transcript",
   "chatSubagentTranscript2": "Subagent Transcript: ",
+  "chatSubagents": "Subagents",
   "chatSubmit": "Submit",
+  "chatSuggestedS": "Suggested >= %s",
+  "chatSummarizeCommands": "Ran {count} commands",
+  "chatSummarizeEdited": "Edited {count} files",
+  "chatSummarizeMCPTools": "Ran {count} MCP tools",
+  "chatSummarizeReadFiles": "Read {count} files",
+  "chatSummarizeSearches": "Ran {count} searches",
+  "chatSummarizeSteps": "Ran {count} steps",
+  "chatSummarizeSubagents": "Ran {count} subagents",
   "chatSummarizeThisRepositoryS": "Summarize this repository's core structure",
+  "chatSummarizeWebLookups": "Ran {count} web lookups",
+  "chatSwarm": "Swarm",
+  "chatSwitchModel": "Switch Model",
+  "chatSwitchRuntime": "Switch Runtime",
+  "chatTargetMachineUseCmdFor": "Target machine (use !cmd for direct bash)",
   "chatTaskRadar": "Task Radar",
   "chatTasks": "Tasks",
+  "chatTest": "Test",
+  "chatThinking": "Thinking...",
   "chatThinkingStreamingResponse": "Thinking & streaming response...",
+  "chatThisRuntimeDoesNotExpose": "This runtime does not expose static zero-turn discovery for this category",
+  "chatThought": "Thought",
+  "chatThoughtFor": "Thought for {dur}",
   "chatThoughtLevel": "Thought Level",
+  "chatToggleDetailedProcessView": "Toggle detailed process view",
+  "chatTooManyRequests": "Too many requests. Retry shortly.",
+  "chatTools": "Tools",
+  "chatTransientFailureSafeToRetry": "Transient failure; safe to retry with backoff",
   "chatTurn": "Turn",
+  "chatTurnActive": "Turn Active",
+  "chatTurnExecutionFailed": "Turn Execution Failed",
+  "chatTurnInterrupted": "Turn interrupted. Retry or expand details.",
   "chatTurns": "turns",
+  "chatUnattributed": "unattributed",
+  "chatUntitledSession": "Untitled session",
+  "chatUpgrade": "Upgrade",
+  "chatUpgrading": "Upgrading…",
+  "chatUsageQuotaExhausted": "Usage Quota Exhausted",
+  "chatUsed": "Used",
+  "chatVendorDocs": "Vendor Docs",
+  "chatVerbose": "Verbose",
+  "chatVerifyCode": "Verify Code",
+  "chatVoiceDictate": "Voice dictate",
   "chatVoiceDictationStopped": "Voice dictation stopped",
+  "chatWaitForYourReplyOr": "Wait for your reply or skip questions when off",
+  "chatWeb": "Web",
+  "chatWillSubmitCustomAnswerClick": "Will submit custom answer (click an option to switch back)",
+  "chatWrite": "Write",
+  "chatYAllowOnceAAllow": "Y Allow once · A Allow always · N/Esc Deny",
   "commonActive": "Active",
   "commonAll": "All",
   "commonAsking": "Asking",
@@ -638,7 +2501,9 @@
   "dashboard30d": "30d",
   "dashboard3BacklogTriageSuggestions": "3. Backlog triage suggestions",
   "dashboard7d": "7d",
+  "dashboardActiveAgents": "{count} active agent session(s) running.",
   "dashboardActiveRuntimesExecutionPulse": "Active runtimes & execution pulse",
+  "dashboardAllClearNoBlockersWaiting": "All clear — no blockers waiting on you.",
   "dashboardApply": "Apply",
   "dashboardAskAssistant": "Ask Assistant",
   "dashboardAtRisk": "At risk",
@@ -659,18 +2524,32 @@
   "dashboardDs": "{secs}s",
   "dashboardEmptyStart": "Start by opening a project or writing your first issue.",
   "dashboardEnded": "Ended",
+  "dashboardExpand": "Expand",
   "dashboardFailed": "Failed",
+  "dashboardGoodAfternoon": "Good afternoon",
+  "dashboardGoodEvening": "Good evening",
+  "dashboardGoodMidday": "Good midday",
+  "dashboardGoodMorning": "Good morning",
   "dashboardHasBlockedIssues": "Has blocked issues",
   "dashboardHasFailedChecks": "Has failed checks",
   "dashboardHasOverdueIssues": "Has overdue issues",
   "dashboardHasStuckIssues": "Has stuck issues",
+  "dashboardHigh": "High",
+  "dashboardHighPriorityOpenIssue": "High-priority open issue",
+  "dashboardHighPriorityReady": "{count} high-priority issue(s) ready to start.",
   "dashboardIdle": "Idle",
   "dashboardInReview": "In review",
+  "dashboardInboxWaiting": "{count} unread mention(s) waiting in Inbox.",
   "dashboardIssueInReview": "Issue in review",
+  "dashboardIssuesAwaitingReview": "{count} issue(s) waiting for your review.",
   "dashboardJustNow": "just now",
   "dashboardLastCommit": "Last commit ",
+  "dashboardLateNightTakeCare": "Late night — take care",
+  "dashboardLoadingDashboardData": "Loading dashboard data…",
   "dashboardMedianCycleTime": "Median cycle time",
   "dashboardMorningDigest": "Morning digest",
+  "dashboardNeedsYourDecisionNow": "Needs Your Decision Now",
+  "dashboardNewIssue": "New Issue",
   "dashboardNoActiveExecutionSessions": "No active execution sessions right now. Dispatch work from issues or channels anytime.",
   "dashboardNoActiveProgress": "No active progress",
   "dashboardNoIssueActivityIn": "No issue activity in this window.",
@@ -679,29 +2558,52 @@
   "dashboardNoRepositoryHealthData": "No repository health data yet.",
   "dashboardOffTrack": "Off track",
   "dashboardOnTrack": "On track",
+  "dashboardOpenActiveSession": "Open Active Session",
+  "dashboardOpenBoard": "Open Board",
   "dashboardOpenFirstProject": "Open a project",
+  "dashboardOpenRecentIssue": "Open recent issue",
+  "dashboardOpenRecentSession": "Open recent session",
   "dashboardOvernightProgressRepositoryHealth": "Overnight progress, repository health, and confirmable backlog triage suggestions.",
   "dashboardOverview": "Overview",
+  "dashboardReplyMentions": "Reply Mentions",
   "dashboardRetro": "Retro",
+  "dashboardReviewChanges": "Review changes",
   "dashboardReviewEnd": "End of reviews",
   "dashboardReworkRate": "Rework rate",
   "dashboardRunningSessions": "Running sessions",
   "dashboardRuns": "Runs",
+  "dashboardSecondaryMetricsPulse": "Secondary Metrics & Pulse",
   "dashboardSessionNeedsAttention": "Session needs attention",
   "dashboardSessionRunHistory": "Session run history",
   "dashboardStaleActivity": "Stale activity",
   "dashboardTodoInProgress": "Todo & in progress",
   "dashboardUnassigned": "Unassigned",
+  "dashboardViewCause": "View cause",
+  "dashboardViewQuestion": "View question",
   "dashboardViewReviews": "View all {count}",
   "dashboardWaitingOnResponse": "Waiting on response",
   "dashboardWaitingOnYou": "Waiting on you",
   "dashboardWaitingOnYou2": "Waiting on you",
   "dashboardWorking": "Working",
+  "devDiagDesc": "Direct embedded/remote server RPC across shell & diagnostics",
+  "devDiagTitle": "Server diagnostics, trace export & fault injection",
+  "devLayerStackDesc": "Single Esc-close stack — no leaked menus, drawers, or palettes",
+  "devLayerStackTitle": "LayerStack popup stack",
+  "devLayoutCacheDesc": "LRU quantized-width cache hit-rate monitor",
+  "devLayoutCacheTitle": "LayoutCache text layout cache",
+  "devVdpDesc": "Local isolated debug channel discovery",
+  "devVdpTitle": "VDP device probe endpoints",
   "devtools6Slices": "6 Slices",
   "devtoolsDevtoolsInspector": "DevTools Inspector",
   "devtoolsLocalFilePathOr": "Local file path or text",
   "devtoolsRpcDiagnostics": "RPC Diagnostics",
   "devtoolsTargetIdIssueSession": "Target ID (issue/session/channel/attachment)",
+  "dictationBusyOther": "Dictation is active in another input",
+  "dictationDuringCall": "End the active voice call before starting dictation",
+  "dictationNoProviderConfigured": "No transcription or MOSS key configured. Set one up in Settings → Voice.",
+  "dictationServerNotConnected": "Server is not connected",
+  "dictationServerNotReady": "Server is not ready for dictation",
+  "dictationTitle": "Voice dictation",
   "farmAttachRepo": "Connect a repository first",
   "farmBuy": "Buy",
   "farmCoins": "coins",
@@ -742,8 +2644,18 @@
   "farmToday": "Today",
   "farmVillage": "Village",
   "farmWorkshop": "Workshop",
+  "ideNonGitDesc": "Initialize Git here to inspect diffs, manage branches, view commit history, and ask AI to review changes.",
+  "ideNonGitInitBtn": "Initialize Git Repository (git init)",
+  "ideNonGitTitle": "Not a Git repository yet",
+  "inboxAll": "all",
   "inboxAllMentionsReviewsAnd": "All mentions, reviews, and approvals are caught up.",
+  "inboxArchiveE": "Archive (E)",
+  "inboxArchiveScope": "Archive {scope} ({count})",
+  "inboxArchivedCount": "Archived {count} notifications",
+  "inboxArchivedNotification": "Archived 1 notification",
   "inboxBudget": "Budget",
+  "inboxComment": "Comment",
+  "inboxDeliveryUnconfirmedTryAgain": "Delivery unconfirmed. Try again.",
   "inboxEndCall": "End Call",
   "inboxFix": "Fix",
   "inboxInbox": "Inbox",
@@ -751,16 +2663,48 @@
   "inboxInterrupted": "Interrupted",
   "inboxLiveVoiceCall": "Live Voice Call",
   "inboxLiveVoiceCall2": "Live Voice Call · ",
+  "inboxMarkRead": "Mark {scope} read ({count})",
+  "inboxMarkedDNotificationsAsRead": "Marked %d notifications as read",
   "inboxMention": "Mention",
   "inboxMentions": "Mentions",
+  "inboxMessagesThatMentionYouWill": "Messages that mention you will appear here.",
   "inboxMuted": "Muted",
+  "inboxNoMentions": "No mentions",
+  "inboxNoUnreadMessages": "No unread messages",
   "inboxOpenTarget": "Open target",
+  "inboxQuickReplyR": "Quick Reply (R)",
+  "inboxReplyFailedDraftSaved": "Reply failed. Draft saved.",
+  "inboxReplyPlaceholder": "Reply in {channel} (Enter to send)...",
+  "inboxReplySent": "Reply sent",
+  "inboxReplyToIssue": "Reply to issue",
+  "inboxShown": "shown",
   "inboxStartCall": "Start Call",
+  "inboxSwitchToAllToSee": "Switch to All to see messages you’ve read.",
+  "inboxToggleRead": "Toggle read",
+  "inboxUndoToRestoreTheseNotifications": "Undo to restore these notifications",
   "inboxUnmute": "Unmute",
   "inboxUnread": "Unread",
   "inboxVoiceCallConnecting": "Voice Call · Connecting...",
   "inboxVoiceCallError": "Voice Call · Error",
   "inboxVoiceCallStandby": "Voice Call · Standby",
+  "inboxWriteAQuickReplyEnter": "Write a quick reply, Enter to send...",
+  "islandActiveSession": "Active Session",
+  "islandCtaDecide": "Decide",
+  "islandCtaHandle": "Handle",
+  "islandDoingAsking": "Waiting on you",
+  "islandDoingDefault": "Working",
+  "islandDoingEditing": "Editing",
+  "islandDoingError": "Needs attention",
+  "islandDoingRunningCmd": "Running command",
+  "islandDoingSearching": "Searching",
+  "islandDoingThinking": "Thinking",
+  "islandIssueNumber": "Issue #{number}",
+  "islandOverflowMore": "+{count} more",
+  "islandStripIdle": "Quiet courtyard",
+  "islandStripWaiting": "{count} waiting",
+  "islandStripWorking": "{count} working",
+  "islandVoiceCallLive": "Live Voice Call",
+  "islandVoiceListeningToYou": "Listening to you…",
   "mediaActionFailed": "Request failed. Check the input and connection, then retry.",
   "mediaActive": "Active",
   "mediaAddedToLibrary": "Added to library",
@@ -893,6 +2837,7 @@
   "mobileFarmPlotTitle": "Issues in the courtyard",
   "mobileFarmShopTitle": "Courtyard Shop",
   "mobileInboxEmpty": "All clear, no pending approvals or mentions",
+  "mobileLanguageName": "English",
   "mobileLightMode": "Light mode",
   "mobileLoading": "Loading…",
   "mobileMessageFailed": "Message not sent. Draft preserved.",
@@ -940,23 +2885,35 @@
   "notesApplyAsset": "Apply Asset",
   "notesArchitecture": "Architecture",
   "notesArrow": "Arrow",
+  "notesAscending": "Ascending",
   "notesAssetCustomPng": "asset/custom.png",
   "notesAssetFailed": "Could not import the attachment. Try again.",
   "notesAssetInvalid": "File missing, unreadable or empty. Select another file.",
   "notesAssetPath": "Local file path",
+  "notesAttachmentImported": "Attachment imported: {path}",
   "notesAudioMissing": "Sample · No audio file",
   "notesAudioPreview": "Audio Preview",
   "notesBacklinks": "Backlinks",
   "notesBaseDocumentHasNo": "Base document has no sheets",
+  "notesBlockDeleted": "Block deleted {id}",
+  "notesBlockDuplicated": "Block duplicated {id}",
+  "notesBlockMoved": "Block moved {id}",
+  "notesBlockUpdated": "Block updated {id}",
   "notesBoxAnnotate": "Box Annotate",
   "notesBrainstorm": "Brainstorm",
   "notesBulletedItemPlaceholder": "List item",
   "notesCallout2": "Callout",
+  "notesCalloutBody": "Record key risks and team agreements here.",
+  "notesCalloutTitle": "Key note",
   "notesCanvas": "Canvas",
   "notesCanvasStart": "Drag with the pen to draw, or choose a sticky note and click the canvas",
   "notesCardAddSticky": "Card / Add Sticky",
+  "notesChangesSaved": "Changes saved",
   "notesChart": "Chart",
   "notesChooseAsset": "Choose from library",
+  "notesCitedByBoth": "Cited by {issues} issues, {chats} chats",
+  "notesCitedByChats": "Cited by {count} chats",
+  "notesCitedByIssues": "Cited by {count} issues",
   "notesClear": "Clear",
   "notesClear2": "Clear",
   "notesClearSelection": "Clear selection",
@@ -978,18 +2935,28 @@
   "notesCommentResolved": "Resolved",
   "notesCommentSelection": "Comment on selection",
   "notesComments": "Comments",
+  "notesConnectorIsOfflineUndeliveredMessages": "Connector is offline; undelivered messages are waiting in the outbox.",
+  "notesConnectorIsPausedNewMessages": "Connector is paused; new messages are queuing in the outbox.",
+  "notesConvertedTo": "Converted to {target}",
   "notesCopyMD": "Copy Markdown",
   "notesCover": "Cover",
   "notesCover2": "Cover:",
+  "notesCoverCleared": "Cover cleared",
+  "notesCoverSwitched": "Cover switched to {name}",
   "notesCreate": "Create",
+  "notesCreatedTitle": "Created {title}",
   "notesCustomCover": "Custom Cover: ",
+  "notesCutoffReminderTitle": "This week's cutoff & finance deadline reminder",
   "notesDate": "Date",
   "notesDay": "Day",
   "notesDel": "Del",
   "notesDeleteLastCol": "Delete last column",
   "notesDeleteLastRow": "Delete last row",
+  "notesDeletedFile": "File deleted: {path}",
   "notesDemo": "Example",
+  "notesDescending": "Descending",
   "notesDirectoryFiles": "Directory Files",
+  "notesDispatchPrompt": "Execute based on note \"{title}\":\n\n{body}",
   "notesDoc": "Doc",
   "notesDocumentTitle": "Document title...",
   "notesDuplicate": "Duplicate",
@@ -1005,6 +2972,8 @@
   "notesExportFailure": "Could not export HTML. Check connection or file permissions.",
   "notesExportHtml": "Export HTML",
   "notesExportSaved": "HTML saved to {path}",
+  "notesFeishu": "Feishu",
+  "notesFileLoaded": "File loaded {path}",
   "notesFiles0": "Files 0",
   "notesFilterNotes": "Titles, excerpts and open document",
   "notesFilterRows": "Filter rows...",
@@ -1015,6 +2984,7 @@
   "notesFocalCenter": "Center",
   "notesFocalDown": "Move focus down",
   "notesFocalUp": "Move focus up",
+  "notesFocusSelection": "Focus selection",
   "notesFollowingAgentViewport": "Following agent viewport",
   "notesFormatOrWhitespaceOnly": "Formatting or whitespace changes only",
   "notesFrameTemplates": "Frame / Templates",
@@ -1027,10 +2997,19 @@
   "notesHighlighter": "Highlighter",
   "notesHistory": "History",
   "notesHistoryChange": "Changes on restore",
+  "notesIgnoredSuggestion": "Ignored suggestion {id}",
+  "notesImageCorrupt": "Image file is corrupt or unsupported",
+  "notesImageFileMissing": "Local file missing or empty",
+  "notesImageGenerated": "Image generated: {prompt}",
+  "notesImageNoPath": "Image path not specified",
+  "notesImagePathUpdated": "Image path updated: {path}",
+  "notesImageUnreadable": "Unable to read image file",
   "notesImportAsset": "Import Asset",
   "notesImportImageAttachment": "Import Image / Attachment:",
   "notesInlineGpuChartPreview": "Inline GPU Chart Preview",
+  "notesInlineSuggestionSubmitted": "Inline suggestion submitted {id}",
   "notesInsertBlock": "/ Insert Block:",
+  "notesInsertedBlock": "Inserted {kind} block",
   "notesInvalidDate": "Enter a valid date (YYYY-MM-DD)",
   "notesInvalidNumber": "Enter a valid number",
   "notesIssueEmpty": "No issues to link",
@@ -1038,6 +3017,7 @@
   "notesKindBase": "Database",
   "notesKindMedia": "Media",
   "notesLink": "Link",
+  "notesLinkPreviewResolved": "Link preview resolved: {url}",
   "notesListBlock": "Bullet list",
   "notesLiveVoice": "Live Voice",
   "notesMarkdownView": "Markdown view",
@@ -1046,18 +3026,30 @@
   "notesMore": "More",
   "notesMorning": "Morning",
   "notesMotionBlock": "Motion Block",
+  "notesMotionDemoTitle": "Motion 2D animation demo",
   "notesMotionEmbed": "Motion",
   "notesMotionStage": "Motion Stage",
   "notesMoveDown": "Move down",
+  "notesMoveFailed": "Move failed",
+  "notesMoveFailedRolledBack": "Move failed, rolled back: {err}",
   "notesMoveUp": "Move up",
+  "notesMovedToFolder": "Moved note to folder",
+  "notesMovedToTrash": "Moved to trash: {title}",
   "notesNeedsDate": "Add a date column to schedule records",
   "notesNew": "New",
   "notesNewBase": "New Base",
+  "notesNewBlockText": "New content block",
   "notesNewDoc": "New Doc",
   "notesNewPage": "New page",
+  "notesNewParagraphText": "New paragraph",
   "notesNewRecord": "Untitled record",
+  "notesNewSectionTitle": "New section title",
   "notesNewSubPage": "New Sub-page",
+  "notesNewSubpage": "New subpage {n}",
+  "notesNewTable": "New table {n}",
+  "notesNewTodoItem": "New to-do item",
   "notesNewWhiteboard": "New Whiteboard",
+  "notesNewWhiteboard2": "New whiteboard {n}",
   "notesNight": "Night",
   "notesNoAssets": "No files in the library",
   "notesNoAttachedFiles": "No attached files",
@@ -1074,8 +3066,10 @@
   "notesNow": "Just now",
   "notesNumber": "Number",
   "notesNumberedItemPlaceholder": "Numbered item",
+  "notesOff": "Off",
   "notesOpen": "Open",
   "notesOpenBase": "Open Base",
+  "notesOpenedTitle": "Opened {title}",
   "notesOptions": "Options, separated by commas",
   "notesOutline": "Outline",
   "notesPageTree": "Page Tree",
@@ -1089,14 +3083,26 @@
   "notesPickTable": "Choose a table to embed",
   "notesPresent": "Present",
   "notesPreviewFailed": "Cannot preview this revision. Try again.",
+  "notesPreviewingRevision": "Previewing revision {version}",
   "notesQuote": "Quote",
+  "notesQuoteAttribution": "Team excerpt",
+  "notesQuoteBody": "Define clear interfaces first, then build concurrency.",
+  "notesQuoteInserted": "Quote inserted {token}",
   "notesRectAddShape": "Rect / Add Shape",
   "notesRedo": "Redo",
   "notesReject": "Reject",
+  "notesRenameFailed": "Rename failed",
+  "notesRenameFailedRolledBack": "Rename failed, rolled back: {err}",
+  "notesRenamedTo": "Renamed to {title}",
   "notesResetHistory": "Confirm restore",
+  "notesResetsSoon": "resets soon",
   "notesRestore": "Restore",
+  "notesRestoredFile": "File restored: {path}",
+  "notesRestoredNote": "Note restored: {title}",
   "notesRetro": "Retro",
   "notesReturnDoc": "Back to document",
+  "notesRevealedInFinder": "Revealed in Finder: {target}",
+  "notesRevertedOps": "Reverted {count} operations",
   "notesRevisionsHistory": "Revisions History",
   "notesRow": "Row",
   "notesRows": "rows",
@@ -1106,9 +3112,11 @@
   "notesSearchNotes": "Search notes",
   "notesSelect": "Select",
   "notesSelect2": "Select",
+  "notesSelectedText": "Selected text",
   "notesSetCover": "Set Cover",
   "notesSetDate": "Set date",
   "notesShareBlock": "Share card",
+  "notesShareCard": "Share card",
   "notesShareCollapse": "Show excerpt",
   "notesShareExpand": "Preview full note",
   "notesShareHidden": "{count} lines omitted",
@@ -1193,19 +3201,28 @@
   "notesSort": "Sort:",
   "notesSortDefault": "Sort: Default",
   "notesStarred": "Starred",
+  "notesStatusSaving": "Saving...",
+  "notesStatusUnsavedVersion": "Unsaved · {version}",
   "notesStep025s": "Step +0.25s",
   "notesSticker": "Sticker",
   "notesSticky": "Sticky",
+  "notesSuggestionAccepted": "Suggestion accepted",
   "notesSuggestionEmpty": "No open suggestions.",
+  "notesSuggestionSummary": "Suggested edit: {text}",
   "notesSuggestionUnsynced": "Not synced. Original text kept. Retry when connected.",
   "notesSuggestions": "Suggestions",
   "notesTable": "Simple table",
+  "notesTableColItem": "Item",
+  "notesTableColNotes": "Notes",
+  "notesTableColStatus": "Status",
   "notesTableOfContents": "Table of Contents",
   "notesText": "Text",
   "notesTimeline": "Timeline",
+  "notesTipTitle": "Tip",
   "notesTodayLabel": "Today",
   "notesTodo": "Todo",
   "notesToggle": "Toggle",
+  "notesToggleDefaultTitle": "Expand for details",
   "notesToggleGrid": "Toggle grid",
   "notesToggleSidebar": "Toggle sidebar",
   "notesUndo": "Undo",
@@ -1215,14 +3232,46 @@
   "notesUnfurlUrl": "Insert link preview",
   "notesUnresolved": "Unresolved",
   "notesUnscheduled": "Unscheduled",
+  "notesUntitledNote": "Untitled note {n}",
   "notesUploadImport": "Upload & Import",
   "notesVD": "v%d",
   "notesVersionLabel": "v{version}",
   "notesVideoInvalid": "Unable to play this file",
   "notesVideoMissing": "Sample · No video file",
   "notesVideoPick": "Choose video",
+  "notesWbCanvas": "Whiteboard canvas",
+  "notesWbContextTitle": "Whiteboard: {title}",
+  "notesWbFocusedNode": "Focused {label}",
+  "notesWbTemplateApplied": "Applied whiteboard template: {name}",
+  "notesWbVoiceBanner": "Live voice on · {context}",
+  "notesWbVoiceReady": "Live voice collaboration ready",
+  "notesWechatSessionExpiredAndPaused": "WeChat session expired and paused; new messages are queuing in the outbox.",
   "notesWithdraw": "Withdraw",
   "notesYourSuggestion": "Your suggestion",
+  "outboxAgeLabel": "Drop older than",
+  "outboxCapLabel": "Max pending kept",
+  "outboxClearAll": "Clear All Undelivered ({count})",
+  "outboxClearConfirm": "Confirm clear",
+  "outboxClearCount": "Clear ({count})",
+  "outboxClearMsgAll": "Permanently delete {count} pending messages from all connectors? They cannot be delivered or restored.",
+  "outboxClearMsgThis": "Permanently delete {count} pending messages from this connector? They cannot be delivered or restored.",
+  "outboxClearTitle": "Clear undelivered messages",
+  "outboxCleared": "Cleared {count} undelivered messages",
+  "outboxCountsUnavailable": "Message counts unavailable. Refresh and try again.",
+  "outboxCredsSaved": "Credentials saved · Bound channel #{channel}",
+  "outboxNoConfirmation": "No confirmation received. Refresh the queue.",
+  "outboxNothingToClean": "No pending messages",
+  "outboxPageDesc": "Automatically drop excess or expired undelivered connector messages, or clear the backlog now.",
+  "outboxPageTitle": "Undelivered Queue Cleanup",
+  "outboxQueueChanged": "The queue changed. Review it again.",
+  "outboxSavedAutoClean": "Auto-clean enabled (keep up to {max} pending)",
+  "outboxSavedAutoCleanOff": "Auto-clean disabled for undelivered messages",
+  "outboxToggleDesc": "When enabled, oldest pending messages beyond the cap or age window are automatically dropped.",
+  "outboxToggleOff": "OFF",
+  "outboxToggleOn": "ON",
+  "outboxToggleTitle": "Auto-clean excess undelivered messages",
+  "paletteEmptyText": "No matching commands",
+  "paletteSearchPlaceholder": "Search pages, issues, channels, or commands...",
   "profileSaveFailed": "Save failed. Your draft is still here.",
   "profileSaveHint": "Changes save when you leave the field.",
   "projectAppend": "Append to draft",
@@ -1241,6 +3290,8 @@
   "projectTools": "Project tools",
   "projectUnconfirmed": "Delivery unconfirmed. Refresh the conversation to check.",
   "projectsAbsolutePathToRepo": "/absolute/path/to/repo",
+  "projectsActiveWorkThinking": "Thinking · {dur}",
+  "projectsActiveWorkTool": "{body}",
   "projectsArchiveSession": "Archive Conversation",
   "projectsArchivedSessions": "Archived",
   "projectsAttachFiles": "Attach Files",
@@ -1248,6 +3299,7 @@
   "projectsBranches": "Branches",
   "projectsBrowseFolder": "Browse Folder",
   "projectsChanges": "Changes",
+  "projectsCheckEdgeCases": "Check edge cases",
   "projectsCloseSession": "Close Session",
   "projectsCollapseAllFolders": "Collapse All Folders",
   "projectsCollapseAllRepos": "Collapse All Repos",
@@ -1255,6 +3307,8 @@
   "projectsCollapseSidebar": "Collapse Sidebar",
   "projectsCommit": "Commit",
   "projectsCommitMessage": "Commit message...",
+  "projectsCommitNothingToSummarize": "No changes available to summarize",
+  "projectsCommitSummaryGenerated": "Generated commit summary from changes",
   "projectsCommits": "Commits",
   "projectsCommits2": "Commits",
   "projectsCommitted": "Committed",
@@ -1264,19 +3318,36 @@
   "projectsCreate": "Create",
   "projectsCreatePr": "Create PR",
   "projectsCreatedCheckedOut": "Created & checked out ",
+  "projectsCrewInstructionSent": "Sent message to crew member: {label}",
+  "projectsCrewMemberInterrupted": "Interrupted crew member: {member}",
   "projectsDirectoryNotFound": "Directory not found: ",
+  "projectsEditedFile": "Edited 1 file",
   "projectsEditedFiles": "Edited Files",
+  "projectsEditingFiles": "Editing files…",
   "projectsEmptyTreeHint": "No files here. Check the linked project folder or add files to it.",
   "projectsEnterACommitMessage": "Enter a commit message first",
   "projectsExecutionTrajectory": "Execution Trajectory",
   "projectsExpandAllRepos": "Expand All Repos",
+  "projectsFetchingWeb": "Fetching web…",
+  "projectsFileRestored": "File restored",
+  "projectsFollowUpCommitPrompt": "Check the latest commit ({subject}) for missing tests or edge cases.",
+  "projectsFollowUpCommitTitle": "Follow up: {subject}",
   "projectsGitChangedFiles": "{count} changed files",
+  "projectsGitDiffReviewHead": "Please review the current workspace Git diff and flag bugs, edge cases, concurrency risks, or quality issues:\n\n",
   "projectsGitFileAdded": "Added",
   "projectsGitFileDeleted": "Deleted",
   "projectsGitFileModified": "Modified",
   "projectsGitFileRenamed": "Renamed",
+  "projectsGitInitialized": "Initialized Git repository",
+  "projectsImplementThePlanAboveAnd": "Implement the plan above and verify with tests",
+  "projectsImplementThisPlan": "Implement this plan",
+  "projectsInspectGitDiff": "Inspect Git Diff",
+  "projectsInvestigateFix": "Investigate & fix",
+  "projectsInvestigateTheFailureAboveAnd": "Investigate the failure above and apply a fix",
+  "projectsLargeFileLinked": "Large file linked by path: {names}",
   "projectsListQuestions": "Identify open questions",
   "projectsListQuestionsPrompt": "Identify the questions we still need to answer from these notes.",
+  "projectsLoadingEarlierMessages": "Loading earlier messages…",
   "projectsLocalBranches": "Local Branches",
   "projectsMain": "Main",
   "projectsManageRefreshRepos": "Manage & Refresh Repos",
@@ -1289,6 +3360,7 @@
   "projectsNewBranchName": "New branch name...",
   "projectsNewSession": "New Session",
   "projectsNewTerminalHere": "New Terminal Here",
+  "projectsNoChatProviderIsReady": "No chat provider is ready. Configure an API key or enable a local CLI.",
   "projectsNoFilesFoundIn": "No files found in this directory.",
   "projectsNoGitCommitsFound": "No Git commits found.",
   "projectsNoMountedRepositoriesClick": "No projects yet",
@@ -1298,25 +3370,49 @@
   "projectsOpenTrajectory": "Open Trajectory",
   "projectsOrganizeRequirements": "Organize requirements",
   "projectsOrganizeRequirementsPrompt": "Help me organize the following requirements into goals, users, and acceptance criteria.",
+  "projectsPasteCodeSnippet": "Code snippet · {lines} lines",
+  "projectsPasteStackTrace": "Stack trace · {lines} lines",
   "projectsPlanWork": "Plan the work",
   "projectsPlanWorkPrompt": "Break this goal into tasks, dependencies, and priorities.",
   "projectsPleaseEnterALocal": "Please enter a local repository path",
   "projectsProjectName": "Project name",
   "projectsProjects": "Projects",
+  "projectsProviders": "Providers",
+  "projectsRanCommand": "Ran 1 command",
+  "projectsRanMCPTool": "Ran 1 MCP tool",
+  "projectsRanSearch": "Ran 1 search",
+  "projectsRanStep": "Ran 1 step",
+  "projectsRanStep2": "Ran 1 step",
+  "projectsRanSubagent": "Ran 1 subagent",
+  "projectsRanWebLookup": "Ran 1 web lookup",
+  "projectsReadFile": "Read 1 file",
   "projectsReadOnly": "Read-only",
+  "projectsReadingFiles": "Reading files…",
   "projectsRefreshCommits": "Refresh Commits",
   "projectsRefreshGit": "Refresh Git",
   "projectsRefreshTrajectory": "Refresh Trajectory",
   "projectsRemoteBranches": "Remote Branches",
   "projectsRepoNameInUse": "Another folder already uses this repository name. Choose a folder with a different name.",
   "projectsRevealInFinder": "Reveal in Finder",
+  "projectsReviewChangesPrompt": "Review the {count} uncommitted changes (starting with @{path}) and flag any risks.",
+  "projectsReviewChangesTitle": "Review {count} changes ({top})",
+  "projectsReviewEdgeCasesAndPotential": "Review edge cases and potential risks in this plan",
+  "projectsRunTestsVerify": "Run tests & verify",
+  "projectsRunTheRelevantTestsAnd": "Run the relevant tests and verify these changes",
+  "projectsRunningCommands": "Running commands…",
+  "projectsRunningMCPTool": "Running MCP tool…",
+  "projectsRunningSteps": "Running steps…",
+  "projectsRunningSubagent": "Running subagent…",
   "projectsSearchTerminal": "Search terminal...",
+  "projectsSearchingCodebase": "Searching codebase…",
   "projectsSelectAFileFrom": "Select a file from the File Tree companion pane to inspect source code.",
   "projectsSelectLocalGitRepository": "Select Local Git Repository",
   "projectsSessionActions": "Session Actions",
   "projectsSessionArchived": "Conversation archived",
   "projectsSessionContextCompacted": "Session context compacted",
   "projectsSessionUnarchived": "Conversation restored",
+  "projectsSettings": "Settings",
+  "projectsShareCardImageMenu": "Create Watermark Share Card…",
   "projectsShowSidebar": "Show Sidebar",
   "projectsSourceText": "View source",
   "projectsSplit": "Split",
@@ -1332,9 +3428,15 @@
   "projectsToggleRightPanel": "Toggle Right Panel",
   "projectsTree": "Tree",
   "projectsUnarchiveSession": "Unarchive",
+  "projectsUndoDiscard": "Undo discard",
   "projectsUnified": "Unified",
   "projectsUnstage": "Unstage",
   "projectsUnstaged": "Unstaged",
+  "projectsUpdatedPlan": "Updated plan",
+  "projectsUpdatingPlan": "Updating plan…",
+  "projectsViewGitDiff": "View Git Diff",
+  "projectsWorkOnIssuePrompt": "Analyze issue #{number} ({title}) against the codebase and propose a plan.",
+  "projectsWorkOnIssueTitle": "Work on #{number} {title}",
   "projectsWorkingTreeCleanNo": "Working tree clean — no uncommitted changes.",
   "projectsWorktrees": "Worktrees",
   "railMore": "More",
@@ -1344,15 +3446,25 @@
   "runtimes0fUsed0fLeft": "%.0f%% used · %.0f%% left",
   "runtimesAccount": "Account",
   "runtimesAdd": "Add",
+  "runtimesAlreadyInstalled": "Already installed",
+  "runtimesAlreadyUpToDate": "Already up to date",
   "runtimesAppliedToEverySession": "Applied to every session using this runtime; agent-level variables take precedence.",
   "runtimesAutoDetect": "Auto detect",
   "runtimesCapabilities": "Capabilities",
   "runtimesChecking": "Checking",
+  "runtimesClickUndoWithinSTo": "Click Undo within 6s to put it back.",
   "runtimesCloseInspector": "Close inspector",
   "runtimesCommandOrUrl": "Command or URL",
   "runtimesCommandPath": "Command path",
   "runtimesConcurrencyCapForActive": "Concurrency cap for active sessions on this runtime. Leave blank to use workspace default (6).",
+  "runtimesConfigureInModels": "Configure in Models",
   "runtimesControlsReasoningDepth": "Controls reasoning depth.",
+  "runtimesCopiedCommand": "Copied command",
+  "runtimesCopiedDeviceCode": "Copied device code",
+  "runtimesCopiedFixCommand": "Copied fix command",
+  "runtimesCopiedInstallCommand": "Copied install command",
+  "runtimesCopyFixCommand": "Copy Fix Command",
+  "runtimesCopyInstallCommand": "Copy Install Command",
   "runtimesDModels": "%d models",
   "runtimesDefaultModel": "Default model",
   "runtimesDefaultReasoningEffort": "Default reasoning effort",
@@ -1360,24 +3472,38 @@
   "runtimesEffort": "Effort",
   "runtimesEnableRuntime": "Enable runtime",
   "runtimesEnvironmentVariables": "Environment variables",
+  "runtimesExpandManageEnvVars": "Expand & Manage Env Vars",
+  "runtimesFinishSignInInYour": "Finish sign-in in your browser",
   "runtimesInstallClaudeCodeCodex": "Install Claude Code, Codex, or another runtime and refresh.",
+  "runtimesInstallFailed": "Install failed: ",
+  "runtimesInstalledAndReady": "Installed and ready",
   "runtimesLeaveBlankToResolve": "Leave blank to resolve from system PATH.",
   "runtimesLocal": "Local",
+  "runtimesMaskValues": "Mask Values",
   "runtimesMaxConcurrentSessions": "Max concurrent sessions",
   "runtimesMcpServerName": "MCP server name",
+  "runtimesMissingExecutable": "Missing executable: {bin}",
   "runtimesName": "Name",
+  "runtimesNativeInventorySkillsCommandsMCP": "Native Inventory (Skills · Commands · MCP · Tools)",
   "runtimesNoLimit": "No limit",
   "runtimesNoLiveSteering": "No live steering",
   "runtimesNoMcpServersConfigured": "No MCP servers configured.",
   "runtimesNoModelsReportedFor": "No models reported for this runtime.",
   "runtimesNoRecentRunsOn": "No recent runs on this runtime.",
   "runtimesNoRuntimesDetected": "No runtimes detected",
+  "runtimesNotConfigured": "Not configured",
   "runtimesNotFound": "Not found",
+  "runtimesOarLifecycleVersionFloor": "OAR Lifecycle & Version Floor",
   "runtimesOpenTerminalInFolder": "Open terminal in folder",
+  "runtimesPrimaryChatModel": "Primary Chat Model",
   "runtimesRecentRunStats": "Recent run stats",
   "runtimesRecheck": "Recheck",
   "runtimesRecheckRuntime": "Recheck runtime",
   "runtimesRefreshAllRuntimes": "Refresh all runtimes",
+  "runtimesRemovedS": "Removed %s",
+  "runtimesRequiresSetup": "Runtime {bin} requires sign-in or setup",
+  "runtimesRevealValues": "Reveal Values",
+  "runtimesRunningVendorInstaller": "Running vendor installer…",
   "runtimesRunsInDedicatedSubprocess": "Runs in dedicated subprocess",
   "runtimesRunsInProcessInside": "Runs in-process inside server",
   "runtimesRuntimeDefault": "Runtime default",
@@ -1387,14 +3513,27 @@
   "runtimesSessions": "Sessions",
   "runtimesSettings": "Settings",
   "runtimesShowSidebar": "Show sidebar",
+  "runtimesSignInCancelled": "Sign-in cancelled",
+  "runtimesSignInFailed": "Sign-in failed: ",
   "runtimesSignInRequired": "Sign in required",
   "runtimesSignInToThis": "Sign in to this runtime account to view quota.",
+  "runtimesSignOutFailed": "Sign-out failed: ",
+  "runtimesSignedIn": "Signed in",
+  "runtimesSignedOut": "Signed out",
+  "runtimesSigningOut": "Signing out…",
+  "runtimesStartingSignInFlow": "Starting sign-in flow…",
+  "runtimesSubmittingAuthorizationCode": "Submitting authorization code…",
   "runtimesSupportsLiveSteering": "Supports live steering",
   "runtimesThisModelHasNo": "This model has no configurable reasoning effort.",
   "runtimesToggleInspector": "Toggle inspector",
   "runtimesToggleSidebar": "Toggle sidebar",
   "runtimesTotalRuns": "Total runs",
   "runtimesUnableToReadAccount": "Unable to read account usage right now. Please try again later.",
+  "runtimesUnifiedWithSettingsModelsPrimary": "Unified with Settings → Models (Primary Chat). Per-session overrides remain available in chat.",
+  "runtimesUpgradeComplete": "Upgrade complete",
+  "runtimesUpgradeFailed": "Upgrade failed: ",
+  "runtimesUpgradedTo": "Upgraded to ",
+  "runtimesUpgradingRuntimeCLI": "Upgrading runtime CLI…",
   "runtimesUsedWhenAnAgent": "Used when an agent does not specify a model.",
   "runtimesValue": "Value",
   "runtimesViewAllRuns": "View all runs",
@@ -1568,18 +3707,87 @@
   "sessionsSplitTerminal": "Split Terminal",
   "sessionsTrajectory": "Trajectory",
   "sessionsWorking": "working",
+  "settingsADeepSeekAPIKey": "a DeepSeek API key",
+  "settingsAMOSSAPIKey": "a MOSS API key",
+  "settingsAMOSSAccount": "a MOSS account",
+  "settingsAModelBinding": "a model binding",
+  "settingsActionModel": "Action model",
+  "settingsActive": "Active",
+  "settingsAddFallback": "Add fallback",
+  "settingsAddModel": "Add Model",
+  "settingsAddModelIDEG": "Add model ID (e.g. gpt-5, claude-sonnet-4)…",
+  "settingsAddModelsInProvider": "Add models in {name}",
+  "settingsAddProvider": "Add Provider",
+  "settingsAddServer": "Add Server",
+  "settingsAddress": "Address",
+  "settingsAdvancedRouting": "Advanced routing",
   "settingsAgent": "Agent",
   "settingsAgentDisplayPolicies": "Agent Display Policies",
+  "settingsAiReviewDiff": "AI Review Diff",
   "settingsAlerts": "Alerts",
+  "settingsAlerts2": "Alerts",
+  "settingsAllWorkspaceStateLivesIn": "All workspace state lives in a single local SQLite WAL store; API keys stay local.",
+  "settingsAlphaChannel": "Alpha Channel",
+  "settingsAlsoSyncTranscriptsNotJust": "Also sync transcripts, not just distilled notes",
+  "settingsAlways": "Always",
+  "settingsAnimateTransitionsOrFollowThe": "Animate transitions, or follow the system reduce-motion setting",
+  "settingsApiKey": "API key",
+  "settingsApiKey2": "API key",
+  "settingsApplied": "Applied",
   "settingsAppliedAcrossUiOrchestrator": "Applied across UI, orchestrator, and sessions",
+  "settingsAsking": "asking",
+  "settingsAuto": "Auto",
+  "settingsAutoHideWhenIdleTo": "Auto-hide when idle to reduce distraction",
+  "settingsAutoInherit": "Auto inherit",
+  "settingsAutoUsesTheBestEngine": "Auto uses the best engine available.",
   "settingsAvailable": "Available: ",
+  "settingsAvatar": "Avatar",
+  "settingsAvatars": "Avatars",
+  "settingsBackend": "Backend",
+  "settingsBackend2": "Backend",
   "settingsBadge": "Badge",
   "settingsBearerToken": "Bearer Token",
+  "settingsBerry": "Berry",
   "settingsBindChannel": "Bind Channel",
+  "settingsBody": "Body",
+  "settingsBridgeEndpoint": "Bridge Endpoint",
+  "settingsBridgeWeChatFeishuAndQQ": "Bridge WeChat, Feishu, and QQ bots to receive blocked-task alerts and reply remotely.",
+  "settingsBrowseInstalledAndBuiltIn": "Browse installed and built-in skills or edit custom Markdown skills.",
+  "settingsBuildVersion": "Build version",
+  "settingsBuiltIn": "Built-in",
+  "settingsCallFailed": "Call failed",
+  "settingsChangeAvatar": "Change avatar",
+  "settingsCharactersAndRealtimeCalls": "Characters and realtime calls",
   "settingsCheckForUpdates": "Check for Updates",
+  "settingsChecking": "Checking…",
+  "settingsChoose": "Choose",
+  "settingsChooseAPortraitAMonogram": "Choose a portrait, a monogram, or upload your own",
+  "settingsChooseAProviderAndCheck": "Choose a provider and check its API key, or use a locally installed CLI such as Claude Code or Codex.",
+  "settingsChooseAThemeAdjustThis": "Choose a theme, adjust this window’s scale and preview code fonts.",
+  "settingsChooseAvatar": "Choose avatar",
+  "settingsChooseAvatarImage": "Choose avatar image",
+  "settingsClearCustom": "Clear custom",
+  "settingsClearQueue": "Clear Queue",
+  "settingsClickAnyProviderRowTo": "Click any provider row to expand API key & endpoint settings; switches apply immediately.",
+  "settingsClickAnyRowToAdd": "Click any row to add an API key",
+  "settingsClickToConfigureAPIKey": "Click to configure API key",
+  "settingsClickUndoToRestoreCommand": "Click Undo to restore command and arguments immediately.",
   "settingsCode": "Code",
+  "settingsCodeFont": "Code font",
+  "settingsCodingHosts": "Coding Hosts",
+  "settingsCommandLine": "Command Line",
+  "settingsCommandLine2": "Command line",
+  "settingsConfigure": "Configure",
+  "settingsConfigureAPIKey": "Configure API Key",
   "settingsConfigurePerAgentIsland": "Configure per-agent island visibility, ring color, and runtime badge",
+  "settingsConfigured": "Configured",
+  "settingsConnectLongTermMemoryServices": "Connect long-term memory services (Nowledge Mem & EverOS) for automatic recall.",
   "settingsConnectRemote": "Connect Remote",
+  "settingsConnecting": "Connecting…",
+  "settingsConnectorChannelBound": "Bound channel #{channel}",
+  "settingsConnectorLoggedOut": "Connector signed out {id}",
+  "settingsConnectorLoginStarted": "Connector sign-in started {id}",
+  "settingsConnectorRequestFailedTryAgain": "Connector request failed. Try again.",
   "settingsConnectorStateConnected": "Connected",
   "settingsConnectorStateOff": "Not connected",
   "settingsConnectorStatePairing": "Pairing",
@@ -1587,23 +3795,130 @@
   "settingsConnectorStateScanned": "Scanned",
   "settingsConnectorStateVerify": "Verify code",
   "settingsConnectorStateWaiting": "Scan QR",
+  "settingsConnectorVerifyDone": "Connector verification finished {id}",
+  "settingsCopied": "Copied",
+  "settingsCopiedGithubComSettingsTokens": "Copied github.com/settings/tokens",
+  "settingsCopyPath": "Copy path",
+  "settingsCreateAToken": "Create a token",
+  "settingsCreateVibeValleyShareCard": "Create VibeValley Share Card…",
   "settingsCurrentVersion": "Current Version: ",
+  "settingsCustom": "Custom",
+  "settingsCustomServers": "Custom Servers",
+  "settingsCustomSkill": "Custom skill",
+  "settingsCustomizePerTeammatePinAlert": "Customize per-teammate pin, alert-only, ring color, and mute overrides on the notch.",
+  "settingsCyberFarm": "Cyber Farm",
+  "settingsDark": "Dark",
   "settingsDataAbout": "Data & About",
+  "settingsDataDirectory": "Data directory",
+  "settingsDefaultModels": "Default Models",
+  "settingsDefaultProviderModelForVivian": "Default provider & model for Vivian and built-in chat",
+  "settingsDefaultView": "Default view",
+  "settingsDeletedFile": "Deleted file",
+  "settingsDescribeHowTheVoiceAgent": "Describe how the voice agent should sound and behave.",
+  "settingsDescription": "Description",
+  "settingsDeviceRevoked": "Device revoked.",
+  "settingsDictationAndReadAloud": "Dictation and read-aloud",
+  "settingsDirectories": "Directories",
+  "settingsDisableRemoteAccess": "Disable remote access",
+  "settingsDiscard": "Discard",
+  "settingsDiscardUnstagedChangesUndoable": "Discard unstaged changes (undoable)",
   "settingsDisplayActiveAndWaiting": "Display active and waiting issues around the Mac notch",
+  "settingsDisplayName": "Display name",
+  "settingsDots": "Dots",
+  "settingsDraftCleared": "Draft cleared",
+  "settingsDynamicIsland": "Dynamic Island",
+  "settingsEGReleaseChecklist": "e.g. Release checklist",
+  "settingsEGShipSmallShip": "e.g. Ship small, ship often",
+  "settingsEdited": "(edited)",
+  "settingsEditingFile": "Editing file",
+  "settingsEmptyGitRepositoryNoCommits": "Empty Git repository · No commits or changes yet",
+  "settingsEn": "en",
+  "settingsEnable": "Enable {name}",
+  "settingsEnableIsland": "Enable Island",
+  "settingsEnableRemoteAccess": "Enable remote access",
+  "settingsEnableSkill": "Enable skill",
+  "settingsEndCall": "End call",
+  "settingsEnding": "Ending…",
+  "settingsEndpoint": "Endpoint",
+  "settingsEnvironmentAwareReleaseChannelAnd": "Environment-aware release channel and local feed status detection",
+  "settingsEverosUserIdThatOwns": "EverOS user id that owns the memories.",
+  "settingsEverything": "Everything",
+  "settingsExpires": " · Expires ",
   "settingsExternalChatConnectors": "External Chat Connectors",
+  "settingsFailedToLoadData": "Failed to load data.",
+  "settingsFallbacks": "Fallbacks",
+  "settingsFeedUnconfigured": "Feed Unconfigured",
   "settingsFeishuBot": "Feishu Bot",
+  "settingsFilterModels": "Filter models…",
+  "settingsFix": "Fix",
+  "settingsFocusAFontWithThe": "Focus a font with the keyboard to preview it below.",
+  "settingsFontAndSizeApplyOnly": "Font and size apply only to this sample.",
+  "settingsFromConfig": "From config",
+  "settingsFromConfigFile": "From config file",
   "settingsGeneral": "General",
+  "settingsGeneral2": "General",
+  "settingsGenerateCommitSummaryFromStaged": "Generate commit summary from staged diff",
+  "settingsGhCLI": "gh CLI",
+  "settingsGhNotInstalled": "gh not installed",
+  "settingsGithubCLI": "GitHub CLI",
+  "settingsGithubStatusRefreshed": "GitHub status refreshed.",
+  "settingsGithubTokenSaved": "GitHub token saved",
+  "settingsGreeting": "Greeting",
   "settingsHide": "Hide",
+  "settingsHide2": "Hide",
+  "settingsHideChanges": "Hide Changes",
+  "settingsHideRouting": "Hide routing",
+  "settingsHighlightedFixNotes": "Highlighted Fix Notes",
+  "settingsHostServers": "Host Servers",
+  "settingsHowAgentsAddressYou": "How agents address you",
   "settingsHttpRangeSha512": "Local file:// & HTTP Range resume, SHA-512 verification, and codesign check",
+  "settingsIdentity": "Identity",
+  "settingsIdle": "Idle",
+  "settingsImage": "Image",
+  "settingsImageGeneration": "Image generation",
+  "settingsInMemory": "In memory",
+  "settingsInTerminalRunGhAuth": "In Terminal, run gh auth login to sign in for PR delivery. Then refresh here.",
+  "settingsInheritPrimaryAssistant": "Inherit primary assistant",
+  "settingsInjectVibeValleyMCPIntoLocal": "Inject VibeValley MCP into local agents",
+  "settingsInstall": "Install",
+  "settingsInstallGitHubCLIFirst": "Install GitHub CLI first. ",
+  "settingsInstantApply": "Instant apply",
+  "settingsInterface": "Interface",
+  "settingsKeep": "Keep",
+  "settingsLanguage": "Language",
+  "settingsLanguageLaunch": "Language & Launch",
   "settingsLastError": "Last error: ",
+  "settingsLeaf": "Leaf",
+  "settingsLeaveEmptyForTheDefault": "Leave empty for the default endpoint.",
+  "settingsLeaveUnsavedConfirm": "Leave for \"{target}\" with unsaved changes?",
+  "settingsLetTheOrchestratorSearchThe": "Let the orchestrator search the web while answering.",
+  "settingsLight": "Light",
+  "settingsLive": "Live",
+  "settingsLive2": "Live",
+  "settingsLiveCompactNotchPreview": "Live compact notch preview",
+  "settingsLivesWithTheAgentRuntime": "Lives with the agent runtime; managed there.",
+  "settingsLoadingProviders": "Loading providers…",
+  "settingsLoadingSettings": "Loading settings…",
+  "settingsLoadingSettingsData": "Loading settings data…",
+  "settingsLocalFeed": "Local Feed",
+  "settingsLocalFilesystem": "Local filesystem",
+  "settingsLocalKnowledgeBaseOverMCP": "Local knowledge base over MCP (Nowledge Mem)",
+  "settingsLocalMCPBridge": "Local MCP Bridge",
+  "settingsLocatedSettingS": "Located setting: %s",
   "settingsLogin": "Login",
   "settingsLoginVerifyCodeBind": "Login, verify code, bind channel, and logout",
   "settingsLogout": "Logout",
+  "settingsLongTermMemoryServiceEverOS": "Long-term memory service (EverOS)",
   "settingsLoopbackByDefaultPair": "Loopback by default; pair with one-time code for LAN/Tailscale",
+  "settingsMacosNotchDynamicIslandTrigger": "macOS notch Dynamic Island trigger policy, compact style, and screen-share privacy.",
+  "settingsManageDesktopReleaseChannelsSoftware": "Manage desktop release channels, software updates, and the `vibevalley` terminal CLI.",
+  "settingsManagedGitClonesAndWorktrees": "Managed git clones and worktrees",
+  "settingsMarkdownInstructionsTheAgentFollows": "Markdown instructions the agent follows.",
   "settingsMcpDisabled": "Disabled",
   "settingsMcpEnabled": "Enabled",
   "settingsMcpEndpointDesc": "Connect external AI editors and CLIs over Streamable HTTP (JSON-RPC 2.0).",
   "settingsMcpHideSnippet": "Hide Snippet",
+  "settingsMcpHostUninstalled": "Uninstalled MCP host {host}",
   "settingsMcpHttpUrl": "Endpoint URL",
   "settingsMcpInstall": "Install MCP",
   "settingsMcpInstalledMsg": "Installed MCP for host ",
@@ -1628,26 +3943,230 @@
   "settingsMcpTransportStdio": "Stdio",
   "settingsMcpUpdateInstall": "Update Config",
   "settingsMcpViewSnippet": "Snippet",
+  "settingsMediaUnderstanding": "Media understanding",
   "settingsMemory": "Memory",
+  "settingsMemorySourcesSaved": "Memory sources saved",
+  "settingsMinimal": "Minimal",
+  "settingsModelAssignmentsSaved": "Model assignments saved",
+  "settingsModels": "Models",
+  "settingsModels2": "Models",
+  "settingsMonogram": "Monogram",
+  "settingsMoreCount": "+{count} more",
+  "settingsMoreRefineFilter": "+{count} more — refine the filter",
+  "settingsMossCheckFailed": "MOSS check failed",
+  "settingsMossIsReachable": "MOSS is reachable",
+  "settingsMossToBeEnabled": "MOSS to be enabled",
+  "settingsMotion": "Motion",
+  "settingsMoveToRoot": "Move to root",
+  "settingsMovedNoteToTrash": "Moved note to trash",
+  "settingsName": "Name",
+  "settingsName2": "Name",
+  "settingsNamesNeeds": "{names} needs {missing}",
+  "settingsNamesReady": "{names} ready",
+  "settingsNavAppearance": "Appearance",
+  "settingsNavChannels": "Channels",
+  "settingsNavIntegrations": "Integrations",
+  "settingsNavIsland": "Dynamic Island",
+  "settingsNavMcp": "MCP",
+  "settingsNavMemory": "Memory",
+  "settingsNavModelsVoice": "Models & Voice",
+  "settingsNavNotchStyle": "Notch Style",
+  "settingsNavProviders": "Providers",
+  "settingsNavRemote": "Remote",
+  "settingsNavRouting": "Routing",
+  "settingsNavSkills": "Skills",
+  "settingsNavStorage": "Storage",
+  "settingsNavSystem": "System",
+  "settingsNavTeammates": "Teammates",
+  "settingsNavUpdates": "Updates",
+  "settingsNavVoice": "Voice",
+  "settingsNeedsModel": "Needs a {cap} model",
+  "settingsNeedsRepoScopeTheSaved": "Needs repo scope. The saved token is never shown again.",
+  "settingsNewChat": "New Chat",
   "settingsNewPairCode": "New Pair Code",
+  "settingsNewSkill": "New skill",
+  "settingsNoChatProviderIsReady": "No chat provider is ready",
+  "settingsNoMatchingFont": "No matching font",
+  "settingsNoMatchingModelsVerifyA": "No matching models. Verify a provider first.",
+  "settingsNoMatchingSettings": "No matching settings",
+  "settingsNoModelsYetClickSave": "No models yet. Click Save and verify to discover from /models, or add model IDs below.",
+  "settingsNoProvidersYetAddOne": "No providers yet — add one above.",
+  "settingsNoSkillsHere": "No skills here",
+  "settingsNoTaglineYet": "No tagline yet",
+  "settingsNoTeammates": "No teammates",
+  "settingsNobodyUsesThisSkillYet": "Nobody uses this skill yet",
+  "settingsNotConfigured": "Not configured",
+  "settingsNotGeneratedYet": "Not generated yet",
+  "settingsNotSet": "Not set",
+  "settingsNotSetUp": "Not set up",
+  "settingsNotSignedIn": "Not signed in",
+  "settingsNothingToPreviewYet": "Nothing to preview yet",
+  "settingsOff": "Off",
+  "settingsOff2": "Off",
+  "settingsOn": "On",
+  "settingsOn2": "On",
+  "settingsOneLineAboutYouOr": "One line about you or how you like to work",
+  "settingsOneLineShownInThe": "One line shown in the list.",
+  "settingsOpenGitHub": "Open GitHub",
+  "settingsOperationFailed": "Operation failed: {err}",
+  "settingsOptionalLeaveEmptyToKeep": "Optional. Leave empty to keep the saved key.",
+  "settingsOptionalModelOverrideForBrowser": "Optional model override for browser and desktop actions (blank reuses primary assistant).",
+  "settingsOptionalTagline": "Optional tagline",
+  "settingsOrchestrator": "Orchestrator",
+  "settingsPairIOSMobileClientsOver": "Pair iOS mobile clients over LAN or Tailscale (loopback 127.0.0.1 by default).",
   "settingsPairingCode": "Pairing Code: ",
+  "settingsPasteAKeyToReplace": "Paste a key to replace the saved one",
+  "settingsPasteAKeyToReplace2": "Paste a key to replace the saved one",
+  "settingsPasteANewKey": "Paste a new key",
+  "settingsPersona": "Persona",
+  "settingsPersona2": "Persona",
+  "settingsPersonalAccessToken": "Personal access token",
   "settingsPhase": "Phase: ",
+  "settingsPickASkillToRead": "Pick a skill to read it, or write your own.",
+  "settingsPickAnAvatarAndSet": "Pick an avatar and set a name so agents know who you are",
+  "settingsPickCoreDefaultModelsIn": "Pick core default models in one click; expand advanced routing only when overriding sub-scenes.",
   "settingsPin": "Pin",
+  "settingsPinnedFirstOnNotch": "Pinned first on notch",
+  "settingsPolish": "Polish",
+  "settingsPreferences": "Preferences",
+  "settingsPreviewSizePt": "Preview size (pt)",
+  "settingsPrimaryChatVivian": "Primary Chat (Vivian)",
+  "settingsProfile": "Profile",
+  "settingsProfileSaved": "Profile saved",
+  "settingsProvidersAndLocalPreferences": "Providers and local preferences",
+  "settingsProvidersSaved": "Providers saved",
+  "settingsPullRequestDelivery": "Pull-request delivery",
   "settingsPureGoAtomicSelf": "Pure-Go Atomic Self-Updater",
+  "settingsPureGoCGOENABLEDNative": "Pure Go CGO_ENABLED=0 native build",
+  "settingsPutVibevalleyOnYourPATH": "Put `vibevalley` on your PATH to drive the workbench from a terminal",
+  "settingsQuick": "Quick",
+  "settingsQuota": "Quota",
+  "settingsRead": "Read",
+  "settingsReasoningAndRewriting": "Reasoning and rewriting",
+  "settingsRecallMemoriesFromThisSource": "Recall memories from this source",
+  "settingsRecent": "Recent",
+  "settingsRefreshFailedTryAgain": "Refresh failed. Try again.",
   "settingsRefreshGithub": "Refresh GitHub",
   "settingsRefreshLocalGhAuthentication": "Refresh local gh authentication and repository bindings",
   "settingsRefreshStatus": "Refresh Status",
+  "settingsRemoteFeedActive": "Remote Feed Active",
   "settingsRemoteGatewayUrl": "Remote Gateway URL",
   "settingsRemoteServerLanTailscale": "Remote Server & LAN / Tailscale Pairing",
+  "settingsRemove": "Remove",
+  "settingsRemoveFallback": "Remove fallback",
+  "settingsRemovedMCPServerS": "Removed MCP server %s",
+  "settingsReplace": "Replace",
+  "settingsReplacePersonaAndGreetingWith": "Replace persona and greeting with the built-in defaults",
+  "settingsRepositories": "Repositories",
+  "settingsRequestFailedCheckTheConnection": "Request failed. Check the connection and retry.",
+  "settingsRequiredForOpenAICompatibleRelays": "Required for OpenAI-compatible relays (e.g. https://relay.example/v1).",
+  "settingsReset": "Reset",
+  "settingsResetToDefault": "Reset to default",
+  "settingsRestoredMCPServer": "Restored MCP server ",
+  "settingsRetryDisablingAccess": "Retry disabling access",
+  "settingsRetryEnablingAccess": "Retry enabling access",
+  "settingsReuseLocalGitHubCLIAuthentication": "Reuse local GitHub CLI authentication or configure a personal access token.",
+  "settingsReveal": "Reveal",
+  "settingsRevealInFinder": "Reveal in Finder",
   "settingsRevokeDevice": "Revoke Device",
   "settingsRing": "Ring",
+  "settingsSaveAndVerify": "Save and verify",
+  "settingsSaveNewMemoriesToThis": "Save new memories to this source",
+  "settingsSaveSwitch": "Save & switch",
+  "settingsSaving": "Saving…",
+  "settingsScalesTextAndControlsIn": "Scales text and controls in this window",
+  "settingsScreenPrivacy": "Screen Privacy",
+  "settingsSearchAPIKey": "Search API key",
+  "settingsSearchAppearanceFonts": "Appearance & Fonts",
+  "settingsSearchBaseURL": "Search base URL",
+  "settingsSearchDefaultView": "Default View",
+  "settingsSearchDynamicIslandNotch": "Dynamic Island / Notch",
+  "settingsSearchDynamicIslandTeammates": "Dynamic Island / Teammates",
+  "settingsSearchEngine": "Search engine",
+  "settingsSearchFeishuQQ": "Feishu & QQ",
+  "settingsSearchFonts": "Search fonts",
+  "settingsSearchIntegrationsChannels": "Integrations / Channels",
+  "settingsSearchIntegrationsGitHub": "Integrations / GitHub",
+  "settingsSearchIntegrationsMCP": "Integrations / MCP",
+  "settingsSearchIntegrationsMemory": "Integrations / Memory",
+  "settingsSearchIntegrationsRemote": "Integrations / Remote",
+  "settingsSearchIntegrationsSkills": "Integrations / Skills",
+  "settingsSearchLocalStorage": "Local Storage",
+  "settingsSearchLongTermMemory": "Long-term Memory",
+  "settingsSearchMcpServers": "MCP Servers",
+  "settingsSearchModelRouting": "Model Routing",
+  "settingsSearchModelsProviders": "Models / Providers",
+  "settingsSearchModelsRouting": "Models / Routing",
+  "settingsSearchModelsVoice": "Models / Voice",
+  "settingsSearchOutboxCleanup": "Outbox Cleanup",
+  "settingsSearchPreferencesAppearance": "Preferences / Appearance",
+  "settingsSearchPreferencesGeneral": "Preferences / General",
+  "settingsSearchProfileAvatar": "Profile & Avatar",
+  "settingsSearchProvidersKeys": "Providers & Keys",
+  "settingsSearchRealtimeVoice": "Realtime Voice",
+  "settingsSearchRemotePairing": "Remote Pairing",
   "settingsSearchSettings": "Search settings...",
+  "settingsSearchSkills": "Search skills",
+  "settingsSearchSkillsCatalog": "Skills Catalog",
+  "settingsSearchSystemStorage": "System / Storage",
+  "settingsSearchSystemUpdates": "System / Updates",
+  "settingsSearchUpdatesCLI": "Updates & CLI",
+  "settingsSearchWechatConnector": "WeChat Connector",
+  "settingsSeeingUnderstandingAndDrawing": "Seeing, understanding and drawing",
+  "settingsSessionArchived": "Session archived",
+  "settingsShaVerifiedAtomicSelfUpdate": "SHA-512 verified atomic self-update with range resume",
+  "settingsShipsWithVibeValleyAndChanges": "Ships with VibeValley and changes with it.",
   "settingsShortcuts": "Shortcuts",
+  "settingsShow": "Show",
   "settingsShowOnlyActivityCategories": "Show only activity categories without file paths or commands",
+  "settingsShownInChatsCommentsAnd": "Shown in chats, comments and the island",
+  "settingsSignedIn": "Signed in",
+  "settingsSingleLocalSQLiteWALStore": "Single local SQLite WAL store; API keys stay local",
+  "settingsSkill": "Skill",
+  "settingsSkillDeleted": "Skill deleted",
+  "settingsSkillNameIsRequired": "Skill name is required",
+  "settingsSkillSaved": "Skill saved",
+  "settingsSpeakers": "Speakers",
+  "settingsSpeakers2": "Speakers",
+  "settingsSpeaksTheAgentSReplies": "Speaks the agent's replies",
+  "settingsSpecimen": "Specimen",
+  "settingsSpeech": "Speech",
+  "settingsSqliteWALStoreLogsAnd": "SQLite WAL store, logs and cache",
+  "settingsStableChannel": "Stable Channel",
   "settingsStandard": "Standard",
+  "settingsStartATestCallWith": "Start a test call with the voice agent",
+  "settingsStay": "Stay",
+  "settingsStorage": "Storage",
+  "settingsStorage2": "Storage",
+  "settingsStyle": "Style",
+  "settingsSubSceneOverridesFallbackChains": "Sub-scene overrides & fallback chains",
   "settingsSwitchBetweenPapertrailsWarm": "Switch between Papertrails Warm Light and Warm Dark",
   "settingsSwitchToEmbedded": "Switch to Embedded",
+  "settingsSyncVibeValleyToolsIntoLocal": "Sync VibeValley tools into local coding hosts and manage custom MCP servers.",
+  "settingsSyncingProviders": "Syncing providers…",
+  "settingsSyncingSettings": "Syncing settings…",
+  "settingsSystem": "System",
+  "settingsTagline": "Tagline",
+  "settingsTeammatePriority": "Teammate Priority",
+  "settingsTheBuildYouAreRunning": "The build you are running",
+  "settingsTheFirstSentenceSpokenWhen": "The first sentence spoken when a call connects.",
+  "settingsTheQuickBrownFoxJumps": "The quick brown fox jumps over the lazy dog. 1234567890",
+  "settingsTheme": "Theme",
+  "settingsThisDeviceOnly": "This device only",
+  "settingsThisPageHasUnsavedChanges": "This page has unsaved changes.",
+  "settingsThisProviderHasNoModels": "This provider has no models yet. Add models in Model Providers first.",
+  "settingsToken": "Token",
+  "settingsTranscription": "Transcription",
+  "settingsTrigger": "Trigger",
+  "settingsTurnsYourSpeechIntoText": "Turns your speech into text",
+  "settingsUiScale": "UI scale",
+  "settingsUnbound": "Unbound",
+  "settingsUnderstanding": "Understanding",
   "settingsUninstallMcp": "Uninstall MCP",
+  "settingsUnsavedChanges": "Unsaved changes",
+  "settingsUnsavedChanges2": "Unsaved changes",
+  "settingsUntracked": "Untracked",
+  "settingsUnverified": "Unverified",
   "settingsUpdateChecking": "Checking for updates…",
   "settingsUpdateDownloading": "Downloading update…",
   "settingsUpdateFeed": "Update Feed: ",
@@ -1659,8 +4178,40 @@
   "settingsUpdateRestartInstall": "Restart to Update",
   "settingsUpdateUpToDate": "You are up to date",
   "settingsUpdateVerifying": "Verifying package…",
+  "settingsUpdating": "Updating…",
+  "settingsUpload": "Upload",
+  "settingsUploadImage": "Upload image",
+  "settingsUploading": "Uploading…",
+  "settingsUseTheCrewMCPTools": "Use the `crew` MCP tools (`runtimes`, `spawn`, `run`, `wait`) to coordinate local coding agents for: ",
+  "settingsUsedBy": "Used by",
+  "settingsUsedForTheGitHubREST": "Used for the GitHub REST API",
+  "settingsUser": "User",
+  "settingsVerification": "Verification",
+  "settingsVerificationFailed": "Verification failed",
+  "settingsVerificationQueriesTheFreeModels": "Verification queries the free /models endpoint to discover available models (no chat tokens consumed).",
   "settingsVerify": "Verify",
+  "settingsVerifyCall": "Verify call",
+  "settingsVerifyMOSS": "Verify MOSS",
+  "settingsVerifyTheMOSSAccountAnd": "Verify the MOSS account and key",
+  "settingsVerifying": "Verifying…",
+  "settingsVersion": "Version",
+  "settingsVideoLibrary": "Video library",
+  "settingsVideoStudioMotionProjects": "Video Studio motion projects",
+  "settingsViewChanges": "View Changes",
   "settingsVisibility": "Visibility",
+  "settingsVision": "Vision",
+  "settingsVision2": "Vision",
+  "settingsVisionMedia": "Vision & Media",
+  "settingsVisuals": "Visuals",
+  "settingsVoiceCall": "Voice call",
+  "settingsVoiceCallReadinessRealtimeSpeech": "Voice call readiness, realtime speech engine, persona, and greeting.",
+  "settingsVoiceDesign": "Voice design",
+  "settingsVoiceSettingsSaved": "Voice settings saved",
+  "settingsVoices": "Voices",
+  "settingsVoicesLive": "Voices & Live",
+  "settingsWater": "Water",
+  "settingsWebSearch": "Web search",
+  "settingsWebSearch2": "Web Search",
   "settingsWechat": "WeChat",
   "settingsWeixinAccount": "Linked account",
   "settingsWeixinBoundChannel": "Bound channel",
@@ -1675,7 +4226,17 @@
   "settingsWeixinScanPrompt": "Open WeChat on your phone and scan this QR code to connect.",
   "settingsWeixinScannedPrompt": "QR code scanned. Confirm login on your phone.",
   "settingsWeixinVerifyPrompt": "Enter the verification code shown on your phone.",
+  "settingsWheat": "Wheat",
+  "settingsWhereListens": "Where {name} listens.",
+  "settingsWhereNotesAndAttachmentsAre": "Where notes and attachments are persisted",
   "settingsWhereToLandWhen": "Where to land when opening the app",
+  "settingsWillBeRemoved": "Will be removed",
+  "settingsWorkbench": "Workbench",
+  "settingsWorking": "working",
+  "settingsWrite": "Write",
+  "settingsYourCollaborativeIdentityInterfaceLanguage": "Your collaborative identity, interface language, and default launch view.",
+  "settingsYourName": "Your name",
+  "settingsYourSearXNGInstanceEG": "Your SearXNG instance, e.g. http://127.0.0.1:8080",
   "setupChooseProject": "Open a project before starting a conversation with {runtime}.",
   "setupChooseProvider": "Choose a provider",
   "setupChooseRuntime": "Choose a local runtime",
@@ -1697,13 +4258,55 @@
   "setupVerifyAgain": "Retry verification",
   "setupVerifyInterrupted": "Verification unavailable. Check your connection and retry.",
   "setupVerifyProvider": "Verify {provider}",
+  "shareAdvancedWatermark": "Advanced Watermark",
+  "shareAspectRatio": "Aspect Ratio",
+  "shareAurora": "Aurora",
+  "shareAuto": "Auto",
+  "shareCardCopiedRetina": "Copied Retina PNG to clipboard ({width}×{height})",
+  "shareCardPresetEditorialPaper": "3:4 Editorial Paper",
+  "shareCardPresetTechWide": "Tech Wide 16:9",
+  "shareCardPresetWatermarkFrame": "Watermark Frame",
+  "shareCardSavedImage": "Saved {name} ({width}×{height})",
+  "shareCardStyle": "Card Style",
   "shareChannelChanged": "Channel changed. Choose again.",
   "shareChannelMembers": "Channel members",
   "shareChooseChannel": "Choose a channel",
+  "shareCopiedMarkdownQuote": "Copied Markdown quote",
+  "shareCopiedPlainText": "Copied plain text",
+  "shareCopyRetinaPNG": "Copy Retina PNG",
+  "shareCustomWatermarkSubtitleOptional": "Custom watermark subtitle (optional)",
+  "shareDCharsAutoLongCard": "%d chars — Auto long card recommended",
+  "shareDarkFrame": "Dark Frame",
+  "shareEditShareText": "Edit share text…",
+  "shareExtremeAspectImageDetectedTry": "Extreme aspect image detected — try Fit (Contain)",
+  "shareFillCover": "Fill (Cover)",
+  "shareFitContain": "Fit (Contain)",
+  "shareHide": "Hide",
+  "shareImageFrame": "Image & Frame",
+  "shareImageRemoved": "Image removed",
+  "shareImageRemoved2": "Image removed",
+  "shareMetadata": "Metadata",
+  "shareObsidian": "Obsidian",
+  "sharePaper": "Paper",
+  "sharePickImage": "Pick Image",
   "sharePrivateAudience": "Private channel members",
   "sharePublicAudience": "Public channel",
+  "shareQuoteText": "Quote Text",
+  "shareRemove": "Remove",
+  "shareRenderingPNG": "Rendering PNG…",
+  "shareRestoreTheRemovedImageAnd": "Restore the removed image and watermark settings",
+  "shareRestoredImageAndWatermarkSettings": "Restored image and watermark settings",
+  "shareSavePNG": "Save PNG",
   "shareSendFailed": "Message could not be sent. Try again.",
   "shareSendTo": "Send to #{channel}",
+  "shareShow": "Show",
+  "shareStyleCmdCCopyPNG": "1-4 Style · Cmd+C Copy PNG · Cmd+S Save · Esc Close",
+  "shareText": "Text",
+  "shareUseAuto": "Use Auto",
+  "shareVibevalleyShareCardStudio": "VibeValley Share Card Studio",
+  "shareWatermark": "Watermark",
+  "shareWatermarkBar": "Watermark Bar",
+  "shareWhiteFrame": "White Frame",
   "sharedActAcknowledge": "Got it",
   "sharedActAnswer": "Answer",
   "sharedActClose": "Cancel",
@@ -1760,18 +4363,128 @@
   "sharedStuckConflict": "conflict",
   "sharedStuckInterrupted": "stopped halfway",
   "sharedStuckQuiet": "gone quiet",
+  "shellActions": "Actions",
+  "shellActionsCategory": "Actions",
+  "shellApp": "App",
+  "shellArchiveNotification": "Archive Notification",
+  "shellBlockSlashMenu": "Block Slash Menu",
   "shellBootOpeningData": "Opening local workspace data…",
   "shellBootStartingListener": "Starting the local service…",
+  "shellCatApp": "App",
+  "shellCatAppearance": "Appearance",
+  "shellCatChannel": "Channel",
+  "shellCatDebug": "Debug",
+  "shellCatIssue": "Issue",
+  "shellCatNav": "Navigate",
+  "shellCatRepo": "Project",
+  "shellCatView": "View",
+  "shellChangeStatusPriority": "Change Status / Priority",
+  "shellCheckForUpdates": "Check for Updates",
+  "shellCheckingForUpdates": "Checking for updates",
+  "shellClearConnectorOutbox": "Clear Connector Outbox",
+  "shellCmdCheckUpdates": "Check for Updates",
+  "shellCmdCheckingTitle": "Checking for updates",
+  "shellCmdClearOutbox": "Clear Connector Outbox",
+  "shellCmdCompactContext": "Compact Context",
+  "shellCmdCreateShareCard": "Create Share Card",
+  "shellCmdCurrentVersion": "Current version v{version}",
+  "shellCmdDevTools": "Open DevTools",
+  "shellCmdInbox": "Inbox",
+  "shellCmdKillSwitch": "Emergency Stop Desktop Control",
+  "shellCmdNoUpdateFeed": "No update feed configured",
+  "shellCmdQuickSwitch": "Quick Switcher",
+  "shellCmdShortcuts": "Keyboard Shortcuts",
+  "shellCmdSidebar": "Toggle Sidebar",
+  "shellCmdStory": "Story",
+  "shellCmdTheme": "Toggle Light / Dark Theme",
+  "shellCmdUpdateReadyBody": "v{version} is ready to install",
+  "shellCmdUpdateReadyTitle": "Update ready",
+  "shellCmdUpdatesTitle": "Updates",
+  "shellCmdVoiceCall": "Toggle Live Voice Call",
+  "shellCmdVoiceMute": "Toggle Voice Mute",
+  "shellCommandPalette": "Command Palette",
+  "shellCompactContext": "Compact Context",
+  "shellCompactContextNoSession": "Open an active session first",
+  "shellCompactContextTitle": "Compact Context",
+  "shellConnLostWithDetail": "{msg}: {detail}",
   "shellConnectingService": "Connecting to the workspace service…",
   "shellConnectionLost": "Connection lost",
+  "shellCreateShareCard": "Create Share Card",
+  "shellCurrentPage": "Current Page",
+  "shellCurrentPageBoard": "Current Page · Board",
+  "shellCurrentPageChannels": "Current Page · Channels",
+  "shellCurrentPageFarm": "Current Page · Farm",
+  "shellCurrentPageInboxOverview": "Current Page · Inbox & Overview",
+  "shellCurrentPageNotes": "Current Page · Notes",
+  "shellCurrentPageProjects": "Current Page · Projects",
+  "shellCurrentPageSettings": "Current Page · Settings",
+  "shellCurrentVersionVS": "Current version v%s",
+  "shellCyclePermissionMode": "Cycle Permission Mode",
+  "shellDraftPreserved": "{base} · Draft preserved",
+  "shellDraftPreservedRetry": "{base} · Retrying in {countdown}s · Draft preserved",
+  "shellEmergencyStopDesktop": "Emergency Stop Desktop Control",
+  "shellFocusComposer": "Focus Composer",
+  "shellGlobalShortcuts": "Global Shortcuts",
+  "shellInboxShortcut": "Inbox",
+  "shellInsertLink": "Insert Link",
+  "shellMarkUnread": "Mark Unread",
+  "shellMentionFileContext": "Mention File / Context",
+  "shellMentionTeammate": "Mention Teammate",
+  "shellMicSilentWarning": "Microphone silent",
+  "shellNewChat": "New Chat",
+  "shellNewNote": "New Note",
+  "shellNextPreviousNotification": "Next / Previous Notification",
+  "shellNoUpdateFeedConfigured": "No update feed configured",
+  "shellOpenIssueDetail": "Open Issue Detail",
+  "shellOpenSourceContext": "Open Source Context",
   "shellOverview": "Overview",
+  "shellPermissionAllowAlwaysDeny": "Permission (Allow / Always / Deny)",
+  "shellPrefixPendingApproval": "[Approve] ",
+  "shellQuickSwitcher": "Quick Switcher",
+  "shellReconnectingBanner": "Reconnecting to local service... Draft preserved locally",
+  "shellRetryNow": "Retry Now",
+  "shellReturnToChannels": "Return to Channels",
+  "shellReturnToProjects": "Return to Projects",
+  "shellSearchSettings": "Search Settings",
+  "shellSelectPreviousNextIssue": "Select Previous / Next Issue",
+  "shellSendNewline": "Send / Newline",
   "shellServiceDiagnostics": "Workspace service connection",
+  "shellShortcutsList": "Keyboard Shortcuts",
+  "shellShortcutsTitle": "Keyboard Shortcuts",
   "shellShowDiagnostics": "View diagnostics",
+  "shellSlashCommands": "Slash Commands",
   "shellSplitPane": "Split Pane",
+  "shellStopGeneration": "Stop Generation",
+  "shellSwitchColumnsLeftRight": "Switch Columns Left / Right",
+  "shellSwitchSessions": "Switch Sessions",
+  "shellTagApprove": "[Approve] ",
+  "shellTagReview": "[Review] ",
+  "shellToggleLiveVoiceCall": "Toggle Live Voice Call",
+  "shellToggleSidebar": "Toggle Sidebar",
+  "shellToggleVoiceMute": "Toggle Voice Mute",
+  "shellUndoMoveCancel": "Undo Move / Cancel",
+  "shellUndoRedo": "Undo / Redo",
   "shellUpdateInstalling": "Updating",
   "shellUpdateManual": "Update",
   "shellUpdateReady": "Update",
+  "shellUpdateReady2": "Update ready",
   "shellUpdateReadyTooltip": "Update downloaded and ready — click to restart",
+  "shellUpdates": "Updates",
+  "shellVSIsReadyTo": "v%s is ready to install",
+  "shellWorkingSuffix": "{name} (working)",
+  "stateBackTo": "Back to {name}",
+  "stateOperationFailed": "Operation failed",
+  "stateUnableOpenBody": "This item was removed or has not synced yet. Refresh and try again.",
+  "stateUnableOpenTitle": "Unable to open",
+  "voicePhaseConnecting": "Connecting…",
+  "voicePhaseListening": "Listening",
+  "voicePhaseListeningToYou": "Listening to you…",
+  "voicePhaseMuted": "Muted",
+  "voicePhaseOperating": "Operating workbench…",
+  "voicePhaseRunning": "Running: {task}",
+  "voicePhaseSpeaking": "Speaking…",
+  "voicePhaseStandby": "Standby",
+  "voicePhaseThinking": "Thinking…",
   "webBasePlaceChatLabel": "Channels",
   "webBasePlaceContentLabel": "Notes",
   "webBasePlaceDashboardLabel": "Dashboard",

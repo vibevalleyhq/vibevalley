@@ -11,11 +11,8 @@ import (
 
 // ComputerControl shares a localized presentation between the main window,
 // native island and MyGo flyout. Never display keys, coordinates or raw reasons.
-func computerControlImpl(inbox *protocol.InboxSlice, feedback ComputerFeedback, en bool) hostproto.HostIslandGlanceRow {
-	msg := locales.In("zh-Hans")
-	if en {
-		msg = locales.In("en")
-	}
+func computerControlImpl(inbox *protocol.InboxSlice, feedback ComputerFeedback, locale string) hostproto.HostIslandGlanceRow {
+	msg := locales.In(locale)
 	row := hostproto.HostIslandGlanceRow{
 		Issue:          ComputerDetails,
 		Tone:           "working",
@@ -68,10 +65,7 @@ func isComputerControl(row hostproto.HostIslandGlanceRow) bool {
 // Keep the two hit areas separate, including in compact mode. Expanding the
 // island or viewing a row must never arm or clear the emergency stop.
 func renderComputerControl(row hostproto.HostIslandGlanceRow, vm ViewModel, actions GlanceActions, height float32, compact bool) {
-	msg := locales.In("en")
-	if GlancePrefersChinese(vm.Glance) {
-		msg = locales.In("zh-Hans")
-	}
+	msg := glanceMessages(vm.Glance)
 	open := func(id string) {
 		if actions.OnOpenIssue != nil {
 			actions.OnOpenIssue(id)

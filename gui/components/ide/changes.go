@@ -13,7 +13,6 @@ import (
 
 // ChangesPaneProps configures the pure Git Changes, Commit/PR strip, and DiffView pane.
 type ChangesPaneProps struct {
-	Zh                 bool
 	CommitMsg          *myui.Signal[string]
 	ListWidth          *myui.Signal[float32]
 	ListScroll         *myui.ScrollState
@@ -76,10 +75,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 					if props.CommitMsg != nil {
 						design.TextField(props.CommitMsg, locales.ProjectsCommitMessage(), p).Style(style.Grow(1), style.MinWidth(0))
 					}
-					genTip := "Generate commit summary from staged diff"
-					if props.Zh {
-						genTip = "根据已暂存改动生成 Commit 摘要"
-					}
+					genTip := locales.SettingsGenerateCommitSummaryFromStaged()
 					design.IconButton("generate", genTip, false, p).
 						Label("projects-git-gen-commit-msg").
 						OnClick(func() {
@@ -126,10 +122,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 						})
 
 					if len(props.Changes) > 0 {
-						revLbl := "AI Review Diff"
-						if props.Zh {
-							revLbl = "AI 审查变更"
-						}
+						revLbl := locales.SettingsAiReviewDiff()
 						design.ActionButtonWithIcon("understand", revLbl, design.ButtonSecondary, p).
 							Label("projects-git-ai-review").
 							Style(style.Height(26)).
@@ -182,10 +175,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 				design.ScrollContainer(p, func() {
 					myui.Column().Style(style.Padding(12), style.Width(style.Percent(100))).Children(func() {
 						if props.CommitsCount == 0 {
-							emptyTitle := "Empty Git repository · No commits or changes yet"
-							if props.Zh {
-								emptyTitle = "空 Git 仓库 · 尚无提交与未保存改动"
-							}
+							emptyTitle := locales.SettingsEmptyGitRepositoryNoCommits()
 							myui.Column().Label("projects-empty-git-repo").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20), style.Gap(6)).Children(func() {
 								design.Icon("branch", 18, p.Faint)
 								design.Text(emptyTitle, design.RoleMuted, p)
@@ -305,10 +295,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 									).
 									Children(func() {
 										if !cur.Staged {
-											discardTip := "Discard unstaged changes (undoable)"
-											if props.Zh {
-												discardTip = "丢弃未暂存改动（可撤销）"
-											}
+											discardTip := locales.SettingsDiscardUnstagedChangesUndoable()
 											design.CompactIconButton("undo", discardTip, design.CompactToneDefault, p).
 												Label("discard-change-" + baseName).Style(style.MarginRight(12)).
 												OnClick(func() {
@@ -360,10 +347,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 							renderCommitStrip()
 							listScroll := design.ScrollContainer(p, func() {
 								myui.Column().Style(style.Padding(6, 8, 12, 8), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-									untrackedTitle := "Untracked"
-									if props.Zh {
-										untrackedTitle = "未跟踪"
-									}
+									untrackedTitle := locales.SettingsUntracked()
 									renderChangeSection("staged", locales.ProjectsStaged(), stagedList)
 									renderChangeSection("unstaged", locales.ProjectsUnstaged(), unstagedList)
 									renderChangeSection("untracked", untrackedTitle, untrackedList)

@@ -59,6 +59,6 @@ func New() *Page {
 }
 
 // CapabilityLabels derives localized capability badges for ag.
-func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
-	return capabilityLabels(zh, ag)
+func CapabilityLabels(ag protocol.Agent) []CapabilityTag {
+	return capabilityLabels(ag)
 }

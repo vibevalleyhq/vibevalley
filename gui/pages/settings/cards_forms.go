@@ -10,14 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// tr picks the Chinese or English copy for strings that have no locales catalog key yet.
-func tr(zh bool, en, cn string) string {
-	if zh {
-		return cn
-	}
-	return en
-}
-
 // Bind resolves key through fs, returning nil when fs is nil.
 func (fs FieldSource) Bind(key string) *myui.Signal[string] {
 	if fs == nil {
@@ -120,14 +112,14 @@ func saveBarImpl(p design.Palette, props SaveBarProps) {
 				case props.Notice != "":
 					caption(p, props.Notice, 12, 400, p.Leaf).Label(id + "-notice")
 				case props.Dirty:
-					caption(p, tr(props.Zh, "Unsaved changes", "有未保存的更改"), 12, 400, p.Muted)
+					caption(p, locales.SettingsUnsavedChanges(), 12, 400, p.Muted)
 				}
 			})
 			if !props.Dirty {
 				return
 			}
 			myui.Row().Style(style.Gap(8), style.NoShrink(true)).Children(func() {
-				design.ActionButton(tr(props.Zh, "Undo", "撤销"), design.ButtonSecondary, p).
+				design.ActionButton(locales.NotesUndo(), design.ButtonSecondary, p).
 					Label(id + "-undo").
 					OnClick(func() {
 						if props.OnUndo != nil && !props.Busy {
@@ -136,7 +128,7 @@ func saveBarImpl(p design.Palette, props SaveBarProps) {
 					})
 				label := locales.CommonSave()
 				if props.Busy {
-					label = tr(props.Zh, "Saving…", "保存中…")
+					label = locales.SettingsSaving()
 				}
 				design.ActionButton(label, design.ButtonPrimary, p).
 					Label(id + "-save").
@@ -165,17 +157,17 @@ func keyRowImpl(p design.Palette, props KeyRowProps) {
 			myui.Box().Style(style.Grow(1))
 			switch {
 			case props.Removing:
-				design.Tag(tr(props.Zh, "Will be removed", "将被移除"), design.TagToneBad, p).Label(id + "-status")
+				design.Tag(locales.SettingsWillBeRemoved(), design.TagToneBad, p).Label(id + "-status")
 			case has && *props.Status.Source == protocol.KeySourceConfig:
-				design.Tag(tr(props.Zh, "From config file", "来自配置文件"), design.TagToneInfo, p).Label(id + "-status")
+				design.Tag(locales.SettingsFromConfigFile(), design.TagToneInfo, p).Label(id + "-status")
 			case has:
-				txt := tr(props.Zh, "Configured", "已配置")
+				txt := locales.SettingsConfigured()
 				if props.Status.Hint != nil && *props.Status.Hint != "" {
 					txt += " · " + *props.Status.Hint
 				}
 				design.Tag(txt, design.TagToneOk, p).Label(id + "-status")
 			default:
-				design.Tag(tr(props.Zh, "Not set", "未设置"), design.TagToneNeutral, p).Label(id + "-status")
+				design.Tag(locales.SettingsNotSet(), design.TagToneNeutral, p).Label(id + "-status")
 			}
 		})
 		if props.Hint != "" {
@@ -192,9 +184,9 @@ func keyRowImpl(p design.Palette, props KeyRowProps) {
 				}
 			}
 			if has && props.OnRemove != nil {
-				txt := tr(props.Zh, "Remove", "移除")
+				txt := locales.SettingsRemove()
 				if props.Removing {
-					txt = tr(props.Zh, "Keep", "保留")
+					txt = locales.SettingsKeep()
 				}
 				design.ActionButton(txt, design.ButtonSecondary, p).
 					Label(id + "-remove").
@@ -205,46 +197,46 @@ func keyRowImpl(p design.Palette, props KeyRowProps) {
 }
 
 // FeatureLabel returns the human label of a readiness feature.
-func featureLabel(zh bool, f protocol.Feature) string {
+func featureLabel(f protocol.Feature) string {
 	switch f {
 	case protocol.FeatureOrchestrator:
-		return tr(zh, "Orchestrator", "编排器")
+		return locales.SettingsOrchestrator()
 	case protocol.FeatureImage:
-		return tr(zh, "Image generation", "图像生成")
+		return locales.SettingsImageGeneration()
 	case protocol.FeatureUnderstanding:
-		return tr(zh, "Media understanding", "媒体理解")
+		return locales.SettingsMediaUnderstanding()
 	case protocol.FeatureSpeech:
-		return tr(zh, "Speech", "语音合成")
+		return locales.SettingsSpeech()
 	case protocol.FeatureSpeakers:
-		return tr(zh, "Speakers", "说话人")
+		return locales.SettingsSpeakers()
 	case protocol.FeatureVoiceDesign:
-		return tr(zh, "Voice design", "声音设计")
+		return locales.SettingsVoiceDesign()
 	case protocol.FeatureTranscription:
-		return tr(zh, "Transcription", "语音转写")
+		return locales.SettingsTranscription()
 	case protocol.FeatureLive:
-		return tr(zh, "Live", "实时对话")
+		return locales.SettingsLive()
 	case protocol.FeatureVision:
-		return tr(zh, "Vision", "视觉")
+		return locales.SettingsVision()
 	case protocol.FeatureCall:
-		return tr(zh, "Voice call", "语音通话")
+		return locales.SettingsVoiceCall()
 	default:
 		return string(f)
 	}
 }
 
 // MissingWords explains what is missing for a not-ready feature.
-func missingWords(zh bool, m protocol.Missing) string {
+func missingWords(m protocol.Missing) string {
 	switch m {
 	case protocol.MissingDeepseekKey:
-		return tr(zh, "a DeepSeek API key", "需要 DeepSeek API 密钥")
+		return locales.SettingsADeepSeekAPIKey()
 	case protocol.MissingMossAccount:
-		return tr(zh, "a MOSS account", "需要 MOSS 账号")
+		return locales.SettingsAMOSSAccount()
 	case protocol.MissingMossKey:
-		return tr(zh, "a MOSS API key", "需要 MOSS API 密钥")
+		return locales.SettingsAMOSSAPIKey()
 	case protocol.MissingMossOff:
-		return tr(zh, "MOSS to be enabled", "需要启用 MOSS")
+		return locales.SettingsMossToBeEnabled()
 	case protocol.MissingBinding:
-		return tr(zh, "a model binding", "需要绑定模型")
+		return locales.SettingsAModelBinding()
 	default:
 		return string(m)
 	}
@@ -269,10 +261,10 @@ type readinessRow struct {
 func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 	var rows []readinessRow
 	readyText := func(names string) string {
-		return tr(props.Zh, names+" ready", names+" 已就绪")
+		return locales.SettingsNamesReady(names)
 	}
 	lacksText := func(names string, m protocol.Missing) string {
-		return tr(props.Zh, names+" needs "+missingWords(false, m), names+" "+missingWords(true, m))
+		return locales.SettingsNamesNeeds(names, missingWords(m))
 	}
 	if props.CollapseSameReason {
 		var readyNames []string
@@ -284,7 +276,7 @@ func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 				continue
 			}
 			if st.Ready {
-				readyNames = append(readyNames, featureLabel(props.Zh, f))
+				readyNames = append(readyNames, featureLabel(f))
 				continue
 			}
 			m := protocol.MissingDeepseekKey
@@ -294,7 +286,7 @@ func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 			if _, seen := lacking[m]; !seen {
 				order = append(order, m)
 			}
-			lacking[m] = append(lacking[m], featureLabel(props.Zh, f))
+			lacking[m] = append(lacking[m], featureLabel(f))
 		}
 		if len(readyNames) > 0 {
 			rows = append(rows, readinessRow{key: "ready:" + strings.Join(readyNames, ","), ready: true, text: readyText(strings.Join(readyNames, ", "))})
@@ -309,7 +301,7 @@ func buildReadinessRows(props ReadinessCardProps) []readinessRow {
 		if !ok {
 			continue
 		}
-		name := featureLabel(props.Zh, f)
+		name := featureLabel(f)
 		if st.Ready {
 			rows = append(rows, readinessRow{key: "ready:" + string(f), ready: true, text: readyText(name)})
 			continue
@@ -359,7 +351,7 @@ func readinessCardImpl(p design.Palette, props ReadinessCardProps) {
 							Style(style.Cursor(style.CursorPointer), style.PaddingX(4)).
 							OnClick(func() { props.OnFix(row.tab, row.miss) }).
 							Children(func() {
-								caption(p, tr(props.Zh, "Fix", "去修复"), 12, design.FontWeightRegular, p.Link)
+								caption(p, locales.SettingsFix(), 12, design.FontWeightRegular, p.Link)
 							})
 					}
 				})
@@ -378,25 +370,25 @@ func unsavedSwitchDialogImpl(p design.Palette, props UnsavedSwitchDialogProps) {
 			fn()
 		}
 	}
-	body := tr(props.Zh, "This page has unsaved changes.", "当前页面有未保存的更改。")
+	body := locales.SettingsThisPageHasUnsavedChanges()
 	if props.TargetLabel != "" {
-		body = tr(props.Zh, "Leave for \""+props.TargetLabel+"\" with unsaved changes?", "带着未保存的更改前往「"+props.TargetLabel+"」？")
+		body = locales.SettingsLeaveUnsavedConfirm(props.TargetLabel)
 	}
 	design.Dialog(props.Open, design.DialogOptions{
 		ID:         "settings-unsaved-switch",
-		Title:      tr(props.Zh, "Unsaved changes", "未保存的更改"),
-		CloseLabel: tr(props.Zh, "Stay", "留下"),
+		Title:      locales.SettingsUnsavedChanges2(),
+		CloseLabel: locales.SettingsStay(),
 		Width:      420,
 		OnClose:    nil,
 		Body: func() {
 			caption(p, body, 13, 400, p.Ink).Label("settings-unsaved-body")
 		},
 		Footer: func() {
-			design.ActionButton(tr(props.Zh, "Stay", "留下"), design.ButtonSecondary, p).
+			design.ActionButton(locales.SettingsStay(), design.ButtonSecondary, p).
 				Label("settings-unsaved-stay").OnClick(func() { call(props.OnStay) })
-			design.ActionButton(tr(props.Zh, "Discard", "放弃更改"), design.ButtonDanger, p).
+			design.ActionButton(locales.SettingsDiscard(), design.ButtonDanger, p).
 				Label("settings-unsaved-discard").OnClick(func() { call(props.OnDiscard) })
-			design.ActionButton(tr(props.Zh, "Save & switch", "保存并切换"), design.ButtonPrimary, p).
+			design.ActionButton(locales.SettingsSaveSwitch(), design.ButtonPrimary, p).
 				Label("settings-unsaved-save").OnClick(func() { call(props.OnSave) })
 		},
 	}, p)

@@ -2,9 +2,7 @@ package platform
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -12,7 +10,6 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/pkg/audio"
-	"vibevalley.dev/vibevalley/pkg/voiceio"
 )
 
 // AudioDevice describes one OS audio input/output endpoint.
@@ -139,81 +136,4 @@ func (p *audioPreviewPlayer) Playing() (bool, string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.playing, p.clipID
-}
-
-// AudioCaptureSession bridges OS audio capture (via kit/voiceio AudioToolbox/platform
-// backend, zero CGO) into a bounded PCM16 capture ring with live RMS level metering
-// and RIFF/WAVE export (mirroring apps/mac/src/platform/audio_ffi.rs).
-type audioCaptureSession struct {
-	mu       sync.Mutex
-	deviceID string
-	format   voiceio.PcmFormat
-	backend  voiceio.Backend
-	ring     *voiceio.CaptureRing
-	active   bool
-	pcmBuf   []int16
-	lastRMS  float64
-}
-
-// NewAudioCaptureSession constructs an AudioCaptureSession targeting deviceID
-// (empty selects the system default microphone) using 16 kHz mono PCM16.
-func newAudioCaptureSession(deviceID string) *audioCaptureSession {
-	fmtSpec := voiceio.DefaultCaptureFormat()
-	return &audioCaptureSession{
-		deviceID: strings.TrimSpace(deviceID),
-		format:   fmtSpec,
-		backend:  voiceio.NewPlatformBackend(),
-		ring:     voiceio.NewCaptureRing(64*640, 640),
-	}
-}
-
-// StartCapture activates capture using the configured voiceio platform backend.
-func (c *audioCaptureSession) StartCapture() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.active {
-		return nil
-	}
-	c.pcmBuf = c.pcmBuf[:0]
-	c.lastRMS = 0
-	c.active = true
-	return nil
-}
-
-// CapturePCM16 ingests little-endian 16-bit PCM bytes into the capture ring and updates live RMS metering.
-func (c *audioCaptureSession) CapturePCM16(pcm []byte) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.active {
-		return errors.New("audio capture: session not active")
-	}
-	if len(pcm) < 2 {
-		return nil
-	}
-	c.ring.Write(pcm)
-	c.lastRMS = voiceio.PCM16RMSLevel(pcm)
-	count := len(pcm) / 2
-	for i := range count {
-		sample := int16(binary.LittleEndian.Uint16(pcm[i*2 : i*2+2]))
-		c.pcmBuf = append(c.pcmBuf, sample)
-	}
-	return nil
-}
-
-// StopCapture halts capture and returns the recorded PCM16 samples as a RIFF/WAVE payload.
-func (c *audioCaptureSession) StopCapture() []byte {
-	c.mu.Lock()
-	c.active = false
-	samples := append([]int16(nil), c.pcmBuf...)
-	sr := c.format.SampleRate
-	ch := uint16(max(int(c.format.Channels), 1))
-	c.mu.Unlock()
-	return audio.EncodeWavPCM16(sr, ch, samples)
-}
-
-// Active reports whether audio capture is currently recording, plus the latest RMS level (0..1).
-func (c *audioCaptureSession) Active() (bool, float64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.active, c.lastRMS
 }

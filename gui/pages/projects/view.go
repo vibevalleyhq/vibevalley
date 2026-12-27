@@ -233,7 +233,6 @@ func renderProjectsTopBar(
 
 func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 	sessionDropOver := myui.NewSignal(false)
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	paneCol := myui.Column().
 		Label("projects-session-pane").
 		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip))
@@ -281,7 +280,7 @@ func renderProjectSessionPane(p design.Palette, s *state.App, pg *Page) {
 						floatingTaskHud(p, s, pg, snap.ComposerOpts)
 					})
 
-					chat.SessionDropOverlay(p, sessionDropOver.Get, zh)
+					chat.SessionDropOverlay(p, sessionDropOver.Get)
 
 					dockCol := myui.Column().
 						Label("projects-floating-composer-dock").

@@ -660,6 +660,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			scope, valid := gateway.ParseRemoteScope(ident.Scope)
 			return true, valid && scope == gateway.RemoteScopeMachine
 		}),
+		DictateWS: newVoiceDictationProxy(providerSvc, mediaHTTP).HTTPHandler(),
 	}
 	remoteMgr.SetServer(router, ports)
 

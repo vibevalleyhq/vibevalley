@@ -5,6 +5,8 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestBuildChatFeedRowsSynthesizesHeaderForHeadlessToolRun(t *testing.T) {
@@ -33,7 +35,7 @@ func TestBuildChatFeedRowsSynthesizesHeaderForHeadlessToolRun(t *testing.T) {
 		t.Fatalf("unexpected row 2: %+v", rows[2])
 	}
 	// Row 3 MUST be a synthesized process header anchoring the two Read tool calls.
-	if rows[3].Kind != chatFeedRowProcessHeader || rows[3].HeaderIcon != "file" || rows[3].HeaderLabel != "Read 2 files" {
+	if rows[3].Kind != chatFeedRowProcessHeader || rows[3].HeaderIcon != "file" || rows[3].HeaderLabel != locales.ChatSummarizeReadFiles(2) {
 		t.Fatalf("expected synthesized Read 2 files header at row 3, got %+v", rows[3])
 	}
 	if !rows[3].SpineEnabled || rows[3].SpineAbove || !rows[3].SpineBelow {

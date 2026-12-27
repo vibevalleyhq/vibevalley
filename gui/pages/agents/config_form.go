@@ -21,7 +21,6 @@ func renderAgentConfigForm(
 	ag protocol.Agent,
 	allRuntimes []protocol.RuntimeInfo,
 ) {
-	zh := s != nil && s.LocaleCode() == "zh"
 
 	if st.editDraft.Base().AgentID != ag.Id {
 		syncAgentEditor(st, ag)
@@ -68,14 +67,14 @@ func renderAgentConfigForm(
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 				nInp := design.TextField(st.editName, locales.AgentsName(), p)
 				nInp.Label("agent-edit-name").Style(style.Width(190), style.Height(30))
-				cInp := design.TextField(st.editCode, design.PickLocale(zh, "@代号 (如 backend)", "@handle (e.g. backend)"), p)
+				cInp := design.TextField(st.editCode, locales.AgentsHandleEGBackend(), p)
 				cInp.Label("agent-edit-code").Style(style.Width(160), style.Height(30))
 				dInp := design.TextField(st.editDuty, locales.AgentsDuty(), p)
 				dInp.Label("agent-edit-duty").Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-				enLabel := design.PickLocale(zh, "已启用", "Enabled")
+				enLabel := locales.SettingsMcpEnabled()
 				enTone := design.ButtonSecondary
 				if !curEnabled {
-					enLabel = design.PickLocale(zh, "已停用", "Disabled")
+					enLabel = locales.CommonDisabled()
 					enTone = design.ButtonGhost
 				}
 				design.ActionButton(enLabel, enTone, p).
@@ -89,7 +88,7 @@ func renderAgentConfigForm(
 
 			// Row 2: OAR Runtime selector
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
-				design.Text(design.PickLocale(zh, "OAR 执行引擎 (Runtime)", "OAR Runtime"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+				design.Text(locales.AgentsOarRuntime(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
 				myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 					for _, rtID := range rtIDs {
 						id := rtID
@@ -141,11 +140,11 @@ func renderAgentConfigForm(
 
 			// Row 3: Model, Effort, and default Workdir
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				mInp := design.TextField(st.editModel, design.PickLocale(zh, "默认模型 (留空跟随引擎)", "Model (blank = runtime default)"), p)
+				mInp := design.TextField(st.editModel, locales.AgentsModelBlankRuntimeDefault(), p)
 				mInp.Label("agent-edit-model").Style(style.Width(220), style.Height(28))
 
 				effortOpts := []design.SegmentedOption{
-					{ID: "", Label: design.PickLocale(zh, "默认强度", "Auto"), TestLabel: "agent-edit-effort-auto"},
+					{ID: "", Label: locales.AgentsAuto(), TestLabel: "agent-edit-effort-auto"},
 					{ID: "low", Label: "low", TestLabel: "agent-edit-effort-low"},
 					{ID: "medium", Label: "medium", TestLabel: "agent-edit-effort-medium"},
 					{ID: "high", Label: "high", TestLabel: "agent-edit-effort-high"},
@@ -156,7 +155,7 @@ func renderAgentConfigForm(
 					st.bump(s)
 				})
 
-				wInp := design.TextField(st.editWorkdir, design.PickLocale(zh, "默认工作目录 (可选)", "Default workdir (optional)"), p)
+				wInp := design.TextField(st.editWorkdir, locales.AgentsDefaultWorkdirOptional(), p)
 				wInp.Label("agent-edit-workdir").Style(style.Grow(1), style.MinWidth(180), style.Height(28))
 			})
 
@@ -164,7 +163,7 @@ func renderAgentConfigForm(
 			if info, ok := rtByID[curRuntime]; ok && info.Models != nil && len(*info.Models) > 0 {
 				models := *info.Models
 				myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(5), style.Align(style.Center)).Children(func() {
-					design.Text(design.PickLocale(zh, "快速选模型：", "Models:"), design.RoleCaption, p, style.TextColor(p.Muted))
+					design.Text(locales.AgentsModels(), design.RoleCaption, p, style.TextColor(p.Muted))
 					for i := range min(len(models), 6) {
 						mod := models[i]
 						modID := strings.TrimSpace(mod.Id)
@@ -202,7 +201,7 @@ func renderAgentConfigForm(
 			// Row 4: Persona & PersonaMode
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-					design.Text(design.PickLocale(zh, "人设与系统提示词 (Persona)", "Persona / System Prompt"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+					design.Text(locales.AgentsPersonaSystemPrompt(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
 					pmodeOpts := []design.SegmentedOption{
 						{ID: string(protocol.PersonaModeAppend), Label: "append", TestLabel: "agent-edit-pmode-append"},
 						{ID: string(protocol.PersonaModeReplace), Label: "replace", TestLabel: "agent-edit-pmode-replace"},
@@ -228,7 +227,7 @@ func renderAgentConfigForm(
 					pIn.Lines(3, 7)
 					pIn.Label("agent-edit-persona")
 					pIn.Placeholder(func() string {
-						return design.PickLocale(zh, "描述该 Bot 的角色定位、编码规范、回复风格与交接习惯…", "Describe this Bot's role, coding standards, reply style, and handoff rules...")
+						return locales.AgentsDescribeThisBotSRole()
 					})
 					pIn.Style(
 						style.Width(style.Percent(100)),
@@ -246,7 +245,7 @@ func renderAgentConfigForm(
 
 			// Row 5: MCP Toolsets
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
-				design.Text(design.PickLocale(zh, "允许调用的 VibeValley MCP 工具集", "Enabled VibeValley MCP Toolsets"), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+				design.Text(locales.AgentsEnabledVibeValleyMCPToolsets(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
 				myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 					for _, ts := range protocol.AllToolsets {
 						curTS := ts
@@ -327,7 +326,7 @@ func renderAgentConfigForm(
 						}
 						updated.Enabled = draft.Enabled
 						updated.Toolsets = slices.Clone(draft.Toolsets)
-						st.lastActionNotice = design.PickLocale(zh, "已保存 Agent 配置", "Agent configuration saved")
+						st.lastActionNotice = locales.AgentsAgentConfigurationSaved()
 						st.lastActionIsErr = false
 
 						updateAgentProfile(s, st, updated)

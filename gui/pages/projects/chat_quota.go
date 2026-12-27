@@ -10,9 +10,10 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
-func buildRuntimeQuotaSummary(_ *state.App, opts chatComposerOptions, zh bool) chat.RuntimeQuotaSummary {
+func buildRuntimeQuotaSummary(s *state.App, opts chatComposerOptions) chat.RuntimeQuotaSummary {
 	rtID := strings.TrimSpace(opts.ActiveRuntime)
 	summary := chat.RuntimeQuotaSummary{
 		RuntimeID:    rtID,
@@ -49,7 +50,7 @@ func buildRuntimeQuotaSummary(_ *state.App, opts chatComposerOptions, zh bool) c
 					left := 100 - used
 					resets := ""
 					if w.ResetsAt != nil && *w.ResetsAt > 0 {
-						resets = formatQuotaResetTime(*w.ResetsAt, zh)
+						resets = formatQuotaResetTime(*w.ResetsAt)
 					}
 					summary.Windows = append(summary.Windows, chat.QuotaWindowItem{
 						Label:    w.Label,
@@ -85,10 +86,7 @@ func buildRuntimeQuotaSummary(_ *state.App, opts chatComposerOptions, zh bool) c
 		left := max(0, min(100, int(math.Round(float64(matched.Quota.Left.Get())))))
 		summary.PrimaryLeft = left
 		if len(summary.Windows) == 0 {
-			lbl := "Quota"
-			if zh {
-				lbl = "配额"
-			}
+			lbl := locales.SettingsQuota()
 			summary.Windows = append(summary.Windows, chat.QuotaWindowItem{
 				Label:   lbl,
 				UsedPct: 100 - left,
@@ -112,44 +110,27 @@ func formatQuotaBalance(currency string, amount float64) string {
 	}
 }
 
-func formatQuotaResetTime(unixSec int64, zh bool) string {
+func formatQuotaResetTime(unixSec int64) string {
 	if unixSec > 1e12 {
 		unixSec /= 1000
 	}
 	t := time.Unix(unixSec, 0)
 	rem := time.Until(t)
 	if rem <= 0 {
-		if zh {
-			return "即将重置"
-		}
-		return "resets soon"
+		return locales.NotesResetsSoon()
 	}
 	if rem < time.Hour {
-		mins := max(1, int(rem.Minutes()))
-		if zh {
-			return fmt.Sprintf("%d 分钟后重置", mins)
-		}
-		return fmt.Sprintf("resets in %dm", mins)
+		return locales.ChatQuotaResetsInMinutes(max(1, int(rem.Minutes())))
 	}
 	if rem < 48*time.Hour {
 		hrs := int(rem.Hours())
 		mins := int(rem.Minutes()) % 60
-		if zh {
-			if mins > 0 {
-				return fmt.Sprintf("%d小时%d分后重置", hrs, mins)
-			}
-			return fmt.Sprintf("%d小时后重置", hrs)
-		}
 		if mins > 0 {
-			return fmt.Sprintf("resets in %dh %dm", hrs, mins)
+			return locales.ChatQuotaResetsInHoursMins(hrs, mins)
 		}
-		return fmt.Sprintf("resets in %dh", hrs)
+		return locales.ChatQuotaResetsInHours(hrs)
 	}
-	days := int(rem.Hours() / 24)
-	if zh {
-		return fmt.Sprintf("%d天后重置", days)
-	}
-	return fmt.Sprintf("resets in %dd", days)
+	return locales.ChatQuotaResetsInDays(int(rem.Hours() / 24))
 }
 
 func syncAllComposerPopoverLayers(s *state.App, pg *Page) {

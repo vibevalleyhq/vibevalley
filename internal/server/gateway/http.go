@@ -256,6 +256,8 @@ func (h *gatewayHandler) buildRouter() chi.Router {
 		api.Get("/health", h.handleHealth)
 		api.Get("/schema", h.handleSchema)
 		api.Get("/machine/ws", h.handleMachineWS)
+		api.Get("/voice/dictate/stream", h.handleDictateWS)
+		api.Post("/voice/transcribe", h.handleDictateWS)
 		api.Get("/live", h.handleLive)
 
 		api.Get("/slice/{name}", func(w http.ResponseWriter, req *http.Request) {
@@ -322,7 +324,7 @@ func isGatewayResourcePath(p string) bool {
 	}
 	trimmed := strings.TrimSuffix(strings.TrimPrefix(p, "/api/v1/"), "/")
 	switch trimmed {
-	case "health", "schema", "machine/ws", "live":
+	case "health", "schema", "machine/ws", "voice/dictate/stream", "voice/transcribe", "live":
 		return true
 	}
 	parts := strings.Split(trimmed, "/")
@@ -344,6 +346,18 @@ func (h *gatewayHandler) handleMachineWS(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.ports.MachineWS.ServeHTTP(w, r)
+}
+
+func (h *gatewayHandler) handleDictateWS(w http.ResponseWriter, r *http.Request) {
+	if _, apiErr := h.authenticate(r, authOptions{requireClientScope: true}); apiErr != nil {
+		h.writeAPIError(w, r, apiErr)
+		return
+	}
+	if h.ports.DictateWS == nil {
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeVoiceUnavailable, "streaming dictation unavailable"))
+		return
+	}
+	h.ports.DictateWS.ServeHTTP(w, r)
 }
 
 func requestTraceID(r *http.Request) string {

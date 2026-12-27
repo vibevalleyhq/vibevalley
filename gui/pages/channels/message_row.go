@@ -82,10 +82,7 @@ func (pg *Page) renderChannelMessageRow(s *state.App, p design.Palette, msg Mess
 									})
 								}
 								if msg.Edited {
-									edLbl := "(edited)"
-									if s != nil && s.Locale == protocol.LocaleZh {
-										edLbl = "(已编辑)"
-									}
+									edLbl := locales.SettingsEdited()
 									design.Text(edLbl, design.RoleCaption, p, style.SingleLine(true))
 								}
 								if msg.ReplyPreview == "" && msg.ReplyTo != nil && *msg.ReplyTo > 0 {
@@ -333,10 +330,7 @@ func (pg *Page) attachChannelMessageShare(el myui.Element, s *state.App, msg Mes
 	el.ContextMenu(func(m *myui.Menu) {
 		m.EditItems()
 		m.Separator()
-		lbl := "生成 VibeValley 分享卡片…"
-		if s.Locale == protocol.LocaleEn {
-			lbl = "Create VibeValley Share Card…"
-		}
+		lbl := locales.SettingsCreateVibeValleyShareCard()
 		m.Item(lbl).OnClick(func() {
 			text := extractSelectedText(el)
 			if text == "" {

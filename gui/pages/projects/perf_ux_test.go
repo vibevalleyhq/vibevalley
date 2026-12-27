@@ -118,7 +118,7 @@ func TestVV074SessionSetConfigAndRepoMountRollbackOnError(t *testing.T) {
 	initialRepos := len(st.Repos)
 
 	toastsBefore := len(sh.Toasts.Items())
-	st.selectChatModelRPC(sh, "sess-1", "claude-opus-4-6")
+	st.selectChatModelRPC(sh, "sess-1", ui.ActiveRuntime, "claude-opus-4-6")
 	st.selectChatEffortRPC(sh, "sess-1", "high")
 	st.selectPermissionModeRPC(sh, "sess-1", protocol.SessionPermissionModeBypass)
 

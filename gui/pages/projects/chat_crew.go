@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
@@ -185,7 +186,6 @@ func (pg *Page) trySubmitCrewSteer(s *state.App, sessionID, draft string) bool {
 	if running {
 		mode = sessionmodel.CrewDeliverySteer
 	}
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	if s == nil || s.Bridge == nil {
 		return true
 	}
@@ -204,10 +204,8 @@ func (pg *Page) trySubmitCrewSteer(s *state.App, sessionID, draft string) bool {
 				pg.SessionStatusNotice = err.Error()
 			case !res.Accepted && res.Reason != nil && *res.Reason != "":
 				pg.SessionStatusNotice = *res.Reason
-			case zh:
-				pg.SessionStatusNotice = "已向异构队友发送指令: " + label
 			default:
-				pg.SessionStatusNotice = "Sent message to crew member: " + label
+				pg.SessionStatusNotice = locales.ProjectsCrewInstructionSent(label)
 			}
 			pg.refreshCrewSnapshotRPC(s, sessionID)
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
@@ -220,7 +218,6 @@ func (pg *Page) stopCrewMemberRPC(s *state.App, sessionID, memberID string) {
 	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" || strings.TrimSpace(memberID) == "" {
 		return
 	}
-	zh := s.Locale == protocol.LocaleZh
 	s.RunAsync("session-crew-stop", func(_ context.Context) {
 		rpcCtx, cancel := rpcTimeoutCtx()
 		defer cancel()
@@ -231,10 +228,8 @@ func (pg *Page) stopCrewMemberRPC(s *state.App, sessionID, memberID string) {
 		s.UpdateOnMain(func() {
 			if err != nil {
 				pg.SessionStatusNotice = err.Error()
-			} else if zh {
-				pg.SessionStatusNotice = "已终止异构队友当前轮次: " + memberID
 			} else {
-				pg.SessionStatusNotice = "Interrupted crew member: " + memberID
+				pg.SessionStatusNotice = locales.ProjectsCrewMemberInterrupted(memberID)
 			}
 			pg.refreshCrewSnapshotRPC(s, sessionID)
 			pg.bumpDomains(s, DomainFeed|DomainComposer)
@@ -306,7 +301,6 @@ func (pg *Page) inspectCrewMemberRPC(s *state.App, sessionID, memberID string) {
 }
 
 func (pg *Page) executeSlashCrew(s *state.App, sessionID string) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	hasCrew := sessionID != "" && pg.SessionCrews[sessionID] != nil && len(pg.SessionCrews[sessionID].Members) > 0
 	if hasCrew {
 		if pg.CrewCollapsed == nil {
@@ -326,10 +320,7 @@ func (pg *Page) executeSlashCrew(s *state.App, sessionID string) {
 		pg.bumpDomains(s, DomainFeed|DomainComposer)
 		return
 	}
-	starter := "Use the `crew` MCP tools (`runtimes`, `spawn`, `run`, `wait`) to coordinate local coding agents for: "
-	if zh {
-		starter = "请调用 `crew` 异构混编工具（`runtimes` / `spawn` / `run` / `wait`）协同本机多个引擎完成以下任务："
-	}
+	starter := locales.SettingsUseTheCrewMCPTools()
 	if inputEl != nil && inputEl.Valid() {
 		chat.SetComposerText(inputEl, starter)
 	} else {
@@ -370,7 +361,6 @@ func renderSessionCrewDock(p design.Palette, s *state.App, pg *Page) {
 		if sid == "" || crew == nil || len(crew.Members) == 0 {
 			return
 		}
-		zh := s != nil && s.Locale == protocol.LocaleZh
 		collapsed := pg.CrewCollapsed[sid]
 		inspectID := pg.CrewInspectMember[sid]
 		var inspectSteps []protocol.SessionChildStep
@@ -418,7 +408,7 @@ func renderSessionCrewDock(p design.Palette, s *state.App, pg *Page) {
 								}).
 								Children(func() {
 									design.Icon("agents", 13.5, p.Accent)
-									lbl := design.PickLocale(zh, "异构子智能体编队 (OAR Crew)", "Heterogeneous Subagent Crew")
+									lbl := locales.ChatHeterogeneousSubagentCrew()
 									design.Text(lbl, design.RoleBody, p, style.FontWeight(design.FontWeightMedium), style.SingleLine(true))
 									for i, m := range crew.Members {
 										if i >= 5 {
@@ -428,7 +418,7 @@ func renderSessionCrewDock(p design.Palette, s *state.App, pg *Page) {
 									}
 									myui.Box().Style(style.Grow(1))
 									if runningCount > 0 {
-										design.Tag(fmt.Sprintf(design.PickLocale(zh, "%d 运行中", "%d running"), runningCount), design.TagToneInfo, p)
+										design.Tag(fmt.Sprintf(locales.ChatDRunning(), runningCount), design.TagToneInfo, p)
 									}
 									design.CountPill(fmt.Sprintf("%d/%d", doneCount, len(crew.Members)), runningCount > 0, p)
 									design.Icon("expand", 10, p.Muted)
@@ -441,7 +431,6 @@ func renderSessionCrewDock(p design.Palette, s *state.App, pg *Page) {
 							MaxConcurrent: crew.MaxConcurrent,
 							Members:       crew.Members,
 							ExpandedSig:   expSig,
-							Zh:            zh,
 							OnInspect: func(memberID string) {
 								pg.inspectCrewMemberRPC(s, sid, memberID)
 							},
@@ -464,7 +453,6 @@ func renderSessionCrewDock(p design.Palette, s *state.App, pg *Page) {
 							chat.SubagentTraceCard(p, chat.SubagentTraceCardProps{
 								ConversationID: inspectID,
 								Steps:          toChatChildSteps(inspectSteps),
-								Zh:             zh,
 								OnClose: func() {
 									delete(pg.CrewInspectMember, sid)
 									pg.bumpDomains(s, DomainFeed)

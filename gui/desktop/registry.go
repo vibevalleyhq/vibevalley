@@ -239,11 +239,7 @@ func (w *Workbench) Bind(s *Shell) {
 		if w.Projects.CompactActiveSession(s.App) {
 			return
 		}
-		if s.LocaleCode() == "en" {
-			s.NotifyInfo("Compact Context", "Open an active session first")
-		} else {
-			s.NotifyInfo("压缩上下文", "请先打开一个活跃会话")
-		}
+		s.NotifyInfo(locales.ShellCompactContextTitle(), locales.ShellCompactContextNoSession())
 	}
 	s.OnOpenTerminal = func(cwd string) {
 		w.split.OpenTerminal(s, cwd)

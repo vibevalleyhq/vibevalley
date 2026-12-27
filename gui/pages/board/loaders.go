@@ -266,7 +266,7 @@ func (pg *Page) activeBoardFilterTags(s *state.App) []string {
 	var tags []string
 	if pg.Filter != nil {
 		if q := strings.TrimSpace(pg.Filter.Peek()); q != "" {
-			tags = append(tags, uxText(s, "搜索: "+q, "Search: "+q))
+			tags = append(tags, locales.BoardSearchTag(q))
 		}
 	}
 	scope, repo := pg.Scope, pg.RepoFilter
@@ -282,7 +282,7 @@ func (pg *Page) activeBoardFilterTags(s *state.App) []string {
 		tags = append(tags, bizboard.PulseLabel(pulse))
 	}
 	if repo != "" {
-		tags = append(tags, uxText(s, "仓库: "+repo, "Repo: "+repo))
+		tags = append(tags, locales.BoardRepoTag(repo))
 	}
 	return tags
 }

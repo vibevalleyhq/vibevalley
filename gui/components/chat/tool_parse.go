@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
 
@@ -578,38 +579,38 @@ func BuildToolPreview(in ToolStepInput) ToolPreviewData {
 }
 
 // ToolOperationVerb returns the short verb for a tool call (`读`/`改`/`写`/`删`/`搜`/`联网`/`计划`).
-func ToolOperationVerb(actionText string, pv ToolPreviewData, zh bool) string {
+func ToolOperationVerb(actionText string, pv ToolPreviewData) string {
 	switch pv.Kind {
 	case ToolPreviewControl:
-		return controlSummary(pv.ToolName, zh)
+		return controlSummary(pv.ToolName)
 	case ToolPreviewBash:
 		if pv.Description != "" {
-			return design.PickLocale(zh, "执行", "Run")
+			return locales.ChatRun()
 		}
 		return ""
 	case ToolPreviewRead:
-		return design.PickLocale(zh, "读", "Read")
+		return locales.ChatRead()
 	case ToolPreviewEdit:
 		if pv.IsDelete {
-			return design.PickLocale(zh, "删", "Delete")
+			return locales.ChatDelete()
 		}
 		if pv.IsWrite || (pv.OldText == "" && pv.NewText != "" && len(pv.DiffLines) == 0) {
-			return design.PickLocale(zh, "写", "Write")
+			return locales.ChatWrite()
 		}
-		return design.PickLocale(zh, "改", "Edit")
+		return locales.ChatEdit()
 	case ToolPreviewSearch:
-		return design.PickLocale(zh, "搜", "Search")
+		return locales.ChatSearch()
 	case ToolPreviewWeb:
-		return design.PickLocale(zh, "联网", "Web")
+		return locales.ChatWeb()
 	case ToolPreviewTodo:
-		return design.PickLocale(zh, "计划", "Plan")
+		return locales.ChatPlan()
 	case ToolPreviewMCP:
 		if pv.Subtitle != "" {
 			return pv.Subtitle + " · " + pv.ToolName
 		}
 		return pv.ToolName
 	case ToolPreviewSubagent:
-		return design.PickLocale(zh, "子代理", "Subagent")
+		return locales.ChatSubagent()
 	default:
 		if actionText != "" {
 			return actionText
@@ -619,8 +620,8 @@ func ToolOperationVerb(actionText string, pv ToolPreviewData, zh bool) string {
 }
 
 // FormatToolNaturalSummary formats a single-line verb + target path/summary for collapsed tool rows.
-func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (string, string) {
-	verb := ToolOperationVerb(actionText, pv, zh)
+func FormatToolNaturalSummary(actionText string, pv ToolPreviewData) (string, string) {
+	verb := ToolOperationVerb(actionText, pv)
 	switch pv.Kind {
 	case ToolPreviewRead, ToolPreviewEdit:
 		base := pv.Title
@@ -633,7 +634,7 @@ func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (s
 		if pv.SearchDir != "" {
 			head = fmt.Sprintf("%s (%s)", head, filepath.Base(pv.SearchDir))
 		}
-		return design.PickLocale(zh, "搜索", "Search"), head
+		return locales.ChannelsSearch(), head
 	case ToolPreviewBash:
 		if pv.Description != "" {
 			return verb, DeduplicateToolHeadline(verb, design.TruncateRunes(pv.Description, 60))
@@ -641,10 +642,10 @@ func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (s
 		cmd := strings.TrimSpace(pv.Command)
 		low := strings.ToLower(cmd)
 		if strings.HasPrefix(low, "go test") || strings.HasPrefix(low, "pytest") || strings.HasPrefix(low, "npm test") || strings.HasPrefix(low, "just check") {
-			return design.PickLocale(zh, "运行测试", "Test"), design.TruncateRunes(cmd, 56)
+			return locales.ChatTest(), design.TruncateRunes(cmd, 56)
 		}
 		if strings.HasPrefix(low, "git ") {
-			return design.PickLocale(zh, "执行 Git", "Git"), design.TruncateRunes(cmd, 56)
+			return locales.ChatGit(), design.TruncateRunes(cmd, 56)
 		}
 		return "", "$ " + design.TruncateRunes(cmd, 64)
 	case ToolPreviewMCP, ToolPreviewOther:

@@ -323,7 +323,7 @@ func TestUnifiedIssueActivityRendersStreamAndCallbacks(t *testing.T) {
 	if _, ok := tt.Find("issue-comment-delete-c2"); ok {
 		t.Fatalf("agent comments must not be deletable")
 	}
-	for _, txt := range []string{locales.BoardYesterday(), strings.TrimSpace(locales.BoardToday()), "4 quiet updates", "1m 30s · ¥1.50", "steps-slot-content", "no deepseek key"} {
+	for _, txt := range []string{locales.BoardYesterday(), strings.TrimSpace(locales.BoardToday()), locales.BoardActivityQuietUpdates(4), "1m 30s · ¥1.50", "steps-slot-content", "no deepseek key"} {
 		found := false
 		for _, s := range tt.Texts() {
 			if strings.Contains(s, txt) {
@@ -414,7 +414,7 @@ func TestUnifiedIssueActivityFilterEmptyAndClosed(t *testing.T) {
 	if _, ok := te.Find("issue-activity-empty"); !ok {
 		t.Fatalf("expected empty state")
 	}
-	if _, ok := te.Find("Reading…"); !ok {
+	if _, ok := te.Find(locales.BoardActivityReading()); !ok {
 		t.Fatalf("expected loading text")
 	}
 	uaClean(t, te)

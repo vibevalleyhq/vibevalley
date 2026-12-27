@@ -327,6 +327,7 @@ type Page struct {
 	RPCBootstrapped                                                                             bool
 	Agents                                                                                      []protocol.Agent
 	Runtimes                                                                                    []protocol.RuntimeInfo
+	ModelPickerRuntime                                                                          string
 	modelProbes                                                                                 map[string]modelProbe
 	refreshingRuntimes                                                                          map[string]bool
 	RuntimesRefreshing                                                                          bool
@@ -381,7 +382,8 @@ type Page struct {
 	lastFeedScrollSession                                                                       string
 	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth                              *myui.Signal[float32]
 	ModelMenuSig, MachineMenuSig, ModeMenuSig, TelemetryOpenSig, QuotaOpenSig, FilesTreeVisible *myui.Signal[bool]
-	SwarmBoardReversed, VoiceRecording                                                          bool
+	SwarmBoardReversed                                                                          bool
+	lastDictationActive                                                                         bool
 	SwarmAgentFilter                                                                            string
 	persistStore                                                                                workspace.Persistence
 	persistInitTried, persistLoaded, persistScheduled, persistOwned                             bool
@@ -525,13 +527,13 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 }
 
 // FormatToolNaturalSummary formats a single-line verb (`读`/`写`/`改`/`删`) + target path/summary for collapsed tool rows.
-func FormatToolNaturalSummary(ev protocol.SessionEvent, pv chat.ToolPreviewData, zh bool) (string, string) {
-	return formatToolNaturalSummaryImpl(ev, pv, zh)
+func FormatToolNaturalSummary(ev protocol.SessionEvent, pv chat.ToolPreviewData) (string, string) {
+	return formatToolNaturalSummaryImpl(ev, pv)
 }
 
 // SuggestNextStepActions derives 1-2 contextual next-step pills from the trailing assistant turn.
-func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.SessionEvent, repo *RepoEntry, zh bool) []chat.NextStepSuggestion {
-	return suggestNextStepActionsImpl(entries, lastAssistant, repo, zh)
+func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.SessionEvent, repo *RepoEntry) []chat.NextStepSuggestion {
+	return suggestNextStepActionsImpl(entries, lastAssistant, repo)
 }
 
 // SlashItems lists built-in chat commands first, deduplicating matching session commands.
@@ -624,8 +626,8 @@ func ExtractChatTurns(entries []ChatFeedEntry) []chat.TurnAnchor {
 }
 
 // SummarizeActiveWork produces a live status label describing the currently executing tool call or thinking step.
-func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) string {
-	return summarizeActiveWorkImpl(events, zh, nowMs)
+func SummarizeActiveWork(events []protocol.SessionEvent, nowMs int64) string {
+	return summarizeActiveWorkImpl(events, nowMs)
 }
 
 // PickPreferredRuntime selects the active runtime for /projects ChatPane.

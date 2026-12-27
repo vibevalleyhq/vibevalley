@@ -40,7 +40,7 @@ func clickAll(t *testing.T, tt *myui.Tester, labels ...string) {
 }
 
 func TestSettingsSidebarThirteenItemsAndLabels(t *testing.T) {
-	groups := settings.NavGroupsForLocale(true)
+	groups := settings.DefaultNavGroups()
 	if len(groups) != 5 {
 		t.Fatalf("nav domains = %d, want 5", len(groups))
 	}

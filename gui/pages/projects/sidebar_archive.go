@@ -58,7 +58,6 @@ func readProjectsSidebarSessions(
 	if repo == nil {
 		return nil
 	}
-	zh := s != nil && s.Locale == protocol.LocaleZh
 	sessions := append([]workspace.SessionWorkspace(nil), repo.Layout.Sessions...)
 	worktrees := append([]WorktreeItem(nil), repo.Worktrees...)
 	workingMap := pg.busySessionMapLocked()
@@ -107,7 +106,6 @@ func readProjectsSidebarSessions(
 			Title:      title,
 			IsWorking:  workingMap[sid],
 			DiffBranch: resolveSessionDiffBranch(sw.CWD(), repo.Branch, worktrees),
-			LocaleZh:   zh,
 		})
 	}
 	return out
@@ -126,7 +124,6 @@ func readProjectsSidebarArchivedSessions(
 	if s == nil {
 		return nil
 	}
-	zh := s.Locale == protocol.LocaleZh
 	bridgeSessions := sessionsSliceOf(s).Sessions
 
 	byPath := make(map[string]*RepoEntry, len(pg.Repos))
@@ -188,7 +185,6 @@ func readProjectsSidebarArchivedSessions(
 				Runtime:   sess.Runtime,
 				Title:     sessionDisplayTitle(sess),
 				Archived:  true,
-				LocaleZh:  zh,
 			},
 		})
 	}

@@ -31,7 +31,6 @@ type SessionItem struct {
 	IsWorking  bool
 	DiffBranch string
 	Archived   bool
-	LocaleZh   bool
 }
 
 // SidebarHeaderState carries reactive header/mount-form state for Sidebar.

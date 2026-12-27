@@ -87,7 +87,7 @@ func (pg *Page) renderIssueTopBarParity(
 					label = locales.BoardCloseIssueDetail()
 				}
 				design.ActionButtonWithIcon("back", label, design.ButtonGhost, p).OnClick(closeOrBack)
-				design.Text(uxText(s, "工单已移除或尚未同步", "Issue removed or not yet synced"), design.RoleMuted, p)
+				design.Text(locales.BoardIssueRemovedOrNotYet(), design.RoleMuted, p)
 				return
 			}
 			ps := ensureBoardParity(ex)
@@ -108,7 +108,7 @@ func (pg *Page) renderIssueTopBarParity(
 				}
 				parentCrumb = crumb
 			}
-			posText := uxText(s, "筛选外的工单", "Outside filters")
+			posText := locales.BoardOutsideFilters()
 			hasPrev, hasNext := false, false
 			if posIdx >= 0 && len(filtered) > 0 {
 				posText = fmt.Sprintf("%d / %d", posIdx+1, len(filtered))
@@ -197,7 +197,7 @@ func (pg *Page) renderIssueTopBarParity(
 					Danger: &bizboard.IssueDangerAction{
 						Label:        locales.BoardDeleteIssue(),
 						TestID:       "delete-issue",
-						Question:     uxText(s, "确定删除此工单？", "Delete this issue?"),
+						Question:     locales.BoardDeleteThisIssue(),
 						Consequences: []string{fmt.Sprintf("#%d %s", iss.Number, iss.Title)},
 						Run:          func() { _ = pg.PreviewDeleteIssue(s, issCopy) },
 					},
@@ -207,7 +207,7 @@ func (pg *Page) renderIssueTopBarParity(
 						bizboard.QueuedBanner(p, bizboard.QueuedBannerProps{NeedsRepo: iss.Repo == nil || *iss.Repo == "", AgoText: bizboard.UnifiedShortMoment(*iss.QueuedAt, time.Now().UnixMilli(), nil),
 							OnUnqueue: func() { pg.MoveIssueStatus(s, issCopy.Id, protocol.IssueStatusBacklog) }})
 					}
-					design.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
+					design.IconToggleButton("chat", 14, locales.BoardChatWithOrchestrator2(), chatOpen, p).
 						Label("issue-chat-drawer-toggle").
 						OnClick(func() { pg.ToggleChatDrawer(s) })
 					if !isFullPage && back == nil {
@@ -286,7 +286,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 					bizboard.IssueSheet(p, bizboard.IssueSheetProps{
 						DesktopOpen: desktopOpen,
 						DrawerOpen:  drawerOpen,
-						DrawerTitle: uxText(s, "属性", "Properties"),
+						DrawerTitle: locales.BoardProperties(),
 						MainScroll:  s.ScrollState("board:issue:main:" + issIDKey),
 						SideScroll:  s.ScrollState("board:issue:side:" + issIDKey),
 						OnWideChange: func(wide bool) {
@@ -446,7 +446,7 @@ func (pg *Page) renderIssueSheetMain(
 					ex.bumpModalMeta(s)
 				})
 			})
-			design.IconButton("notes", uxText(s, "在笔记中打开正文", "Open description in Notes"), false, p).Label("issue-open-document").OnClick(func() {
+			design.IconButton("notes", locales.BoardOpenDescriptionInNotes(), false, p).Label("issue-open-document").OnClick(func() {
 				if iss, _, _, _ := lookupIssue(); iss != nil {
 					pg.flushBody(s, ex, true)
 					_ = pg.OpenOrCreateIssueBodyNote(s, *iss)

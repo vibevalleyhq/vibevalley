@@ -93,24 +93,24 @@ func laneRuleTooltipImpl(s *state.App, status protocol.IssueStatus, total, block
 	var rule string
 	switch status {
 	case protocol.IssueStatusBacklog:
-		rule = uxText(s, "需求池：待细化或排期的想法与工单，拖拽到「待办」即可进入开发队列", "Backlog: unscheduled ideas. Drag to Todo when ready.")
+		rule = locales.BoardBacklogUnscheduledIdeasDragTo()
 	case protocol.IssueStatusTodo:
-		rule = uxText(s, "待办队列：已明确验收标准，随时可派发给 Agent 或在 Projects 开工", "Todo: refined issues ready to dispatch or start in Projects.")
+		rule = locales.BoardTodoRefinedIssuesReadyTo()
 	case protocol.IssueStatusInProgress:
-		rule = uxText(s, "进行中（建议 WIP <= 5）：正在开发或由 Agent 执行中，完成后流转至「待验收」", "In Progress (WIP <= 5): active work moving to In Review.")
+		rule = locales.BoardInProgressWIPActiveWork()
 	case protocol.IssueStatusInReview:
-		rule = uxText(s, "待验收：等待人工检查 Diff、测试证据并点击「通过验收」或「要求修改」", "In Review: awaiting human review to Accept or Request Changes.")
+		rule = locales.BoardInReviewAwaitingHumanReview()
 	case protocol.IssueStatusDone:
-		rule = uxText(s, "已完成：验收通过的交付成果，将纳入晨间简报与交付复盘统计", "Done: accepted deliveries included in Digest and Retro.")
+		rule = locales.BoardDoneAcceptedDeliveriesIncludedIn()
 	case protocol.IssueStatusCanceled:
-		rule = uxText(s, "已取消：不再推进的工单，支持 Cmd+Z 或撤销恢复原列", "Canceled: stopped work. Supports Cmd+Z or Undo toast.")
+		rule = locales.BoardCanceledStoppedWorkSupportsCmd()
 	default:
 		rule = string(status)
 	}
 	if blocked > 0 {
-		return fmt.Sprintf("%s (%s: %d, %s: %d)", rule, uxText(s, "总数", "Total"), total, uxText(s, "阻塞", "Blocked"), blocked)
+		return fmt.Sprintf("%s (%s: %d, %s: %d)", rule, locales.BoardTotal(), total, locales.BoardBlocked2(), blocked)
 	}
-	return fmt.Sprintf("%s (%s: %d)", rule, uxText(s, "总数", "Total"), total)
+	return fmt.Sprintf("%s (%s: %d)", rule, locales.BoardTotal(), total)
 }
 
 func (pg *Page) isBoardIssueFocused(id protocol.IssueId) bool {
@@ -208,7 +208,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *state.App, p design.Palette, ex *
 		myui.Show(func() bool { return scroll.MaxX() > 0 }, func() {
 			myui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.PaddingX(boardPadX), style.PaddingBottom(6), style.Align(style.Center)).Children(func() {
 				myui.Show(func() bool { return scroll.X() > 0 }, func() {
-					design.ActionButton(uxText(s, "← 返回首列", "← First column"), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
+					design.ActionButton(locales.BoardFirstColumn(), design.ButtonSecondary, p).Label("board-first-column").OnClick(func() { scroll.ScrollTo(0, 0) })
 				})
 				myui.Box().Style(style.Grow(1))
 				myui.DynamicOn(func() int { return int(math.Ceil(float64((scroll.MaxX() - scroll.X()) / (laneWidth + boardLaneGap)))) }, func(count int) {
@@ -259,7 +259,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *state.App, p design.Palette, col 
 				if blocked > 0 {
 					myui.Row().
 						Label("board-lane-blocked-"+string(colStatus)).
-						Tooltip(uxText(s, fmt.Sprintf("%d 个工单处于阻塞或卡住状态", blocked), fmt.Sprintf("%d blocked or stuck issues", blocked))).
+						Tooltip(locales.BoardBlockedTooltip(blocked)).
 						Style(style.NoShrink(true), style.Align(style.Center), style.Gap(3), style.Height(18), style.PaddingX(5),
 							style.Radius(design.DefaultRadii.Full), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))).
 						Children(func() {
@@ -280,7 +280,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *state.App, p design.Palette, col 
 				return
 			}
 			if colStatus != protocol.IssueStatusCanceled && len(snap.board.Issues) > 0 && !pg.CreateOpen() {
-				design.IconButton("add", uxText(s, "在此列新建工单", "New issue in "+col.EnLabel), false, p).
+				design.IconButton("add", locales.BoardNewIssueInColumn(col.EnLabel), false, p).
 					Key("board-lane-add-" + string(colStatus)).
 					OnClick(func() { pg.TriggerNewIssueInLane(s, colStatus) })
 			}
@@ -464,7 +464,7 @@ func (pg *Page) renderBoardKanbanLaneList(
 		myui.Box().Style(style.Width(style.Percent(100)), style.PaddingBottom(r.cardGap)).Children(func() {
 			switch r.kind {
 			case boardLaneRowFiltered:
-				design.Text(uxText(s, fmt.Sprintf("本列无匹配，已隐藏 %d 张", r.hidden), fmt.Sprintf("No matches · %d hidden", r.hidden)), design.RoleMuted, p, style.PaddingY(16), style.PaddingX(8)).Label("board-filtered-" + string(colStatus))
+				design.Text(locales.BoardColumnNoMatches(r.hidden), design.RoleMuted, p, style.PaddingY(16), style.PaddingX(8)).Label("board-filtered-" + string(colStatus))
 			case boardLaneRowEmptyPrimary:
 				design.Text(locales.BoardLaneEmpty(boardColumnTitle(s, col)), design.RoleMuted, p, style.Padding(12))
 			case boardLaneRowEmptyMinimal:

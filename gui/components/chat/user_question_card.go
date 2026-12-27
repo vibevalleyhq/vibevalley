@@ -76,7 +76,6 @@ type UserQuestionCardProps struct {
 	Error           string
 	SubmitLabel     string
 	SkipLabel       string
-	Zh              bool
 	OnToggleOption  func(optionID string)
 	OnSubmit        func(picked map[string]bool, custom string) bool
 	OnSubmitAnswers func(answers map[string]PromptItemAnswer) bool
@@ -275,7 +274,7 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 	}
 	skipLbl := props.SkipLabel
 	if skipLbl == "" {
-		skipLbl = design.PickLocale(props.Zh, "跳过提问", "Decline")
+		skipLbl = locales.ChatDecline()
 	}
 
 	myui.Column().
@@ -303,7 +302,7 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 						design.Tag(locales.ChatMultiSelect(), design.TagToneNeutral, p)
 					}
 					if q.Secret {
-						secretBadge := design.PickLocale(props.Zh, "敏感回答 · 轨迹自动脱敏", "Secret · redacted in stream")
+						secretBadge := locales.ChatSecretRedactedInStream()
 						design.TagWithIcon("lock", secretBadge, design.TagToneWait, p)
 					}
 					if isMultiStep {
@@ -421,7 +420,7 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 						replySig := inputSigFor(mode.step, q)
 						placeholder := locales.ChatCustomAnswer()
 						if q.Secret {
-							placeholder = design.PickLocale(props.Zh, "输入敏感凭据（不会写入明文日志）...", "Enter secret value (redacted in logs)...")
+							placeholder = locales.ChatEnterSecretValueRedactedIn()
 						}
 						inp := design.TextField(replySig, placeholder, p)
 						if mode.masked {
@@ -437,10 +436,10 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 						})
 						if q.Secret {
 							eyeIcon := "hide"
-							eyeTip := design.PickLocale(props.Zh, "隐藏内容", "Mask secret")
+							eyeTip := locales.ChatMaskSecret()
 							if mode.masked {
 								eyeIcon = "show"
-								eyeTip = design.PickLocale(props.Zh, "显示内容", "Reveal secret")
+								eyeTip = locales.ChatRevealSecret()
 							}
 							design.CompactIconButton(eyeIcon, eyeTip, design.CompactToneDefault, p).
 								Label("chat-question-secret-toggle-" + reqID).
@@ -472,7 +471,7 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 					}
 
 					if isMultiStep && stepIdx > 0 {
-						design.ActionButton(design.PickLocale(props.Zh, "上一题", "Back"), design.ButtonSecondary, p).
+						design.ActionButton(locales.ChatBack(), design.ButtonSecondary, p).
 							Label("chat-question-prev-" + reqID).
 							OnClick(func() { stepSig.Set(stepIdx - 1) })
 					}
@@ -491,7 +490,7 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 					}
 					primaryText := submitLbl
 					if isMultiStep && stepIdx < len(questions)-1 {
-						primaryText = design.PickLocale(props.Zh, "下一题", "Next")
+						primaryText = locales.ChatNext()
 					}
 					btn := design.ActionButton(primaryText, design.ButtonPrimary, p).
 						Label("chat-interaction-submit-" + reqID)
@@ -511,13 +510,13 @@ func UserQuestionCard(p design.Palette, props UserQuestionCardProps) {
 				var caption string
 				switch {
 				case q.Secret:
-					caption = design.PickLocale(props.Zh, "答案直传运行时，OAR 事件流与会话轨迹自动记录为 [REDACTED]", "Delivered to runtime; recorded as [REDACTED] in OAR stream & session history")
+					caption = locales.ChatDeliveredToRuntimeRecordedAs()
 				case customText != "" && len(picked) > 0 && !q.MultiSelect:
-					caption = design.PickLocale(props.Zh, "将提交自定义回答（点击选项可切回选项）", "Will submit custom answer (click an option to switch back)")
+					caption = locales.ChatWillSubmitCustomAnswerClick()
 				case len(q.Options) > 0:
-					caption = design.PickLocale(props.Zh, "1-9 快速选择 · Enter 确认 · Esc 跳过", "1-9 Select · Enter Confirm · Esc Decline")
+					caption = locales.ChatSelectEnterConfirmEscDecline()
 				default:
-					caption = design.PickLocale(props.Zh, "Enter 提交 · Esc 跳过", "Enter Submit · Esc Decline")
+					caption = locales.ChatEnterSubmitEscDecline()
 				}
 				design.Text(caption, design.RoleCaption, p)
 			})

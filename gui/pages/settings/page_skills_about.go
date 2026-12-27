@@ -14,6 +14,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
+
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // --- Skills Catalog ---
@@ -62,7 +64,7 @@ func (pg *Page) saveSkill(s *state.App) {
 	desc := strings.TrimSpace(ex.strFields["skill:desc"].Peek())
 	body := ex.strFields["skill:body"].Peek()
 	if name == "" {
-		ex.skillsErr = tr(isZhLocale(s), "Skill name is required", "技能名称不能为空")
+		ex.skillsErr = locales.SettingsSkillNameIsRequired()
 		pg.bump(s)
 		return
 	}
@@ -93,7 +95,7 @@ func (pg *Page) saveSkill(s *state.App) {
 				ex.skillsSelectedID = strings.ToLower(strings.ReplaceAll(name, " ", "-"))
 			}
 			ex.skillsCreating = false
-			ex.skillsNotice = tr(isZhLocale(s), "Skill saved", "技能已保存")
+			ex.skillsNotice = locales.SettingsSkillSaved()
 			bumpRev(ex.skillsReloadRev)
 		}
 		pg.bump(s)
@@ -118,7 +120,7 @@ func (pg *Page) deleteSkill(s *state.App, id string) {
 			if ex.skillsSelectedID == id {
 				ex.skillsSelectedID = ""
 			}
-			ex.skillsNotice = tr(isZhLocale(s), "Skill deleted", "技能已删除")
+			ex.skillsNotice = locales.SettingsSkillDeleted()
 			bumpRev(ex.skillsReloadRev)
 		}
 		pg.bump(s)
@@ -132,10 +134,8 @@ func (pg *Page) renderSkillsPanelAsync(s *state.App, p design.Palette, skillsAsy
 			pg.selectSkillItem(SkillItemFromProtocol(data.skills[0]))
 		}
 	}, func(data skillsAsyncData) {
-		zh := isZhLocale(s)
 		items := pg.buildSkillItems(data)
 		props := SkillsCatalogPanelProps{
-			Zh:         zh,
 			Skills:     items,
 			Filter:     ex.skillsFilter,
 			Search:     ex.skillsSearch,
@@ -276,7 +276,6 @@ func (pg *Page) removeCLIShim(s *state.App) {
 }
 
 func (pg *Page) buildDataAboutProps(s *state.App) DataAboutExtrasProps {
-	zh := isZhLocale(s)
 
 	if !pg.extra.cliChecked {
 		pg.extra.cliState = inspectCLIState()
@@ -314,21 +313,20 @@ func (pg *Page) buildDataAboutProps(s *state.App) DataAboutExtrasProps {
 	}
 
 	paths := []DataPath{
-		{Key: "home", Label: tr(zh, "Data directory", "主数据目录"), Hint: tr(zh, "SQLite WAL store, logs and cache", "SQLite 状态、日志与缓存"), Path: homeDir},
-		{Key: "settings", Label: "settings.json", Hint: tr(zh, "Providers and local preferences", "本地供应商与偏好配置"), Path: settingsFile},
-		{Key: "repos", Label: tr(zh, "Repositories", "仓库目录"), Hint: tr(zh, "Managed git clones and worktrees", "托管代码仓库与工作树"), Path: reposDir},
+		{Key: "home", Label: locales.SettingsDataDirectory(), Hint: locales.SettingsSqliteWALStoreLogsAnd(), Path: homeDir},
+		{Key: "settings", Label: "settings.json", Hint: locales.SettingsProvidersAndLocalPreferences(), Path: settingsFile},
+		{Key: "repos", Label: locales.SettingsRepositories(), Hint: locales.SettingsManagedGitClonesAndWorktrees(), Path: reposDir},
 	}
 	if usrHome, err := os.UserHomeDir(); err == nil && usrHome != "" {
 		paths = append(paths, DataPath{
 			Key:   "movies",
-			Label: tr(zh, "Video library", "视频工程库"),
-			Hint:  tr(zh, "Video Studio motion projects", "Video Studio 动效工程目录"),
+			Label: locales.SettingsVideoLibrary(),
+			Hint:  locales.SettingsVideoStudioMotionProjects(),
 			Path:  filepath.Join(usrHome, "Movies", "VibeValley"),
 		})
 	}
 
 	return DataAboutExtrasProps{
-		Zh:             zh,
 		Version:        version,
 		CLI:            cli,
 		OnCLIInstall:   func() { pg.installCLIShim(s, false) },
@@ -339,12 +337,12 @@ func (pg *Page) buildDataAboutProps(s *state.App) DataAboutExtrasProps {
 		OnCopy: func(path string) {
 			platform.ClipboardWrite(path)
 			if s != nil {
-				s.NotifyInfo(tr(zh, "Copied", "已复制"), path)
+				s.NotifyInfo(locales.SettingsCopied(), path)
 			}
 		},
 		OnReveal: func(path string) {
 			if err := platform.RevealInFileManager(path); err != nil && s != nil {
-				s.NotifyError(tr(zh, "Reveal", "打开目录"), err)
+				s.NotifyError(locales.SettingsReveal(), err)
 			}
 		},
 	}

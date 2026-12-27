@@ -23,7 +23,6 @@ func TestAssistantMessageRendersFullContentWithoutShowAll(t *testing.T) {
 			TimeMs:         1_700_000_000_000,
 			Text:           body.String(),
 			TurnDurationMs: 4200,
-			Zh:             true,
 			OnCopy:         func() {},
 		})
 	}, 840, 900)
@@ -57,7 +56,7 @@ func TestThinkingBlockAndToolCallRowStayCalmCollapsedUntilClicked(t *testing.T) 
 		Input: `{"filePath":"internal/desktop/views/chat_feed.go","kind":"edit","oldText":"oldLine","newText":"newLine"}`,
 		Ok:    new(true),
 	})
-	verb, headline := chat.FormatToolNaturalSummary("", pv, true)
+	verb, headline := chat.FormatToolNaturalSummary("", pv)
 	if verb != "改" || headline != "internal/desktop/views/chat_feed.go" {
 		t.Fatalf("expected 改 + clean path, got verb=%q headline=%q", verb, headline)
 	}
@@ -70,14 +69,12 @@ func TestThinkingBlockAndToolCallRowStayCalmCollapsedUntilClicked(t *testing.T) 
 				DurationMs: 3200,
 				Streaming:  streaming.Get(),
 				Open:       thinkOpen.Get(),
-				Zh:         true,
 				OnToggle:   func() { thinkOpen.Set(!thinkOpen.Peek()) },
 			})
 			chat.ToolUseBar(design.LightPalette, chat.ToolUseBarProps{
 				Seq:      3,
 				Preview:  pv,
 				Open:     toolOpen.Get(),
-				Zh:       true,
 				OnToggle: func() { toolOpen.Set(!toolOpen.Peek()) },
 			})
 		})
@@ -160,7 +157,6 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 					},
 					ActiveTab:     "board",
 					BoardQuerySig: boardQuery,
-					Zh:            true,
 				})
 				chat.AgentTaskList(design.LightPalette, chat.AgentTaskListProps{
 					SessionID: "sess-1",
@@ -179,7 +175,6 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 						},
 					},
 					Open:     hudOpen,
-					Zh:       true,
 					OnExpand: func() { hudOpen = true; rev.Update(func(v int) int { return v + 1 }) },
 				})
 				chat.PromptDock(design.LightPalette, chat.PromptDockProps{
@@ -195,7 +190,6 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 					},
 					NonPlanPermCount:  1,
 					SafePermCount:     1,
-					Zh:                true,
 					PromptInputSignal: func(_ chat.PromptSignalKey) *myui.Signal[string] { return myui.NewSignal("") },
 				})
 			})
@@ -214,7 +208,6 @@ func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
 						PermissionMode:     "ask",
 						Branch:             "main",
 						BranchAdded:        12,
-						Zh:                 true,
 					}
 				},
 				OnBindInput: func(el *myui.TextAreaElement) { inputEl = el.Element },
@@ -290,7 +283,6 @@ func TestComposerDoesNotSwallowSlashWhileFocused(t *testing.T) {
 							RuntimeDisplayName: "Antigravity",
 							ModelTriggerLabel:  "Gemini 3 Pro",
 							PermissionMode:     "ask",
-							Zh:                 true,
 						}
 					},
 					IsInputFocused: func() bool { return focused.Peek() },
@@ -681,7 +673,7 @@ func TestProcessSpineAndToolEditGroupTree(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	if !tester.HasText("Edited 8 files") {
+	if !tester.HasText("已修改 8 个文件") {
 		t.Fatalf("expected grouped header 'Edited 8 files', got %v", tester.Texts())
 	}
 	if !tester.HasText("gui/pages/projects/view.go") {
@@ -797,7 +789,7 @@ func TestAgenticUISuiteContextQuoteSessionHistoryTestParserAndFileTree(t *testin
 	if _, ok := tester.Find("test-results-card"); !ok {
 		t.Fatalf("expected test-results-card mounted")
 	}
-	if !tester.HasText("Edited 2 files") {
+	if !tester.HasText("已修改 2 个文件") {
 		t.Fatalf("expected FileChangeTree header 'Edited 2 files', got %v", tester.Texts())
 	}
 	if untracked := tester.Untracked(); len(untracked) > 0 {

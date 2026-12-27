@@ -1,7 +1,6 @@
 package island
 
 import (
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -9,11 +8,13 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/gui/design"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
@@ -367,20 +368,13 @@ func loadCachedIslandAvatar(path string) *myui.Bitmap {
 	return bmp
 }
 
-// GlancePrefersChinese reports whether the host-supplied strip/row text is in Chinese.
-func islandGlancePrefersChineseImpl(g hostproto.HostIslandGlance) bool {
-	samples := []string{g.Strip.Working, g.Strip.Waiting, g.Strip.Idle}
-	if len(g.Rows) > 0 {
-		samples = append(samples, g.Rows[0].Doing, g.Rows[0].ActivityDetail)
+// glanceMessages returns the catalog for the language the glance was built in,
+// falling back to the app's active locale when the glance carries no tag.
+func glanceMessages(g hostproto.HostIslandGlance) locales.Messages {
+	if strings.TrimSpace(g.Locale) != "" {
+		return locales.In(g.Locale)
 	}
-	for _, s := range samples {
-		for _, r := range s {
-			if (r >= 0x4E00 && r <= 0x9FFF) || (r >= 0x3400 && r <= 0x4DBF) {
-				return true
-			}
-		}
-	}
-	return false
+	return locales.In(i18n.Locale())
 }
 
 // RowCTALabel returns the localized action pill label for a waiting/stuck island row.
@@ -388,24 +382,16 @@ func islandRowCTALabelImpl(row hostproto.HostIslandGlanceRow, g hostproto.HostIs
 	if row.CtaLabel != nil && strings.TrimSpace(*row.CtaLabel) != "" {
 		return strings.TrimSpace(*row.CtaLabel)
 	}
-	if GlancePrefersChinese(g) {
-		if row.Tone == "stuck" {
-			return "去处理"
-		}
-		return "去拍板"
-	}
+	msg := glanceMessages(g)
 	if row.Tone == "stuck" {
-		return "Handle"
+		return msg.IslandCtaHandle()
 	}
-	return "Decide"
+	return msg.IslandCtaDecide()
 }
 
 // OverflowLabel returns the localized overflow footer label for items beyond IslandMaxRows.
 func islandOverflowLabelImpl(overflow int, g hostproto.HostIslandGlance) string {
-	if GlancePrefersChinese(g) {
-		return fmt.Sprintf("还有 +%d 项", overflow)
-	}
-	return fmt.Sprintf("+%d more", overflow)
+	return glanceMessages(g).IslandOverflowMore(overflow)
 }
 
 func islandLeadAlertColor(g hostproto.HostIslandGlance) style.Color {

@@ -25,7 +25,6 @@ type AgentTaskListProps struct {
 	Working          bool
 	Open             bool
 	Pinned           bool
-	Zh               bool
 	ScrollState      *myui.ScrollState
 	OnExpand         func()
 	OnTogglePin      func()
@@ -311,7 +310,7 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 						})
 
 					if sum.PendingCount > 0 {
-						pendingLabel := design.PickLocale(props.Zh, fmt.Sprintf("%d 项待你确认", sum.PendingCount), fmt.Sprintf("%d pending approval", sum.PendingCount))
+						pendingLabel := locales.ChatPendingApproval(sum.PendingCount)
 						myui.ButtonBase().
 							Label("chat-task-hud-pending").
 							Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.NoShrink(true), style.Padding(6, 10, 6, 10), style.Gap(6), style.Align(style.Center), style.Background(p.WarnSoft), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
@@ -373,7 +372,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 	myui.Column().Style(style.Padding(10), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 		if len(props.Issues) > 0 {
 			myui.Column().Label("chat-task-hud-issues").Style(style.Gap(4)).Children(func() {
-				renderHudHeader(p, design.PickLocale(props.Zh, "关联事项", "Related Issues"), len(props.Issues))
+				renderHudHeader(p, locales.ChatRelatedIssues(), len(props.Issues))
 				myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 					for _, iss := range props.Issues[:min(3, len(props.Issues))] {
 						cur := iss
@@ -401,7 +400,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 							})
 					}
 					if len(props.Issues) > 3 {
-						moreLbl := design.PickLocale(props.Zh, fmt.Sprintf("另有 %d 个事项", len(props.Issues)-3), fmt.Sprintf("+%d more", len(props.Issues)-3))
+						moreLbl := locales.ChatMoreIssues(len(props.Issues) - 3)
 						design.Text(moreLbl, design.RoleCaption, p, style.Padding(2, 6, 2, 6))
 					}
 				})
@@ -417,7 +416,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 			}
 			myui.Column().Style(style.Gap(4)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
-					design.Text(design.PickLocale(props.Zh, "执行步骤", "Steps"), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+					design.Text(locales.ChatSteps2(), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 					myui.Textf("%d/%d", props.Summary.TodoDone, props.Summary.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
 				})
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
@@ -465,7 +464,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 
 		if len(props.Subagents) > 0 {
 			myui.Column().Style(style.Gap(4)).Children(func() {
-				renderHudHeader(p, design.PickLocale(props.Zh, "子代理", "Subagents"), len(props.Subagents))
+				renderHudHeader(p, locales.ChatSubagents(), len(props.Subagents))
 				myui.Column().Style(style.Padding(5, 8, 5, 8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 					for _, sub := range props.Subagents {
 						cur := sub
@@ -498,7 +497,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 
 		if props.Swarm != nil && len(props.Swarm.Members) > 0 {
 			myui.Column().Label("chat-task-hud-swarm").Style(style.Gap(4)).Children(func() {
-				renderHudHeader(p, design.PickLocale(props.Zh, "多代理协作", "Swarm"), len(props.Swarm.Members))
+				renderHudHeader(p, locales.ChatSwarm(), len(props.Swarm.Members))
 				myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 					for _, mem := range props.Swarm.Members[:min(5, len(props.Swarm.Members))] {
 						m := mem
@@ -528,7 +527,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 			visibleFiles := props.EditedFiles[:min(5, len(props.EditedFiles))]
 			hiddenCount := len(props.EditedFiles) - len(visibleFiles)
 			myui.Column().Label("chat-task-hud-files").Style(style.Gap(4)).Children(func() {
-				renderHudHeader(p, design.PickLocale(props.Zh, "修改文件", "Changed Files"), len(props.EditedFiles))
+				renderHudHeader(p, locales.ChatChangedFiles(), len(props.EditedFiles))
 				myui.Column().Style(style.Padding(4), style.Gap(2), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 					for _, ef := range visibleFiles {
 						cur := ef
@@ -561,7 +560,7 @@ func renderTaskHudBody(p design.Palette, props AgentTaskListProps) {
 							})
 					}
 					if hiddenCount > 0 {
-						moreLbl := design.PickLocale(props.Zh, fmt.Sprintf("另有 %d 个文件", hiddenCount), fmt.Sprintf("+%d more", hiddenCount))
+						moreLbl := locales.ChatMoreFiles(hiddenCount)
 						design.Text(moreLbl, design.RoleCaption, p, style.Padding(2, 6, 2, 6))
 					}
 				})

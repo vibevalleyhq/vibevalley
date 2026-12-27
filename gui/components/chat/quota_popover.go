@@ -33,7 +33,7 @@ type RuntimeQuotaSummary struct {
 }
 
 // QuotaTriggerText returns the compact label rendered beside the quota icon in the composer footer.
-func QuotaTriggerText(q RuntimeQuotaSummary, zh bool, compact bool) string {
+func QuotaTriggerText(q RuntimeQuotaSummary, compact bool) string {
 	if q.PrimaryLeft >= 0 {
 		return fmt.Sprintf("%d%%", q.PrimaryLeft)
 	}
@@ -43,7 +43,7 @@ func QuotaTriggerText(q RuntimeQuotaSummary, zh bool, compact bool) string {
 	if compact {
 		return ""
 	}
-	return design.PickLocale(zh, "额度", "Quota")
+	return locales.ChatQuota()
 }
 
 // QuotaToneColor returns the semantic accent color for a remaining quota percentage.
@@ -64,7 +64,7 @@ func QuotaToneColor(q RuntimeQuotaSummary, p design.Palette) style.Color {
 }
 
 // TelemetryPopoverContent renders the context-window breakdown inside a floating design.Popover.
-func TelemetryPopoverContent(p design.Palette, tel TelemetrySummary, lastTurnMs int64, zh bool, canCompact bool, onCompact func()) {
+func TelemetryPopoverContent(p design.Palette, tel TelemetrySummary, lastTurnMs int64, canCompact bool, onCompact func()) {
 	fillCol := p.Accent
 	if tel.ContextPct >= 90 {
 		fillCol = p.Berry
@@ -88,7 +88,7 @@ func TelemetryPopoverContent(p design.Palette, tel TelemetrySummary, lastTurnMs 
 				renderTelemetryMetric(p, locales.ChatInput(), design.FormatCompactTokens(tel.UncachedInput))
 				renderTelemetryMetric(p, locales.ChatCached(), design.FormatCompactTokens(tel.CachedRead))
 				if tel.CacheHitPct > 0 {
-					renderTelemetryMetric(p, design.PickLocale(zh, "缓存命中", "Cache hit"), fmt.Sprintf("%d%%", tel.CacheHitPct))
+					renderTelemetryMetric(p, locales.ChatCacheHit(), fmt.Sprintf("%d%%", tel.CacheHitPct))
 				}
 				renderTelemetryMetric(p, locales.ChatOutput(), design.FormatCompactTokens(tel.Output))
 				if tel.Reasoning > 0 {
@@ -98,7 +98,7 @@ func TelemetryPopoverContent(p design.Palette, tel TelemetrySummary, lastTurnMs 
 					renderTelemetryMetric(p, locales.ChatCost(), FormatUSD(tel.TotalCostMicro))
 				}
 				if tel.LastCostMicro > 0 && tel.LastCostMicro != tel.TotalCostMicro {
-					renderTelemetryMetric(p, design.PickLocale(zh, "本轮", "Last"), FormatUSD(tel.LastCostMicro))
+					renderTelemetryMetric(p, locales.ChatLast(), FormatUSD(tel.LastCostMicro))
 				}
 				if d := FormatDuration(lastTurnMs); d != "" {
 					renderTelemetryMetric(p, locales.ChatTurn(), d)
@@ -119,13 +119,13 @@ func TelemetryPopoverContent(p design.Palette, tel TelemetrySummary, lastTurnMs 
 }
 
 // QuotaPopover renders the active runtime's live quota/balance card inside a floating design.Popover.
-func QuotaPopover(p design.Palette, q RuntimeQuotaSummary, zh bool, onRefresh func()) {
+func QuotaPopover(p design.Palette, q RuntimeQuotaSummary, onRefresh func()) {
 	rtLabel := strings.TrimSpace(q.RuntimeLabel)
 	if rtLabel == "" {
 		rtLabel = strings.TrimSpace(q.RuntimeID)
 	}
 	if rtLabel == "" {
-		rtLabel = design.PickLocale(zh, "当前引擎", "Active Runtime")
+		rtLabel = locales.ChatActiveRuntime()
 	}
 
 	myui.Column().
@@ -145,7 +145,7 @@ func QuotaPopover(p design.Palette, q RuntimeQuotaSummary, zh bool, onRefresh fu
 					}
 				})
 				if onRefresh != nil {
-					refBtn := design.IconButton("refresh", design.PickLocale(zh, "刷新额度", "Refresh quota"), q.Refreshing, p).
+					refBtn := design.IconButton("refresh", locales.ChatRefreshQuota(), q.Refreshing, p).
 						Label("chat-quota-refresh")
 					if q.Refreshing {
 						refBtn.Disabled(true)
@@ -172,7 +172,7 @@ func QuotaPopover(p design.Palette, q RuntimeQuotaSummary, zh bool, onRefresh fu
 									if w.ResetsAt != "" {
 										design.Text(w.ResetsAt, design.RoleCaption, p, style.TextColor(p.Faint))
 									}
-									myui.Textf(design.PickLocale(zh, "剩余 %d%%", "%d%% left"), left).
+									myui.Textf(locales.ChatDLeft(), left).
 										Style(design.FontMono(), style.FontSize(11), style.TextColor(barCol), style.SingleLine(true))
 								})
 							})
@@ -186,7 +186,7 @@ func QuotaPopover(p design.Palette, q RuntimeQuotaSummary, zh bool, onRefresh fu
 				myui.Row().
 					Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(6, 8, 6, 8), style.Radius(8), style.Background(p.Side)).
 					Children(func() {
-						design.Text(design.PickLocale(zh, "账户余额", "Account Balance"), design.RoleMuted, p)
+						design.Text(locales.ChatAccountBalance(), design.RoleMuted, p)
 						myui.Text(q.BalanceText).Style(design.FontMono(), style.FontSize(12.5), style.FontWeight(design.FontWeightSemibold), style.TextColor(p.Ink))
 					})
 			case q.Status == "login_required":
@@ -194,12 +194,12 @@ func QuotaPopover(p design.Palette, q RuntimeQuotaSummary, zh bool, onRefresh fu
 					Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(6, 8, 6, 8), style.Radius(8), style.Background(p.Side)).
 					Children(func() {
 						design.Icon("key", 12.5, p.WarnInk)
-						design.Text(design.PickLocale(zh, "请先登录该 Runtime 账号以查看实时额度。", "Sign in to this runtime to inspect live quota."), design.RoleCaption, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0), style.Wrap(true))
+						design.Text(locales.ChatSignInToThisRuntime(), design.RoleCaption, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0), style.Wrap(true))
 					})
 			default:
 				msg := strings.TrimSpace(q.Reason)
 				if msg == "" {
-					msg = design.PickLocale(zh, "暂未获取到额度数据，可点击右上角刷新重新探测。", "No live quota data yet. Click Refresh to probe.")
+					msg = locales.ChatNoLiveQuotaDataYet()
 				}
 				design.Text(msg, design.RoleCaption, p, style.TextColor(p.Muted), style.Wrap(true))
 			}
@@ -207,9 +207,9 @@ func QuotaPopover(p design.Palette, q RuntimeQuotaSummary, zh bool, onRefresh fu
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 0, 0)).
 				Children(func() {
-					statusTxt := design.PickLocale(zh, "实时额度", "Live Quota")
+					statusTxt := locales.ChatLiveQuota()
 					if q.Refreshing {
-						statusTxt = design.PickLocale(zh, "后台探测中…", "Refreshing in background…")
+						statusTxt = locales.ChatRefreshingInBackground()
 					}
 					design.Text(statusTxt, design.RoleCaption, p, style.TextColor(p.Faint))
 					if q.RuntimeID != "" {

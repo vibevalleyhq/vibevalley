@@ -8,6 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
@@ -265,7 +266,7 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *state.App, noteID, blockID, 
 			}
 			st.SlashMenuOpen = false
 			st.MentionMenuOpen = false
-			st.LastStatusMsg = "已更新块 " + blockID
+			st.LastStatusMsg = locales.NotesBlockUpdated(blockID)
 			mySeq := st.docSave.BeginImmediateSave()
 			write := st.queueDocWriteLocked(s, noteID, "update block "+blockID, mySeq, prev, curr, st.syncPrimaryHeadingTitleLocked(noteID, curr))
 			if s != nil && s.IsLiveUI() {
@@ -328,7 +329,7 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *state.App, noteID, blockID, 
 		}
 	case "b2":
 		_ = st.CRDT.TextUpdateDiff("b2", text)
-		title := "本周封板与财务截单提醒"
+		title := locales.NotesCutoffReminderTitle()
 		op = protocol.DocMutationOp{
 			Op: protocol.DocMutationOpUpdateBlock,
 			UpdateBlock: &protocol.DocMutationUpdateBlock{
@@ -353,7 +354,7 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *state.App, noteID, blockID, 
 	st.docSave.ResetClean(false)
 	st.SlashMenuOpen = false
 	st.MentionMenuOpen = false
-	st.LastStatusMsg = "已更新块 " + blockID
+	st.LastStatusMsg = locales.NotesBlockUpdated(blockID)
 
 	if op.Op != "" {
 		_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{op}, "update block "+blockID)

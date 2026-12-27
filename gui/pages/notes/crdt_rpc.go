@@ -26,7 +26,7 @@ func (st *Page) applySuggestionLocked(id string, accept bool) bool {
 			if sug.Raw != nil {
 				sug.Raw.Status = protocol.SuggestionStatusRejected
 			}
-			st.LastStatusMsg = "已忽略建议 " + sug.ID
+			st.LastStatusMsg = locales.NotesIgnoredSuggestion(sug.ID)
 			return true
 		}
 		if sug.Server {
@@ -34,7 +34,7 @@ func (st *Page) applySuggestionLocked(id string, accept bool) bool {
 			if sug.Raw != nil {
 				sug.Raw.Status = protocol.SuggestionStatusAccepted
 			}
-			st.LastStatusMsg = "已接受建议"
+			st.LastStatusMsg = locales.NotesSuggestionAccepted()
 			return true
 		}
 		if sug.AnchorRange != nil {
@@ -48,7 +48,7 @@ func (st *Page) applySuggestionLocked(id string, accept bool) bool {
 				})
 				sug.Status = "accepted"
 				st.LastAgentOrig = sug.Origin
-				st.LastStatusMsg = "已接受建议"
+				st.LastStatusMsg = locales.NotesSuggestionAccepted()
 				return true
 			}
 		}
@@ -67,7 +67,7 @@ func (st *Page) applySuggestionLocked(id string, accept bool) bool {
 		})
 		sug.Status = "accepted"
 		st.LastAgentOrig = sug.Origin
-		st.LastStatusMsg = "已接受建议"
+		st.LastStatusMsg = locales.NotesSuggestionAccepted()
 		return true
 	}
 	return false
@@ -89,7 +89,7 @@ func (st *Page) undoLastAgentOriginLocked() int {
 		return 0
 	}
 	st.LastUndoCount = count
-	st.LastStatusMsg = fmt.Sprintf("已回退 %d 条操作", count)
+	st.LastStatusMsg = locales.NotesRevertedOps(count)
 	return count
 }
 
@@ -97,7 +97,7 @@ func (st *Page) createNoteLocked(title string, ty protocol.NoteType) noteEntry {
 	id := fmt.Sprintf("note-custom-%d", st.NextNoteSeq)
 	st.NextNoteSeq++
 	if strings.TrimSpace(title) == "" {
-		title = fmt.Sprintf("未命名笔记 %d", st.NextNoteSeq)
+		title = locales.NotesUntitledNote(st.NextNoteSeq)
 	}
 	tab := notesTabEditor
 	icon := "notes"
@@ -119,7 +119,7 @@ func (st *Page) createNoteLocked(title string, ty protocol.NoteType) noteEntry {
 	}
 	st.Entries = append(st.Entries, entry)
 	st.ActiveTab = tab
-	st.LastStatusMsg = "已创建 " + title
+	st.LastStatusMsg = locales.NotesCreatedTitle(title)
 	return entry
 }
 
@@ -354,14 +354,14 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 	if strings.TrimSpace(title) == "" {
 		switch ty {
 		case protocol.NoteTypeBase:
-			title = fmt.Sprintf("新建多维表 %d", st.NextNoteSeq)
+			title = locales.NotesNewTable(st.NextNoteSeq)
 		case protocol.NoteTypeCanvas:
-			title = fmt.Sprintf("新建白板 %d", st.NextNoteSeq)
+			title = locales.NotesNewWhiteboard2(st.NextNoteSeq)
 		default:
 			if parentID != "" {
-				title = fmt.Sprintf("新建子页面 %d", st.NextNoteSeq)
+				title = locales.NotesNewSubpage(st.NextNoteSeq)
 			} else {
-				title = fmt.Sprintf("未命名笔记 %d", st.NextNoteSeq)
+				title = locales.NotesUntitledNote(st.NextNoteSeq)
 			}
 		}
 	}
@@ -450,7 +450,7 @@ func (st *Page) createNoteRPC(s *state.App, title string, ty protocol.NoteType, 
 			st.EditingBlockID = ""
 		}
 		st.docSave.ResetClean(true)
-		st.LastStatusMsg = "已创建 " + createdEntry.Title
+		st.LastStatusMsg = locales.NotesCreatedTitle(createdEntry.Title)
 
 		if ty == protocol.NoteTypeDoc {
 			st.EditDraft.Set(editText)
@@ -565,7 +565,7 @@ func (st *Page) selectAndLoadNote(s *state.App, entry noteEntry, verified *proto
 		st.LoadedCustomDoc = entry.NoteType == protocol.NoteTypeDoc
 	}
 
-	st.LastStatusMsg = "已打开 " + entry.Title
+	st.LastStatusMsg = locales.NotesOpenedTitle(entry.Title)
 	if entry.ID == "note-arch" && !st.ServerSynced {
 		st.LoadedCustomDoc = false
 	} else if st.ServerSynced && entry.NoteType == protocol.NoteTypeDoc {
@@ -744,7 +744,7 @@ func (st *Page) applyDocOpsResult(noteID string, dv protocol.DocView, err error,
 			st.lastPersistedBlocks = cloneDocBlocksSlice(dv.Blocks)
 			st.syncNextBlockSeqLocked(dv.Blocks)
 		}
-		st.LastStatusMsg = "已保存变更"
+		st.LastStatusMsg = locales.NotesChangesSaved()
 	}
 }
 

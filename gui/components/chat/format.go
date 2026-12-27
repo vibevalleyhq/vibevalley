@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 var (
@@ -50,18 +51,14 @@ func ClassifyError(text string) ErrorKind {
 
 // HumanizeRuntimeError splits a raw runtime error into a calm human-readable summary
 // and an optional collapsible raw technical detail (hiding internal module prefixes and UUIDs).
-func HumanizeRuntimeError(kind ErrorKind, raw string, zh bool) (summary, detail string) {
+func HumanizeRuntimeError(kind ErrorKind, raw string) (summary, detail string) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return design.PickLocale(zh, "本轮执行遇到异常", "Runtime error"), ""
+		return locales.ChatRuntimeError(), ""
 	}
 	low := strings.ToLower(trimmed)
 	if kind == ErrorBusy || strings.Contains(low, "already has active turn") {
-		return design.PickLocale(
-			zh,
-			"上一轮仍在运行中，请等待完成或停止后再试",
-			"Previous turn is still running. Wait for it to finish or stop it first.",
-		), trimmed
+		return locales.ChatPreviousTurnRunning(), trimmed
 	}
 	isTechnical := strings.Contains(low, "runtimebridge:") ||
 		strings.Contains(low, "sess_") ||
@@ -75,15 +72,15 @@ func HumanizeRuntimeError(kind ErrorKind, raw string, zh bool) (summary, detail 
 	}
 	switch kind {
 	case ErrorRateLimit:
-		return design.PickLocale(zh, "请求过于频繁，请稍后重试", "Too many requests. Retry shortly."), trimmed
+		return locales.ChatTooManyRequests(), trimmed
 	case ErrorQuota:
-		return design.PickLocale(zh, "当前模型配额已用尽，请检查供应商配置或切换模型", "Quota reached. Check provider settings or switch model."), trimmed
+		return locales.ChatQuotaReached(), trimmed
 	case ErrorNetwork:
-		return design.PickLocale(zh, "连接中断或超时，请检查网络与代理后重试", "Network interrupted or timed out. Check connection and retry."), trimmed
+		return locales.ChatNetworkInterrupted(), trimmed
 	case ErrorModel:
-		return design.PickLocale(zh, "模型服务返回异常，请稍后重试或切换模型", "Model service returned an error. Retry or switch model."), trimmed
+		return locales.ChatModelServiceError(), trimmed
 	default:
-		return design.PickLocale(zh, "本轮执行中断，可点击重试或展开查看详情", "Turn interrupted. Retry or expand details."), trimmed
+		return locales.ChatTurnInterrupted(), trimmed
 	}
 }
 
@@ -513,105 +510,63 @@ func ExtractOutputFileLocations(output string, limit int) []OutputFileLocation {
 }
 
 // PermissionModeDisplay returns the icon, label, and hint for a permission mode string.
-func PermissionModeDisplay(mode string, zh bool) (icon, label, hint string) {
+func PermissionModeDisplay(mode string) (icon, label, hint string) {
 	switch mode {
 	case "", "bypass":
-		if zh {
-			return "bolt", "YOLO 全放行", "工具与命令默认全自动放行，仅交互提问等待回答"
-		}
-		return "bolt", "YOLO", "Auto-approve tools & commands by default; only questions wait"
+		return "bolt", locales.ChatPermBypassLabel(), locales.ChatPermBypassHint()
 	case "acceptEdits":
-		if zh {
-			return "edit", "自动改文件", "仅自动读写工作区内文件，执行命令仍需确认"
-		}
-		return "edit", "Accept edits", "Auto-edit workspace files only; ask before running commands"
+		return "edit", locales.ChatPermAcceptEditsLabel(), locales.ChatPermAcceptEditsHint()
 	case "plan":
-		if zh {
-			return "log", "先给方案", "仅只读分析并输出方案，批准后再修改文件"
-		}
-		return "log", "Plan", "Analyze and propose a plan first; edit only after approval"
+		return "log", locales.ChatPermPlanLabel(), locales.ChatPermPlanHint()
 	default:
-		if zh {
-			return "lock", "询问权限", "写入文件与执行命令需逐次确认"
-		}
-		return "lock", "Ask", "Ask before editing files or running commands"
+		return "lock", locales.ChatPermAskLabel(), locales.ChatPermAskHint()
 	}
 }
 
 // PermissionTriggerTooltip formats the permission trigger tooltip with Shift+Tab shortcut hint.
-func PermissionTriggerTooltip(mode string, zh bool) string {
-	_, label, hint := PermissionModeDisplay(mode, zh)
-	if zh {
-		return fmt.Sprintf("%s：%s（Shift+Tab 切换）", label, hint)
-	}
-	return fmt.Sprintf("%s: %s (Shift+Tab to switch)", label, hint)
+func PermissionTriggerTooltip(mode string) string {
+	_, label, hint := PermissionModeDisplay(mode)
+	return locales.ChatPermTriggerTooltip(label, hint)
 }
 
 // ThoughtDisplayLabel returns the compact pill label for an effort level.
-func ThoughtDisplayLabel(effort string, zh bool) string {
-	lbl, _, _ := ThoughtLevelMeta(effort, zh)
+func ThoughtDisplayLabel(effort string) string {
+	lbl, _, _ := ThoughtLevelMeta(effort)
 	return lbl
 }
 
 // ThoughtLevelMeta returns the pill label, short speed/depth subtitle, and full tooltip for an effort level.
-func ThoughtLevelMeta(effort string, zh bool) (label, shortDesc, fullTip string) {
+func ThoughtLevelMeta(effort string) (label, shortDesc, fullTip string) {
 	switch strings.ToLower(strings.TrimSpace(effort)) {
 	case "none", "off":
-		if zh {
-			return "关", "直出", "关闭深度思考：最快响应，零推理耗时"
-		}
-		return "Off", "Direct", "Reasoning off: instant replies, lowest cost"
+		return locales.ChatEffortOffLabel(), locales.ChatEffortDirectDesc(), locales.ChatEffortOffTip()
 	case "minimal":
-		if zh {
-			return "极简", "最快", "极简推理：极速响应，极低消耗"
-		}
-		return "Min", "Fastest", "Minimal reasoning: fastest replies, lowest cost"
+		return locales.ChatEffortMinLabel(), locales.ChatEffortFastestDesc(), locales.ChatEffortMinTip()
 	case "low":
-		if zh {
-			return "低", "极速响应", "低强度：极速响应，适合轻量修改与问答"
-		}
-		return "Low", "Fast", "Low effort: fastest replies for quick edits"
+		return locales.SharedPriorityLow(), locales.ChatEffortFastDesc(), locales.ChatEffortLowTip()
 	case "high":
-		if zh {
-			return "高", "深度推理", "高强度：深度多步推理，耗时与消耗较高"
-		}
-		return "High", "Deep", "High effort: deep multi-step reasoning, higher latency"
+		return locales.SharedPriorityHigh(), locales.ChatEffortDeepDesc(), locales.ChatEffortHighTip()
 	case "xhigh":
-		if zh {
-			return "极高", "深度推理", "极高推理强度 · xhigh"
-		}
-		return "XHigh", "Deep", "Extra high reasoning effort"
+		return locales.ChatEffortXHighLabel(), locales.ChatEffortDeepDesc(), locales.ChatEffortXHighTip()
 	case "ultra":
-		if zh {
-			return "超高", "ultra", "超高推理强度 · ultra"
-		}
-		return "Ultra", "Ultra", "Ultra"
+		return locales.ChatEffortUltraLabel(), locales.ChatEffortUltraDesc(), locales.ChatEffortUltraTip()
 	case "persistent":
-		if zh {
-			return "持续", "persistent", "持续 · persistent"
-		}
-		return "Persistent", "Persistent", "Persistent"
+		return locales.ChatEffortPersistentLabel(), locales.ChatEffortPersistentDesc(), locales.ChatEffortPersistentTip()
 	case "max":
-		if zh {
-			return "最高", "极限推理", "极高强度：最深多步推理，耗时最高"
-		}
-		return "Max", "Deepest", "Max effort: deepest reasoning, highest latency"
+		return locales.ChatEffortMaxLabel(), locales.ChatEffortDeepestDesc(), locales.ChatEffortMaxTip()
 	default:
 		if effort != "" && effort != "medium" {
 			return effort, "", effort
 		}
-		if zh {
-			return "中", "默认均衡", "中强度：默认均衡，速度与质量兼顾"
-		}
-		return "Med", "Balanced", "Medium effort: balanced speed & quality (default)"
+		return locales.ChatEffortMedLabel(), locales.ChatEffortBalancedDesc(), locales.ChatEffortMedTip()
 	}
 }
 
 // ModelTriggerTooltip formats the model+effort trigger tooltip.
-func ModelTriggerTooltip(modelLabel, effort string, zh bool) string {
+func ModelTriggerTooltip(modelLabel, effort string) string {
 	if effort == "" {
 		return modelLabel
 	}
-	_, _, tip := ThoughtLevelMeta(effort, zh)
+	_, _, tip := ThoughtLevelMeta(effort)
 	return modelLabel + " · " + tip
 }

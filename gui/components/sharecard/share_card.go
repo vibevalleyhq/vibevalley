@@ -230,7 +230,6 @@ func (st *Studio) runExportPNG(saveToDisk bool) {
 	st.mu.Unlock()
 	st.rev.Update(func(v int) int { return v + 1 })
 
-	zh := !strings.HasPrefix(strings.ToLower(st.locale()), "en")
 	finish := func(pngBytes []byte, pxW, pxH int, err error) {
 		if err != nil {
 			st.setExportResult(err.Error(), true, h)
@@ -252,13 +251,7 @@ func (st *Studio) runExportPNG(saveToDisk bool) {
 					st.setExportResult(writeErr.Error(), true, h)
 					return
 				}
-				var msg string
-				if zh {
-					msg = fmt.Sprintf("已保存 %s (%d×%d)", filepath.Base(trimmed), pxW, pxH)
-				} else {
-					msg = fmt.Sprintf("Saved %s (%d×%d)", filepath.Base(trimmed), pxW, pxH)
-				}
-				st.setExportResult(msg, false, h)
+				st.setExportResult(locales.ShareCardSavedImage(filepath.Base(trimmed), pxW, pxH), false, h)
 			})
 			if !handled {
 				st.setExportResult("", false, h)
@@ -273,13 +266,7 @@ func (st *Studio) runExportPNG(saveToDisk bool) {
 			st.setExportResult(clipErr.Error(), true, h)
 			return
 		}
-		var msg string
-		if zh {
-			msg = fmt.Sprintf("已复制高清分享卡片到剪贴板 (%d×%d)", pxW, pxH)
-		} else {
-			msg = fmt.Sprintf("Copied Retina PNG to clipboard (%d×%d)", pxW, pxH)
-		}
-		st.setExportResult(msg, false, h)
+		st.setExportResult(locales.ShareCardCopiedRetina(pxW, pxH), false, h)
 	}
 
 	if h.HasLiveWindow == nil || !h.HasLiveWindow() || tg == nil {
@@ -334,13 +321,6 @@ func (st *Studio) RenderModal(p design.Palette) {
 		}
 	})
 	myui.DialogBase(st.open, func(backdrop, panel myui.Element) {
-		zh := !strings.HasPrefix(strings.ToLower(st.locale()), "en")
-		t := func(cn, en string) string {
-			if zh {
-				return cn
-			}
-			return en
-		}
 
 		updateCfg := func(fn func(*ShareCardConfig)) {
 			st.mu.Lock()
@@ -399,7 +379,7 @@ func (st *Studio) RenderModal(p design.Palette) {
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					design.Icon("wbCard", 16, p.Accent)
-					myui.Text(t("VibeValley 分享卡片工坊", "VibeValley Share Card Studio")).Style(
+					myui.Text(locales.ShareVibevalleyShareCardStudio()).Style(
 						design.FontSans(),
 						style.FontSize(14),
 						style.FontWeight(design.FontWeightMedium),
@@ -453,7 +433,7 @@ func (st *Studio) RenderModal(p design.Palette) {
 				).
 				Children(func() {
 					design.ScrollContainer(p, func() {
-						st.renderRightControls(p, zh, updateCfg)
+						st.renderRightControls(p, updateCfg)
 					})
 				})
 		})

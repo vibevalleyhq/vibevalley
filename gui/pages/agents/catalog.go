@@ -236,8 +236,7 @@ func renderTemplateCard(s *state.App, p design.Palette, st *Page, tpl protocol.A
 				installedID, installing := st.installedAgentForTemplate(tpl.Id)
 				switch {
 				case installing:
-					zh := s == nil || s.Locale != protocol.LocaleEn
-					design.TagWithIcon("wait", design.PickLocale(zh, "安装中…", "Installing..."), design.TagToneWait, p).
+					design.TagWithIcon("wait", locales.AgentsInstalling(), design.TagToneWait, p).
 						Label("Installing Template " + tpl.Id)
 				case installedID != "":
 					myui.ButtonBase().
@@ -334,18 +333,18 @@ func agentAvatarHint(ag protocol.Agent) string {
 
 // --- #011 Natural-Language Teammate Capability Labels ---
 
-var toolsetCapLabels = map[protocol.Toolset][2]string{
-	protocol.ToolsetIssue:  {"管理工单", "Manages issues"},
-	protocol.ToolsetNote:   {"读写笔记", "Edits notes"},
-	protocol.ToolsetMedia:  {"多媒体创作", "Media creation"},
-	protocol.ToolsetCron:   {"定时巡检", "Scheduled runs"},
-	protocol.ToolsetMemory: {"长期记忆", "Long-term memory"},
+var toolsetCapLabels = map[protocol.Toolset]func() string{
+	protocol.ToolsetIssue:  locales.AgentsCapIssues,
+	protocol.ToolsetNote:   locales.AgentsCapNotes,
+	protocol.ToolsetMedia:  locales.AgentsCapMedia,
+	protocol.ToolsetCron:   locales.AgentsCapCron,
+	protocol.ToolsetMemory: locales.AgentsCapMemory,
 }
 
-func capabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
+func capabilityLabels(ag protocol.Agent) []CapabilityTag {
 	var out []CapabilityTag
-	add := func(zhLbl, enLbl string, tone design.TagTone) {
-		lbl := design.PickLocale(zh, zhLbl, enLbl)
+	add := func(text func() string, tone design.TagTone) {
+		lbl := text()
 		for _, existing := range out {
 			if existing.Label == lbl {
 				return
@@ -364,19 +363,19 @@ func capabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 		}
 	}
 	if ag.Role == protocol.AgentRoleOrchestrator {
-		add("任务规划与派发", "Plans & delegates", design.TagToneWait)
+		add(locales.AgentsCapPlansDelegates, design.TagToneWait)
 	} else if readOnly {
-		add("仅只读审查", "Read-only review", design.TagToneInfo)
+		add(locales.AgentsCapReadOnlyReview, design.TagToneInfo)
 	} else {
-		add("可改代码", "Can edit code", design.TagToneOk)
+		add(locales.AgentsCapCanEditCode, design.TagToneOk)
 	}
 	if strings.Contains(hay, "web") || strings.Contains(hay, "research") || strings.Contains(hay, "scout") ||
 		strings.Contains(hay, "search") || strings.Contains(hay, "调研") || strings.Contains(hay, "联网") || strings.Contains(hay, "检索") {
-		add("可联网检索", "Web research", design.TagToneInfo)
+		add(locales.AgentsCapWebResearch, design.TagToneInfo)
 	}
 	for _, ts := range ag.Toolsets {
-		if pair, ok := toolsetCapLabels[ts]; ok {
-			add(pair[0], pair[1], design.TagToneNeutral)
+		if label, ok := toolsetCapLabels[ts]; ok {
+			add(label, design.TagToneNeutral)
 		}
 		if len(out) >= 3 {
 			break
@@ -389,7 +388,7 @@ func capabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 }
 
 func renderAgentCapabilityPills(s *state.App, p design.Palette, ag protocol.Agent) {
-	caps := CapabilityLabels((s == nil || s.Locale != protocol.LocaleEn), ag)
+	caps := CapabilityLabels(ag)
 	if len(caps) == 0 {
 		return
 	}
@@ -408,13 +407,12 @@ func agentRowUXState(st *Page, agentID string) (installing, highlighted bool) {
 
 func renderAgentStatusTag(s *state.App, p design.Palette, st *Page, agentID string) {
 	installing, highlighted := agentRowUXState(st, agentID)
-	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	if installing {
-		design.TagWithIcon("wait", design.PickLocale(zh, "安装中…", "Installing..."), design.TagToneWait, p).Label("agent-installing-" + agentID)
+		design.TagWithIcon("wait", locales.AgentsInstalling(), design.TagToneWait, p).Label("agent-installing-" + agentID)
 		return
 	}
 	if highlighted {
-		design.Tag(design.PickLocale(zh, "刚添加", "Ready"), design.TagToneOk, p).Label("agent-highlighted-" + agentID)
+		design.Tag(locales.AgentsReady(), design.TagToneOk, p).Label("agent-highlighted-" + agentID)
 	}
 }
 
@@ -504,14 +502,14 @@ func (st *Page) adoptTemplateOptimistic(s *state.App, tpl protocol.AgentTemplate
 }
 
 func notifyAgentDeletedUndo(s *state.App, st *Page, agentName string, cachedJSON []byte) {
+	payload := append([]byte(nil), cachedJSON...)
 	if s == nil || len(cachedJSON) == 0 {
 		return
 	}
-	zh, payload := (s == nil || s.Locale != protocol.LocaleEn), append([]byte(nil), cachedJSON...)
 	s.NotifyUndo(
-		fmt.Sprintf(design.PickLocale(zh, "已移除队友 %s", "Removed teammate %s"), agentName),
-		design.PickLocale(zh, "8 秒内点击撤销可一键按原 JSON 配置重建。", "Click Undo within 8s to rebuild this teammate from cached JSON."),
-		design.PickLocale(zh, "撤销", "Undo"), 8*time.Second,
+		fmt.Sprintf(locales.AgentsRemovedTeammateS(), agentName),
+		locales.AgentsClickUndoWithinSTo(),
+		locales.NotesUndo(), 8*time.Second,
 		func() { restoreDeletedAgentFromJSON(s, st, payload) },
 	)
 }

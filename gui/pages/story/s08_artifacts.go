@@ -191,7 +191,6 @@ func stories08Artifacts() []Spec {
 				oldText, newText := fixtureDiffPair(d)
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(240)).Children(func() {
 					ide.ChangesPane(p, ide.ChangesPaneProps{
-						Zh:               true,
 						CommitMsg:        msgSig,
 						ListWidth:        wSig,
 						Changes:          fixtureGitChanges(d),

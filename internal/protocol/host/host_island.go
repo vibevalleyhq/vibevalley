@@ -153,6 +153,8 @@ type HostIslandGlance struct {
 	Rows         []HostIslandGlanceRow  `json:"rows"`
 	CompactStyle HostIslandCompactStyle `json:"compactStyle"`
 	TriggerMode  HostIslandTriggerMode  `json:"triggerMode"`
+	// Locale is the BCP 47 tag the row/strip texts were said in ("zh-Hans" / "en").
+	Locale string `json:"locale,omitempty"`
 }
 
 func (g HostIslandGlance) MarshalJSON() ([]byte, error) {

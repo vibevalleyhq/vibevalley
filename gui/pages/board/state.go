@@ -413,8 +413,6 @@ func (ex *boardExtraState) bumpAll(s *state.App) {
 	s.BumpLocal(ex.chromeRev, ex.modalRev, ex.modalMetaRev)
 }
 
-func uxText(s *state.App, zh, en string) string { return s.Text(zh, en) }
-
 // BuildStartInProjectsPrompt formats the prefilled prompt passed to Projects when starting an issue.
 func buildStartInProjectsPrompt(s *state.App, iss protocol.Issue) string {
 	repoName := ""
@@ -422,9 +420,9 @@ func buildStartInProjectsPrompt(s *state.App, iss protocol.Issue) string {
 		repoName = strings.TrimSpace(*iss.Repo)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s #%d %s", uxText(s, "请协助完成工单", "Please work on issue"), iss.Number, iss.Title)
+	fmt.Fprintf(&b, "%s #%d %s", locales.BoardPleaseWorkOnIssue(), iss.Number, iss.Title)
 	if repoName != "" {
-		fmt.Fprintf(&b, "\n%s: %s", uxText(s, "仓库", "Repo"), repoName)
+		fmt.Fprintf(&b, "\n%s: %s", locales.BoardLookRepo(), repoName)
 	}
 	if d := strings.TrimSpace(iss.Description); d != "" {
 		fmt.Fprintf(&b, "\n\n%s", d)

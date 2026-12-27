@@ -144,19 +144,11 @@ func (s *Shell) ToggleCommandPalette() {
 
 // Commands builds the current command palette action catalog (localized + dynamic Bridge entities).
 func (s *Shell) Commands() []design.CommandItem {
-	isEn := s.LocaleCode() == "en"
-	catNav, catApp, catView, catAppearance, catDebug := "导航", "应用", "视图", "外观", "调试"
-	catIssue, catChannel, catRepo := "工单", "频道", "项目"
+	catNav, catApp, catView, catAppearance, catDebug := locales.ShellCatNav(), locales.ShellCatApp(), locales.ShellCatView(), locales.ShellCatAppearance(), locales.ShellCatDebug()
+	catIssue, catChannel, catRepo := locales.ShellCatIssue(), locales.ShellCatChannel(), locales.ShellCatRepo()
 	titleInbox, titleStory, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools :=
-		"收件箱", "组件", "切换浅色 / 深色主题", "切换左侧栏", "快捷键一览", "快切频道 / 会话", "开发者工具"
-	titleVoiceCall, titleVoiceMute, titleKillSwitch := "切换实时语音通话", "切换语音静音", "紧急停止桌面接管"
-	if isEn {
-		catNav, catApp, catView, catAppearance, catDebug = "Navigate", "App", "View", "Appearance", "Debug"
-		catIssue, catChannel, catRepo = "Issue", "Channel", "Project"
-		titleInbox, titleStory, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools =
-			"Inbox", "Story", "Toggle Light / Dark Theme", "Toggle Sidebar", "Keyboard Shortcuts", "Quick Switcher", "Open DevTools"
-		titleVoiceCall, titleVoiceMute, titleKillSwitch = "Toggle Live Voice Call", "Toggle Voice Mute", "Emergency Stop Desktop Control"
-	}
+		locales.ShellCmdInbox(), locales.ShellCmdStory(), locales.ShellCmdTheme(), locales.ShellCmdSidebar(), locales.ShellCmdShortcuts(), locales.ShellCmdQuickSwitch(), locales.ShellCmdDevTools()
+	titleVoiceCall, titleVoiceMute, titleKillSwitch := locales.ShellCmdVoiceCall(), locales.ShellCmdVoiceMute(), locales.ShellCmdKillSwitch()
 
 	items := []design.CommandItem{
 		{ID: "nav-dashboard", Title: locales.WebBasePlaceDashboardLabel(), Category: catNav, Icon: "log", Shortcut: FormatShortcut("Cmd+0"), Action: func() { s.Navigate(string(state.RouteDashboard)) }},
@@ -238,14 +230,7 @@ func (s *Shell) Commands() []design.CommandItem {
 // --- #037: Expanded Cmd+K Command Palette workbench actions ---
 
 func (s *Shell) workbenchActionCommands() []design.CommandItem {
-	isEn := s.LocaleCode() == "en"
-	pick := func(zh, en string) string {
-		if isEn {
-			return en
-		}
-		return zh
-	}
-	catAction, catApp := pick("动作", "Actions"), pick("应用", "App")
+	catAction, catApp := locales.ShellActions(), locales.ShellApp()
 	newID := "action-new-chat"
 	newKeywords := []string{"new", "chat", "session", "conversation", "新建", "对话", "会话"}
 	if s.CurrentRoute() == state.RouteNotes {
@@ -260,34 +245,34 @@ func (s *Shell) workbenchActionCommands() []design.CommandItem {
 			Action:   s.NewItem,
 		},
 		{
-			ID: "action-share-card", Title: pick("生成当前回复分享卡片", "Create Share Card"), Category: catAction, Icon: "image",
+			ID: "action-share-card", Title: locales.ShellCreateShareCard(), Category: catAction, Icon: "image",
 			Keywords: []string{"share", "card", "watermark", "export", "png", "分享", "卡片", "水印"},
 			Action:   func() { s.invokeHook(func() func() { return s.OnCreateShareCard }, nil) },
 		},
 		{
-			ID: "action-clear-outbox", Title: pick("清理渠道未投递消息", "Clear Connector Outbox"), Category: catAction, Icon: "delete",
+			ID: "action-clear-outbox", Title: locales.ShellClearConnectorOutbox(), Category: catAction, Icon: "delete",
 			Keywords: []string{"clear", "outbox", "connector", "queue", "wechat", "feishu", "清理", "待发", "未投递", "渠道"},
 			Action: func() {
 				s.invokeHook(func() func() { return s.OnClearOutbox }, func() { s.Navigate(string(state.RouteSettings) + "/connectors") })
 			},
 		},
 		{
-			ID: "action-compact-context", Title: pick("压缩当前上下文", "Compact Context"), Category: catAction, Icon: "collapse",
+			ID: "action-compact-context", Title: locales.ShellCompactContext(), Category: catAction, Icon: "collapse",
 			Keywords: []string{"compact", "context", "token", "memory", "压缩", "上下文"},
 			Action:   func() { s.invokeHook(func() func() { return s.OnCompactContext }, nil) },
 		},
 		{
-			ID: "action-check-updates", Title: pick("检查更新", "Check for Updates"), Category: catApp, Icon: "update",
+			ID: "action-check-updates", Title: locales.ShellCheckForUpdates(), Category: catApp, Icon: "update",
 			Keywords: []string{"update", "upgrade", "version", "release", "检查", "更新", "版本"},
 			Action: func() {
 				snap := s.CheckForUpdates()
 				switch snap.Phase {
 				case updater.UpdateReady:
-					s.NotifyInfo(pick("新版本已就绪", "Update ready"), fmt.Sprintf(pick("v%s 已下载，可随时重启安装", "v%s is ready to install"), snap.NextVersion))
+					s.NotifyInfo(locales.ShellUpdateReady2(), fmt.Sprintf(locales.ShellVSIsReadyTo(), snap.NextVersion))
 				case updater.UpdateDisabled:
-					s.NotifyInfo(pick("检查更新", "Updates"), pick("当前未配置更新源", "No update feed configured"))
+					s.NotifyInfo(locales.ShellUpdates(), locales.ShellNoUpdateFeedConfigured())
 				default:
-					s.NotifyInfo(pick("正在检查更新", "Checking for updates"), fmt.Sprintf(pick("当前版本 v%s", "Current version v%s"), snap.CurrentVersion))
+					s.NotifyInfo(locales.ShellCheckingForUpdates(), fmt.Sprintf(locales.ShellCurrentVersionVS(), snap.CurrentVersion))
 				}
 			},
 		},

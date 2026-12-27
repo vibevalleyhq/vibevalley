@@ -321,26 +321,6 @@ func TestAudioDevicesPreviewAndSystemObserver(t *testing.T) {
 		t.Fatalf("expected stopped player")
 	}
 
-	// AudioCaptureSession: ring ingestion, live RMS metering, and WAV export.
-	capSess := newAudioCaptureSession("default-input")
-	if err := capSess.StartCapture(); err != nil {
-		t.Fatalf("StartCapture failed: %v", err)
-	}
-	pcm := make([]byte, 640)
-	for i := range 320 {
-		binary.LittleEndian.PutUint16(pcm[i*2:i*2+2], uint16(8000))
-	}
-	if err := capSess.CapturePCM16(pcm); err != nil {
-		t.Fatalf("CapturePCM16 failed: %v", err)
-	}
-	if active, rms := capSess.Active(); !active || rms <= 0 {
-		t.Fatalf("expected active capture with rms > 0, got active=%v rms=%f", active, rms)
-	}
-	recordedWAV := capSess.StopCapture()
-	if len(recordedWAV) < 44+640 || string(recordedWAV[0:4]) != "RIFF" {
-		t.Fatalf("expected valid WAV output from StopCapture, got %d bytes", len(recordedWAV))
-	}
-
 	// AppletRegistry RemoteLayer tracking.
 	reg := NewAppletRegistry()
 	reg.AttachRemoteLayer(RemoteLayer{ContextID: 7, NoteID: "n-1", Width: 640, Height: 480, Scale: 2, Kind: "CALayerHost", Attached: true})

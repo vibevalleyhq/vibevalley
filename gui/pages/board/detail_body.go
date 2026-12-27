@@ -70,9 +70,9 @@ func (pg *Page) renderMaterializedBodyEditor(
 	ext := ensureBoardExt(ex)
 	if !ext.bodyDocLoaded[bodyID] {
 		if ext.bodyLoadFailed[bodyID] {
-			design.ActionButtonWithIcon("refresh", uxText(s, "无法读取正文，重试", "Unable to load description · Retry"), design.ButtonSecondary, p).Label("issue-body-retry-load").OnClick(func() { pg.loadIssueBodyDoc(s, iss) })
+			design.ActionButtonWithIcon("refresh", locales.BoardUnableToLoadDescriptionRetry(), design.ButtonSecondary, p).Label("issue-body-retry-load").OnClick(func() { pg.loadIssueBodyDoc(s, iss) })
 		} else {
-			myui.Text(uxText(s, "正在读取正文…", "Loading description…")).Style(style.TextColor(p.Muted))
+			myui.Text(locales.BoardLoadingDescription()).Style(style.TextColor(p.Muted))
 		}
 		return
 	}
@@ -142,9 +142,9 @@ func (pg *Page) renderMaterializedBodyEditor(
 
 		if failed {
 			myui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				myui.Text(uxText(s, "正文未保存 · 草稿仅在本窗口", "Unsaved · Draft in this window")).Style(style.TextColor(p.Ink))
-				design.ActionButton(uxText(s, "重试", "Retry"), design.ButtonSecondary, p).Label("issue-body-retry").OnClick(func() { _ = pg.SaveIssueBodyBlocks(s, bodyID, pg.bodyBlocks(ex, bodyID)) })
-				design.ActionButton(uxText(s, "复制草稿", "Copy draft"), design.ButtonSecondary, p).Label("issue-body-copy").OnClick(func() {
+				myui.Text(locales.BoardUnsavedDraftInThisWindow()).Style(style.TextColor(p.Ink))
+				design.ActionButton(locales.ChatRetry(), design.ButtonSecondary, p).Label("issue-body-retry").OnClick(func() { _ = pg.SaveIssueBodyBlocks(s, bodyID, pg.bodyBlocks(ex, bodyID)) })
+				design.ActionButton(locales.BoardCopyDraft(), design.ButtonSecondary, p).Label("issue-body-copy").OnClick(func() {
 					pg.flushBody(s, ex, false)
 					myui.Current().WriteClipboard(note.BlocksToMarkdown(pg.bodyBlocks(ex, bodyID)))
 				})
@@ -155,7 +155,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 				b := newBodyBlock(protocol.BlockKindTypeProse, 0)
 				pg.editBodyResult(s, ex, bodyID, []protocol.DocBlock{b}, b.ID, 0)
 			}).Children(func() {
-				myui.Text(uxText(s, "添加描述，输入 / 插入内容…", "Add a description or type / for blocks…")).Style(design.FontSans(), style.FontSize(14), style.TextColor(p.Muted))
+				myui.Text(locales.BoardAddADescriptionOrType()).Style(design.FontSans(), style.FontSize(14), style.TextColor(p.Muted))
 			})
 		}
 		var issuesList []protocol.Issue
@@ -194,12 +194,12 @@ func (pg *Page) renderMaterializedBodyEditor(
 			},
 			OnAcceptSuggestion: func(sugID string) {
 				if err := pg.AcceptBodySuggestion(s, iss, protocol.SuggestionId(sugID)); err != nil {
-					s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+					s.NotifyError(locales.BoardCouldNotUpdateSuggestion(), err)
 				}
 			},
 			OnRejectSuggestion: func(sugID string) {
 				if err := pg.RejectBodySuggestion(s, bodyID, protocol.SuggestionId(sugID)); err != nil {
-					s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+					s.NotifyError(locales.BoardCouldNotUpdateSuggestion(), err)
 				}
 			},
 			OnNavigateNote: func(targetNoteID string) {
@@ -284,12 +284,12 @@ func (pg *Page) renderMaterializedBodyEditor(
 						},
 						OnAcceptSuggestion: func(sugID string) {
 							if err := pg.AcceptBodySuggestion(s, iss, protocol.SuggestionId(sugID)); err != nil {
-								s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+								s.NotifyError(locales.BoardCouldNotUpdateSuggestion(), err)
 							}
 						},
 						OnRejectSuggestion: func(sugID string) {
 							if err := pg.RejectBodySuggestion(s, bodyID, protocol.SuggestionId(sugID)); err != nil {
-								s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+								s.NotifyError(locales.BoardCouldNotUpdateSuggestion(), err)
 							}
 						},
 					})
@@ -314,7 +314,7 @@ func (pg *Page) renderBodySuggestionsBanner(
 		style.BorderWidth(1),
 		style.BorderColor(p.Wheat.Alpha(0.45)),
 	).Children(func() {
-		myui.Textf("%s (%d)", uxText(s, "待处理正文修改建议", "Open Body Suggestions"), len(sugs)).Style(
+		myui.Textf("%s (%d)", locales.BoardOpenBodySuggestions(), len(sugs)).Style(
 			design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.WarnInk))
 		for _, sg := range sugs {
 			cur := sg
@@ -333,18 +333,18 @@ func (pg *Page) renderBodySuggestionsBanner(
 				design.Ellipsis(cur.Author+" · "+preview, design.RoleBody, p,
 					style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(p.Ink))
 				myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
-					design.ActionButton(uxText(s, "采纳", "Accept"), design.ButtonPrimary, p).
+					design.ActionButton(locales.BoardAccept2(), design.ButtonPrimary, p).
 						Label("issue-suggestion-accept-" + string(cur.ID)).
 						OnClick(func() {
 							if err := pg.AcceptBodySuggestion(s, iss, cur.ID); err != nil {
-								s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+								s.NotifyError(locales.BoardCouldNotUpdateSuggestion(), err)
 							}
 						})
-					design.ActionButton(uxText(s, "拒绝", "Reject"), design.ButtonGhost, p).
+					design.ActionButton(locales.NotesReject(), design.ButtonGhost, p).
 						Label("issue-suggestion-reject-" + string(cur.ID)).
 						OnClick(func() {
 							if err := pg.RejectBodySuggestion(s, iss.BodyNoteId, cur.ID); err != nil {
-								s.NotifyError(uxText(s, "无法更新建议", "Could not update suggestion"), err)
+								s.NotifyError(locales.BoardCouldNotUpdateSuggestion(), err)
 							}
 						})
 				})
@@ -427,7 +427,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 		})
 
 		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			design.ActionButtonWithIcon("notes", uxText(s, "升级为块级文档", "Materialize Body Note"), design.ButtonSecondary, p).
+			design.ActionButtonWithIcon("notes", locales.BoardMaterializeBodyNote(), design.ButtonSecondary, p).
 				Label("issue-materialize-body-note").
 				OnClick(func() {
 					if curIss, _, _, _ := lookupIssue(); curIss != nil {
