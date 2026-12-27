@@ -56,16 +56,18 @@ type Bridge struct {
 	ops      atomic.Pointer[protocol.OpsSlice]
 	farm     atomic.Pointer[protocol.FarmFrame]
 
-	mu          sync.RWMutex
-	mode        Mode
-	status      ConnectionStatus
-	lastErr     string
-	remoteURL   string
-	inproc      InProcTransport
-	unsub       func()
-	remote      *RemoteTransport
-	onWakeSlice func(mask protocol.SliceMask)
-	epoch       atomic.Uint64
+	mu             sync.RWMutex
+	mode           Mode
+	status         ConnectionStatus
+	lastErr        string
+	remoteURL      string
+	localHTTPURL   string
+	localHTTPToken string
+	inproc         InProcTransport
+	unsub          func()
+	remote         *RemoteTransport
+	onWakeSlice    func(mask protocol.SliceMask)
+	epoch          atomic.Uint64
 }
 
 // SetOnWakeSlice registers a slice-aware wakeup callback that receives the exact SliceMask
@@ -123,6 +125,29 @@ func (b *Bridge) RemoteURL() string {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.remoteURL
+}
+
+// SetLocalHTTP records the embedded loopback gateway URL and bearer token so streaming
+// WebSocket clients (such as live dictation) work identically in Embedded and Remote modes.
+func (b *Bridge) SetLocalHTTP(baseURL, bearerToken string) {
+	b.mu.Lock()
+	b.localHTTPURL = baseURL
+	b.localHTTPToken = bearerToken
+	b.mu.Unlock()
+}
+
+// HTTPEndpoint returns the active gateway HTTP base URL and bearer token for either
+// ModeRemote or ModeEmbedded (when local HTTP listener info has been registered).
+func (b *Bridge) HTTPEndpoint() (baseURL, bearerToken string, ok bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.mode == ModeRemote && b.remote != nil && b.remoteURL != "" {
+		return b.remoteURL, b.remote.token.Expose(), true
+	}
+	if b.localHTTPURL != "" {
+		return b.localHTTPURL, b.localHTTPToken, true
+	}
+	return "", "", false
 }
 
 // SetStatus updates connection status and wakes the UI.

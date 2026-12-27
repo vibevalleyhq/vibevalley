@@ -432,27 +432,6 @@ type Fetcher interface {
 // FetchFunc adapts a plain function to Fetcher.
 type FetchFunc func(ctx context.Context, req HTTPRequest) (*HTTPResponse, error)
 
-// ASRPhase represents the dictation runtime phase.
-type ASRPhase string
-
-const (
-	ASRPhaseIdle       ASRPhase = "idle"
-	ASRPhaseConnecting ASRPhase = "connecting"
-	ASRPhaseListening  ASRPhase = "listening"
-	ASRPhaseFinishing  ASRPhase = "finishing"
-	ASRPhasePolishing  ASRPhase = "polishing"
-)
-
-// ASRState is the observable dictation state.
-type ASRState struct {
-	Phase    ASRPhase `json:"phase"`
-	Text     string   `json:"text"`
-	Partial  string   `json:"partial"`
-	RawText  *string  `json:"rawText,omitempty"`
-	MicLevel float64  `json:"micLevel"`
-	Problem  *string  `json:"problem,omitempty"`
-}
-
 // AudioLease is a releasable audio device reservation (output, capture, or full-duplex call).
 type AudioLease = voiceio.Lease
 
@@ -591,27 +570,21 @@ type LiveVoiceLine interface {
 	OnDelegationEvent(event InboundEvent)
 }
 
-// LiveVoicePort is the narrow server port consumed by cross-platform voice runtimes
-// (live calls and composer dictation ASR).
+// LiveVoicePort is the narrow server port consumed by full-duplex live voice calls.
 type LiveVoicePort interface {
 	Grant() (VoiceGrant, error)
 	MossLine() (LiveVoiceLine, error)
-	ASRLine() (LiveVoiceLine, error)
-	CanTranscribe() bool
-	TranscribeWAV(ctx context.Context, wav []byte) (string, error)
-	PolishTranscript(ctx context.Context, raw string) (string, error)
 	Start(channel, uid string) (VoiceCall, error)
 	Heard(agentID, text string, turn *string) error
 	Said(agentID, text string) error
 	Stop(agentID string)
 }
 
-// VoiceRuntime owns isolated single-owner slots for full-duplex MOSS Live calls,
-// ASR dictation, and streamed TTS playback, along with per-instance barge-in
-// speech-hold and semantic state observer hooks.
+// VoiceRuntime owns isolated single-owner slots for full-duplex MOSS Live calls
+// and streamed TTS playback, along with per-instance barge-in speech-hold and
+// semantic state observer hooks.
 type VoiceRuntime struct {
 	live   *ownerSlot[LiveVoiceState]
-	asr    *ownerSlot[ASRState]
 	speech *ownerSlot[SpeechAudioState]
 
 	userSayMu sync.Mutex
@@ -735,4 +708,15 @@ func InstalledAudioHost() (VoiceAudioHost, error) {
 // NewVoiceService creates a VoiceService in Idle state owning an isolated VoiceRuntime.
 func NewVoiceService(deps VoiceDeps) *VoiceService {
 	return newVoiceServiceImpl(deps)
+}
+
+// ProxyDictationStream connects upstream to MOSS Live dictation and forwards client-supplied
+// 16 kHz mono PCM16 frames from pcmCh, emitting "listening", "partial", and "segment" events.
+func ProxyDictationStream(ctx context.Context, wsURL, modelRaw, apiKey string, pcmCh <-chan []byte, emit func(kind, text string)) error {
+	return proxyDictationStreamImpl(ctx, wsURL, modelRaw, apiKey, pcmCh, emit)
+}
+
+// TranscribeMossWAV uploads a short WAV clip to MOSS /files and transcribes it via SSE.
+func TranscribeMossWAV(ctx context.Context, fetcher Fetcher, baseURL, apiKey, model string, wav []byte) (string, error) {
+	return transcribeMossWAVImpl(ctx, fetcher, baseURL, apiKey, model, wav)
 }

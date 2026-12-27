@@ -359,6 +359,7 @@ max_facade_lines = 400
 "internal/connector" = "docs/subsystems/channel.md"
 "pkg/audio" = "docs/subsystems/media.md"
 "pkg/voiceio" = "docs/subsystems/media.md"
+"pkg/dictation" = "docs/subsystems/media.md"
 "pkg/motion" = "docs/subsystems/media.md"
 "internal/media" = "docs/subsystems/media.md"
 "internal/media/storage" = "docs/subsystems/media.md"

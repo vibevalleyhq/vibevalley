@@ -9,7 +9,6 @@ import (
 func newVoiceRuntime() *VoiceRuntime {
 	return &VoiceRuntime{
 		live:   newOwnerSlot(defaultLiveState, cloneLiveState),
-		asr:    newOwnerSlot(defaultASRState, cloneASRState),
 		speech: newOwnerSlot(defaultSpeechState, cloneSpeechState),
 	}
 }

@@ -1,14 +1,20 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/coder/websocket"
 	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -16,6 +22,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/browser"
 	"vibevalley.dev/vibevalley/pkg/computer"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/dictation"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
@@ -274,26 +281,6 @@ func (p *mossLivePort) MossLine() (media.LiveVoiceLine, error) {
 	return line, nil
 }
 
-func (p *mossLivePort) ASRLine() (media.LiveVoiceLine, error) {
-	apiKey, wsURL, modelRaw, ok := p.deps.Provider.EffectiveMossLiveAccount()
-	if !ok || strings.TrimSpace(apiKey) == "" {
-		return nil, fmt.Errorf("MOSS API key not configured")
-	}
-	model, err := media.ParseLiveModel(modelRaw)
-	if err != nil {
-		model = media.DefaultLiveModel
-	}
-	setup := media.DictationSetup(model).WithBaseURL(wsURL)
-	return newMossLiveLine(p, setup, apiKey, ""), nil
-}
-
-func (p *mossLivePort) CanTranscribe() bool { return false }
-func (p *mossLivePort) TranscribeWAV(_ context.Context, _ []byte) (string, error) {
-	return "", fmt.Errorf("offline WAV transcription uses live stream")
-}
-func (p *mossLivePort) PolishTranscript(_ context.Context, raw string) (string, error) {
-	return raw, nil
-}
 func (p *mossLivePort) Start(channel, uid string) (media.VoiceCall, error) {
 	return media.VoiceCall{AgentID: protocol.DefaultOrchestrator, Channel: channel, UID: uid}, nil
 }
@@ -349,4 +336,249 @@ func registerFastVoiceTools(setup media.Setup) (media.Setup, error) {
 		return setup, err
 	}
 	return setup, nil
+}
+
+const maxTranscribeAudioBytes = 4 << 20
+
+type voiceDictationProxy struct {
+	provider *setting.ProviderService
+	fetcher  media.Fetcher
+}
+
+func newVoiceDictationProxy(provider *setting.ProviderService, fetcher media.Fetcher) *voiceDictationProxy {
+	return &voiceDictationProxy{provider: provider, fetcher: fetcher}
+}
+
+// HTTPHandler serves both stateless raw-WAV transcription (POST /api/v1/voice/transcribe)
+// and streaming WebSocket dictation (GET /api/v1/voice/dictate/stream).
+func (p *voiceDictationProxy) HTTPHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			p.handleTranscribeHTTP(w, r)
+			return
+		}
+		p.handleStreamWS(w, r)
+	})
+}
+
+func (p *voiceDictationProxy) handleTranscribeHTTP(w http.ResponseWriter, r *http.Request) {
+	audioBytes, err := io.ReadAll(io.LimitReader(r.Body, maxTranscribeAudioBytes+1))
+	if err != nil || len(audioBytes) == 0 {
+		writeDictationJSONError(w, http.StatusBadRequest, "audio payload is required")
+		return
+	}
+	if len(audioBytes) > maxTranscribeAudioBytes {
+		writeDictationJSONError(w, http.StatusRequestEntityTooLarge, "audio chunk exceeds 4 MiB limit")
+		return
+	}
+	if p == nil || p.provider == nil {
+		writeDictationJSONError(w, http.StatusServiceUnavailable, "transcription provider service unavailable")
+		return
+	}
+	acct, ok := p.provider.SceneAccount(protocol.ProviderSceneTranscription)
+	if !ok || acct == nil || strings.TrimSpace(acct.Key.Expose()) == "" {
+		writeDictationJSONError(w, http.StatusServiceUnavailable, "未配置语音转写模型或密钥，请先在设置中配置语音转写")
+		return
+	}
+	apiKey := strings.TrimSpace(acct.Key.Expose())
+	model := strings.TrimSpace(acct.Model)
+	if model == "" {
+		model = protocol.TranscriptionModels[0]
+	}
+	lang := strings.TrimSpace(r.URL.Query().Get("lang"))
+
+	var text string
+	if strings.EqualFold(acct.Provider, "moss") || strings.HasPrefix(model, "moss-transcribe") {
+		text, err = media.TranscribeMossWAV(r.Context(), p.fetcher, acct.BaseURL, apiKey, model, audioBytes)
+	} else {
+		text, err = p.transcribeOpenAICompat(r.Context(), acct.BaseURL, apiKey, model, lang, audioBytes)
+	}
+	if err != nil {
+		writeDictationJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Text     string `json:"text"`
+		Provider string `json:"provider,omitempty"`
+		Model    string `json:"model,omitempty"`
+	}{
+		Text:     strings.TrimSpace(text),
+		Provider: acct.Provider,
+		Model:    model,
+	})
+}
+
+func writeDictationJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error string `json:"error"`
+	}{Error: msg})
+}
+
+func (p *voiceDictationProxy) transcribeOpenAICompat(ctx context.Context, baseURL, apiKey, model, lang string, wav []byte) (string, error) {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = "https://api.openai.com/v1"
+	}
+	target := base + "/audio/transcriptions"
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, err := mw.CreateFormFile("file", "dictation.wav")
+	if err != nil {
+		return "", err
+	}
+	if _, err := fw.Write(wav); err != nil {
+		return "", err
+	}
+	_ = mw.WriteField("model", model)
+	_ = mw.WriteField("response_format", "json")
+	if lang != "" {
+		_ = mw.WriteField("language", lang)
+	}
+	if err := mw.Close(); err != nil {
+		return "", err
+	}
+
+	headers := [][2]string{
+		{"Authorization", "Bearer " + apiKey},
+		{"Content-Type", mw.FormDataContentType()},
+		{"Accept", "application/json"},
+	}
+
+	var status int
+	var respBytes []byte
+	if p.fetcher != nil {
+		resp, err := p.fetcher.Fetch(ctx, media.HTTPRequest{
+			Method:  http.MethodPost,
+			URL:     target,
+			Headers: headers,
+			Body:    bytes.NewReader(body.Bytes()),
+			Timeout: 30 * time.Second,
+		})
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		status = resp.Status
+		respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		if err != nil {
+			return "", err
+		}
+	} else {
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body.Bytes()))
+		if err != nil {
+			return "", err
+		}
+		for _, h := range headers {
+			httpReq.Header.Set(h[0], h[1])
+		}
+		httpClient := &http.Client{Timeout: 30 * time.Second}
+		resp, err := httpClient.Do(httpReq)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		status = resp.StatusCode
+		respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		if err != nil {
+			return "", err
+		}
+	}
+
+	if status < 200 || status >= 300 {
+		msg := strings.TrimSpace(string(respBytes))
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		return "", fmt.Errorf("transcription provider returned HTTP %d: %s", status, msg)
+	}
+	var parsed struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(respBytes, &parsed); err != nil {
+		return "", fmt.Errorf("decode transcription response: %w", err)
+	}
+	return strings.TrimSpace(parsed.Text), nil
+}
+
+func (p *voiceDictationProxy) handleStreamWS(w http.ResponseWriter, r *http.Request) {
+	if p == nil || p.provider == nil {
+		http.Error(w, "streaming dictation unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	apiKey, wsURL, modelRaw, ok := p.provider.EffectiveMossLiveAccount()
+	if !ok || strings.TrimSpace(apiKey) == "" {
+		http.Error(w, "MOSS Live key not configured", http.StatusServiceUnavailable)
+		return
+	}
+
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+	conn.SetReadLimit(1 << 20)
+
+	var writeMu sync.Mutex
+	sendEvent := func(kind, text string) {
+		raw, mErr := json.Marshal(dictation.WSServerEvent{Kind: kind, Text: text})
+		if mErr != nil {
+			return
+		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		wctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		_ = conn.Write(wctx, websocket.MessageText, raw)
+	}
+
+	pcmCh := make(chan []byte, 64)
+	var closePCMOnce sync.Once
+	closePCM := func() { closePCMOnce.Do(func() { close(pcmCh) }) }
+
+	proxyCtx, proxyCancel := context.WithCancel(r.Context())
+	defer proxyCancel()
+	tg := kitcore.NewTaskGroup(proxyCtx)
+	defer tg.Shutdown(500 * time.Millisecond)
+
+	upstreamErr := make(chan error, 1)
+	tg.Go("voice.dictate.upstream", func(uctx context.Context) {
+		upstreamErr <- media.ProxyDictationStream(uctx, wsURL, modelRaw, apiKey, pcmCh, sendEvent)
+	})
+	tg.Go("voice.dictate.read", func(rctx context.Context) {
+		defer closePCM()
+		for {
+			typ, payload, rerr := conn.Read(rctx)
+			if rerr != nil {
+				if !errors.Is(rerr, io.EOF) {
+					proxyCancel()
+				}
+				return
+			}
+			switch typ {
+			case websocket.MessageBinary:
+				if len(payload) == 0 {
+					continue
+				}
+				cp := append([]byte(nil), payload...)
+				select {
+				case pcmCh <- cp:
+				case <-rctx.Done():
+					return
+				}
+			case websocket.MessageText:
+				var ctrl dictation.WSClientControl
+				if json.Unmarshal(payload, &ctrl) == nil && ctrl.Type == "stop" {
+					return
+				}
+			}
+		}
+	})
+
+	if err := <-upstreamErr; err != nil && !errors.Is(err, context.Canceled) {
+		sendEvent("error", err.Error())
+	}
 }

@@ -36,6 +36,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/locales"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/dictation"
+	"vibevalley.dev/vibevalley/pkg/voiceio"
 )
 
 // DesktopOptions configures a desktop workbench session.
@@ -394,8 +396,9 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	if opts.HomeDir == "" {
 		opts.HomeDir = env.Home()
 	}
+	sharedVoice := voiceio.NewEngine(nil)
 	if _, hostErr := media.InstalledAudioHost(); hostErr != nil {
-		media.InstallAudioHost(media.NewEngineAudioHost(nil))
+		media.InstallAudioHost(media.NewEngineAudioHost(sharedVoice))
 	}
 
 	host := platform.NewHost()
@@ -414,6 +417,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		sh.WakeSliceFromBackground(mask)
 	})
 	sh = desktop.NewShellWithOptions(b, host, opts.Dark, desktop.Options{NativeLocale: opts.NativeApp})
+	sh.SetDictationAudioHost(dictation.VoiceIOHost(sharedVoice))
 	sh.SetUpdater(updater.NewUpdaterFromEnv(opts.HomeDir))
 	if opts.NativeApp {
 		mygo.App.OnLocaleChanged(func(lang string) {
@@ -646,6 +650,7 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 	}
 	app.Shell.SetOpeningStep(locales.ShellConnectingService)
 	inproc := gateway.NewInProcBridge(srvApp.Router())
+	app.Bridge.SetLocalHTTP(listener.URL(), listener.LocalToken())
 	if err = app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc)); err != nil {
 		return err
 	}
