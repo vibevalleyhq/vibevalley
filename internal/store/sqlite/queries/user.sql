@@ -133,23 +133,7 @@ UPDATE user_invite
 SET revoked_at = ?
 WHERE code = ? AND revoked_at IS NULL;
 
--- Channel visibility policies & active membership
-
--- name: ChannelPolicyUpsert :exec
-INSERT INTO channel_policy (channel_id, visibility, created_by, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (channel_id) DO UPDATE SET
-    visibility = EXCLUDED.visibility,
-    updated_at = EXCLUDED.updated_at;
-
--- name: ChannelPolicyGet :one
-SELECT channel_id, visibility, created_by, created_at, updated_at
-FROM channel_policy
-WHERE channel_id = ?;
-
--- name: ChannelPolicyListAll :many
-SELECT channel_id, visibility, created_by, created_at, updated_at
-FROM channel_policy;
+-- Active channel membership
 
 -- name: ChannelParticipantIsActive :one
 SELECT 1

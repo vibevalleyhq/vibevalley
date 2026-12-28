@@ -146,10 +146,26 @@ func chatPermissionModeDisplay(mode protocol.SessionPermissionMode) (icon, label
 }
 
 func buildAgentOptions(opts chatComposerOptions) []chat.AgentOption {
+	var out []chat.AgentOption
+	seen := make(map[string]bool)
+	for _, a := range opts.Agents {
+		if !a.Enabled || strings.EqualFold(a.Id, "orchestrator") {
+			continue
+		}
+		name := strings.TrimSpace(a.Name)
+		if name == "" {
+			name = a.Id
+		}
+		seen[strings.ToLower(a.Id)] = true
+		out = append(out, chat.AgentOption{ID: a.Id, Name: name, Runtime: a.Runtime})
+	}
 	if len(opts.Runtimes) > 0 {
 		collect := func(filterAvailable bool) []chat.AgentOption {
 			var primary, secondary, rest []chat.AgentOption
 			for _, rt := range opts.Runtimes {
+				if seen[strings.ToLower(rt.Id)] {
+					continue
+				}
 				if filterAvailable {
 					available := rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled
 					active := opts.ActiveRuntime != "" && sameRuntimeID(rt.Id, opts.ActiveRuntime)
@@ -173,29 +189,18 @@ func buildAgentOptions(opts chatComposerOptions) []chat.AgentOption {
 				}
 				rest = append(rest, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
 			}
-			out := make([]chat.AgentOption, 0, len(primary)+len(secondary)+len(rest))
-			out = append(out, primary...)
-			out = append(out, secondary...)
-			out = append(out, rest...)
-			return out
+			res := make([]chat.AgentOption, 0, len(primary)+len(secondary)+len(rest))
+			res = append(res, primary...)
+			res = append(res, secondary...)
+			res = append(res, rest...)
+			return res
 		}
 		if visible := collect(true); len(visible) > 0 {
-			return visible
+			return append(out, visible...)
 		}
-		return collect(false)
+		return append(out, collect(false)...)
 	}
-	if len(opts.Agents) > 0 {
-		out := make([]chat.AgentOption, 0, len(opts.Agents))
-		for _, a := range opts.Agents {
-			name := strings.TrimSpace(a.Name)
-			if name == "" {
-				name = a.Id
-			}
-			out = append(out, chat.AgentOption{ID: a.Id, Name: name, Runtime: a.Runtime})
-		}
-		return out
-	}
-	return nil
+	return out
 }
 
 func (pg *Page) syncComposerMenuSignals(s *state.App) {

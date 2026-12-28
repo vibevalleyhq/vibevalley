@@ -10,8 +10,16 @@ import (
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
-func (n *Service) resolveCommentAuthor(ctx context.Context, explicitID, explicitName *string, explicitKind *protocol.ActorRefKind) (id, name string, kind protocol.ActorRefKind) {
+func (n *Service) resolveCommentAuthor(ctx context.Context) (id, name string, kind protocol.ActorRefKind) {
 	act := n.actorFrom(ctx)
+	if act.Kind == protocol.ActorKindBot && strings.TrimSpace(act.BotID) != "" {
+		botID := strings.TrimSpace(act.BotID)
+		name = strings.TrimSpace(act.DisplayName)
+		if name == "" {
+			name = botID
+		}
+		return botID, name, protocol.ActorRefKindBot
+	}
 	id = act.UserID
 	if id == "" {
 		id = "self"
@@ -23,17 +31,7 @@ func (n *Service) resolveCommentAuthor(ctx context.Context, explicitID, explicit
 	if name == "" {
 		name = "You"
 	}
-	kind = protocol.ActorRefKindUser
-	if explicitKind != nil && *explicitKind == protocol.ActorRefKindAgent {
-		kind = protocol.ActorRefKindAgent
-	}
-	if explicitID != nil && strings.TrimSpace(*explicitID) != "" {
-		id = strings.TrimSpace(*explicitID)
-	}
-	if explicitName != nil && strings.TrimSpace(*explicitName) != "" {
-		name = strings.TrimSpace(*explicitName)
-	}
-	return id, name, kind
+	return id, name, protocol.ActorRefKindUser
 }
 
 func storeRowsToCommentRecords(rows []store.NoteCommentRow) []note.CommentRecord {
@@ -105,7 +103,7 @@ func (n *Service) CommentCreate(ctx context.Context, req protocol.NoteCommentCre
 	if err != nil {
 		return protocol.NoteCommentThread{}, note.AsAPIError(err)
 	}
-	authorID, authorName, authorKind := n.resolveCommentAuthor(ctx, req.AuthorId, req.AuthorName, req.AuthorKind)
+	authorID, authorName, authorKind := n.resolveCommentAuthor(ctx)
 	now := n.nowMS()
 	commentID := xid.Prefixed("ncm")
 	row := store.NoteCommentRow{
@@ -155,7 +153,7 @@ func (n *Service) CommentReply(ctx context.Context, req protocol.NoteCommentRepl
 	if parent == nil || parent.NoteID != noteID || parent.ParentID != nil {
 		return protocol.NoteCommentThread{}, protocol.NewApiError(protocol.BizCodeNotFound, "comment thread not found")
 	}
-	authorID, authorName, authorKind := n.resolveCommentAuthor(ctx, req.AuthorId, req.AuthorName, req.AuthorKind)
+	authorID, authorName, authorKind := n.resolveCommentAuthor(ctx)
 	now := n.nowMS()
 	replyRow := store.NoteCommentRow{
 		ID:         xid.Prefixed("ncr"),
@@ -203,7 +201,7 @@ func (n *Service) CommentResolve(ctx context.Context, req protocol.NoteCommentRe
 	var resolvedBy *string
 	if req.Resolved {
 		st = protocol.NoteCommentStatusResolved
-		_, name, _ := n.resolveCommentAuthor(ctx, nil, nil, nil)
+		_, name, _ := n.resolveCommentAuthor(ctx)
 		resolvedBy = &name
 	}
 	now := n.nowMS()

@@ -76,8 +76,12 @@ func TeamUserContext(ident UserTokenIdentity) CallerContext {
 	}
 }
 
-// UserID returns the authenticated human user ID (defaults to "self" for solo local owner / paired devices).
+// UserID returns the authenticated human user ID, "" for unauthenticated principals,
+// or "self" for solo local owner / paired devices / bot session contexts.
 func (c CallerContext) UserID() string {
+	if c.Principal.Kind == PrincipalPublicAuth || c.Principal.Kind == PrincipalLocalAnonymous || c.Principal.Kind == PrincipalRemotePairing {
+		return ""
+	}
 	if c.Principal.UserID != "" {
 		return c.Principal.UserID
 	}
@@ -127,10 +131,23 @@ func isAdminOnlyOp(op string) bool {
 		protocol.OpRuntimeMcpUninstall.Op(),
 		protocol.OpRuntimeMcpServerSave.Op(),
 		protocol.OpRuntimeMcpServerToggle.Op(),
-		protocol.OpRuntimeMcpServerRemove.Op():
+		protocol.OpRuntimeMcpServerRemove.Op(),
+		protocol.OpMachineExec.Op(),
+		protocol.OpAgentCreate.Op(),
+		protocol.OpAgentUpdate.Op(),
+		protocol.OpAgentDelete.Op(),
+		protocol.OpRuntimeInstall.Op(),
+		protocol.OpRuntimeUpgrade.Op(),
+		protocol.OpRuntimeAuthLogin.Op(),
+		protocol.OpRuntimeAuthLogout.Op(),
+		protocol.OpComputerKillSwitch.Op(),
+		protocol.OpVoiceCallStart.Op(),
+		protocol.OpVoiceCallStop.Op(),
+		protocol.OpVoiceCallMute.Op(),
+		protocol.OpVoiceCallSay.Op():
 		return true
 	}
-	if strings.HasPrefix(op, "connector.") && !strings.HasSuffix(op, ".status") && !strings.HasSuffix(op, ".list") && !strings.HasSuffix(op, ".get") {
+	if strings.HasPrefix(op, "connector.") {
 		return true
 	}
 	if strings.HasPrefix(op, "provider.") && !strings.HasSuffix(op, ".list") && !strings.HasSuffix(op, ".get") {

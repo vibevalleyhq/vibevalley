@@ -55,9 +55,11 @@ type Options struct {
 	// GatewayExtension onto the in-process Vivian Harness.
 	Gateway *plugin.GatewayExtension
 	// MCPServerProvider optionally returns the VibeValley Streamable HTTP MCP server
-	// spec (with 2-tool gateway headers and session/caller identity) injected into
-	// external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).
+	// spec (with per-session bearer token) injected into external OAR agent sessions
+	// (Claude Code, Codex, Pi, Antigravity, etc.).
 	MCPServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
+	// OnSessionClosed is optionally invoked whenever a live session is evicted, closed, or ends.
+	OnSessionClosed func(sessionID string)
 }
 
 // Bridge integrates OAR runtimes, the built-in durable Vivian agent runtime,
@@ -84,9 +86,12 @@ type Bridge struct {
 
 	mcpProvMu         sync.RWMutex
 	mcpServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
+	onSessionClosed   func(sessionID string)
 
-	liveMu           sync.Mutex
-	liveSessions     map[string]*managedLiveSession
+	liveMu                 sync.Mutex
+	liveSessions           map[string]*managedLiveSession
+	runtimeConvMu          sync.RWMutex
+	runtimeConvToSessionID map[string]string
 	crewMu           sync.Mutex
 	sessionCrews     map[string]*oar.MCPHandler
 	onCrewChange     func(sessionID string)
@@ -224,6 +229,8 @@ type RuntimePort interface {
 // Deps declares the explicit, immutable dependencies of the Agent service.
 type Deps struct {
 	SessionRepo        *store.SessionRepo
+	BotRepo            *store.BotRepo
+	InboxRepo          *store.InboxRepo
 	MemoryRepo         *store.MemoryRepo
 	KVRepo             *store.KVRepo
 	StorageRepo        *store.StorageRepo
@@ -240,6 +247,7 @@ type Deps struct {
 	NotifySessionEvent func(sessionID string)
 	Runtime            RuntimePort
 	MCPURL             func() string
+	ActorKindOf        func(context.Context) protocol.ActorKind
 }
 
 // Service owns agent profiles, templates, skills, runtimes, host MCP config,
@@ -247,6 +255,8 @@ type Deps struct {
 type Service struct {
 	mu                sync.Mutex
 	sessionRepo       *store.SessionRepo
+	botRepo           *store.BotRepo
+	inboxRepo         *store.InboxRepo
 	memoryRepo        *store.MemoryRepo
 	kvRepo            *store.KVRepo
 	storageRepo       *store.StorageRepo
@@ -263,12 +273,12 @@ type Service struct {
 	notifySessionEvFn func(sessionID string)
 	runtime           RuntimePort
 	mcpURL            func() string
+	actorKindOf       func(context.Context) protocol.ActorKind
 	startedAt         int64
 
 	runtimeSettings map[string]protocol.RuntimeSettings
 	probedAll       bool
 	probingAll      bool
-	addedTemplates  map[string]protocol.AgentTemplate
 	liveStreams     liveStreamRegistry
 }
 
@@ -300,6 +310,12 @@ func EnsureUserToolPath() {
 // FormatMachineExecOutput formats a MachineExecResult into readable terminal output.
 func FormatMachineExecOutput(res protocol.MachineExecResult) string {
 	return formatMachineExecOutputImpl(res)
+}
+
+// StripMarkdownCodeForMentions blanks fenced code blocks (``` / ~~~) and inline
+// backtick spans so tokens like `@codex` in code are not parsed as bot mentions.
+func StripMarkdownCodeForMentions(text string) string {
+	return stripMarkdownCodeForMentions(text)
 }
 
 // Open initializes Agent Service, loads embedded presets/templates/skills, and reconciles SQL sessions.

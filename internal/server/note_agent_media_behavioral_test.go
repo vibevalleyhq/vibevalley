@@ -316,8 +316,15 @@ func TestAgentSessionStopAndConfigUpdate(t *testing.T) {
 func TestAgentMemoryPreviewDeleteAndRecallLimit(t *testing.T) {
 	t.Parallel()
 	env := newTestEnv(t)
-	tpls := env.agent.TemplateList(env.ctx)
-	installed, _ := env.agent.TemplateInstall(env.ctx, protocol.AgentTemplateInstallInput{Id: tpls[0].Id})
+	installed, _ := env.agent.Create(env.ctx, protocol.Agent{
+		Name:        "Memory Bot",
+		Code:        "membot",
+		Role:        protocol.AgentRoleWorker,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Enabled:     true,
+		Runtime:     "claude",
+	})
 
 	m1, err := env.agent.MemoryCreate(env.ctx, protocol.MemoryCreateInput{
 		Agent: installed.Id,
@@ -380,13 +387,13 @@ func TestConnectorVerifyAndListStatuses(t *testing.T) {
 	if len(list) == 0 {
 		t.Fatalf("expected connector list entries")
 	}
-	if _, err := env.connector.Login(env.ctx, protocol.ConnectorLoginInput{Id: string(protocol.ConnectorIDWeixin)}); err != nil {
+	if _, err := env.connector.Login(env.ctx, protocol.ConnectorLoginInput{Id: protocol.ConnectorIDWeixin}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.connector.Verify(env.ctx, protocol.ConnectorVerifyInput{Id: string(protocol.ConnectorIDWeixin)}); err == nil {
+	if _, err := env.connector.Verify(env.ctx, protocol.ConnectorVerifyInput{Id: protocol.ConnectorIDWeixin}); err == nil {
 		t.Fatalf("Connector.Verify without code should fail")
 	}
-	if _, err := env.connector.Verify(env.ctx, protocol.ConnectorVerifyInput{Id: string(protocol.ConnectorIDWeixin), Code: "123456"}); err != nil {
+	if _, err := env.connector.Verify(env.ctx, protocol.ConnectorVerifyInput{Id: protocol.ConnectorIDWeixin, Code: "123456"}); err != nil {
 		t.Fatalf("Connector.Verify with code failed: %v", err)
 	}
 }

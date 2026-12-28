@@ -425,17 +425,16 @@ func RenderCapabilitiesMarkdown(zhLocale map[string]string) string {
 		if desc, ok := capabilityModuleHeadings[mod]; ok {
 			b.WriteString(desc + "\n\n")
 		}
-		b.WriteString("| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |\n")
-		b.WriteString("|---|---|---|---|---|---|---|\n")
+		b.WriteString("| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | Bot |\n")
+		b.WriteString("|---|---|---|---|---|---|\n")
 		for _, ep := range byModule[mod] {
-			fmt.Fprintf(&b, "| `%s` | %s | `%s` | %s | %s | %s | %s |\n",
+			fmt.Fprintf(&b, "| `%s` | %s | `%s` | %s | %s | %s |\n",
 				ep.Op,
 				resolveOpDoc(ep.Op, ep.Doc),
 				endpointHTTPPath(ep.Op),
 				mark(ep.Can, CallerUser),
 				mark(ep.Can, CallerRemote),
-				mark(ep.Can, CallerOrchestrator),
-				mark(ep.Can, CallerSession),
+				mark(ep.Can, CallerBot),
 			)
 		}
 		b.WriteString("\n")
@@ -444,17 +443,16 @@ func RenderCapabilitiesMarkdown(zhLocale map[string]string) string {
 	// Streaming subscriptions table (all 7 subscriptions).
 	b.WriteString("## subscriptions\n\n")
 	b.WriteString("实时流订阅（SSE `GET /api/v1/subscribe/{name}`）\n\n")
-	b.WriteString("| 订阅 | 做什么 | 路径（GET） | 用户 | 连进来的设备 | 主助手 | 执行会话 |\n")
-	b.WriteString("|---|---|---|---|---|---|---|\n")
+	b.WriteString("| 订阅 | 做什么 | 路径（GET） | 用户 | 连进来的设备 | Bot |\n")
+	b.WriteString("|---|---|---|---|---|---|\n")
 	for _, sub := range Subscriptions {
-		fmt.Fprintf(&b, "| `%s` | %s | `/api/v1/subscribe/%s` | %s | %s | %s | %s |\n",
+		fmt.Fprintf(&b, "| `%s` | %s | `/api/v1/subscribe/%s` | %s | %s | %s |\n",
 			sub.Name,
 			resolveOpDoc(sub.Name, sub.Doc),
 			sub.Name,
 			mark(sub.Can, CallerUser),
 			mark(sub.Can, CallerRemote),
-			mark(sub.Can, CallerOrchestrator),
-			mark(sub.Can, CallerSession),
+			mark(sub.Can, CallerBot),
 		)
 	}
 

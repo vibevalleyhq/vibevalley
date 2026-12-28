@@ -662,7 +662,7 @@ func (pg *Page) UpdateIssueOwner(s *state.App, id protocol.IssueId, owner *proto
 		return nil
 	}
 	req := protocol.IssueUpdateInput{Id: string(id), Owner: owner}
-	if owner != nil && owner.Kind == protocol.ActorRefKindAgent {
+	if owner != nil && owner.Kind == protocol.ActorRefKindBot {
 		ag := owner.Id
 		req.Agent = &ag
 	} else {

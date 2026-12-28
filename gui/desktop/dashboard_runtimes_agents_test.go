@@ -238,8 +238,18 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 
 func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	stub.bundle.Board.Issues[0].Owner = &protocol.ActorRef{Kind: protocol.ActorRefKindBot, Id: "worker-claude"}
+	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatalf("AttachEmbedded: %v", err)
+	}
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
+		case protocol.OpAgentList.Op():
+			return setupReply(t, []protocol.Agent{
+				{Id: "worker-claude", Code: "W-01", PersonaMode: protocol.PersonaModeAppend, Name: "Claude Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "claude", Enabled: true},
+			})
+		case protocol.OpRuntimeList.Op():
+			return setupReply(t, testSetupRuntimes())
 		case protocol.OpProviderGet.Op():
 			raw, _ := json.Marshal(protocol.ProviderStatus{Chat: protocol.ReadinessReady(), Revision: 1, Speech: &protocol.ProviderBinding{Provider: "local", Model: "test"}})
 			return bridge.CallReply{Payload: raw}, nil
@@ -371,9 +381,17 @@ func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 
 func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
-	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.OpRuntimeList.Op() {
+	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.OpAgentList.Op():
+			return setupReply(t, []protocol.Agent{
+				{Id: "worker-claude", Code: "W-01", PersonaMode: protocol.PersonaModeAppend, Name: "Claude Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "claude", Enabled: true},
+				{Id: "worker-aider", Code: "W-02", PersonaMode: protocol.PersonaModeAppend, Name: "Aider Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "aider", Enabled: true},
+			})
+		case protocol.OpRuntimeList.Op():
 			return setupReply(t, testSetupRuntimes())
+		case protocol.OpAgentUpdate.Op():
+			return bridge.CallReply{Payload: raw}, nil
 		}
 		return bridge.CallReply{}, nil
 	}
@@ -384,22 +402,6 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	tester.Frame()
 
 	st := wb.Agents
-	if len(st.Templates()) != 14 {
-		t.Fatalf("expected 14 embedded templates, got %d", len(st.Templates()))
-	}
-
-	// Filter to Orchestrators only, then back to All.
-	if err := tester.Click("Role Orchestrators"); err != nil {
-		t.Fatalf("click Role Orchestrators: %v", err)
-	}
-	tester.Frame()
-	if st.RoleFilter() != "orchestrator" {
-		t.Fatalf("expected roleFilter=orchestrator, got %q", st.RoleFilter())
-	}
-	if err := tester.Click("Role All"); err != nil {
-		t.Fatalf("click Role All: %v", err)
-	}
-	tester.Frame()
 
 	// Toggle worker-claude enabled -> fires agent.update RPC.
 	if err := tester.Click("Toggle Agent worker-claude"); err != nil {
@@ -410,25 +412,12 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 		t.Fatalf("expected agent.update RPC, got %v", stub.CallOps())
 	}
 
-	// Expand Templates Gallery while inside the 900px viewport.
-	if err := tester.Click("Toggle Templates Gallery"); err != nil {
-		t.Fatalf("click Toggle Templates Gallery: %v", err)
-	}
-	tester.Frame()
-	if !st.TemplatesOpen() {
-		t.Fatalf("expected templatesOpen=true")
-	}
-
-	// Narrow via search so the matching template card sits near the top of the viewport, then adopt it.
-	st.Search.Set("系统架构师")
+	// Search narrows to matching bot.
+	st.Search.Set("Aider")
 	sh.Bump()
 	tester.Frame()
-	if err := tester.Click("Adopt Template architect"); err != nil {
-		t.Fatalf("click Adopt Template architect: %v", err)
-	}
-	tester.Frame()
-	if !slices.Contains(stub.CallOps(), "agent.template.install") {
-		t.Fatalf("expected agent.template.install RPC, got %v", stub.CallOps())
+	if _, ok := tester.Find("Select Agent worker-aider"); !ok {
+		t.Fatalf("expected search to show worker-aider")
 	}
 
 	// Clear search and expand Unavailable Runtimes.

@@ -1,7 +1,7 @@
 {
-  "endpoint_count": 192,
+  "endpoint_count": 188,
   "native_endpoint_count": 3,
-  "subscription_count": 7,
+  "subscription_count": 1,
   "biz_code_count": 48,
   "endpoints": [
     {
@@ -10,7 +10,8 @@
       "module": "agent",
       "can": [
         "User",
-        "Remote"
+        "Remote",
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -66,36 +67,9 @@
       "about": [
         "id"
       ],
-      "dry_run": "agent.previewDelete",
+      "dry_run": null,
       "input": "AgentDeleteInput",
       "result": null
-    },
-    {
-      "variant": "AgentTemplateList",
-      "op": "agent.template.list",
-      "module": "agent",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "about": [],
-      "dry_run": null,
-      "input": null,
-      "result": "Vec<AgentTemplate>"
-    },
-    {
-      "variant": "AgentTemplateInstall",
-      "op": "agent.template.install",
-      "module": "agent",
-      "can": [
-        "User"
-      ],
-      "about": [
-        "id"
-      ],
-      "dry_run": null,
-      "input": "AgentTemplateInstallInput",
-      "result": "Agent"
     },
     {
       "variant": "SkillList",
@@ -109,46 +83,6 @@
       "dry_run": null,
       "input": null,
       "result": "Vec<Skill>"
-    },
-    {
-      "variant": "SkillCreate",
-      "op": "skill.create",
-      "module": "agent",
-      "can": [
-        "User"
-      ],
-      "about": [],
-      "dry_run": null,
-      "input": "Skill",
-      "result": "Skill"
-    },
-    {
-      "variant": "SkillUpdate",
-      "op": "skill.update",
-      "module": "agent",
-      "can": [
-        "User"
-      ],
-      "about": [
-        "id"
-      ],
-      "dry_run": null,
-      "input": "Skill",
-      "result": "Skill"
-    },
-    {
-      "variant": "SkillDelete",
-      "op": "skill.delete",
-      "module": "agent",
-      "can": [
-        "User"
-      ],
-      "about": [
-        "id"
-      ],
-      "dry_run": null,
-      "input": "SkillDeleteInput",
-      "result": null
     },
     {
       "variant": "RuntimeList",
@@ -296,7 +230,8 @@
       "module": "memory",
       "can": [
         "User",
-        "Remote"
+        "Remote",
+        "Bot"
       ],
       "about": [
         "agent"
@@ -311,7 +246,8 @@
       "module": "memory",
       "can": [
         "User",
-        "Remote"
+        "Remote",
+        "Bot"
       ],
       "about": [
         "agent"
@@ -327,8 +263,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "agent"
@@ -344,8 +279,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -417,7 +351,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -499,7 +433,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -515,8 +449,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -529,7 +462,8 @@
       "module": "session",
       "can": [
         "User",
-        "Remote"
+        "Remote",
+        "Bot"
       ],
       "about": [
         "id"
@@ -544,7 +478,8 @@
       "module": "session",
       "can": [
         "User",
-        "Remote"
+        "Remote",
+        "Bot"
       ],
       "about": [
         "id"
@@ -721,8 +656,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -738,7 +672,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -754,7 +688,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -770,7 +704,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -799,7 +733,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -813,7 +747,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -829,7 +763,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -844,7 +778,8 @@
       "module": "issue",
       "can": [
         "User",
-        "Remote"
+        "Remote",
+        "Bot"
       ],
       "about": [
         "id"
@@ -860,7 +795,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -874,7 +809,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -920,7 +855,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -936,7 +871,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -952,7 +887,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -966,7 +901,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -980,7 +915,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -994,7 +929,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "issueId"
@@ -1040,7 +975,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1054,7 +989,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1067,7 +1002,8 @@
       "module": "cron",
       "can": [
         "User",
-        "Remote"
+        "Remote",
+        "Bot"
       ],
       "about": [
         "id"
@@ -1083,12 +1019,12 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
       ],
-      "dry_run": "cron.previewDelete",
+      "dry_run": null,
       "input": "CronDeleteInput",
       "result": null
     },
@@ -1099,7 +1035,7 @@
       "can": [
         "User",
         "Remote",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1115,7 +1051,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1129,7 +1065,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1145,8 +1081,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1196,7 +1131,7 @@
       "about": [
         "id"
       ],
-      "dry_run": "channel.message.previewDelete",
+      "dry_run": null,
       "input": "ChannelMessageDeleteInput",
       "result": null
     },
@@ -1300,7 +1235,7 @@
         "id"
       ],
       "dry_run": "channel.previewDelete",
-      "input": "ChannelPinListInput",
+      "input": "ChannelDeleteInput",
       "result": null
     },
     {
@@ -1315,7 +1250,7 @@
         "id"
       ],
       "dry_run": null,
-      "input": "ChannelPinListInput",
+      "input": "ChannelDeleteInput",
       "result": "Preview"
     },
     {
@@ -1370,7 +1305,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1384,12 +1319,27 @@
       "can": [
         "User",
         "Remote",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
       "input": null,
       "result": "Vec<ChannelUnread>"
+    },
+    {
+      "variant": "ConnectorStatusList",
+      "op": "connector.status.list",
+      "module": "connector",
+      "doc": "",
+      "about": [],
+      "can": [
+        "user",
+        "remote"
+      ],
+      "input": null,
+      "result": "Vec<ConnectorStatus>",
+      "dry_run": null,
+      "local_only": false
     },
     {
       "variant": "ConnectorLogin",
@@ -1467,7 +1417,7 @@
       "module": "media",
       "can": [
         "User",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1480,7 +1430,7 @@
       "module": "media",
       "can": [
         "User",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1599,7 +1549,7 @@
       "about": [
         "id"
       ],
-      "dry_run": "media.input.previewDelete",
+      "dry_run": null,
       "input": "MediaJobRequest",
       "result": null
     },
@@ -1609,8 +1559,7 @@
       "module": "media",
       "can": [
         "User",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1648,7 +1597,8 @@
       "op": "media.understanding.start",
       "module": "media",
       "can": [
-        "Orchestrator"
+        "User",
+        "Bot"
       ],
       "about": [
         "id"
@@ -1663,7 +1613,7 @@
       "module": "media",
       "can": [
         "User",
-        "Orchestrator"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1704,8 +1654,7 @@
       "module": "media",
       "can": [
         "User",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1720,8 +1669,7 @@
       "module": "media",
       "can": [
         "User",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1764,8 +1712,7 @@
       "module": "media",
       "can": [
         "User",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1780,8 +1727,7 @@
       "module": "media",
       "can": [
         "User",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1795,8 +1741,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1810,8 +1755,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1829,7 +1773,7 @@
       "about": [
         "id"
       ],
-      "dry_run": "library.item.previewDelete",
+      "dry_run": null,
       "input": "LibraryItemDeleteInput",
       "result": null
     },
@@ -1852,8 +1796,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1867,8 +1810,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1884,8 +1826,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1901,8 +1842,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -1916,8 +1856,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1932,7 +1871,8 @@
       "module": "note",
       "can": [
         "User",
-        "Remote"
+        "Remote",
+        "Bot"
       ],
       "about": [
         "id"
@@ -1952,7 +1892,7 @@
       "about": [
         "id"
       ],
-      "dry_run": "note.previewDelete",
+      "dry_run": null,
       "input": "NoteDeleteInput",
       "result": null
     },
@@ -1963,8 +1903,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -1980,8 +1919,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "entityId"
@@ -1997,8 +1935,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2014,8 +1951,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2031,8 +1967,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2048,8 +1983,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2065,8 +1999,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2082,8 +2015,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2099,8 +2031,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -2114,8 +2045,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -2129,8 +2059,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2146,8 +2075,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2163,8 +2091,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2180,8 +2107,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2197,8 +2123,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2214,8 +2139,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2261,8 +2185,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2368,8 +2291,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2385,8 +2307,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2402,8 +2323,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [
         "id"
@@ -2419,8 +2339,7 @@
       "can": [
         "User",
         "Remote",
-        "Orchestrator",
-        "Session"
+        "Bot"
       ],
       "about": [],
       "dry_run": null,
@@ -2825,50 +2744,6 @@
   ],
   "subscriptions": [
     {
-      "variant": "ChannelFollow",
-      "name": "channel.follow",
-      "module": "channel",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "ChannelFollowPayload",
-      "event": "ChannelEvent"
-    },
-    {
-      "variant": "ChannelReports",
-      "name": "channel.reports",
-      "module": "channel",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "ChannelReportsPayload",
-      "event": "ChannelEvent"
-    },
-    {
-      "variant": "NoteFollow",
-      "name": "note.follow",
-      "module": "note",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "NoteFollowPayload",
-      "event": "NoteEvent"
-    },
-    {
-      "variant": "NoteSuggestionFollow",
-      "name": "note.suggestion.follow",
-      "module": "note",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "NoteSuggestionFollowPayload",
-      "event": "SuggestionEvent"
-    },
-    {
       "variant": "NotePresenceFollow",
       "name": "note.presence.follow",
       "module": "note",
@@ -2878,28 +2753,6 @@
       ],
       "payload": "NotePresenceFollowRequest",
       "event": "NotePresenceEvent"
-    },
-    {
-      "variant": "SessionWatch",
-      "name": "session.watch",
-      "module": "session",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "SessionWatchPayload",
-      "event": "SessionWatchEvent"
-    },
-    {
-      "variant": "IssueWatch",
-      "name": "issue.watch",
-      "module": "issue",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "IssueGetInput",
-      "event": "IssueWatch"
     }
   ],
   "biz_codes": [

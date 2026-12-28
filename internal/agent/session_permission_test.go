@@ -249,14 +249,12 @@ func TestSessionSendLoadsProfileAndSetConfigSyncsPolicy(t *testing.T) {
 		Model:   agentModel,
 		Effort:  agentEffort,
 		Persona: agentPersona,
-		Workdir: profWorkdir,
-		Env:     map[string]string{"REVIEW_MODE": "strict"},
 	})
 	if apiErr != nil {
 		t.Fatalf("Create: %v", apiErr)
 	}
 
-	ws, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{Runtime: "claude"})
+	ws, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{Runtime: "claude", Cwd: &profWorkdir})
 	if apiErr != nil {
 		t.Fatalf("SessionOpenWorkspace: %v", apiErr)
 	}
@@ -265,7 +263,6 @@ func TestSessionSendLoadsProfileAndSetConfigSyncsPolicy(t *testing.T) {
 		t.Fatalf("Session.Get: %v", err)
 	}
 	sess.Profile = &created.Id
-	sess.Cwd = nil
 	if err := db.Session.Put(ctx, sess, false); err != nil {
 		t.Fatalf("Session.Put: %v", err)
 	}
@@ -290,10 +287,7 @@ func TestSessionSendLoadsProfileAndSetConfigSyncsPolicy(t *testing.T) {
 			t.Fatalf("expected profile persona %q, got %v", agentPersona, turn.Open.AppendSystemPrompt)
 		}
 		if turn.Open.Cwd != profWorkdir {
-			t.Fatalf("expected profile workdir %q, got %q", profWorkdir, turn.Open.Cwd)
-		}
-		if turn.Open.Env["REVIEW_MODE"] != "strict" {
-			t.Fatalf("expected profile env REVIEW_MODE=strict, got %+v", turn.Open.Env)
+			t.Fatalf("expected workspace workdir %q, got %q", profWorkdir, turn.Open.Cwd)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for live SendTurn")

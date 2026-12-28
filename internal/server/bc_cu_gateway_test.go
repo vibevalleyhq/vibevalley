@@ -248,7 +248,7 @@ func TestBrowserAndComputerGateway_EndToEndAndPluginHost(t *testing.T) {
 	}
 
 	mcp := app.Ports().MCP.(*McpService)
-	hdrs := map[string]string{HeaderMCPSessionID: "bc-cu-sess-1"}
+	hdrs := map[string]string{"mcp-session-id": "bc-cu-sess-1"}
 
 	// 1. initialize.instructions includes both `browser` and `computer` namespaces + qa-walkthrough plugin.
 	initRep := mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
@@ -300,8 +300,8 @@ func TestBrowserAndComputerGateway_EndToEndAndPluginHost(t *testing.T) {
 	}
 
 	// 6. Remote caller is blocked from local browser/computer namespaces.
-	remoteHdrs := map[string]string{HeaderMCPCaller: "remote", HeaderMCPSessionID: "remote-1"}
-	remoteDeny, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, remoteHdrs, "", `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"computer","tool":"computer_permissions","args":{}}}}`).Body)
+	remoteCtx := gateway.WithCallerContext(ctx, gateway.RemoteDeviceContext("remote-1", protocol.ScopeRemoteClient))
+	remoteDeny, isErr := decodeToolCallReply(t, mcp.HandleHTTP(remoteCtx, map[string]string{}, "", `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"computer","tool":"computer_permissions","args":{}}}}`).Body)
 	if !isErr || !strings.Contains(remoteDeny, "forbidden") {
 		t.Fatalf("expected remote caller denied computer access, got isErr=%v text=%s", isErr, remoteDeny)
 	}
@@ -344,10 +344,10 @@ func TestBrowserAndComputerGateway_EndToEndAndPluginHost(t *testing.T) {
 	}
 
 	sessCaller := gateway.LocalOwnerContext()
-	sessCaller.Caller = protocol.CallerSession
+	sessCaller.Caller = protocol.CallerBot
 	deniedEnv := app.Router().Call(ctx, sessCaller, protocol.OpComputerKillSwitch.Op(), json.RawMessage(`{"action":"reset"}`))
 	if deniedEnv.BizCode == uint32(protocol.BizCodeOk) {
-		t.Fatalf("CallerSession must be forbidden from resetting computer.killSwitch")
+		t.Fatalf("CallerBot must be forbidden from resetting computer.killSwitch")
 	}
 
 	resetEnv := app.InProc().Call(ctx, protocol.OpComputerKillSwitch.Op(), json.RawMessage(`{"action":"reset"}`))
@@ -410,7 +410,7 @@ func TestSQLitePluginKVPersistenceAndPluginsInitCommand(t *testing.T) {
 	// Boot #1: write KV via plugin AND scaffold a brand-new plugin via `/plugins init release-bot`.
 	app1 := boot()
 	mcp1 := app1.Ports().MCP.(*McpService)
-	hdrs := map[string]string{HeaderMCPSessionID: "kv-persist-1"}
+	hdrs := map[string]string{"mcp-session-id": "kv-persist-1"}
 	_, _ = decodeToolCallReply(t, mcp1.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"plugin:stateful","tool":"counter"}}}`).Body)
 	wText, isErr := decodeToolCallReply(t, mcp1.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:stateful","tool":"counter","args":{"val":"42"}}}}`).Body)
 	if isErr || wText != "count=42" {

@@ -23,6 +23,9 @@ type Actor struct {
 	UserID      string
 	Handle      string
 	DisplayName string
+	Kind        protocol.ActorKind
+	BotID       string
+	SessionID   string
 }
 
 // Deps declares the explicit, immutable dependencies of the Note engine.

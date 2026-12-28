@@ -285,7 +285,7 @@ func (s *MemoryRepo) RecordRecalled(ctx context.Context, ids []string, at int64)
 	return affected, err
 }
 
-// Search searches active memories for agent using SQLite FTS5 (`memory_fts`) or PostgreSQL
+// Search searches active memories for agent using SQLite FTS5 (`memory_fts`).
 // trigram GIN (`memory_text_trgm_idx`) with exact case-insensitive substring fallback.
 func (s *MemoryRepo) Search(ctx context.Context, agent, text string, limit int64) ([]protocol.Memory, error) {
 	trimmed := strings.TrimSpace(text)

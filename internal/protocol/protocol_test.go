@@ -314,8 +314,8 @@ func TestEndpointsNativeAndSubscriptionsExhaustive(t *testing.T) {
 		t.Fatal("expected invalid attachment.file result to fail CheckResult")
 	}
 
-	if len(AllSubscriptionIds) != len(Subscriptions) || len(Subscriptions) != 7 {
-		t.Fatalf("expected 7 subscriptions, got %d", len(Subscriptions))
+	if len(AllSubscriptionIds) != len(Subscriptions) || len(Subscriptions) != 1 {
+		t.Fatalf("expected 1 subscription, got %d", len(Subscriptions))
 	}
 	for _, spec := range Subscriptions {
 		err := CheckEvent(spec.Name, json.RawMessage("null"))

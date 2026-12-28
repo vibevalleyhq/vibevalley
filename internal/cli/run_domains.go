@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
@@ -162,10 +163,12 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			ID string `json:"id"`
 		}{ID: root.Session.Show.ID})
 	case "session events":
-		return callRawPrint(ctx, client, "session.event.list", struct {
-			SessionID string `json:"sessionId"`
-			Limit     int    `json:"limit,omitempty"`
-		}{SessionID: root.Session.Events.ID, Limit: root.Session.Events.Limit})
+		req := protocol.SessionEventListInput{Id: root.Session.Events.ID}
+		if root.Session.Events.Limit > 0 {
+			limit := int64(root.Session.Events.Limit)
+			req.Limit = &limit
+		}
+		return callRawPrint(ctx, client, "session.event.list", req)
 	case "session stop":
 		return mutateRawPrint(ctx, client, "session stop", "session.stop", "", struct {
 			ID string `json:"id"`
@@ -184,14 +187,22 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			Code string `json:"code"`
 		}{ID: root.Session.RunCode.ID, Code: code})
 	case "session approval list":
-		return callRawPrint(ctx, client, "session.approval.list", struct {
-			SessionID string `json:"sessionId,omitempty"`
-		}{SessionID: root.Session.Approval.List.SessionID})
+		var req protocol.SessionApprovalListInput
+		if sid := strings.TrimSpace(root.Session.Approval.List.SessionID); sid != "" {
+			req.Id = &sid
+		}
+		return callRawPrint(ctx, client, "session.approval.list", req)
 	case "session approval resolve":
-		return mutateRawPrint(ctx, client, "session approval resolve", "session.approval.resolve", "", struct {
-			ID       string `json:"id"`
-			Decision string `json:"decision"`
-		}{ID: root.Session.Approval.Resolve.ID, Decision: root.Session.Approval.Resolve.Decision})
+		req := protocol.SessionApprovalResolveInput{
+			Id:         root.Session.Approval.Resolve.ID,
+			TaskId:     root.Session.Approval.Resolve.TaskID,
+			ToolCallId: root.Session.Approval.Resolve.ToolCallID,
+			Approved:   root.Session.Approval.Resolve.Decision == "allow",
+		}
+		if r := strings.TrimSpace(root.Session.Approval.Resolve.Reason); r != "" {
+			req.Reason = &r
+		}
+		return mutateRawPrint(ctx, client, "session approval resolve", "session.approval.resolve", "", req)
 
 	case "repo list":
 		return callRawPrint(ctx, client, "repo.list", nil)
@@ -209,69 +220,6 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return mutateRawPrint(ctx, client, "repo unmount", "repo.unmount", "", struct {
 			ID string `json:"id"`
 		}{ID: root.Repo.Unmount.ID})
-
-	case "cron list":
-		return callRawPrint(ctx, client, "cron.list", nil)
-	case "cron create":
-		return mutateRawPrint(ctx, client, "cron create", "cron.create", "", struct {
-			Name     string `json:"name"`
-			Schedule string `json:"schedule"`
-			Prompt   string `json:"prompt"`
-		}{Name: root.Cron.Create.Name, Schedule: root.Cron.Create.Schedule, Prompt: root.Cron.Create.Prompt})
-	case "cron edit":
-		return mutateRawPrint(ctx, client, "cron edit", "cron.update", "", struct {
-			ID       string  `json:"id"`
-			Name     *string `json:"name,omitempty"`
-			Schedule *string `json:"schedule,omitempty"`
-			Enabled  *bool   `json:"enabled,omitempty"`
-		}{ID: root.Cron.Edit.ID, Name: root.Cron.Edit.Name, Schedule: root.Cron.Edit.Schedule, Enabled: root.Cron.Edit.Enabled})
-	case "cron delete":
-		return mutateRawPrint(ctx, client, "cron delete", "cron.delete", "", struct {
-			ID string `json:"id"`
-		}{ID: root.Cron.Delete.ID})
-
-	// ── Team ────────────────────────────────────────────────────────
-	case "agent list":
-		return callRawPrint(ctx, client, "agent.list", nil)
-	case "agent create":
-		return mutateRawPrint(ctx, client, "agent create", "agent.create", "", struct {
-			Name    string `json:"name"`
-			Role    string `json:"role,omitempty"`
-			Runtime string `json:"runtime,omitempty"`
-		}{Name: root.Agent.Create.Name, Role: root.Agent.Create.Role, Runtime: root.Agent.Create.Runtime})
-	case "agent update":
-		return mutateRawPrint(ctx, client, "agent update", "agent.update", "", struct {
-			ID      string  `json:"id"`
-			Name    *string `json:"name,omitempty"`
-			Runtime *string `json:"runtime,omitempty"`
-		}{ID: root.Agent.Update.ID, Name: root.Agent.Update.Name, Runtime: root.Agent.Update.Runtime})
-	case "agent delete":
-		return mutateRawPrint(ctx, client, "agent delete", "agent.delete", "", struct {
-			ID string `json:"id"`
-		}{ID: root.Agent.Delete.ID})
-
-	case "runtime list":
-		return callRawPrint(ctx, client, "runtime.list", nil)
-	case "runtime refresh":
-		return mutateRawPrint(ctx, client, "runtime refresh", "runtime.refresh", "", nil)
-	case "runtime mcp":
-		return runRuntimeMcp(ctx, client, root.Runtime.Mcp)
-
-	case "memory list":
-		return callRawPrint(ctx, client, "memory.list", nil)
-	case "memory search":
-		return callRawPrint(ctx, client, "memory.search", struct {
-			Query string `json:"query"`
-		}{Query: root.Memory.Search.Query})
-	case "memory create":
-		return mutateRawPrint(ctx, client, "memory create", "memory.create", "", struct {
-			Title   string `json:"title"`
-			Content string `json:"content"`
-		}{Title: root.Memory.Create.Title, Content: root.Memory.Create.Content})
-	case "memory delete":
-		return mutateRawPrint(ctx, client, "memory delete", "memory.delete", "", struct {
-			ID string `json:"id"`
-		}{ID: root.Memory.Delete.ID})
 
 	// ── Debug ───────────────────────────────────────────────────────
 	case "debug server-slice":
@@ -296,6 +244,12 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return runDebugVDPCall(ctx, client, root.Debug.Call.Method, root.Debug.Call.Params)
 
 	default:
+		if f, ok := dispatchCronCommand(ctx, client, cmdPath, root); ok {
+			return f
+		}
+		if f, ok := dispatchTeamCommand(ctx, client, cmdPath, root); ok {
+			return f
+		}
 		if f, ok := dispatchRemoteCommand(ctx, client, cmdPath, root); ok {
 			return f
 		}
@@ -306,6 +260,104 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			return f
 		}
 		return UsageFailure("UnknownSubcommand", "unhandled command: "+cmdPath)
+	}
+}
+
+func dispatchCronCommand(ctx context.Context, client *Client, cmdPath string, root *RootCLI) (*Failure, bool) {
+	switch cmdPath {
+	case "cron list":
+		return callRawPrint(ctx, client, "cron.list", nil), true
+	case "cron create":
+		when, fail := parseCLICronWhen(root.Cron.Create.Schedule)
+		if fail != nil {
+			return fail, true
+		}
+		req := protocol.CronRequest{
+			Name: root.Cron.Create.Name,
+			Text: root.Cron.Create.Prompt,
+			When: when,
+		}
+		if ch := strings.TrimSpace(root.Cron.Create.Channel); ch != "" {
+			req.Channel = &ch
+		}
+		if ag := strings.TrimSpace(root.Cron.Create.Agent); ag != "" {
+			req.Agent = &ag
+		}
+		if rp := strings.TrimSpace(root.Cron.Create.Repo); rp != "" {
+			req.Repo = &rp
+		}
+		if tz := strings.TrimSpace(root.Cron.Create.Tz); tz != "" {
+			req.Tz = &tz
+		}
+		return mutateRawPrint(ctx, client, "cron create", "cron.create", "", req), true
+	case "cron edit":
+		return mutateRawPrint(ctx, client, "cron edit", "cron.update", "", protocol.CronUpdateInput{
+			Id:      root.Cron.Edit.ID,
+			Enabled: root.Cron.Edit.Enabled,
+		}), true
+	case "cron delete":
+		return mutateRawPrint(ctx, client, "cron delete", "cron.delete", "", protocol.CronDeleteInput{
+			Id: root.Cron.Delete.ID,
+		}), true
+	default:
+		return nil, false
+	}
+}
+
+func dispatchTeamCommand(ctx context.Context, client *Client, cmdPath string, root *RootCLI) (*Failure, bool) {
+	switch cmdPath {
+	case "bot list", "agent list":
+		return callRawPrint(ctx, client, "agent.list", nil), true
+	case "bot create", "agent create":
+		return runBotCreate(ctx, client, root.Bot, root.Agent, cmdPath), true
+	case "bot update", "agent update":
+		return runBotUpdate(ctx, client, root.Bot, root.Agent, cmdPath), true
+	case "bot delete", "agent delete":
+		id := root.Agent.Delete.ID
+		if strings.HasPrefix(cmdPath, "bot ") {
+			id = root.Bot.Delete.ID
+		}
+		return mutateRawPrint(ctx, client, "bot delete", "agent.delete", "", protocol.AgentDeleteInput{Id: id}), true
+	case "runtime list":
+		return callRawPrint(ctx, client, "runtime.list", nil), true
+	case "runtime refresh":
+		return runRuntimeRefresh(ctx, client, root.Runtime.Refresh.ID), true
+	case "runtime mcp":
+		return runRuntimeMcp(ctx, client, root.Runtime.Mcp), true
+	case "memory list":
+		return callRawPrint(ctx, client, "memory.list", protocol.MemoryListInput{Agent: strings.TrimSpace(root.Memory.List.Agent)}), true
+	case "memory search":
+		q := root.Memory.Search.Query
+		req := protocol.MemorySearchInput{Text: &q}
+		if ag := strings.TrimSpace(root.Memory.Search.Agent); ag != "" {
+			req.Agent = &ag
+		}
+		if rp := strings.TrimSpace(root.Memory.Search.Repo); rp != "" {
+			req.Repo = &rp
+		}
+		return callRawPrint(ctx, client, "memory.search", req), true
+	case "memory create":
+		req := protocol.MemoryCreateInput{
+			Agent: strings.TrimSpace(root.Memory.Create.Agent),
+			Text:  root.Memory.Create.Content,
+		}
+		if t := strings.TrimSpace(root.Memory.Create.Title); t != "" {
+			req.Title = &t
+		}
+		if rp := strings.TrimSpace(root.Memory.Create.Repo); rp != "" {
+			req.Repo = &rp
+		}
+		if sc := strings.TrimSpace(root.Memory.Create.Scope); sc != "" {
+			req.Scope = &sc
+		}
+		return mutateRawPrint(ctx, client, "memory create", "memory.create", "", req), true
+	case "memory delete":
+		return mutateRawPrint(ctx, client, "memory delete", "memory.delete", "memory.previewDelete", protocol.MemoryDeleteInput{
+			Agent:  strings.TrimSpace(root.Memory.Delete.Agent),
+			Memory: root.Memory.Delete.ID,
+		}), true
+	default:
+		return nil, false
 	}
 }
 
@@ -349,5 +401,138 @@ func showFilteredBoardIssue(client *Client, target, data string) *Failure {
 			return nil
 		}
 	}
+	return nil
+}
+
+func parseCLICronWhen(raw string) (protocol.CronWhen, *Failure) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return protocol.CronWhen{}, UsageFailure("InvalidSchedule", "schedule is required")
+	}
+	if rest, ok := strings.CutPrefix(s, "every:"); ok {
+		minsStr := strings.TrimSuffix(strings.TrimSpace(rest), "m")
+		mins, err := strconv.ParseInt(minsStr, 10, 64)
+		if err != nil || mins <= 0 {
+			return protocol.CronWhen{}, UsageFailure("InvalidSchedule", "every:<N>m requires a positive integer number of minutes")
+		}
+		return protocol.CronWhen{Kind: protocol.CronWhenKindEvery, Every: &protocol.CronWhenEvery{Minutes: mins}}, nil
+	}
+	if rest, ok := strings.CutPrefix(s, "daily:"); ok {
+		return protocol.CronWhen{Kind: protocol.CronWhenKindDaily, Daily: &protocol.CronWhenDaily{Time: strings.TrimSpace(rest)}}, nil
+	}
+	return protocol.CronWhen{Kind: protocol.CronWhenKindCron, Cron: &protocol.CronWhenExpr{Expr: s}}, nil
+}
+
+func runBotCreate(ctx context.Context, client *Client, botCmd, agentCmd AgentCmd, cmdPath string) *Failure {
+	c := agentCmd.Create
+	if strings.HasPrefix(cmdPath, "bot ") {
+		c = botCmd.Create
+	}
+	enabled := true
+	if c.Enabled != nil {
+		enabled = *c.Enabled
+	}
+	role := protocol.AgentRoleWorker
+	if strings.EqualFold(strings.TrimSpace(c.Role), string(protocol.AgentRoleOrchestrator)) {
+		role = protocol.AgentRoleOrchestrator
+	}
+	req := protocol.Agent{
+		Name:        strings.TrimSpace(c.Name),
+		Avatar:      strings.TrimSpace(c.Avatar),
+		Role:        role,
+		Mode:        protocol.AgentExecutionModeManaged,
+		PersonaMode: protocol.PersonaModeAppend,
+		Runtime:     strings.TrimSpace(c.Runtime),
+		Model:       strings.TrimSpace(c.Model),
+		Effort:      strings.TrimSpace(c.Effort),
+		Persona:     c.Prompt,
+		Enabled:     enabled,
+	}
+	return mutateRawPrint(ctx, client, "bot create", "agent.create", "", req)
+}
+
+func runBotUpdate(ctx context.Context, client *Client, botCmd, agentCmd AgentCmd, cmdPath string) *Failure {
+	u := agentCmd.Update
+	if strings.HasPrefix(cmdPath, "bot ") {
+		u = botCmd.Update
+	}
+	raw, fail := client.AskRaw(ctx, "agent.list", nil)
+	if fail != nil {
+		return fail
+	}
+	var bots []protocol.Agent
+	if err := json.Unmarshal(raw, &bots); err != nil {
+		return NewFailure(ExitOther, "Decode", fmt.Sprintf("invalid agent.list payload: %v", err))
+	}
+	target := strings.TrimSpace(u.ID)
+	idx := -1
+	for i := range bots {
+		if strings.EqualFold(bots[i].Id, target) || (bots[i].Code != "" && strings.EqualFold(bots[i].Code, target)) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return NewFailure(ExitOther, "NotFound", fmt.Sprintf("bot %q not found", target))
+	}
+	merged := bots[idx]
+	if u.Name != nil {
+		merged.Name = strings.TrimSpace(*u.Name)
+	}
+	if u.Runtime != nil {
+		merged.Runtime = strings.TrimSpace(*u.Runtime)
+	}
+	if u.Model != nil {
+		merged.Model = strings.TrimSpace(*u.Model)
+	}
+	if u.Effort != nil {
+		merged.Effort = strings.TrimSpace(*u.Effort)
+	}
+	if u.Prompt != nil {
+		merged.Persona = *u.Prompt
+	}
+	if u.Avatar != nil {
+		merged.Avatar = strings.TrimSpace(*u.Avatar)
+	}
+	if u.Enabled != nil {
+		merged.Enabled = *u.Enabled
+	}
+	return mutateRawPrint(ctx, client, "bot update", "agent.update", "", merged)
+}
+
+func runRuntimeRefresh(ctx context.Context, client *Client, rawID string) *Failure {
+	id := strings.TrimSpace(rawID)
+	if id != "" {
+		return mutateRawPrint(ctx, client, "runtime refresh", "runtime.refresh", "", protocol.RuntimeRefreshInput{Id: id})
+	}
+	if client.DryRun {
+		return NoDryRun("runtime refresh")
+	}
+	raw, fail := client.AskRaw(ctx, "runtime.list", nil)
+	if fail != nil {
+		return fail
+	}
+	var runtimes []protocol.RuntimeInfo
+	if err := json.Unmarshal(raw, &runtimes); err != nil {
+		return NewFailure(ExitOther, "Decode", fmt.Sprintf("invalid runtime.list payload: %v", err))
+	}
+	results := make([]json.RawMessage, 0, len(runtimes))
+	for _, rt := range runtimes {
+		if strings.TrimSpace(rt.Id) == "" {
+			continue
+		}
+		res, rFail := client.AskRaw(ctx, "runtime.refresh", protocol.RuntimeRefreshInput{Id: rt.Id})
+		if rFail != nil {
+			return rFail
+		}
+		results = append(results, res)
+	}
+	client.Output.Show(results, func() string {
+		lines := make([]string, len(results))
+		for i, r := range results {
+			lines[i] = string(r)
+		}
+		return strings.Join(lines, "\n")
+	})
 	return nil
 }

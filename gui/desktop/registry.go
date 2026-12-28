@@ -432,8 +432,9 @@ func (w *Workbench) openIslandTarget(s *Shell, target island.ClickTarget) {
 		}
 	case island.IslandTargetOrchestrator:
 		agentID := strings.TrimSpace(target.AgentID)
-		if agentID == "" {
-			agentID = "orchestrator"
+		if agentID == "" || strings.EqualFold(agentID, "orchestrator") {
+			s.Navigate(string(state.RouteChannels))
+			break
 		}
 		directCh := ""
 		if s.Store != nil && s.Store.Collab != nil {

@@ -536,7 +536,7 @@ func TestBuildGlanceProjectsComputerTakeoverAndKillSwitchTargets(t *testing.T) {
 	}
 	board := &protocol.BoardSlice{}
 	for i := range 7 {
-		issue := protocol.Issue{Number: int64(i) + 1, Owner: &protocol.ActorRef{Kind: protocol.ActorRefKindAgent, Id: "pinned"}}
+		issue := protocol.Issue{Number: int64(i) + 1, Owner: &protocol.ActorRef{Kind: protocol.ActorRefKindBot, Id: "pinned"}}
 		issue.Stage.State = protocol.IssueStageKindAsking
 		board.Issues = append(board.Issues, issue)
 	}

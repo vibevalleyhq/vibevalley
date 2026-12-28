@@ -67,16 +67,14 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 		Revision: prov.Revision,
 	})
 
-	// 3. Agent, Skill, Runtime, Memory writes via Router.
+	// 3. Agent, Runtime, Memory writes via Router.
 	ag := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Name:        "Stamp Tester",
 		Code:        "stamptester",
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 	})
-	_ = callServerTyped[protocol.Skill](t, app, protocol.OpSkillCreate.ID(), protocol.Skill{Name: "stamp-skill", Body: "body"})
 	_ = callServerTyped[protocol.RuntimeInfo](t, app, protocol.OpRuntimeRefresh.ID(), protocol.RuntimeRefreshInput{Id: "vivian"})
 	_ = callServerTyped[protocol.Memory](t, app, protocol.OpMemoryCreate.ID(), protocol.MemoryCreateInput{Agent: ag.Id, Text: "remember stamps"})
 
@@ -92,7 +90,7 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal issue request: %v", err)
 	}
-	if env := app.Router().Call(ctx, gateway.CallerContext{Caller: protocol.CallerOrchestrator}, protocol.OpIssueCreate.Op(), rawIss); env.BizCode != 0 {
+	if env := app.Router().Call(ctx, gateway.CallerContext{Caller: protocol.CallerBot}, protocol.OpIssueCreate.Op(), rawIss); env.BizCode != 0 {
 		t.Fatalf("orchestrator issue.create failed: %+v", env)
 	}
 
@@ -119,7 +117,6 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 		if published.Settings > before.Settings &&
 			published.Providers > before.Providers &&
 			published.Agents > before.Agents &&
-			published.Skills > before.Skills &&
 			published.Runtimes > before.Runtimes &&
 			published.Memory > before.Memory &&
 			published.Repos > before.Repos &&
@@ -245,7 +242,7 @@ func TestDomainStampsSingleIncrement(t *testing.T) {
 	c6 := app.Feed().Stamps()
 	assertDelta("channel.markRead", c5.Channels, c6.Channels, 1)
 
-	_ = callServerTyped[struct{}](t, app, protocol.OpChannelDelete.ID(), protocol.ChannelPinListInput{Id: chID})
+	_ = callServerTyped[struct{}](t, app, protocol.OpChannelDelete.ID(), protocol.ChannelDeleteInput{Id: chID})
 	c7 := app.Feed().Stamps()
 	assertDelta("channel.delete", c6.Channels, c7.Channels, 1)
 

@@ -17,7 +17,7 @@
 | **Pkg** | 零业务、零 `internal/` 依赖的通用基础库 | `pkg/*`（`core`、`db`、`net`、`oar`、`agent`、`crdt` 等） |
 | **Protocol** | 跨端与落盘的强类型数据结构、端点与错误契约（零 IO） | `internal/protocol` |
 | **Rule** | 零 DB、零 IO、纯确定性业务规则与投影算法（只写纯函数，不建 `*Service`） | `internal/core` · `internal/game` |
-| **Store** | 37 张 SQLite 表的原子读写、迁移与事务（唯一持久化真源，不叫 `Repo`） | `internal/store`（含 `sqlite/` 生成代码） |
+| **Store** | 42 张 SQLite 表的原子读写、迁移与事务（唯一持久化真源，域仓储统一叫 `*Repo`） | `internal/store`（含 `sqlite/` 生成代码） |
 | **Engine** | 封装文件、媒体、连接器、设置或运行机能力的横向隔离深域引擎（同层零互导、零导 `internal/server`） | `internal/{agent,note/engine,media,connector,setting}` |
 | **Projector / App / Gateway** | 唯一的 L4 扇入层：6 路只读投影、组合根 `app.go`、扁平 CRUD 处理器 `domain_*.go`、跨域编排与 HTTP/SSE/MCP 门 | `internal/server/` + `gateway/` |
 
@@ -52,7 +52,7 @@
 |---|---|---|
 | Go 包与文件 | 小写包名、蛇形 `.go` 文件、测试紧邻 `*_test.go` | `internal/agent/service.go`、`internal/server/domain_issue.go` |
 | 协议类型与接口 | `internal/protocol/` 单源声明；接口名 `<模块>[.<名词>].<动词>`（`POST /api/v1/...`） | `channel.message.send`、`issue.update` |
-| 数据库表 | `<模块>[_<概念>]` 单数蛇形（`internal/store/migrations.go`） | `channel_message`、`note_change`、`session_inbox` |
+| 数据库表 | `<模块>[_<概念>]` 单数蛇形（`internal/store/sqlite/migrations/`） | `bot`、`inbox`、`outbox`、`channel_message`、`note_change` |
 | 词典与分支 | 词典位于 `locales/{en,zh-Hans}.json`；分支 `<类>/<主题>` | `chore/repo-health`、`fix/cli-doctor` |
 
 ## 现有的双关与改名

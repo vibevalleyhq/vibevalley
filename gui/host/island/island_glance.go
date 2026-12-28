@@ -117,7 +117,7 @@ func buildGlanceAndTargetsFromSlicesImpl(
 				title = msg.IslandIssueNumber(int(iss.Number))
 			}
 			var agentID, agentName *string
-			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent && strings.TrimSpace(iss.Owner.Id) != "" {
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindBot && strings.TrimSpace(iss.Owner.Id) != "" {
 				v := strings.TrimSpace(iss.Owner.Id)
 				agentID = &v
 				agentName = &v
@@ -155,6 +155,11 @@ func buildGlanceAndTargetsFromSlicesImpl(
 			tone, kind, needsHuman, ok := classifySessionPhase(sess.Phase.Tag)
 			if !ok {
 				continue
+			}
+			if sess.PendingAction != nil || (sess.Phase.Working != nil && sess.Phase.Working.Doing.Action == protocol.SessionActionWait) {
+				tone = "waiting"
+				kind = hostproto.HostIslandActivityKindAsking
+				needsHuman = true
 			}
 			title := sess.Name
 			if title == "" {
@@ -195,6 +200,17 @@ func buildGlanceAndTargetsFromSlicesImpl(
 				ActivityDetail:   doing,
 				NeedsHuman:       needsHuman,
 				ShowRuntimeBadge: true,
+			}
+			if row.AgentId != nil && settings.IslandAgentPolicies != nil {
+				if pol, ok := settings.IslandAgentPolicies[*row.AgentId]; ok {
+					if pol.RingTone != nil && strings.TrimSpace(*pol.RingTone) != "" {
+						rt := strings.TrimSpace(*pol.RingTone)
+						row.RingTone = &rt
+					}
+					if pol.ShowRuntimeBadge != nil {
+						row.ShowRuntimeBadge = *pol.ShowRuntimeBadge
+					}
+				}
 			}
 			if keep, pinned := keepIslandRow(row, settings); keep {
 				entries = append(entries, entry{pinned: pinned, row: row})

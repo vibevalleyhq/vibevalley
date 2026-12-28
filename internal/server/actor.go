@@ -76,12 +76,21 @@ func (a ActorContext) ParticipantString() string {
 	return a.ParticipantID().String()
 }
 
+// ActorKind returns ActorKindBot when AgentID is set (a bot session acting over MCP),
+// otherwise ActorKindUser.
+func (a ActorContext) ActorKind() protocol.ActorKind {
+	if strings.TrimSpace(a.AgentID) != "" {
+		return protocol.ActorKindBot
+	}
+	return protocol.ActorKindUser
+}
+
 // ActorRef returns the protocol.ActorRef for issue comments and activity attribution.
-// When AgentID is set (e.g. an agent session acting over MCP), attribution points to
-// that agent rather than the human owner.
+// When AgentID is set (e.g. a bot session acting over MCP), attribution points to
+// that bot rather than the human owner.
 func (a ActorContext) ActorRef() protocol.ActorRef {
 	if aid := strings.TrimSpace(a.AgentID); aid != "" {
-		return protocol.ActorRef{Kind: protocol.ActorRefKindAgent, Id: aid}
+		return protocol.ActorRef{Kind: protocol.ActorRefKindBot, Id: aid}
 	}
 	uid := a.UserID
 	if uid == "" {

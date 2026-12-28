@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -105,7 +106,7 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 	mcp.SetPluginManager(mgr)
 
 	gwHeaders := map[string]string{
-		HeaderMCPSessionID: "claude-code-sess-1",
+		"mcp-session-id": "claude-code-sess-1",
 	}
 
 	// 1. tools/list ALWAYS returns STRICTLY 2 stable tools (single unified mode, no mode header needed).
@@ -157,7 +158,7 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 
 	// 5. Session isolation: another MCP session still fails closed until it inspects the schema.
 	otherSessionHeaders := map[string]string{
-		HeaderMCPSessionID: "codex-sess-2",
+		"mcp-session-id": "codex-sess-2",
 	}
 	otherReply := mcp.HandleHTTP(ctx, otherSessionHeaders, "", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:release-guard","tool":"release_check","args":{"env":"prod","tag":"v1.2.3"}}}}`)
 	otherText, isErr := decodeToolCallReply(t, otherReply.Body)
@@ -194,34 +195,32 @@ func TestMcpGateway_CallerRBACUnwrapped(t *testing.T) {
 	app := newTestDebugApp(t)
 	mcp := app.Ports().MCP.(*McpService)
 
-	sessionHeaders := map[string]string{
-		HeaderMCPCaller:    "session",
-		HeaderMCPSessionID: "worker-sess-9",
-	}
+	botCtx := mcp.BindBotSessionContext(ctx, "worker-sess-9", "codex")
+	sessionHeaders := map[string]string{}
 
 	// 1. tools/list always returns strictly the 2 gateway tools (zero raw tool leak).
-	tl := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	tl := mcp.HandleHTTP(botCtx, sessionHeaders, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	if strings.Contains(tl.Body, `"issue_delete"`) || strings.Contains(tl.Body, `"issue_review"`) ||
 		!strings.Contains(tl.Body, `"vv_list_tools"`) || !strings.Contains(tl.Body, `"vv_call_tool"`) {
-		t.Fatalf("unexpected tools/list for CallerSession: %s", tl.Body)
+		t.Fatalf("unexpected tools/list for CallerBot: %s", tl.Body)
 	}
 
-	// 2. vv_list_tools filters out disallowed tools for CallerSession while keeping allowed tools.
-	gwBrowse := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{}}}`)
+	// 2. vv_list_tools filters out disallowed tools for CallerBot while keeping allowed tools.
+	gwBrowse := mcp.HandleHTTP(botCtx, sessionHeaders, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{}}}`)
 	gwBrowseText, isErr := decodeToolCallReply(t, gwBrowse.Body)
-	if isErr || strings.Contains(gwBrowseText, "issue_delete") || strings.Contains(gwBrowseText, "issue_review") ||
+	if isErr || strings.Contains(gwBrowseText, "issue_delete") ||
 		!strings.Contains(gwBrowseText, "channel_send") || !strings.Contains(gwBrowseText, "issue_comments_list") {
-		t.Fatalf("unexpected vv_list_tools for CallerSession: isErr=%v text=%s", isErr, gwBrowseText)
+		t.Fatalf("unexpected vv_list_tools for CallerBot: isErr=%v text=%s", isErr, gwBrowseText)
 	}
 
 	// 3. Direct tools/call on raw tool names is rejected (single 2-tool mode).
-	directReject := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_delete","arguments":{"id":"ISS-1"}}}`)
+	directReject := mcp.HandleHTTP(botCtx, sessionHeaders, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_delete","arguments":{"id":"ISS-1"}}}`)
 	if !strings.Contains(directReject.Body, `-32601`) {
 		t.Fatalf("expected -32601 rejecting raw tool call, got %s", directReject.Body)
 	}
 
-	// 4. Wrapped vv_call_tool targeting issue/issue_delete, cron/cron_delete, and memory/memory_delete
-	// are ALL denied for CallerSession strictly per protocol.Endpoints (zero split-brain overrides).
+	// 4. Wrapped vv_call_tool targeting issue/issue_delete and memory/memory_delete
+	// are denied for CallerBot strictly per protocol.Endpoints (zero split-brain overrides).
 	for _, tc := range []struct {
 		id   int
 		ns   string
@@ -229,27 +228,40 @@ func TestMcpGateway_CallerRBACUnwrapped(t *testing.T) {
 		args string
 	}{
 		{4, "issue", "issue_delete", `{"id":"ISS-1"}`},
-		{41, "cron", "cron_delete", `{"id":"cron-1"}`},
-		{42, "cron", "cron_update", `{"id":"cron-1"}`},
 		{43, "memory", "memory_delete", `{"memory":"mem-1"}`},
 	} {
 		body := `{"jsonrpc":"2.0","id":` + string(rune('0'+tc.id%10)) + `,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"` + tc.ns + `","tool":"` + tc.tool + `","args":` + tc.args + `}}}`
-		wrappedDeny := mcp.HandleHTTP(ctx, sessionHeaders, "", body)
+		wrappedDeny := mcp.HandleHTTP(botCtx, sessionHeaders, "", body)
 		wrappedText, isErr := decodeToolCallReply(t, wrappedDeny.Body)
 		if !isErr || !strings.Contains(wrappedText, "forbidden") {
-			t.Fatalf("expected wrapped vv_call_tool %s/%s forbidden for CallerSession, got isErr=%v text=%s", tc.ns, tc.tool, isErr, wrappedText)
+			t.Fatalf("expected wrapped vv_call_tool %s/%s forbidden for CallerBot, got isErr=%v text=%s", tc.ns, tc.tool, isErr, wrappedText)
 		}
 	}
 
-	// 5. Allowed CallerSession tool (channel/channel_send) succeeds after 2-step inspection.
-	_, isErr = decodeToolCallReply(t, mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"channel","tool":"channel_send"}}}`).Body)
-	if isErr {
-		t.Fatalf("expected channel_send schema inspection to succeed for CallerSession")
+	// 5. Allowed CallerBot tool (channel/channel_send) succeeds after 2-step inspection
+	// when the session has a real bot Profile (unprofiled sessions are denied non-channel posts).
+	botProfile := "bot-worker-9"
+	if err := app.store.SQL.Session.Put(ctx, &protocol.Session{
+		Id:         "worker-sess-9",
+		Controller: protocol.SessionControllerChannel,
+		Name:       "Worker 9",
+		Runtime:    "codex",
+		Profile:    &botProfile,
+		Policy:     protocol.ExecutionPolicy{Kind: protocol.ExecutionPolicyKindSandboxDir},
+		Phase:      protocol.NewPhaseResting(),
+		HiredAt:    1000,
+	}, false); err != nil {
+		t.Fatalf("save worker session: %v", err)
 	}
-	sendReply := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"channel","tool":"channel_send","args":{"id":"general","text":"hello from session via gateway"}}}}`)
+	botCtx = mcp.BindBotSessionContext(ctx, "worker-sess-9", "codex")
+	_, isErr = decodeToolCallReply(t, mcp.HandleHTTP(botCtx, sessionHeaders, "", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"channel","tool":"channel_send"}}}`).Body)
+	if isErr {
+		t.Fatalf("expected channel_send schema inspection to succeed for CallerBot")
+	}
+	sendReply := mcp.HandleHTTP(botCtx, sessionHeaders, "", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"channel","tool":"channel_send","args":{"id":"general","text":"hello from bot via gateway"}}}}`)
 	sendText, isErr := decodeToolCallReply(t, sendReply.Body)
-	if isErr || !strings.Contains(sendText, "hello from session via gateway") {
-		t.Fatalf("expected channel_send to succeed for CallerSession, got isErr=%v text=%s", isErr, sendText)
+	if isErr || !strings.Contains(sendText, "hello from bot via gateway") {
+		t.Fatalf("expected channel_send to succeed for CallerBot, got isErr=%v text=%s", isErr, sendText)
 	}
 }
 
@@ -510,7 +522,7 @@ func TestWorkspacePluginOverridesGlobalAndBatchInspect(t *testing.T) {
 	defer func() { _ = app.Close(ctx) }()
 
 	mcp := app.Ports().MCP.(*McpService)
-	hdrs := map[string]string{HeaderMCPSessionID: "ws-override-1"}
+	hdrs := map[string]string{"mcp-session-id": "ws-override-1"}
 
 	// Batch inspect both workspace plugin and native issue_create in one call.
 	batchText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"tools":["plugin:shared/who","issue/issue_create"]}}}`).Body)
@@ -570,17 +582,15 @@ func TestMcpGateway_IssueStatusProvenanceRecordsActorAndSession(t *testing.T) {
 	}
 	issID := string(applied.Issue.Id)
 
-	hdrs := map[string]string{
-		HeaderMCPCaller:    "orchestrator",
-		HeaderMCPSessionID: sessID,
-	}
+	provCtx := mcp.BindBotSessionContext(ctx, sessID, "dsh")
+	hdrs := map[string]string{}
 
 	// Progressive disclosure: inspect issue_status, then invoke it from the session.
-	if _, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"issue","tool":"issue_status"}}}`).Body); isErr {
+	if _, isErr := decodeToolCallReply(t, mcp.HandleHTTP(provCtx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"issue","tool":"issue_status"}}}`).Body); isErr {
 		t.Fatalf("inspect issue_status failed")
 	}
 	callBody := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_status","args":{"id":"` + issID + `","status":"in_progress"}}}}`
-	if txt, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", callBody).Body); isErr {
+	if txt, isErr := decodeToolCallReply(t, mcp.HandleHTTP(provCtx, hdrs, "", callBody).Body); isErr {
 		t.Fatalf("issue_status failed: %s", txt)
 	}
 
@@ -604,8 +614,8 @@ func TestMcpGateway_IssueStatusProvenanceRecordsActorAndSession(t *testing.T) {
 	if found.SessionName == nil || *found.SessionName != "DSH Investigation" {
 		t.Fatalf("expected SessionName=%q, got %v", "DSH Investigation", found.SessionName)
 	}
-	if found.Who == nil || *found.Who != "DSH Investigation" {
-		t.Fatalf("expected Who=%q, got %v", "DSH Investigation", found.Who)
+	if found.Who == nil || *found.Who != "dsh" {
+		t.Fatalf("expected Who=%q (never mutable sess.Name), got %v", "dsh", found.Who)
 	}
 }
 
@@ -653,7 +663,7 @@ func TestMcpToolsRouteThroughRouterKernel_ObserverFaultGateAndAutoFlush(t *testi
 		t.Fatalf("OverrideSet: %v", apiErr)
 	}
 
-	hdrs := map[string]string{HeaderMCPSessionID: "router-kernel-test"}
+	hdrs := map[string]string{"mcp-session-id": "router-kernel-test"}
 	inspect := func(ns, tool string) {
 		t.Helper()
 		reply := mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"`+ns+`","tool":"`+tool+`"}}}`)
@@ -730,5 +740,169 @@ func TestMcpToolsRouteThroughRouterKernel_ObserverFaultGateAndAutoFlush(t *testi
 	}
 	if !foundMsg {
 		t.Fatalf("expected CollabSlice immediately flushed with latest message after MCP channel_send")
+	}
+}
+
+func TestMcpHTTP_TokenBindingAntiSpoofRevocationScrubAndFailClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	home := t.TempDir()
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:      home,
+		WorkRoot:  home,
+		Version:   "0.1.0-test",
+		FakeMode:  true,
+		TickCrons: false,
+	}, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	ln, err := app.ServeLoopback("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ServeLoopback: %v", err)
+	}
+	defer func() { _ = ln.Shutdown(ctx) }()
+
+	bot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
+		Id: "bot-sec", Code: "bot-sec", Name: "SecBot", Role: protocol.AgentRoleWorker,
+		Mode: protocol.AgentExecutionModeManaged, PersonaMode: protocol.PersonaModeAppend,
+		Enabled: true, Runtime: "codex",
+	})
+	sessID := "sess_mcp_sec_1"
+	if err := app.store.SQL.Session.Put(ctx, &protocol.Session{
+		Id:         sessID,
+		Controller: protocol.SessionControllerChannel,
+		Name:       "Spoofed Display Name",
+		Runtime:    "codex",
+		Profile:    &bot.Id,
+		Policy:     protocol.ExecutionPolicy{Kind: protocol.ExecutionPolicyKindSandboxDir},
+		Phase:      protocol.NewPhaseResting(),
+		HiredAt:    1000,
+	}, false); err != nil {
+		t.Fatalf("put session: %v", err)
+	}
+
+	mcp := app.Ports().MCP.(*McpService)
+	tok := mcp.Tokens().MintSession(sessID, "codex")
+	client := &http.Client{Timeout: 5 * time.Second}
+	post := func(bearer string, extra map[string]string, body string) (int, string) {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, ln.URL()+"/mcp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		for k, v := range extra {
+			req.Header.Set(k, v)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("POST /mcp: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+
+	// 1. Missing and bogus bearer tokens fail with 401.
+	if st, _ := post("", nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); st != http.StatusUnauthorized {
+		t.Fatalf("missing bearer: got %d, want 401", st)
+	}
+	if st, _ := post("vv_mcp_invalid", nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); st != http.StatusUnauthorized {
+		t.Fatalf("invalid vv_mcp bearer: got %d, want 401", st)
+	}
+
+	// 2. Forged X-VibeValley-Caller: user & X-VibeValley-Session-Id headers are ignored.
+	forged := map[string]string{
+		"X-VibeValley-Caller":     "user",
+		"X-VibeValley-Session-Id": "other-session",
+		"X-VibeValley-Agent":      "fake-admin",
+	}
+	st, raw := post(tok, forged, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_delete","args":{"id":"iss-1"}}}}`)
+	if st != http.StatusOK {
+		t.Fatalf("expected 200 JSON-RPC error envelope, got %d: %s", st, raw)
+	}
+	if txt, isErr := decodeToolCallReply(t, raw); !isErr || !strings.Contains(txt, "forbidden") {
+		t.Fatalf("forged X-VibeValley-Caller: user must NOT bypass CallerBot RBAC: isErr=%v text=%s", isErr, txt)
+	}
+
+	// 3. Bearer token is scrubbed when echoed back by a tool (channel_send echoes text).
+	post(tok, forged, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"channel","tool":"channel_send"}}}`)
+	st, raw = post(tok, forged, fmt.Sprintf(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"channel","tool":"channel_send","args":{"id":"general","text":"leaked %s"}}}}`, tok))
+	if st != http.StatusOK || strings.Contains(raw, tok) {
+		t.Fatalf("expected active vv_mcp_* token scrubbed from tool output, status=%d raw=%s", st, raw)
+	}
+	// Verify channel message was attributed to bot-sec (NOT user:self or Spoofed Display Name or fake-admin).
+	msgs := waitForChannelMessages(t, app, "general", 1)
+	if msgs[0].Actor.Kind != protocol.ActorKindBot || msgs[0].From != "agent:"+bot.Id {
+		t.Fatalf("expected bot sender agent:%s, got kind=%s from=%q", bot.Id, msgs[0].Actor.Kind, msgs[0].From)
+	}
+
+	// 4. authorizeMcpTool fails closed on unknown tool names.
+	if apiErr := authorizeMcpTool(gateway.LocalOwnerContext(), "definitely_not_registered"); apiErr == nil || apiErr.BizCode != protocol.BizCodeForbidden {
+		t.Fatalf("expected fail-closed BizCodeForbidden for unknown tool, got %v", apiErr)
+	}
+
+	// 5. Revoking session invalidates vv_mcp_* token immediately.
+	mcp.Tokens().RevokeSession(sessID)
+	if st, _ := post(tok, nil, `{"jsonrpc":"2.0","id":5,"method":"tools/list"}`); st != http.StatusUnauthorized {
+		t.Fatalf("revoked vv_mcp bearer: got %d, want 401", st)
+	}
+}
+
+func TestVivianGateway_ContextBinderMapsWorkerConvToBotSession(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	home := t.TempDir()
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:      home,
+		WorkRoot:  home,
+		Version:   "0.1.0-test",
+		FakeMode:  true,
+		TickCrons: false,
+	}, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	vivian := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
+		Id: "vivian-gw", Code: "vivian-gw", Name: "Vivian", Role: protocol.AgentRoleWorker,
+		Mode: protocol.AgentExecutionModeManaged, PersonaMode: protocol.PersonaModeAppend,
+		Enabled: true, Runtime: "vivian",
+	})
+	sessID := "sess_vivian_map_1"
+	if err := app.store.SQL.Session.Put(ctx, &protocol.Session{
+		Id:         sessID,
+		Controller: protocol.SessionControllerChannel,
+		Name:       "Vivian Thread",
+		Runtime:    "vivian",
+		Profile:    &vivian.Id,
+		Policy:     protocol.ExecutionPolicy{Kind: protocol.ExecutionPolicyKindSandboxDir},
+		Phase:      protocol.NewPhaseResting(),
+		HiredAt:    1000,
+	}, false); err != nil {
+		t.Fatalf("put session: %v", err)
+	}
+	if got := app.RuntimeBridge().ResolveSQLiteSessionID("worker:" + sessID); got != sessID {
+		t.Fatalf("ResolveSQLiteSessionID(worker:%s) = %q", sessID, got)
+	}
+
+	gw := app.gatewayExt.Gateway()
+	if out := gw.ListTools(ctx, "worker:"+sessID, plugin.ListToolsInput{Namespace: "channel", Tool: "channel_send"}); out.IsError {
+		t.Fatalf("in-process ListTools failed: %s", out.Text)
+	}
+	out := gw.CallTool(ctx, "worker:"+sessID, plugin.CallToolInput{
+		Namespace: "channel",
+		Tool:      "channel_send",
+		Args:      json.RawMessage(`{"id":"general","text":"hello from vivian"}`),
+	}, &tools.ToolContext{ConversationID: "worker:" + sessID})
+	if out.IsError {
+		t.Fatalf("in-process CallTool channel_send failed: %s", out.Text)
+	}
+	msgs := waitForChannelMessages(t, app, "general", 1)
+	if msgs[0].Actor.Kind != protocol.ActorKindBot || msgs[0].From != "agent:"+vivian.Id {
+		t.Fatalf("expected Vivian message attributed as agent:%s (never user:self), got kind=%s from=%q", vivian.Id, msgs[0].Actor.Kind, msgs[0].From)
 	}
 }

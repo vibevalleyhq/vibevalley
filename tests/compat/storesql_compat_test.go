@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/store"
+	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestCompatStoreSQLFreshSchemaMatchesFrozen37TableManifest(t *testing.T) {
@@ -29,19 +31,20 @@ func TestCompatStoreSQLFreshSchemaMatchesFrozen37TableManifest(t *testing.T) {
 func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "server.db")
-	initSvc, err := store.OpenStoreAt(ctx, dbPath)
+	rawPool, err := db.OpenSQLiteSplit(ctx, dbPath, db.WriterSQLiteConfig(dbPath).WithServerPragmas(), db.ReaderSQLiteConfig(dbPath, 1).WithServerPragmas())
 	if err != nil {
-		t.Fatalf("store.OpenStoreAt init: %v", err)
+		t.Fatalf("OpenSQLiteSplit: %v", err)
 	}
-	if err := initSvc.Close(); err != nil {
-		t.Fatalf("close init svc: %v", err)
+	if _, err := db.RunMigrations(ctx, rawPool, store.MigrationsTable, sqlitedb.Migrations()[:5], 1700000000); err != nil {
+		_ = rawPool.Close()
+		t.Fatalf("run pre-0006 migrations: %v", err)
 	}
-	rawDB := openSQLiteForCompat(t, dbPath)
-	if _, err := rawDB.Exec(string(loadFixtureBytes(t, "server_seed.sql"))); err != nil {
+	if err := rawPool.ExecScript(ctx, string(loadFixtureBytes(t, "server_seed.sql"))); err != nil {
+		_ = rawPool.Close()
 		t.Fatalf("exec server_seed.sql: %v", err)
 	}
-	if err := rawDB.Close(); err != nil {
-		t.Fatalf("close raw db: %v", err)
+	if err := rawPool.Close(); err != nil {
+		t.Fatalf("close raw pool: %v", err)
 	}
 
 	// 1. Open seeded server.db through Go storesql (runs migrations + VerifySchema).

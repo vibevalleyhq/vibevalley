@@ -34,7 +34,8 @@ var legacyKnownVersions = map[string]struct{}{
 // migrationHooks attaches optional in-transaction Go data-upgrade hooks keyed by
 // migration version (e.g., "0005_projects_table").
 var migrationHooks = map[string]func(ctx context.Context, tx *db.Tx) error{
-	"0005_projects_table": upgradeMigration0005ProjectsFromKVInTx,
+	"0005_projects_table":   upgradeMigration0005ProjectsFromKVInTx,
+	"0006_bot_dual_mailbox": upgradeMigration0006BotAndMailboxInTx,
 }
 
 func buildMigrations() []db.Migration {
@@ -262,4 +263,134 @@ func upgradeMigration0005ProjectsFromKVInTx(ctx context.Context, tx *db.Tx) erro
 		return delErr
 	}
 	return nil
+}
+
+type legacyBotKVRow struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Style   string   `json:"style"`
+	Avatar  string   `json:"avatar"`
+	Runtime string   `json:"runtime"`
+	Model   string   `json:"model"`
+	Effort  string   `json:"effort"`
+	Persona string   `json:"persona"`
+	Prompt  string   `json:"prompt"`
+	Skills  []string `json:"skills"`
+	Enabled *bool    `json:"enabled"`
+}
+
+func upgradeMigration0006BotAndMailboxInTx(ctx context.Context, tx *db.Tx) error {
+	if err := migrate0006AgentProfilesToBotInTx(ctx, tx); err != nil {
+		return err
+	}
+	return migrate0006ChannelMachinesInTx(ctx, tx)
+}
+
+func migrate0006AgentProfilesToBotInTx(ctx context.Context, tx *db.Tx) error {
+	rows, err := tx.QueryVal(ctx, `SELECT key, value_json, updated_at FROM domain_kv WHERE namespace = 'agent_profile'`)
+	if err != nil {
+		return err
+	}
+	type kvEntry struct {
+		key       string
+		raw       string
+		updatedAt int64
+	}
+	var profiles []kvEntry
+	for rows.Next() {
+		var e kvEntry
+		if scanErr := rows.Scan(&e.key, &e.raw, &e.updatedAt); scanErr != nil {
+			_ = rows.Close()
+			return scanErr
+		}
+		profiles = append(profiles, e)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+
+	for _, e := range profiles {
+		if err := upsert0006LegacyBotProfileInTx(ctx, tx, e.key, e.raw, e.updatedAt); err != nil {
+			return err
+		}
+	}
+	_, delErr := tx.ExecVal(ctx, `DELETE FROM domain_kv WHERE namespace = 'agent_profile'`)
+	return delErr
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if t := strings.TrimSpace(v); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func upsert0006LegacyBotProfileInTx(ctx context.Context, tx *db.Tx, key, raw string, updatedAt int64) error {
+	p, decErr := db.DecodeJSON[legacyBotKVRow](raw)
+	if decErr != nil {
+		return nil
+	}
+	id := firstNonEmpty(p.ID, key)
+	if id == "" || strings.EqualFold(id, "orchestrator") {
+		return nil
+	}
+	name := firstNonEmpty(p.Name, id)
+	avatar := firstNonEmpty(p.Avatar, p.Style)
+	runtime := firstNonEmpty(p.Runtime, "claude")
+	prompt := p.Prompt
+	if prompt == "" {
+		prompt = p.Persona
+	}
+	skillsJSON, encErr := db.EncodeJSON(protocol.NonNilSlice(p.Skills))
+	if encErr != nil {
+		return encErr
+	}
+	enabled := int64(1)
+	if p.Enabled != nil && !*p.Enabled {
+		enabled = 0
+	}
+	_, execErr := tx.ExecVal(
+		ctx,
+		`INSERT OR REPLACE INTO bot (id, name, avatar, runtime, model, effort, prompt, skills_json, enabled, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+		db.TextVal(id),
+		db.TextVal(name),
+		db.TextVal(avatar),
+		db.TextVal(runtime),
+		db.TextVal(strings.TrimSpace(p.Model)),
+		db.TextVal(strings.TrimSpace(p.Effort)),
+		db.TextVal(prompt),
+		db.TextVal(skillsJSON),
+		db.IntVal(enabled),
+		db.IntVal(updatedAt),
+	)
+	return execErr
+}
+
+func migrate0006ChannelMachinesInTx(ctx context.Context, tx *db.Tx) error {
+	var machinesRaw string
+	err := tx.QueryRowVal(ctx, `SELECT value_json FROM domain_kv WHERE namespace = 'channel' AND key = 'machines' LIMIT 1`).Scan(&machinesRaw)
+	if db.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if m, decErr := db.DecodeJSON[map[string]string](machinesRaw); decErr == nil && strings.TrimSpace(machinesRaw) != "" {
+		for chID, machID := range m {
+			cleanCh := strings.TrimSpace(chID)
+			cleanMach := strings.TrimSpace(machID)
+			if cleanCh == "" || cleanMach == "" || cleanMach == protocol.LocalMachineId {
+				continue
+			}
+			if _, execErr := tx.ExecVal(ctx, `UPDATE channel SET machine_id = ?1 WHERE id = ?2`, db.TextVal(cleanMach), db.TextVal(cleanCh)); execErr != nil {
+				return execErr
+			}
+		}
+	}
+	_, delErr := tx.ExecVal(ctx, `DELETE FROM domain_kv WHERE namespace = 'channel' AND key = 'machines'`)
+	return delErr
 }

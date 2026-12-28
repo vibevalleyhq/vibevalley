@@ -11,6 +11,7 @@ import (
 )
 
 const channelParticipantIsActive = `-- name: ChannelParticipantIsActive :one
+
 SELECT 1
 FROM channel_participant
 WHERE channel_id = ? AND participant_id = ? AND left_at IS NULL
@@ -22,6 +23,7 @@ type ChannelParticipantIsActiveParams struct {
 	ParticipantID string
 }
 
+// Active channel membership
 func (q *Queries) ChannelParticipantIsActive(ctx context.Context, arg ChannelParticipantIsActiveParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, channelParticipantIsActive, arg.ChannelID, arg.ParticipantID)
 	var column_1 int64
@@ -76,88 +78,6 @@ func (q *Queries) ChannelParticipantListActiveByParticipant(ctx context.Context,
 		return nil, err
 	}
 	return items, nil
-}
-
-const channelPolicyGet = `-- name: ChannelPolicyGet :one
-SELECT channel_id, visibility, created_by, created_at, updated_at
-FROM channel_policy
-WHERE channel_id = ?
-`
-
-func (q *Queries) ChannelPolicyGet(ctx context.Context, channelID string) (ChannelPolicy, error) {
-	row := q.db.QueryRowContext(ctx, channelPolicyGet, channelID)
-	var i ChannelPolicy
-	err := row.Scan(
-		&i.ChannelID,
-		&i.Visibility,
-		&i.CreatedBy,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const channelPolicyListAll = `-- name: ChannelPolicyListAll :many
-SELECT channel_id, visibility, created_by, created_at, updated_at
-FROM channel_policy
-`
-
-func (q *Queries) ChannelPolicyListAll(ctx context.Context) ([]ChannelPolicy, error) {
-	rows, err := q.db.QueryContext(ctx, channelPolicyListAll)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ChannelPolicy{}
-	for rows.Next() {
-		var i ChannelPolicy
-		if err := rows.Scan(
-			&i.ChannelID,
-			&i.Visibility,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const channelPolicyUpsert = `-- name: ChannelPolicyUpsert :exec
-
-INSERT INTO channel_policy (channel_id, visibility, created_by, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (channel_id) DO UPDATE SET
-    visibility = EXCLUDED.visibility,
-    updated_at = EXCLUDED.updated_at
-`
-
-type ChannelPolicyUpsertParams struct {
-	ChannelID  string
-	Visibility string
-	CreatedBy  string
-	CreatedAt  int64
-	UpdatedAt  int64
-}
-
-// Channel visibility policies & active membership
-func (q *Queries) ChannelPolicyUpsert(ctx context.Context, arg ChannelPolicyUpsertParams) error {
-	_, err := q.db.ExecContext(ctx, channelPolicyUpsert,
-		arg.ChannelID,
-		arg.Visibility,
-		arg.CreatedBy,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-	return err
 }
 
 const userConsumeInvite = `-- name: UserConsumeInvite :execrows

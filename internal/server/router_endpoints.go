@@ -133,20 +133,7 @@ func (r *Router) registerEndpoints() {
 		}
 		return err
 	})
-	BindOut(r, protocol.OpAgentTemplateList, infallible(r.d.agent.TemplateList))
-	Bind(r, protocol.OpAgentTemplateInstall, func(ctx context.Context, req protocol.AgentTemplateInstallInput) (protocol.Agent, *protocol.ApiError) {
-		ag, err := r.d.agent.TemplateInstall(ctx, req)
-		if err == nil && ag.Enabled && r.d.channel != nil {
-			r.d.channel.SeedDefaultChannelAgents(ctx, []protocol.Agent{ag})
-		}
-		return ag, err
-	})
 	BindOut(r, protocol.OpSkillList, infallible(r.d.agent.SkillList))
-	Bind(r, protocol.OpSkillCreate, r.d.agent.SkillCreate)
-	Bind(r, protocol.OpSkillUpdate, r.d.agent.SkillUpdate)
-	BindVoid(r, protocol.OpSkillDelete, func(ctx context.Context, req protocol.SkillDeleteInput) *protocol.ApiError {
-		return r.d.agent.SkillDelete(ctx, req.Id)
-	})
 	BindOut(r, protocol.OpRuntimeList, infallible(r.d.agent.RuntimeList))
 	Bind(r, protocol.OpRuntimeRefresh, func(ctx context.Context, req protocol.RuntimeRefreshInput) (protocol.RuntimeInfo, *protocol.ApiError) {
 		return r.d.agent.RuntimeRefresh(ctx, req.Id)
@@ -315,10 +302,10 @@ func (r *Router) registerEndpoints() {
 	})
 	Bind(r, protocol.OpChannelThreadCreate, r.d.channel.ThreadCreate)
 	BindVoid(r, protocol.OpChannelArchiveSet, r.d.channel.ArchiveSet)
-	BindVoid(r, protocol.OpChannelDelete, func(ctx context.Context, req protocol.ChannelPinListInput) *protocol.ApiError {
+	BindVoid(r, protocol.OpChannelDelete, func(ctx context.Context, req protocol.ChannelDeleteInput) *protocol.ApiError {
 		return r.d.channel.Delete(ctx, req.Id)
 	})
-	Bind(r, protocol.OpChannelPreviewDelete, func(ctx context.Context, req protocol.ChannelPinListInput) (protocol.Preview, *protocol.ApiError) {
+	Bind(r, protocol.OpChannelPreviewDelete, func(ctx context.Context, req protocol.ChannelDeleteInput) (protocol.Preview, *protocol.ApiError) {
 		return r.d.channel.PreviewDelete(ctx, req.Id)
 	})
 	Bind(r, protocol.OpChannelDirectCreate, r.d.channel.DirectCreate)
@@ -328,6 +315,7 @@ func (r *Router) registerEndpoints() {
 	BindOut(r, protocol.OpChannelUnreadList, infallible(r.d.channel.UnreadList))
 	BindVoid(r, protocol.OpChannelMemberAdd, r.d.channel.MemberAdd)
 	BindVoid(r, protocol.OpChannelMemberRemove, r.d.channel.MemberRemove)
+	BindOut(r, protocol.OpConnectorStatusList, infallible(r.d.connector.Statuses))
 	Bind(r, protocol.OpConnectorLogin, r.d.connector.Login)
 	Bind(r, protocol.OpConnectorVerify, r.d.connector.Verify)
 	Bind(r, protocol.OpConnectorLogout, r.d.connector.Logout)

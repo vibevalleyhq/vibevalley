@@ -77,8 +77,6 @@ func TestSetupUXConnectorPendingReasonProgressiveAndOptimisticClear(t *testing.T
 			Seq: 1,
 			Connectors: []protocol.ConnectorStatus{
 				{Id: protocol.ConnectorIDWeixin, State: protocol.ConnectorStatePaused, User: &user, Channel: &ch, Pending: 15},
-				{Id: protocol.ConnectorIDFeishu, State: protocol.ConnectorStateVerify, Pending: 0},
-				{Id: protocol.ConnectorIDQq, State: protocol.ConnectorStateConnected, Channel: &ch, Pending: 0},
 			},
 		},
 	})
@@ -92,17 +90,10 @@ func TestSetupUXConnectorPendingReasonProgressiveAndOptimisticClear(t *testing.T
 	if _, ok := tester.Find("connector-pending-reason-weixin"); !ok {
 		t.Fatalf("expected connector-pending-reason-weixin when paused with pending>0")
 	}
-	if _, ok := tester.Find("connector-stage-verify-feishu"); !ok {
-		t.Fatalf("expected feishu verify stage")
-	}
-	if _, ok := tester.Find("connector-appid-feishu"); ok {
-		t.Fatalf("feishu in verify stage should hide App ID input")
-	}
-	if _, ok := tester.Find("connector-stage-connected-qq"); !ok {
-		t.Fatalf("expected qq connected stage")
-	}
-	if _, ok := tester.Find("connector-appid-qq"); ok {
-		t.Fatalf("qq in connected stage should hide credentials")
+	for _, gone := range []string{"connector-stage-verify-feishu", "connector-stage-connected-qq"} {
+		if _, ok := tester.Find(gone); ok {
+			t.Fatalf("retired connector stub %q should not render", gone)
+		}
 	}
 
 	if err := tester.Click("connector-clear-outbox-weixin"); err != nil {

@@ -39,11 +39,11 @@ func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
 
 	// 1. Seed expired done outbox item (>7 days old).
 	oldTime := now - 10*24*3600*1000
-	obID, err := app.store.SQL.Outbox.Enqueue(ctx, "test.topic", `{}`, oldTime)
+	ob1, _, err := app.store.SQL.Outbox.Enqueue(ctx, "test.topic", "test:ob1", `{}`, oldTime, oldTime)
 	if err != nil {
 		t.Fatalf("Outbox.Enqueue: %v", err)
 	}
-	if err := app.store.SQL.Outbox.Complete(ctx, obID); err != nil {
+	if err := app.store.SQL.Outbox.Complete(ctx, ob1.ID, oldTime); err != nil {
 		t.Fatalf("Outbox.Complete: %v", err)
 	}
 
@@ -125,8 +125,8 @@ func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
 	}
 
 	// Verify RunMaintenance report directly on a second expired outbox item.
-	obID2, _ := app.store.SQL.Outbox.Enqueue(ctx, "test.topic", `{}`, oldTime)
-	_ = app.store.SQL.Outbox.Complete(ctx, obID2)
+	ob2, _, _ := app.store.SQL.Outbox.Enqueue(ctx, "test.topic", "test:ob2", `{}`, oldTime, oldTime)
+	_ = app.store.SQL.Outbox.Complete(ctx, ob2.ID, oldTime)
 	// tickOnce within 20s must NOT prune obID2 (hourly throttle).
 	clock.Advance(20 * 1000)
 	orch.tickOnce(ctx)

@@ -5,10 +5,12 @@
 -- name: ChannelCreate :exec
 INSERT INTO channel (
     id, "type", is_default, root_id, root_number, last_number, reply_count, created_at,
-    name, description, repo, parent_id, revision, category, position, archived_at, notify
+    name, description, repo, parent_id, revision, category, position, archived_at, notify,
+    visibility, machine_id, permission_mode, issue_id
 ) VALUES (
     ?, 'channel', ?, NULL, NULL, NULL, 0, ?,
-    ?, ?, ?, NULL, 0, NULL, NULL, NULL, 'all'
+    ?, ?, ?, NULL, 0, NULL, NULL, NULL, 'all',
+    ?, NULL, NULL, NULL
 );
 
 -- name: ChannelDefaultID :one
@@ -20,10 +22,12 @@ LIMIT 1;
 -- name: ChannelCreateDirect :exec
 INSERT INTO channel (
     id, "type", is_default, root_id, root_number, last_number, reply_count, created_at,
-    name, description, repo, parent_id, revision, category, position, archived_at, notify
+    name, description, repo, parent_id, revision, category, position, archived_at, notify,
+    visibility, machine_id, permission_mode, issue_id
 ) VALUES (
     ?, 'direct', FALSE, NULL, NULL, NULL, 0, ?,
-    NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, 'all'
+    NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, 'all',
+    'private', NULL, NULL, NULL
 )
 ON CONFLICT (id) DO NOTHING;
 
@@ -35,31 +39,45 @@ WHERE id = ? AND "type" <> 'thread';
 -- name: ChannelCreateThread :exec
 INSERT INTO channel (
     id, "type", is_default, root_id, root_number, last_number, reply_count, created_at,
-    name, description, repo, parent_id, revision, category, position, archived_at, notify
+    name, description, repo, parent_id, revision, category, position, archived_at, notify,
+    visibility, machine_id, permission_mode, issue_id
 ) VALUES (
     ?, 'thread', FALSE, ?, ?, NULL, 0, ?,
-    NULL, NULL, NULL, ?, 0, NULL, NULL, NULL, 'all'
+    NULL, NULL, NULL, ?, 0, NULL, NULL, NULL, 'all',
+    'public', NULL, NULL, ?
 );
 
 -- name: ChannelListAll :many
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
-    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
+    c.visibility, c.machine_id, c.permission_mode, c.issue_id
 FROM channel c
 ORDER BY c.id ASC;
 
 -- name: ChannelGetByID :one
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
-    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
+    c.visibility, c.machine_id, c.permission_mode, c.issue_id
 FROM channel c
 WHERE c.id = ?
+LIMIT 1;
+
+-- name: ChannelGetByIssueID :one
+SELECT
+    c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
+    c.visibility, c.machine_id, c.permission_mode, c.issue_id
+FROM channel c
+WHERE c.issue_id = ?
 LIMIT 1;
 
 -- name: ChannelListAllWithReadCursor :many
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
     c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
+    c.visibility, c.machine_id, c.permission_mode, c.issue_id,
     cp.read_number, lm.sender_id AS last_sender_id, lm.sender_name AS last_sender_name,
     CAST(COALESCE(SUBSTR(lm.body, 1, 240), '') AS TEXT) AS last_text, lm.created_at AS last_at
 FROM channel c
@@ -114,10 +132,33 @@ UPDATE channel
 SET notify = ?
 WHERE id = ?;
 
+-- name: ChannelSetVisibility :exec
+UPDATE channel
+SET visibility = ?
+WHERE id = ?;
+
+-- name: ChannelSetMachine :exec
+UPDATE channel
+SET machine_id = ?
+WHERE id = ?;
+
+-- name: ChannelSetPermissionMode :exec
+UPDATE channel
+SET permission_mode = ?
+WHERE id = ?;
+
+-- name: ChannelSetIssueID :exec
+UPDATE channel
+SET issue_id = ?
+WHERE id = ?;
+
 -- name: ChannelDeleteInboxForChannelAndThreads :exec
-DELETE FROM session_inbox
-WHERE channel_id = sqlc.arg('id')
-   OR channel_id IN (SELECT id FROM channel WHERE parent_id = sqlc.arg('id'));
+DELETE FROM inbox
+WHERE subject_kind = 'channel'
+  AND (
+      subject_id = sqlc.arg('id')
+      OR subject_id IN (SELECT id FROM channel WHERE parent_id = sqlc.arg('id'))
+  );
 
 -- name: ChannelDeleteThreadMessages :exec
 DELETE FROM channel_message
@@ -142,31 +183,9 @@ WHERE id = ? AND is_default = FALSE;
 
 -- Participants, mentions, and read cursors
 
--- name: ChannelGetDirectoryParticipant :one
-SELECT
-    channel_id, participant_id, kind, name, agent_id, is_home,
-    from_number, read_number, read_at, joined_at, left_at
-FROM channel_participant
-WHERE channel_id = '' AND participant_id = ?
-LIMIT 1;
-
--- name: ChannelUpsertDirectoryParticipant :exec
-INSERT INTO channel_participant (
-    channel_id, participant_id, kind, name, agent_id, is_home,
-    from_number, read_number, read_at, joined_at, left_at
-) VALUES (
-    '', ?, ?, ?, ?, FALSE,
-    NULL, 0, NULL, ?, ?
-)
-ON CONFLICT (channel_id, participant_id) DO UPDATE SET
-    kind = EXCLUDED.kind,
-    name = EXCLUDED.name,
-    agent_id = EXCLUDED.agent_id,
-    left_at = EXCLUDED.left_at;
-
 -- name: ChannelUpsertRoomParticipant :exec
 INSERT INTO channel_participant (
-    channel_id, participant_id, kind, name, agent_id, is_home,
+    channel_id, participant_id, kind, name, bot_id, reply_policy,
     from_number, read_number, read_at, joined_at, left_at
 ) VALUES (
     ?, ?, ?, ?, ?, ?,
@@ -175,8 +194,8 @@ INSERT INTO channel_participant (
 ON CONFLICT (channel_id, participant_id) DO UPDATE SET
     kind = EXCLUDED.kind,
     name = EXCLUDED.name,
-    agent_id = EXCLUDED.agent_id,
-    is_home = channel_participant.is_home OR EXCLUDED.is_home,
+    bot_id = EXCLUDED.bot_id,
+    reply_policy = EXCLUDED.reply_policy,
     from_number = COALESCE(channel_participant.from_number, EXCLUDED.from_number),
     read_number = CASE
         WHEN channel_participant.read_number >= EXCLUDED.read_number THEN channel_participant.read_number
@@ -185,12 +204,17 @@ ON CONFLICT (channel_id, participant_id) DO UPDATE SET
     read_at = COALESCE(EXCLUDED.read_at, channel_participant.read_at),
     left_at = EXCLUDED.left_at;
 
+-- name: ChannelSetParticipantReplyPolicy :execrows
+UPDATE channel_participant
+SET reply_policy = ?
+WHERE channel_id = ? AND participant_id = ? AND kind = 'bot';
+
 -- name: ChannelSetReadCursor :exec
 INSERT INTO channel_participant (
-    channel_id, participant_id, kind, name, agent_id, is_home,
+    channel_id, participant_id, kind, name, bot_id, reply_policy,
     from_number, read_number, read_at, joined_at, left_at
 ) VALUES (
-    ?, ?, ?, ?, ?, FALSE,
+    ?, ?, ?, ?, ?, 'mention',
     NULL, ?, ?, ?, NULL
 )
 ON CONFLICT (channel_id, participant_id) DO UPDATE SET
@@ -202,39 +226,29 @@ ON CONFLICT (channel_id, participant_id) DO UPDATE SET
 
 -- name: ChannelMarkUnread :exec
 INSERT INTO channel_participant (
-    channel_id, participant_id, kind, name, agent_id, is_home,
+    channel_id, participant_id, kind, name, bot_id, reply_policy,
     from_number, read_number, read_at, joined_at, left_at
 ) VALUES (
-    ?, ?, ?, ?, ?, FALSE,
+    ?, ?, ?, ?, ?, 'mention',
     NULL, ?, ?, ?, NULL
 )
 ON CONFLICT (channel_id, participant_id) DO UPDATE SET
     read_number = EXCLUDED.read_number,
     read_at = EXCLUDED.read_at;
 
--- name: ChannelAddParticipant :exec
-INSERT INTO channel_participant (
-    channel_id, participant_id, kind, name, agent_id, is_home,
-    from_number, read_number, read_at, joined_at, left_at
-) VALUES (
-    '', ?, ?, ?, NULL, FALSE,
-    NULL, 0, NULL, ?, NULL
-)
-ON CONFLICT (channel_id, participant_id) DO NOTHING;
-
 -- name: ChannelSeedRoomParticipantIfAbsent :exec
 INSERT INTO channel_participant (
-    channel_id, participant_id, kind, name, agent_id, is_home,
+    channel_id, participant_id, kind, name, bot_id, reply_policy,
     from_number, read_number, read_at, joined_at, left_at
 ) VALUES (
-    ?, ?, ?, ?, ?, FALSE,
+    ?, ?, ?, ?, ?, ?,
     0, 0, NULL, ?, NULL
 )
 ON CONFLICT (channel_id, participant_id) DO NOTHING;
 
 -- name: ChannelListParticipants :many
 SELECT
-    channel_id, participant_id, kind, name, agent_id, is_home,
+    channel_id, participant_id, kind, name, bot_id, reply_policy,
     from_number, read_number, read_at, joined_at, left_at
 FROM channel_participant
 ORDER BY joined_at ASC, channel_id ASC, participant_id ASC;

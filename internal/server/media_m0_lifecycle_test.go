@@ -160,11 +160,12 @@ func TestM0MediaImageLifecycleFromRouterEntrypoint(t *testing.T) {
 		prov := bindOfflineMossProviderScenes(t, app)
 
 		orchCaller := gateway.LocalOwnerContext()
-		orchCaller.Caller = protocol.CallerOrchestrator
+		orchCaller.Caller = protocol.CallerBot
+		botCtx := WithActor(context.Background(), ActorContext{UserID: "self", DisplayName: "Bot", AgentID: "artist-bot"})
 		rawReq, _ := json.Marshal(baseReq("mjob-m1-ready", "ink wash mountain server rack"))
-		env := app.Server().Call(context.Background(), orchCaller, protocol.OpMediaImageCreate.Op(), rawReq)
-		if env.BizCode != uint32(protocol.BizCodeOk) {
-			t.Fatalf("EndpointMediaImageCreate failed: %+v", env)
+		_, apiErr := app.Router().ExecuteForCaller(botCtx, orchCaller, protocol.OpMediaImageCreate.ID(), rawReq)
+		if apiErr != nil {
+			t.Fatalf("EndpointMediaImageCreate failed: %+v", apiErr)
 		}
 
 		ready := waitImagePhase(t, app, "mjob-m1-ready", protocol.MediaPhaseReady)

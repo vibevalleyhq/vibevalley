@@ -38,28 +38,48 @@ func decodeChannelRow(r sqlitegen.Channel) (ChannelRow, error) {
 	if err != nil {
 		return ChannelRow{}, err
 	}
+	vis := protocol.ChannelVisibilityPublic
+	if r.Visibility == string(protocol.ChannelVisibilityPrivate) {
+		vis = protocol.ChannelVisibilityPrivate
+	}
+	var pm *protocol.SessionPermissionMode
+	if r.PermissionMode.Valid && r.PermissionMode.String != "" {
+		v, pErr := parseEnum("channel.permission_mode", r.PermissionMode.String, protocol.ParseSessionPermissionMode)
+		if pErr != nil {
+			return ChannelRow{}, pErr
+		}
+		pm = &v
+	}
 	return ChannelRow{
-		ID:          r.ID,
-		Type:        ty,
-		IsDefault:   r.IsDefault,
-		RootID:      optStringPtr(r.RootID),
-		RootNumber:  optInt64Ptr(r.RootNumber),
-		LastNumber:  optInt64Ptr(r.LastNumber),
-		ReplyCount:  r.ReplyCount,
-		CreatedAt:   r.CreatedAt,
-		Name:        optStringPtr(r.Name),
-		Description: optStringPtr(r.Description),
-		Repo:        optStringPtr(r.Repo),
-		ParentID:    optStringPtr(r.ParentID),
-		Revision:    r.Revision,
-		Category:    optStringPtr(r.Category),
-		Position:    optInt64Ptr(r.Position),
-		ArchivedAt:  optInt64Ptr(r.ArchivedAt),
-		Notify:      notify,
+		ID:             r.ID,
+		Type:           ty,
+		IsDefault:      r.IsDefault,
+		RootID:         optStringPtr(r.RootID),
+		RootNumber:     optInt64Ptr(r.RootNumber),
+		LastNumber:     optInt64Ptr(r.LastNumber),
+		ReplyCount:     r.ReplyCount,
+		CreatedAt:      r.CreatedAt,
+		Name:           optStringPtr(r.Name),
+		Description:    optStringPtr(r.Description),
+		Repo:           optStringPtr(r.Repo),
+		ParentID:       optStringPtr(r.ParentID),
+		Revision:       r.Revision,
+		Category:       optStringPtr(r.Category),
+		Position:       optInt64Ptr(r.Position),
+		ArchivedAt:     optInt64Ptr(r.ArchivedAt),
+		Notify:         notify,
+		Visibility:     vis,
+		MachineID:      optStringPtr(r.MachineID),
+		PermissionMode: pm,
+		IssueID:        optStringPtr(r.IssueID),
 	}, nil
 }
 
 func createChannelOn(ctx context.Context, exec db.Executor, ch NewChannel) error {
+	vis := string(ch.Visibility)
+	if vis == "" {
+		vis = string(protocol.ChannelVisibilityPublic)
+	}
 	if err := sqliteQ(exec).ChannelCreate(ctx, sqlitegen.ChannelCreateParams{
 		ID:          ch.ID,
 		IsDefault:   ch.IsDefault,
@@ -67,6 +87,7 @@ func createChannelOn(ctx context.Context, exec db.Executor, ch NewChannel) error
 		Name:        sql.NullString{String: ch.Name, Valid: true},
 		Description: nullString(ch.Description),
 		Repo:        nullString(ch.Repo),
+		Visibility:  vis,
 	}); err != nil {
 		return wrapErr("channel.create", err)
 	}
@@ -125,6 +146,7 @@ func (s *ChannelRepo) CreateThreadInTx(ctx context.Context, tx *Tx, thread NewTh
 		RootNumber: sql.NullInt64{Int64: thread.RootNumber, Valid: true},
 		CreatedAt:  thread.At,
 		ParentID:   sql.NullString{String: thread.ParentID, Valid: true},
+		IssueID:    nullString(thread.IssueID),
 	}); err != nil {
 		return wrapErr("channel.create_thread", err)
 	}
@@ -164,6 +186,22 @@ func (s *ChannelRepo) GetChannel(ctx context.Context, id string) (*ChannelRow, e
 	return &ch, nil
 }
 
+// FindByIssueID returns the channel bound to issueID via channel.issue_id (nil, nil when absent).
+func (s *ChannelRepo) FindByIssueID(ctx context.Context, issueID string) (*ChannelRow, error) {
+	row, err := sqliteQ(s.db.reader()).ChannelGetByIssueID(ctx, sql.NullString{String: issueID, Valid: true})
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, wrapErr("channel.find_by_issue", err)
+	}
+	ch, err := decodeChannelRow(row)
+	if err != nil {
+		return nil, err
+	}
+	return &ch, nil
+}
+
 // AllChannelsWithReadCursor returns all channels left-joined with participant's read_number in one query.
 func (s *ChannelRepo) AllChannelsWithReadCursor(ctx context.Context, participant string) ([]ChannelWithReadRow, error) {
 	rows, err := sqliteQ(s.db.reader()).ChannelListAllWithReadCursor(ctx, participant)
@@ -173,23 +211,27 @@ func (s *ChannelRepo) AllChannelsWithReadCursor(ctx context.Context, participant
 	var out []ChannelWithReadRow
 	for _, r := range rows {
 		ch, err := decodeChannelRow(sqlitegen.Channel{
-			ID:          r.ID,
-			Type:        r.Type,
-			IsDefault:   r.IsDefault,
-			RootID:      r.RootID,
-			RootNumber:  r.RootNumber,
-			LastNumber:  r.LastNumber,
-			ReplyCount:  r.ReplyCount,
-			CreatedAt:   r.CreatedAt,
-			Name:        r.Name,
-			Description: r.Description,
-			Repo:        r.Repo,
-			ParentID:    r.ParentID,
-			Revision:    r.Revision,
-			Category:    r.Category,
-			Position:    r.Position,
-			ArchivedAt:  r.ArchivedAt,
-			Notify:      r.Notify,
+			ID:             r.ID,
+			Type:           r.Type,
+			IsDefault:      r.IsDefault,
+			RootID:         r.RootID,
+			RootNumber:     r.RootNumber,
+			LastNumber:     r.LastNumber,
+			ReplyCount:     r.ReplyCount,
+			CreatedAt:      r.CreatedAt,
+			Name:           r.Name,
+			Description:    r.Description,
+			Repo:           r.Repo,
+			ParentID:       r.ParentID,
+			Revision:       r.Revision,
+			Category:       r.Category,
+			Position:       r.Position,
+			ArchivedAt:     r.ArchivedAt,
+			Notify:         r.Notify,
+			Visibility:     r.Visibility,
+			MachineID:      r.MachineID,
+			PermissionMode: r.PermissionMode,
+			IssueID:        r.IssueID,
 		})
 		if err != nil {
 			return nil, err
@@ -270,10 +312,61 @@ func (s *ChannelRepo) SetNotifyInTx(ctx context.Context, tx *Tx, id string, noti
 	return nil
 }
 
+func (s *ChannelRepo) SetVisibilityInTx(ctx context.Context, tx *Tx, id string, vis protocol.ChannelVisibility) error {
+	if err := sqliteQ(tx.raw).ChannelSetVisibility(ctx, sqlitegen.ChannelSetVisibilityParams{Visibility: string(vis), ID: id}); err != nil {
+		return wrapErr("channel.set_visibility", err)
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
+	return nil
+}
+
+func (s *ChannelRepo) SetMachineInTx(ctx context.Context, tx *Tx, id string, machineID *string) error {
+	if err := sqliteQ(tx.raw).ChannelSetMachine(ctx, sqlitegen.ChannelSetMachineParams{MachineID: nullString(machineID), ID: id}); err != nil {
+		return wrapErr("channel.set_machine", err)
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
+	return nil
+}
+
+func (s *ChannelRepo) SetMachine(ctx context.Context, id string, machineID *string, bumpStamp bool) error {
+	var stamps []protocol.DomainStampKind
+	if bumpStamp {
+		stamps = []protocol.DomainStampKind{protocol.StampChannels}
+	}
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, stamps, func(tx *Tx) error {
+		return wrapErr("channel.set_machine", sqliteQ(tx.raw).ChannelSetMachine(ctx, sqlitegen.ChannelSetMachineParams{
+			MachineID: nullString(machineID),
+			ID:        id,
+		}))
+	})
+}
+
+func (s *ChannelRepo) SetPermissionMode(ctx context.Context, id string, mode *protocol.SessionPermissionMode) error {
+	var modeStr *string
+	if mode != nil && *mode != "" {
+		v := string(*mode)
+		modeStr = &v
+	}
+	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
+		return wrapErr("channel.set_permission_mode", sqliteQ(tx.raw).ChannelSetPermissionMode(ctx, sqlitegen.ChannelSetPermissionModeParams{
+			PermissionMode: nullString(modeStr),
+			ID:             id,
+		}))
+	})
+}
+
+func (s *ChannelRepo) SetIssueIDInTx(ctx context.Context, tx *Tx, id string, issueID *string) error {
+	if err := sqliteQ(tx.raw).ChannelSetIssueID(ctx, sqlitegen.ChannelSetIssueIDParams{IssueID: nullString(issueID), ID: id}); err != nil {
+		return wrapErr("channel.set_issue_id", err)
+	}
+	s.db.markTxDirty(tx, protocol.SliceMaskCollab, protocol.StampChannels)
+	return nil
+}
+
 func (s *ChannelRepo) DeleteChannelInTx(ctx context.Context, tx *Tx, id string) error {
 	nullID := sql.NullString{String: id, Valid: true}
 	q := sqliteQ(tx.raw)
-	if err := q.ChannelDeleteInboxForChannelAndThreads(ctx, nullID); err != nil {
+	if err := q.ChannelDeleteInboxForChannelAndThreads(ctx, id); err != nil {
 		return wrapErr("channel.delete.inbox", err)
 	}
 	if err := q.ChannelDeleteThreadMessages(ctx, nullID); err != nil {
@@ -302,107 +395,108 @@ func decodeParticipantRow(r sqlitegen.ChannelParticipant) (ParticipantRow, error
 	if err != nil {
 		return ParticipantRow{}, err
 	}
+	policy, err := parseEnum("channel_participant.reply_policy", r.ReplyPolicy, protocol.ParseChannelReplyPolicy)
+	if err != nil {
+		return ParticipantRow{}, err
+	}
 	return ParticipantRow{
-		ChannelID:  r.ChannelID,
-		ID:         r.ParticipantID,
-		Kind:       kind,
-		Name:       r.Name,
-		AgentID:    optStringPtr(r.AgentID),
-		IsHome:     r.IsHome,
-		FromNumber: optInt64Ptr(r.FromNumber),
-		ReadNumber: r.ReadNumber,
-		ReadAt:     optInt64Ptr(r.ReadAt),
-		JoinedAt:   r.JoinedAt,
-		LeftAt:     optInt64Ptr(r.LeftAt),
+		ChannelID:   r.ChannelID,
+		ID:          r.ParticipantID,
+		Kind:        kind,
+		Name:        r.Name,
+		BotID:       optStringPtr(r.BotID),
+		ReplyPolicy: policy,
+		FromNumber:  optInt64Ptr(r.FromNumber),
+		ReadNumber:  r.ReadNumber,
+		ReadAt:      optInt64Ptr(r.ReadAt),
+		JoinedAt:    r.JoinedAt,
+		LeftAt:      optInt64Ptr(r.LeftAt),
 	}, nil
 }
 
-func inferParticipantIdentity(participantID string, dir *ParticipantRow, at int64) (protocol.ActorKind, string, *string, int64) {
-	if dir != nil {
-		joined := max(at, dir.JoinedAt)
-		return dir.Kind, dir.Name, dir.AgentID, joined
+func inferParticipantIdentity(participantID string) (protocol.ActorKind, string, *string) {
+	if participantID == "user:self" || participantID == "user" || strings.HasPrefix(participantID, "user:") {
+		return protocol.ActorKindUser, cmp.Or(strings.TrimPrefix(participantID, "user:"), "You"), nil
 	}
-	if participantID == "user:self" || participantID == "user" {
-		return protocol.ActorKindUser, "用户", nil, at
+	for _, pfx := range []string{"agent:", "bot:"} {
+		if after, ok := strings.CutPrefix(participantID, pfx); ok {
+			botID := after
+			return protocol.ActorKindBot, botID, &botID
+		}
 	}
-	if after, ok := strings.CutPrefix(participantID, "agent:"); ok {
-		agent := after
-		return protocol.ActorKindAgent, agent, &agent, at
-	}
-	if participantID == "system" {
-		return protocol.ActorKindSystem, "System", nil, at
-	}
-	return protocol.ActorKindAgent, participantID, nil, at
+	return protocol.ActorKindBot, participantID, &participantID
 }
 
-func directoryParticipantRow(ctx context.Context, exec db.Executor, participantID string) (*ParticipantRow, error) {
-	row, err := sqliteQ(exec).ChannelGetDirectoryParticipant(ctx, participantID)
-	if db.IsNotFound(err) {
-		return nil, nil
+func upsertRoomParticipantOn(ctx context.Context, exec db.Executor, p ParticipantRow) error {
+	if p.ChannelID == "" || p.Kind == protocol.ActorKindSystem {
+		return nil
 	}
-	if err != nil {
-		return nil, wrapErr("channel.directory_row", err)
+	policy := p.ReplyPolicy
+	if policy == "" {
+		policy = protocol.ChannelReplyPolicyMention
 	}
-	p, err := decodeParticipantRow(row)
-	if err != nil {
-		return nil, err
+	botID := p.BotID
+	if p.Kind != protocol.ActorKindBot {
+		botID = nil
 	}
-	return &p, nil
-}
-
-func upsertDirectoryAndOptionalRoomOn(ctx context.Context, exec db.Executor, p ParticipantRow) error {
-	q := sqliteQ(exec)
-	if err := q.ChannelUpsertDirectoryParticipant(ctx, sqlitegen.ChannelUpsertDirectoryParticipantParams{
+	if err := sqliteQ(exec).ChannelUpsertRoomParticipant(ctx, sqlitegen.ChannelUpsertRoomParticipantParams{
+		ChannelID:     p.ChannelID,
 		ParticipantID: p.ID,
 		Kind:          string(p.Kind),
 		Name:          p.Name,
-		AgentID:       nullString(p.AgentID),
+		BotID:         nullString(botID),
+		ReplyPolicy:   string(policy),
+		FromNumber:    nullInt64(p.FromNumber),
+		ReadNumber:    p.ReadNumber,
+		ReadAt:        nullInt64(p.ReadAt),
 		JoinedAt:      p.JoinedAt,
 		LeftAt:        nullInt64(p.LeftAt),
 	}); err != nil {
-		return wrapErr("channel.upsert_participant.dir", err)
-	}
-	if p.ChannelID != "" {
-		if err := q.ChannelUpsertRoomParticipant(ctx, sqlitegen.ChannelUpsertRoomParticipantParams{
-			ChannelID:     p.ChannelID,
-			ParticipantID: p.ID,
-			Kind:          string(p.Kind),
-			Name:          p.Name,
-			AgentID:       nullString(p.AgentID),
-			IsHome:        p.IsHome,
-			FromNumber:    nullInt64(p.FromNumber),
-			ReadNumber:    p.ReadNumber,
-			ReadAt:        nullInt64(p.ReadAt),
-			JoinedAt:      p.JoinedAt,
-			LeftAt:        nullInt64(p.LeftAt),
-		}); err != nil {
-			return wrapErr("channel.upsert_participant.room", err)
-		}
+		return wrapErr("channel.upsert_participant.room", err)
 	}
 	return nil
 }
 
 func setReadCursorOn(ctx context.Context, exec db.Executor, participant, channelID string, upto, at int64) error {
-	dir, err := directoryParticipantRow(ctx, exec, participant)
-	if err != nil {
-		return err
+	if channelID == "" {
+		return nil
 	}
-	kind, name, agentID, joinedAt := inferParticipantIdentity(participant, dir, at)
-	err = sqliteQ(exec).ChannelSetReadCursor(ctx, sqlitegen.ChannelSetReadCursorParams{
+	kind, name, botID := inferParticipantIdentity(participant)
+	if kind == protocol.ActorKindSystem {
+		return nil
+	}
+	err := sqliteQ(exec).ChannelSetReadCursor(ctx, sqlitegen.ChannelSetReadCursorParams{
 		ChannelID:     channelID,
 		ParticipantID: participant,
 		Kind:          string(kind),
 		Name:          name,
-		AgentID:       nullString(agentID),
+		BotID:         nullString(botID),
 		ReadNumber:    upto,
 		ReadAt:        sql.NullInt64{Int64: at, Valid: true},
-		JoinedAt:      joinedAt,
+		JoinedAt:      at,
 	})
 	return wrapErr("channel.upsert_room_participant", err)
 }
 
 func (s *ChannelRepo) UpsertParticipantInTx(ctx context.Context, tx *Tx, p ParticipantRow) error {
-	return upsertDirectoryAndOptionalRoomOn(ctx, tx.raw, p)
+	return upsertRoomParticipantOn(ctx, tx.raw, p)
+}
+
+func (s *ChannelRepo) SetParticipantReplyPolicy(ctx context.Context, channelID, participantID string, policy protocol.ChannelReplyPolicy) (bool, error) {
+	var updated bool
+	err := s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).ChannelSetParticipantReplyPolicy(ctx, sqlitegen.ChannelSetParticipantReplyPolicyParams{
+			ReplyPolicy:   string(policy),
+			ChannelID:     channelID,
+			ParticipantID: participantID,
+		})
+		if err != nil {
+			return wrapErr("channel.set_reply_policy", err)
+		}
+		updated = n > 0
+		return nil
+	})
+	return updated, err
 }
 
 func (s *ChannelRepo) ParticipantLeftInTx(ctx context.Context, tx *Tx, id string, at int64) error {
@@ -413,42 +507,29 @@ func (s *ChannelRepo) ParticipantLeftInTx(ctx context.Context, tx *Tx, id string
 	return wrapErr("channel.participant_left", err)
 }
 
-func (s *ChannelRepo) AddParticipant(ctx context.Context, id string, kind protocol.ActorKind, name string, at int64) error {
-	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		err := sqliteQ(tx.raw).ChannelAddParticipant(ctx, sqlitegen.ChannelAddParticipantParams{
-			ParticipantID: id,
-			Kind:          string(kind),
-			Name:          name,
-			JoinedAt:      at,
-		})
-		return wrapErr("channel.add_participant", err)
-	})
-}
-
-// SeedRoomParticipantIfAbsent records a room participant (and directory entry) only when
-// no membership row exists yet, preserving any explicit removal (left_at IS NOT NULL).
-func (s *ChannelRepo) SeedRoomParticipantIfAbsent(ctx context.Context, channelID, participantID string, kind protocol.ActorKind, name string, agentID *string, at int64) error {
+// SeedRoomParticipantIfAbsent records a room participant only when no membership row exists yet,
+// preserving any explicit removal (left_at IS NOT NULL) or existing reply_policy.
+func (s *ChannelRepo) SeedRoomParticipantIfAbsent(ctx context.Context, channelID, participantID string, kind protocol.ActorKind, name string, botID *string, policy protocol.ChannelReplyPolicy, at int64) error {
+	if channelID == "" || kind == protocol.ActorKindSystem {
+		return nil
+	}
+	if policy == "" {
+		policy = protocol.ChannelReplyPolicyMention
+	}
+	if kind != protocol.ActorKindBot {
+		botID = nil
+	}
 	return s.db.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
-		q := sqliteQ(tx.raw)
-		if err := q.ChannelAddParticipant(ctx, sqlitegen.ChannelAddParticipantParams{
-			ParticipantID: participantID,
-			Kind:          string(kind),
-			Name:          name,
-			JoinedAt:      at,
-		}); err != nil {
-			return wrapErr("channel.seed_participant.dir", err)
-		}
-		if err := q.ChannelSeedRoomParticipantIfAbsent(ctx, sqlitegen.ChannelSeedRoomParticipantIfAbsentParams{
+		err := sqliteQ(tx.raw).ChannelSeedRoomParticipantIfAbsent(ctx, sqlitegen.ChannelSeedRoomParticipantIfAbsentParams{
 			ChannelID:     channelID,
 			ParticipantID: participantID,
 			Kind:          string(kind),
 			Name:          name,
-			AgentID:       nullString(agentID),
+			BotID:         nullString(botID),
+			ReplyPolicy:   string(policy),
 			JoinedAt:      at,
-		}); err != nil {
-			return wrapErr("channel.seed_participant.room", err)
-		}
-		return nil
+		})
+		return wrapErr("channel.seed_participant.room", err)
 	})
 }
 
@@ -490,20 +571,22 @@ func (s *ChannelRepo) SetReadCursorInTx(ctx context.Context, tx *Tx, participant
 }
 
 func (s *ChannelRepo) MarkUnreadInTx(ctx context.Context, tx *Tx, participant, channelID string, upto, at int64) error {
-	dir, err := directoryParticipantRow(ctx, tx.raw, participant)
-	if err != nil {
-		return err
+	if channelID == "" {
+		return nil
 	}
-	kind, name, agentID, joinedAt := inferParticipantIdentity(participant, dir, at)
-	err = sqliteQ(tx.raw).ChannelMarkUnread(ctx, sqlitegen.ChannelMarkUnreadParams{
+	kind, name, botID := inferParticipantIdentity(participant)
+	if kind == protocol.ActorKindSystem {
+		return nil
+	}
+	err := sqliteQ(tx.raw).ChannelMarkUnread(ctx, sqlitegen.ChannelMarkUnreadParams{
 		ChannelID:     channelID,
 		ParticipantID: participant,
 		Kind:          string(kind),
 		Name:          name,
-		AgentID:       nullString(agentID),
+		BotID:         nullString(botID),
 		ReadNumber:    upto,
 		ReadAt:        sql.NullInt64{Int64: at, Valid: true},
-		JoinedAt:      joinedAt,
+		JoinedAt:      at,
 	})
 	return wrapErr("channel.upsert_room_participant", err)
 }

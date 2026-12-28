@@ -86,6 +86,41 @@ func (sc *inboxScreen) renderInboxRow(a *App, item protocol.InboxItem, p design.
 					if item.Words.Body != "" {
 						design.Text(item.Words.Body, design.RoleMuted, p)
 					}
+					if item.Kind == protocol.InboxKindAsk && item.Target.Session != nil {
+						var pendSess *protocol.SessionView
+						if a.Store != nil && a.Store.Sessions != nil {
+							for i := range a.Store.Sessions.Peek().Sessions {
+								sv := &a.Store.Sessions.Peek().Sessions[i]
+								if sv.Id == item.Target.Session.Id && sv.PendingAction != nil && *sv.PendingAction == protocol.SessionPendingActionApproval && sv.PendingRequestId != nil {
+									pendSess = sv
+									break
+								}
+							}
+						}
+						if pendSess != nil {
+							sid, rid := pendSess.Id, *pendSess.PendingRequestId
+							myui.Row().Style(style.Gap(8), style.PaddingTop(6)).Children(func() {
+								ActionButton(locales.ChannelsApprove(), design.ButtonPrimary, p).Label("mobile-approve-"+sid).OnClick(func() {
+									a.CallOpVoid("mobile-perm-allow-"+sid, 10*time.Second, protocol.OpSessionRespondPermission, protocol.SessionRespondPermissionInput{
+										Id: sid, RequestId: rid, Decision: protocol.SessionPermissionDecisionAllowOnce,
+									}, func(err error) {
+										if err != nil {
+											a.NotifyError(locales.ChannelsError(), err)
+										}
+									})
+								})
+								ActionButton(locales.ChatDeny(), design.ButtonDanger, p).Label("mobile-deny-"+sid).OnClick(func() {
+									a.CallOpVoid("mobile-perm-deny-"+sid, 10*time.Second, protocol.OpSessionRespondPermission, protocol.SessionRespondPermissionInput{
+										Id: sid, RequestId: rid, Decision: protocol.SessionPermissionDecisionDeny,
+									}, func(err error) {
+										if err != nil {
+											a.NotifyError(locales.ChannelsError(), err)
+										}
+									})
+								})
+							})
+						}
+					}
 				})
 				myui.Box().Style(style.PaddingX(14), style.NoShrink(true), style.MinHeight(48), style.MinWidth(48), style.Justify(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Selected)).Children(func() {
 					design.Text(label, design.RoleBody, p)

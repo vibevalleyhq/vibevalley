@@ -194,8 +194,8 @@ func TestM0EndpointsAndLocalesManifest(t *testing.T) {
 	if epManifest.NativeEndpointCount != 3 {
 		t.Fatalf("expected 3 native endpoints, got %d", epManifest.NativeEndpointCount)
 	}
-	if epManifest.SubscriptionCount != 7 {
-		t.Fatalf("expected 7 subscriptions, got %d", epManifest.SubscriptionCount)
+	if epManifest.SubscriptionCount != 1 {
+		t.Fatalf("expected 1 subscription, got %d", epManifest.SubscriptionCount)
 	}
 
 	// Cross-check BizCodes against frozen biz_codes.json and biz_code_meta.json

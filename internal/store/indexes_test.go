@@ -32,9 +32,9 @@ func TestSecondaryIndexesUsedByQueryPlanner(t *testing.T) {
 			wantIndex: "connector_inbound_created_at",
 		},
 		{
-			name:      "connector_outbox_prune",
-			query:     `DELETE FROM connector_outbox WHERE NOT (state IN ('pending', 'processing')) AND created_at < 1000`,
-			wantIndex: "connector_outbox_created_at",
+			name:      "outbox_claim_by_topic",
+			query:     `SELECT id FROM outbox WHERE topic = 'media.announcement' AND status = 'pending' AND available_at <= 1000 ORDER BY available_at ASC, created_at ASC`,
+			wantIndex: "outbox_claim",
 		},
 		{
 			name:      "media_input_expires_at",
@@ -67,9 +67,14 @@ func TestSecondaryIndexesUsedByQueryPlanner(t *testing.T) {
 			wantIndex: "issue_acceptance_note_id",
 		},
 		{
-			name:      "session_inbox_by_channel_id",
-			query:     `DELETE FROM session_inbox WHERE channel_id = 'ch-1'`,
-			wantIndex: "session_inbox_channel_id",
+			name:      "inbox_by_subject",
+			query:     `UPDATE inbox SET status = 'cancelled' WHERE subject_kind = 'channel' AND subject_id = 'ch-1' AND status = 'pending'`,
+			wantIndex: "inbox_by_subject",
+		},
+		{
+			name:      "inbox_by_trigger",
+			query:     `UPDATE inbox SET status = 'cancelled' WHERE trigger_id = 'msg-1' AND status = 'pending'`,
+			wantIndex: "inbox_by_trigger",
 		},
 	}
 

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 
 	domaincore "vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -131,7 +131,7 @@ func TestBatchChunkingExceedsSQLBindParamLimit(t *testing.T) {
 	for i := range agentNotes {
 		agentNotes[i] = NewMemory{
 			ID: fmt.Sprintf("mem-a-%03d", i), Agent: "coder", Kind: protocol.MemoryKindNote, Scope: "agent",
-			Body: fmt.Sprintf("note body %d", i), Author: protocol.ActorKindAgent, Importance: 1, CreatedAt: int64(200 + i),
+			Body: fmt.Sprintf("note body %d", i), Author: protocol.ActorKindBot, Importance: 1, CreatedAt: int64(200 + i),
 		}
 	}
 	written, err := svc.Memory.RewriteAgentNotes(ctx, "coder", agentNotes)
@@ -337,7 +337,7 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 	// Comments CRUD + idempotency + pagination + cascade.
 	c1, ins1, err := svc.Issue.CreateComment(ctx, NewIssueComment{
 		ID: "ic_1", IssueID: "i1", Author: protocol.ActorRefSelfUser(),
-		Body: "first comment", Mentions: []protocol.ActorRef{protocol.ActorRefAgent("coder")},
+		Body: "first comment", Mentions: []protocol.ActorRef{protocol.ActorRefBot("coder")},
 		SendKey: strPtr("k1"), CreatedAt: 100,
 	})
 	if err != nil || !ins1 || c1.Id != "ic_1" {
@@ -351,7 +351,7 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 		t.Fatalf("CreateComment idempotent replay: (%+v, %v, %v)", dup, insDup, err)
 	}
 	_, _, _ = svc.Issue.CreateComment(ctx, NewIssueComment{
-		ID: "ic_2", IssueID: "i1", Author: protocol.ActorRefAgent("coder"),
+		ID: "ic_2", IssueID: "i1", Author: protocol.ActorRefBot("coder"),
 		Body: "second", Attachments: []protocol.Attachment{{Id: "att_1", Name: "log.txt", Type: "text/plain", Size: 12}}, CreatedAt: 200,
 	})
 	_, _, _ = svc.Issue.CreateComment(ctx, NewIssueComment{
@@ -407,9 +407,10 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 	}
 
 	// Session owner spine.
-	roleOrch := protocol.AgentRoleOrchestrator
 	roleWorker := protocol.AgentRoleWorker
-	sOrch := makeTestSession("s-orch", protocol.SessionControllerDaemon, &roleOrch, 100)
+	sOrch := makeTestSession("s-orch", protocol.SessionControllerDaemon, &roleWorker, 100)
+	subProj := protocol.SessionSubjectProject("proj-1")
+	sOrch.Subject = &subProj
 	sWS := makeTestSession("s-ws", protocol.SessionControllerUser, &roleWorker, 200)
 	sWorker := makeTestSession("s-worker", protocol.SessionControllerIssueBoard, &roleWorker, 300)
 	sRefine := makeTestSession("s-refine", protocol.SessionControllerIssueBoard, &roleWorker, 400)
@@ -419,10 +420,10 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 			t.Fatalf("Session.Put(%s): %v", s.Id, err)
 		}
 	}
-	if own, err := svc.Session.OwnerOf(ctx, "s-orch"); err != nil || own == nil || own.OwnerType != "orchestrator" {
+	if own, err := svc.Session.OwnerOf(ctx, "s-orch"); err != nil || own == nil || own.OwnerType != "project" {
 		t.Fatalf("s-orch owner: %+v err=%v", own, err)
 	}
-	if own, err := svc.Session.OwnerOf(ctx, "s-ws"); err != nil || own == nil || own.OwnerType != "workspace" {
+	if own, err := svc.Session.OwnerOf(ctx, "s-ws"); err != nil || own == nil || own.OwnerType != "project" {
 		t.Fatalf("s-ws owner: %+v err=%v", own, err)
 	}
 
@@ -438,8 +439,8 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 	if err := svc.Issue.Put(ctx, &issOwner); err != nil {
 		t.Fatalf("Issue.Put(iss-owner-1): %v", err)
 	}
-	if own, _ := svc.Session.OwnerOf(ctx, "s-orch"); own == nil || own.OwnerType != "orchestrator" {
-		t.Fatalf("s-orch should keep orchestrator owner, got %+v", own)
+	if own, _ := svc.Session.OwnerOf(ctx, "s-orch"); own == nil || own.OwnerType != "project" {
+		t.Fatalf("s-orch should keep project owner, got %+v", own)
 	}
 	if own, _ := svc.Session.OwnerOf(ctx, "s-worker"); own == nil || own.OwnerType != "issue" || own.OwnerID != "iss-owner-1" {
 		t.Fatalf("s-worker should have issue owner, got %+v", own)
@@ -507,16 +508,16 @@ func TestChannelFTSDeliveriesAndNoteLifecycle(t *testing.T) {
 	if err != nil || len(hits) != 1 || hits[0].Row.ID != "m1" {
 		t.Fatalf("FTS5 SearchMessages: %+v err=%v", hits, err)
 	}
-	// DeleteChannelInTx cleans session_inbox too.
+	// DeleteChannelInTx cleans unified inbox too.
 	if err := svc.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
 		return svc.Channel.DeleteChannelInTx(ctx, tx, "ch-1")
 	}); err != nil {
 		t.Fatalf("DeleteChannelInTx WriteTx: %v", err)
 	}
 	var inboxLeft int64
-	_ = ExportStorePool(svc).Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM "session_inbox" WHERE "channel_id" = 'ch-1'`).Scan(&inboxLeft)
+	_ = ExportStorePool(svc).Reader().QueryRowVal(ctx, `SELECT COUNT(*) FROM "inbox" WHERE "subject_kind" = 'channel' AND "subject_id" = 'ch-1'`).Scan(&inboxLeft)
 	if inboxLeft != 0 {
-		t.Fatalf("expected 0 session_inbox rows after channel delete, got %d", inboxLeft)
+		t.Fatalf("expected 0 inbox rows after channel delete, got %d", inboxLeft)
 	}
 
 	// Note 5-table lifecycle + cycle detection.
@@ -575,34 +576,14 @@ func TestDomainsRemotePullMediaStorageMemoryOutboxMailbox(t *testing.T) {
 		t.Fatalf("revoked device should not rotate: (%+v, %v)", rot2, err)
 	}
 
-	// Pull (seed issue i1 first so FK pull.issue_id -> issue.id succeeds).
-	iss1 := makeTestIssue("i1", 1, "PR issue", 50)
-	if err := svc.Issue.Put(ctx, &iss1); err != nil {
-		t.Fatalf("Issue.Put(i1): %v", err)
+	// Bot registry CRUD.
+	if err := svc.Bot.Upsert(ctx, BotRow{
+		ID: "b1", Name: "Reviewer", Runtime: "codex", Prompt: "Review code", Skills: []string{"lint"}, Enabled: true, UpdatedAt: 100,
+	}); err != nil {
+		t.Fatalf("Bot.Upsert: %v", err)
 	}
-	pr, err := svc.Pull.Upsert(ctx, UpsertPullInput{
-		Platform: protocol.PublishPlatformGithub, Repo: "org/repo", Number: 42,
-		URL: "https://github.com/org/repo/pull/42", Branch: "feat", Base: "main",
-		State: protocol.PullRequestStateOpen, IssueID: strPtr("i1"), At: 100,
-	})
-	if err != nil || pr.Number != 42 {
-		t.Fatalf("Pull.Upsert: %+v err=%v", pr, err)
-	}
-	if err := svc.Pull.KeepEvent(ctx, pr.ID, "evt-1", nil, nil); err != nil {
-		t.Fatalf("Pull.KeepEvent: %v", err)
-	}
-	if err := svc.Pull.KeepEvent(ctx, pr.ID, "evt-1", nil, nil); err != nil {
-		t.Fatalf("Pull.KeepEvent dup: %v", err)
-	}
-	evts, err := svc.Pull.KnownEvents(ctx, pr.ID)
-	if err != nil || len(evts) != 1 {
-		t.Fatalf("Pull.KnownEvents: %+v err=%v", evts, err)
-	}
-	if _, err := svc.Pull.SetState(ctx, pr.ID, protocol.PullRequestStateMerged, 200); err != nil {
-		t.Fatalf("Pull.SetState(merged): %v", err)
-	}
-	if evts2, _ := svc.Pull.KnownEvents(ctx, pr.ID); len(evts2) != 0 {
-		t.Fatalf("merging PR should clear known_events, got %+v", evts2)
+	if b, err := svc.Bot.Get(ctx, "b1"); err != nil || b == nil || b.Name != "Reviewer" || len(b.Skills) != 1 {
+		t.Fatalf("Bot.Get: %+v err=%v", b, err)
 	}
 
 	// Storage + Media + FTS5 library search.
@@ -649,29 +630,41 @@ func TestDomainsRemotePullMediaStorageMemoryOutboxMailbox(t *testing.T) {
 	}
 
 	// Outbox.
-	oid, err := svc.Outbox.Enqueue(ctx, "webhook.deliver", `{"ok":true}`, 100)
-	if err != nil || oid <= 0 {
-		t.Fatalf("Outbox.Enqueue: (%d, %v)", oid, err)
+	obItem, inserted, err := svc.Outbox.Enqueue(ctx, "webhook.deliver", "wh:1", `{"ok":true}`, 100, 100)
+	if err != nil || !inserted || obItem.ID == "" {
+		t.Fatalf("Outbox.Enqueue: (%+v, %v, %v)", obItem, inserted, err)
 	}
 	claimed, err := svc.Outbox.ClaimPending(ctx, 100, 10)
-	if err != nil || len(claimed) != 1 || claimed[0].ID != oid {
+	if err != nil || len(claimed) != 1 || claimed[0].ID != obItem.ID {
 		t.Fatalf("Outbox.ClaimPending: %+v err=%v", claimed, err)
 	}
-	if err := svc.Outbox.Complete(ctx, oid); err != nil {
+	if err := svc.Outbox.Complete(ctx, obItem.ID, 120); err != nil {
 		t.Fatalf("Outbox.Complete: %v", err)
 	}
 
-	// Session mailbox + telemetry cache.
-	mb, err := svc.Session.EnqueueMailbox(ctx, "s-mb", "key-1", MailboxSourceWorkspaceUser, nil, "hello", 100)
-	if err != nil || mb.Status != MailboxStatusPending {
-		t.Fatalf("EnqueueMailbox: %+v err=%v", mb, err)
+	// Unified Actor Inbox (bot lane single-working claim + settle).
+	inb, inbOK, err := svc.Inbox.Enqueue(ctx, NewInboxItem{
+		IdempotencyKey: "bot:msg:ch1:b1:m1",
+		RecipientKind:  InboxRecipientBot,
+		RecipientID:    "b1",
+		Kind:           InboxEntryMessage,
+		SubjectKind:    InboxSubjectChannel,
+		SubjectID:      "ch1",
+		SenderKind:     protocol.ActorKindUser,
+		SenderID:       "self",
+		Body:           "hello",
+		AvailableAt:    100,
+		CreatedAt:      100,
+	})
+	if err != nil || !inbOK || inb.Status != InboxStatusPending {
+		t.Fatalf("Inbox.Enqueue: %+v inserted=%v err=%v", inb, inbOK, err)
 	}
-	nextMB, err := svc.Session.ClaimNextMailbox(ctx, "s-mb", 110)
-	if err != nil || nextMB == nil || nextMB.ID != mb.ID || nextMB.Status != MailboxStatusClaimed {
-		t.Fatalf("ClaimNextMailbox: %+v err=%v", nextMB, err)
+	batch, err := svc.Inbox.ClaimBotLaneBatch(ctx, "b1", string(InboxSubjectChannel), "ch1", 110, 60_000, 16)
+	if err != nil || len(batch) != 1 || batch[0].ID != inb.ID || batch[0].Status != InboxStatusWorking {
+		t.Fatalf("ClaimBotLaneBatch: %+v err=%v", batch, err)
 	}
-	if err := svc.Session.SettleMailbox(ctx, mb.ID, true, strPtr("done"), 120); err != nil {
-		t.Fatalf("SettleMailbox: %v", err)
+	if err := svc.Inbox.SettleBatch(ctx, []string{inb.ID}, InboxStatusDone, strPtr("done"), 120); err != nil {
+		t.Fatalf("Inbox.SettleBatch: %v", err)
 	}
 }
 
@@ -685,17 +678,16 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 	}
 
 	dbPath := filepath.Join(t.TempDir(), "rust-seeded.db")
-	initDB, err := OpenAt(ctx, dbPath)
+	rawPool, err := db.OpenSQLiteSplit(ctx, dbPath, db.WriterSQLiteConfig(dbPath).WithServerPragmas(), db.ReaderSQLiteConfig(dbPath, 1).WithServerPragmas())
 	if err != nil {
-		t.Fatalf("OpenAt init: %v", err)
+		t.Fatalf("OpenSQLiteSplit: %v", err)
 	}
-	_ = initDB.Close()
-
-	rawDB, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("open raw sqlite: %v", err)
+	if _, err := db.RunMigrations(ctx, rawPool, MigrationsTable, migrations[:len(migrations)-1], 1700000000); err != nil {
+		_ = rawPool.Close()
+		t.Fatalf("run pre-0006 migrations: %v", err)
 	}
-	if _, err := rawDB.ExecContext(ctx, string(seedBytes)); err != nil {
+	if err := rawPool.ExecScript(ctx, string(seedBytes)); err != nil {
+		_ = rawPool.Close()
 		t.Fatalf("apply rust seed: %v", err)
 	}
 	// Normalize synthetic SQL-fixture JSON placeholders to canonical Rust serde wire JSON.
@@ -707,11 +699,12 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 		`UPDATE "session" SET "policy" = '{"kind":"sandboxDir"}', "phase" = '{"_tag":"resting"}', "last_run" = '{"at":1765065610000,"outcome":"completed"}', "spent" = '{"tokens":1550}' WHERE "id" = 'sess_1'`,
 	}
 	for _, stmt := range normalizations {
-		if _, err := rawDB.ExecContext(ctx, stmt); err != nil {
+		if err := rawPool.ExecScript(ctx, stmt); err != nil {
+			_ = rawPool.Close()
 			t.Fatalf("normalize fixture (%s): %v", stmt, err)
 		}
 	}
-	if err := rawDB.Close(); err != nil {
+	if err := rawPool.Close(); err != nil {
 		t.Fatalf("close raw sqlite: %v", err)
 	}
 
@@ -736,14 +729,11 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 	if mems, err := svc.Memory.ListAllActive(ctx); err != nil || len(mems) == 0 {
 		t.Fatalf("Memory.ListAllActive on Rust seed: len=%d err=%v", len(mems), err)
 	}
-	if pulls, err := svc.Pull.List(ctx); err != nil || len(pulls) == 0 {
-		t.Fatalf("Pull.List on Rust seed: len=%d err=%v", len(pulls), err)
-	}
 	if devices, err := svc.Remote.ListDevices(ctx); err != nil || len(devices) == 0 {
 		t.Fatalf("Remote.ListDevices on Rust seed: len=%d err=%v", len(devices), err)
 	}
-	if outbox, err := svc.Outbox.List(ctx); err != nil || len(outbox) == 0 {
-		t.Fatalf("Outbox.List on Rust seed: len=%d err=%v", len(outbox), err)
+	if outbox, err := svc.Outbox.List(ctx); err != nil || len(outbox) < 2 {
+		t.Fatalf("Outbox.List on Rust seed (migrated outbox_item+connector_outbox): len=%d err=%v", len(outbox), err)
 	}
 	if notes, err := svc.Note.List(ctx, nil, 100); err != nil {
 		t.Fatalf("Note.List on Rust seed: err=%v", err)

@@ -89,18 +89,18 @@ func TestVV004VV033VV037VV038BackendContractsAndStreaming(t *testing.T) {
 		t.Fatalf("Issue.UpdateStatus with Before: %v", moveErr)
 	}
 
-	// 3. VV-037: Router.subCan cleans up canceled subscriptions (no slice leak) and filters by entity ID.
-	subCh, cancelSub, subErr := app.router.Subscribe(ctx, gateway.LocalOwnerContext(), protocol.SubscriptionIssueWatch.Name(), json.RawMessage(`{"id":"`+string(ids[0])+`"}`))
+	// 3. VV-037: Router.subCan cleans up canceled subscriptions (no slice leak).
+	subCh, cancelSub, subErr := app.router.Subscribe(ctx, gateway.LocalOwnerContext(), protocol.SubscriptionNotePresenceFollow.Name(), json.RawMessage(`{"noteId":"note-1"}`))
 	if subErr != nil {
-		t.Fatalf("Subscribe issue.watch: %v", subErr)
+		t.Fatalf("Subscribe note.presence.follow: %v", subErr)
 	}
 	select {
 	case ev := <-subCh:
-		if !strings.Contains(string(ev.Data), string(ids[0])) {
-			t.Fatalf("expected filtered issue %s in event, got %s", ids[0], string(ev.Data))
+		if !strings.Contains(string(ev.Data), "Snapshot") {
+			t.Fatalf("expected Snapshot event, got %s", string(ev.Data))
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for initial filtered issue.watch event")
+		t.Fatal("timed out waiting for initial note.presence.follow event")
 	}
 	cancelSub()
 	app.router.subMu.Lock()

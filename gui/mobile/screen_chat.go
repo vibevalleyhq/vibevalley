@@ -144,6 +144,9 @@ func (sc *chatScreen) render(a *App, routeChannelID string, p design.Palette) {
 }
 
 func channelTitle(ch protocol.Channel) string {
+	if t := strings.TrimSpace(ch.Title); t != "" {
+		return t
+	}
 	if ch.Name != nil && strings.TrimSpace(*ch.Name) != "" {
 		return *ch.Name
 	}

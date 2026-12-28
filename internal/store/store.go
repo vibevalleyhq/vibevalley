@@ -13,6 +13,8 @@ import (
 func newStore(d *Database) *Store {
 	return &Store{
 		Database:  d,
+		Bot:       newBotRepo(d),
+		Inbox:     newInboxRepo(d),
 		Outbox:    newOutboxRepo(d),
 		Storage:   newStorageRepo(d),
 		Media:     newMediaRepo(d),
@@ -22,7 +24,6 @@ func newStore(d *Database) *Store {
 		Session:   newSessionRepo(d),
 		Issue:     newIssueRepo(d),
 		Project:   newProjectRepo(d),
-		Pull:      newPullRepo(d),
 		Link:      newEntityLinkRepo(d),
 		Memory:    newMemoryRepo(d),
 		Cron:      newCronRepo(d),
@@ -33,7 +34,7 @@ func newStore(d *Database) *Store {
 }
 
 // OpenStore opens the default SQLite database at `<home>/server.db`, runs forward migrations,
-// verifies all 38 tables/columns, and returns the ready Store.
+// verifies all 42 tables/columns, and returns the ready Store.
 func openStoreImpl(ctx context.Context, home string) (*Store, error) {
 	d, err := Open(ctx, home)
 	if err != nil {

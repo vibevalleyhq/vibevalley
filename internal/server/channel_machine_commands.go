@@ -143,12 +143,11 @@ func (o *Orchestration) handleChannelMachineBashCommand(
 
 	if agPtr != nil {
 		agentPID := protocol.ParticipantAgent(agPtr.Id)
-		_, _ = o.channel.ReactionSet(ctx, protocol.ReactionSet{
+		_, _ = o.channel.reactionSetAs(ctx, protocol.ReactionSet{
 			Id:    msg.Id,
 			Emoji: "👀",
 			On:    true,
-			From:  &agentPID,
-		})
+		}, agentPID.String())
 	}
 
 	o.store.Tasks.Go("orchestration.channel-bash."+channelID, func(runCtx context.Context) {

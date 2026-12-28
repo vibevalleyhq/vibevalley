@@ -18,9 +18,9 @@ func TestDescriptorMethodsAndNoInputNoOutput(t *testing.T) {
 		t.Fatalf("OpSettingGet.Spec().Module = %q, want setting", OpSettingGet.Spec().Module)
 	}
 
-	// Verify sequential ID assignment and single-point registry consistency (236 HTTP + 3 LocalOnly = 239).
-	if len(AllEndpointIds) != len(Endpoints) || len(Endpoints) != 239 {
-		t.Fatalf("expected 239 endpoints, got AllEndpointIds=%d Endpoints=%d", len(AllEndpointIds), len(Endpoints))
+	// Verify sequential ID assignment and single-point registry consistency (232 HTTP + 3 LocalOnly = 235).
+	if len(AllEndpointIds) != len(Endpoints) || len(Endpoints) != 235 {
+		t.Fatalf("expected 235 endpoints, got AllEndpointIds=%d Endpoints=%d", len(AllEndpointIds), len(Endpoints))
 	}
 	for i, epID := range AllEndpointIds {
 		if epID != EndpointId(i) {
@@ -32,6 +32,11 @@ func TestDescriptorMethodsAndNoInputNoOutput(t *testing.T) {
 		}
 		if spec.NoOutput != (spec.Result == "") {
 			t.Fatalf("endpoint %s NoOutput=%v mismatches Result=%q", spec.Op, spec.NoOutput, spec.Result)
+		}
+		if spec.DryRun != "" {
+			if _, dryOK := EndpointByOp(spec.DryRun); !dryOK {
+				t.Fatalf("endpoint %s references nonexistent DryRun op %q", spec.Op, spec.DryRun)
+			}
 		}
 	}
 

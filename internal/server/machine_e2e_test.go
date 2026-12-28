@@ -205,7 +205,6 @@ func TestMachineE2ERemotePromptBashAndChannel(t *testing.T) {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "codex",
 	})

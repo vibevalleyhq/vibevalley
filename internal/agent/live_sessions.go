@@ -357,6 +357,7 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req LiveSessionOpe
 	}
 	b.liveSessions[req.SessionID] = ms
 	b.liveMu.Unlock()
+	b.recordRuntimeConv(sess.ID(), req.SessionID)
 
 	// Subscribe synchronously before returning so no early events from a fast Prompt can be missed.
 	rx := sess.Events()
@@ -553,10 +554,15 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 	}
 
 	b.liveMu.Lock()
-	if cur, ok := b.liveSessions[ms.sessionID]; ok && cur == ms {
+	stillCurrent := b.liveSessions[ms.sessionID] == ms
+	if stillCurrent {
 		delete(b.liveSessions, ms.sessionID)
 	}
 	b.liveMu.Unlock()
+	if stillCurrent {
+		b.clearRuntimeConv(ms.sessionID)
+		b.notifySessionClosed(ms.sessionID)
+	}
 }
 
 // HasActiveTurn reports whether sessionID currently has an active in-flight turn.
@@ -734,6 +740,8 @@ func (b *Bridge) CloseSession(ctx context.Context, sessionID string) error {
 	ms := b.liveSessions[sessionID]
 	delete(b.liveSessions, sessionID)
 	b.liveMu.Unlock()
+	b.clearRuntimeConv(sessionID)
+	b.notifySessionClosed(sessionID)
 	if ms == nil || ms.sess == nil {
 		return nil
 	}
@@ -749,11 +757,17 @@ func (b *Bridge) closeAllLiveSessions(ctx context.Context) {
 	b.closeAllSessionCrews(ctx)
 	b.liveMu.Lock()
 	all := make([]*managedLiveSession, 0, len(b.liveSessions))
+	ids := make([]string, 0, len(b.liveSessions))
 	for id, ms := range b.liveSessions {
 		all = append(all, ms)
+		ids = append(ids, id)
 		delete(b.liveSessions, id)
 	}
 	b.liveMu.Unlock()
+	for _, id := range ids {
+		b.clearRuntimeConv(id)
+		b.notifySessionClosed(id)
+	}
 	for _, ms := range all {
 		if ms == nil || ms.sess == nil {
 			continue
@@ -762,6 +776,62 @@ func (b *Bridge) closeAllLiveSessions(ctx context.Context) {
 		ms.sess.Dispose(closeCtx)
 		cancel()
 	}
+}
+
+func (b *Bridge) recordRuntimeConv(convID, sessionID string) {
+	cid := strings.TrimSpace(convID)
+	sid := strings.TrimSpace(sessionID)
+	if b == nil || cid == "" || sid == "" {
+		return
+	}
+	b.runtimeConvMu.Lock()
+	if b.runtimeConvToSessionID == nil {
+		b.runtimeConvToSessionID = make(map[string]string)
+	}
+	b.runtimeConvToSessionID[cid] = sid
+	b.runtimeConvMu.Unlock()
+}
+
+func (b *Bridge) clearRuntimeConv(sessionID string) {
+	sid := strings.TrimSpace(sessionID)
+	if b == nil || sid == "" {
+		return
+	}
+	b.runtimeConvMu.Lock()
+	for cid, mapped := range b.runtimeConvToSessionID {
+		if mapped == sid {
+			delete(b.runtimeConvToSessionID, cid)
+		}
+	}
+	b.runtimeConvMu.Unlock()
+}
+
+func (b *Bridge) notifySessionClosed(sessionID string) {
+	if b != nil && b.onSessionClosed != nil && strings.TrimSpace(sessionID) != "" {
+		b.onSessionClosed(strings.TrimSpace(sessionID))
+	}
+}
+
+// ResolveSQLiteSessionID maps an in-process runtime conversation ID (including
+// "worker:<id>" crew prefixes) back to its owning SQLite session ID ("sess_*").
+func (b *Bridge) ResolveSQLiteSessionID(convID string) string {
+	trimmed := strings.TrimSpace(convID)
+	trimmed = strings.TrimPrefix(trimmed, "worker:")
+	if trimmed == "" {
+		return ""
+	}
+	if b != nil {
+		b.runtimeConvMu.RLock()
+		mapped := b.runtimeConvToSessionID[trimmed]
+		b.runtimeConvMu.RUnlock()
+		if mapped != "" {
+			return mapped
+		}
+	}
+	if strings.HasPrefix(trimmed, "sess_") {
+		return trimmed
+	}
+	return ""
 }
 
 func isOARRasterImageMime(mimeType string) bool {

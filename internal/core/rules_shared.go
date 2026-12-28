@@ -254,7 +254,7 @@ func sessionIssuesMap(issues []protocol.Issue) map[string]*protocol.Issue {
 }
 
 func ActorRoleOf(actor protocol.Actor) *protocol.AgentRole {
-	if actor.Kind == protocol.ActorKindAgent && actor.Role != nil {
+	if actor.Kind == protocol.ActorKindBot && actor.Role != nil {
 		r := *actor.Role
 		return &r
 	}

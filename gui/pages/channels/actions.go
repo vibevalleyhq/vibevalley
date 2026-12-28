@@ -144,7 +144,7 @@ func (pg *Page) PreviewDeleteChannel(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	prev, err := s.Bridge.Call(context.Background(), protocol.OpChannelPreviewDelete, protocol.ChannelPinListInput{Id: channelID})
+	prev, err := s.Bridge.Call(context.Background(), protocol.OpChannelPreviewDelete, protocol.ChannelDeleteInput{Id: channelID})
 	ex := pg.getExtra()
 	if err != nil {
 		ex.previewDeleteInfo = locales.ChannelsPreviewDeleteFailed(err.Error())
@@ -162,7 +162,7 @@ func (pg *Page) DeleteChannel(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelDelete, protocol.ChannelPinListInput{Id: channelID})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelDelete, protocol.ChannelDeleteInput{Id: channelID})
 	ex := pg.getExtra()
 	ex.previewDeleteInfo = ""
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeDeleted()+channelID)
@@ -489,14 +489,51 @@ func (pg *Page) DeleteChannelCron(s *state.App, cronID string) error {
 }
 
 // SaveMessageMemory dispatches memory.create to persist an important channel message.
+// AddChannelMemberWithPolicy adds a bot participant or updates its reply_policy in channelID.
+func (pg *Page) AddChannelMemberWithPolicy(s *state.App, channelID, participant string, policy protocol.ChannelReplyPolicy) error {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(participant) == "" {
+		return nil
+	}
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelMemberAdd, protocol.ChannelMemberRequest{
+		Id:          channelID,
+		Participant: participant,
+		ReplyPolicy: &policy,
+	})
+	pg.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
+	return err
+}
+
+func (pg *Page) resolveMemoryBotID(s *state.App, msg MessageView) string {
+	if msg.Agent != "" && !strings.EqualFold(msg.Agent, "orchestrator") {
+		return strings.TrimPrefix(strings.TrimPrefix(msg.Agent, "agent:"), "bot:")
+	}
+	if col := collabSlicePeek(s); col != nil && col.Chat != nil {
+		for _, ch := range col.Chat.Channels {
+			if ch.Id == msg.ChannelID {
+				if members := channelAgentMemberIDs(&ch); len(members) > 0 {
+					return members[0]
+				}
+			}
+		}
+	}
+	for _, ag := range pg.availableChannelAgents(pg.getExtra()) {
+		if ag.Id != "" {
+			return ag.Id
+		}
+	}
+	return ""
+}
+
+// SaveMessageMemory saves a channel message into a real Bot's SQLite memory.
 func (pg *Page) SaveMessageMemory(s *state.App, agent, text, repo string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(text) == "" {
 		return nil
 	}
-	if agent == "" {
-		agent = "orchestrator"
+	botID := strings.TrimSpace(agent)
+	if botID == "" || strings.EqualFold(botID, "orchestrator") {
+		return nil
 	}
-	req := protocol.MemoryCreateInput{Agent: agent, Text: strings.TrimSpace(text)}
+	req := protocol.MemoryCreateInput{Agent: botID, Text: strings.TrimSpace(text)}
 	if repo != "" {
 		req.Repo = &repo
 	}

@@ -45,8 +45,8 @@ const (
 type actorKind string
 
 const (
-	actorKindUser  actorKind = "user"
-	actorKindAgent actorKind = "agent"
+	actorKindUser actorKind = "user"
+	actorKindBot  actorKind = "bot"
 )
 
 // MemoryRow matches VibeValley's wire Memory shape.
@@ -368,11 +368,11 @@ func pick(memories []memoryRow, cue *intCue) []memoryRow {
 }
 
 // NextForgotten returns IDs to evict before adding `coming` new memories
-// (longest unused first, never evicting Profile or superseded rows).
+// (longest unused first, never evicting Profile, user-authored, or superseded rows).
 func nextForgotten(memories []memoryRow, coming int) []string {
 	eligible := make([]memoryRow, 0, len(memories))
 	for _, m := range memories {
-		if m.ReplacedBy == nil && m.Kind != memoryKindProfile {
+		if m.ReplacedBy == nil && m.Kind != memoryKindProfile && m.Author != actorKindUser {
 			eligible = append(eligible, m)
 		}
 	}

@@ -251,7 +251,7 @@ func (s *Shell) workbenchActionCommands() []design.CommandItem {
 		},
 		{
 			ID: "action-clear-outbox", Title: locales.ShellClearConnectorOutbox(), Category: catAction, Icon: "delete",
-			Keywords: []string{"clear", "outbox", "connector", "queue", "wechat", "feishu", "清理", "待发", "未投递", "渠道"},
+			Keywords: []string{"clear", "outbox", "connector", "queue", "wechat", "weixin", "清理", "待发", "未投递", "渠道"},
 			Action: func() {
 				s.invokeHook(func() func() { return s.OnClearOutbox }, func() { s.Navigate(string(state.RouteSettings) + "/connectors") })
 			},

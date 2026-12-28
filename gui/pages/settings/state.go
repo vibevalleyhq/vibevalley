@@ -351,10 +351,7 @@ func newImpl() *Page {
 		RemoteTokenInput: myui.NewSignal(""),
 		rev:              myui.NewSignal[uint64](1),
 		extra: &settingsExtraState{
-			bots: map[protocol.ConnectorID]botInputs{
-				protocol.ConnectorIDFeishu: newBotInputs(),
-				protocol.ConnectorIDQq:     newBotInputs(),
-			},
+			bots:                map[protocol.ConnectorID]botInputs{},
 			connectorVerifyCode: myui.NewSignal(""),
 			connectorChannelID:  myui.NewSignal("general"),
 
@@ -495,14 +492,6 @@ func (pg *Page) setMcpNotice(s *state.App, err error, okMsg string) {
 		pg.extra.mcpNotice = okMsg
 	}
 	pg.bump(s)
-}
-
-func defaultIslandAgents() []IslandAgent {
-	return []IslandAgent{
-		{ID: "O-01", Name: "全能主助手", Code: "O-01", Role: "orchestrator"},
-		{ID: "W-01", Name: "Claude Code", Code: "W-01", Role: "backend"},
-		{ID: "W-02", Name: "Codex", Code: "W-02", Role: "fullstack"},
-	}
 }
 
 func initStrFields(memoryDraft *state.Draft[memoryDraftData]) map[string]*myui.Signal[string] {

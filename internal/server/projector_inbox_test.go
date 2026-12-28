@@ -121,8 +121,12 @@ func TestProjectorMentionsRejectImpersonation(t *testing.T) {
 		{Id: "general", Text: "@self", From: new(protocol.ParticipantAgent("other"))},
 		{Id: "general", Text: "@self", FromName: new("other")},
 	} {
-		if _, e := ch.Send(author, req); e == nil || e.BizCode != protocol.BizCodeForbidden {
-			t.Fatalf("forged mention should be forbidden, got %v", e)
+		sent, e := ch.Send(author, req)
+		if e != nil {
+			t.Fatalf("expected forged From/FromName ignored and sent as caller: %v", e)
+		}
+		if sent.From != "user:lin" || sent.Name != "林夏" {
+			t.Fatalf("forged sender was not ignored: from=%q name=%q", sent.From, sent.Name)
 		}
 	}
 	original, e := ch.Send(author, protocol.SayRequest{Id: "general", Text: "@agent:review @user:self @self:other"})

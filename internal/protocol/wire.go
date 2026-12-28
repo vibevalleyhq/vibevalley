@@ -146,17 +146,15 @@ func isNullJSON(raw []byte) bool {
 type Caller string
 
 const (
-	CallerUser         Caller = "user"
-	CallerRemote       Caller = "remote"
-	CallerOrchestrator Caller = "orchestrator"
-	CallerSession      Caller = "session"
+	CallerUser   Caller = "user"
+	CallerBot    Caller = "bot"
+	CallerRemote Caller = "remote"
 )
 
 var AllCallers = []Caller{
 	CallerUser,
+	CallerBot,
 	CallerRemote,
-	CallerOrchestrator,
-	CallerSession,
 }
 
 func ParseCaller(s string) (Caller, bool) {

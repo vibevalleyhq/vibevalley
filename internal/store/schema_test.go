@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/store"
+	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
@@ -59,10 +60,10 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	// Verify exact table count in ExpectedFullSchema (37 business + 2 kit + 6 durable = 45).
+	// Verify exact table count in ExpectedFullSchema (34 business + 2 kit + 6 durable = 42).
 	expected := store.ExportExpectedFullSchema()
-	if len(expected) != 45 {
-		t.Fatalf("expected 45 tables in ExpectedFullSchema, got %d", len(expected))
+	if len(expected) != 42 {
+		t.Fatalf("expected 42 tables in ExpectedFullSchema, got %d", len(expected))
 	}
 
 	// Cross-check against baseline schema_manifest.json from tests/compat/fixtures/.
@@ -87,7 +88,7 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 		t.Fatalf("LoadActualColumns: %v", err)
 	}
 
-	// Verify schema_migrations recorded all 3 ordered migrations.
+	// Verify schema_migrations recorded all 6 ordered migrations.
 	verRows, err := pool.Reader().QueryVal(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	if err != nil {
 		t.Fatalf("query schema_migrations: %v", err)
@@ -99,22 +100,59 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 		gotVersions = append(gotVersions, v)
 	}
 	_ = verRows.Close()
-	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive", "0005_projects_table"}
+	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive", "0005_projects_table", "0006_bot_dual_mailbox"}
 	if !slices.Equal(gotVersions, wantVersions) {
 		t.Fatalf("schema_migrations versions = %v, want %v", gotVersions, wantVersions)
 	}
 
-	// Verify every baseline table & column exists in migrated DB.
+	retiredTables := map[string]bool{
+		"pull":             true,
+		"session_run":      true,
+		"session_inbox":    true,
+		"channel_policy":   true,
+		"outbox_item":      true,
+		"connector_outbox": true,
+	}
+
+	// Verify every retained baseline table & column exists in migrated DB.
 	totalCols := 0
 	for tblName, mt := range manifest.Tables {
+		if retiredTables[tblName] {
+			if _, ok := existing[tblName]; ok {
+				t.Errorf("retired table %q still exists in migrated DB", tblName)
+			}
+			continue
+		}
 		if _, ok := existing[tblName]; !ok {
 			t.Errorf("missing baseline table %q in migrated DB", tblName)
 			continue
 		}
 		gotCols := actualCols[tblName]
 		totalCols += len(gotCols)
-		if tblName == "session" {
-			cols := make([]manifestColumn, 0, len(mt.Columns)+2)
+		switch tblName {
+		case "channel":
+			mt.Columns = append(
+				mt.Columns,
+				manifestColumn{Name: "visibility"},
+				manifestColumn{Name: "machine_id"},
+				manifestColumn{Name: "permission_mode"},
+				manifestColumn{Name: "issue_id"},
+			)
+		case "channel_participant":
+			cols := make([]manifestColumn, 0, len(mt.Columns))
+			for _, col := range mt.Columns {
+				switch col.Name {
+				case "is_home":
+					continue
+				case "agent_id":
+					cols = append(cols, manifestColumn{Name: "bot_id"})
+				default:
+					cols = append(cols, col)
+				}
+			}
+			mt.Columns = append(cols, manifestColumn{Name: "reply_policy"})
+		case "session":
+			cols := make([]manifestColumn, 0, len(mt.Columns)+5)
 			for _, col := range mt.Columns {
 				if col.Name != "permission_mode" {
 					cols = append(cols, col)
@@ -126,6 +164,8 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 				manifestColumn{Name: "permission_mode"},
 				manifestColumn{Name: "crew_state"},
 				manifestColumn{Name: "archived_at"},
+				manifestColumn{Name: "pending_action"},
+				manifestColumn{Name: "pending_request_id"},
 			)
 		}
 		if len(gotCols) != len(mt.Columns) {
@@ -142,11 +182,21 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 			}
 		}
 	}
-	if totalCols != manifest.TotalColumns+3 {
-		t.Errorf("total column count mismatch: got=%d expected=%d", totalCols, manifest.TotalColumns+3)
+	for _, added := range []string{"bot", "inbox", "outbox"} {
+		if _, ok := existing[added]; !ok {
+			t.Errorf("missing added Wave 2 table %q in migrated DB", added)
+		}
+	}
+	var retiredCols int
+	for tbl := range retiredTables {
+		retiredCols += len(manifest.Tables[tbl].Columns)
+	}
+	wantRetainedCols := manifest.TotalColumns - retiredCols + 9
+	if totalCols != wantRetainedCols {
+		t.Errorf("retained column count mismatch: got=%d expected=%d", totalCols, wantRetainedCols)
 	}
 
-	// Verify every named index exists in migrated DB.
+	// Verify every retained named index exists in migrated DB.
 	idxRows, err := pool.Reader().QueryVal(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'`)
 	if err != nil {
 		t.Fatalf("query indexes: %v", err)
@@ -159,16 +209,22 @@ func TestFreshMigrationsMatchCanonicalSchemaAndManifest(t *testing.T) {
 	}
 	_ = idxRows.Close()
 
+	var retiredIdx int
 	for tblName, mt := range manifest.Tables {
+		if retiredTables[tblName] {
+			retiredIdx += len(mt.Indexes)
+			continue
+		}
 		for _, mi := range mt.Indexes {
 			if _, ok := gotIndexes[mi.Name]; !ok {
 				t.Errorf("missing index %q on table %q", mi.Name, tblName)
 			}
 		}
 	}
-	const extraGoIndexes = 16
-	if len(gotIndexes) != manifest.TotalIndexes+extraGoIndexes {
-		t.Errorf("total named index count mismatch: got=%d expected=%d", len(gotIndexes), manifest.TotalIndexes+extraGoIndexes)
+	const extraGoIndexes = 23
+	wantIndexes := manifest.TotalIndexes - retiredIdx + extraGoIndexes
+	if len(gotIndexes) != wantIndexes {
+		t.Errorf("total named index count mismatch: got=%d expected=%d", len(gotIndexes), wantIndexes)
 	}
 
 	// Verify all 9 FTS5 sync triggers exist.
@@ -228,20 +284,25 @@ func TestMountSeededDatabaseZeroDrift(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "server.db")
 
-	initDB, err := store.OpenAt(ctx, dbPath)
+	rawPool, err := db.OpenSQLiteSplit(ctx, dbPath, db.WriterSQLiteConfig(dbPath).WithServerPragmas(), db.ReaderSQLiteConfig(dbPath, 1).WithServerPragmas())
 	if err != nil {
-		t.Fatalf("initial OpenAt: %v", err)
+		t.Fatalf("initial OpenSQLiteSplit: %v", err)
+	}
+	migs := sqlitedb.Migrations()
+	if _, err := db.RunMigrations(ctx, rawPool, store.MigrationsTable, migs[:len(migs)-1], 1700000000); err != nil {
+		_ = rawPool.Close()
+		t.Fatalf("run pre-0006 migrations: %v", err)
 	}
 	seedSQL, err := os.ReadFile(filepath.Join("..", "..", "tests", "compat", "fixtures", "server_seed.sql"))
 	if err != nil {
-		_ = initDB.Close()
+		_ = rawPool.Close()
 		t.Fatalf("read server_seed.sql: %v", err)
 	}
-	if err := store.ExportDatabasePool(initDB).ExecScript(ctx, string(seedSQL)); err != nil {
-		_ = initDB.Close()
+	if err := rawPool.ExecScript(ctx, string(seedSQL)); err != nil {
+		_ = rawPool.Close()
 		t.Fatalf("apply server_seed.sql: %v", err)
 	}
-	_ = initDB.Close()
+	_ = rawPool.Close()
 
 	// Re-mount via store.OpenAt -> migrations must be idempotent and VerifySchema must pass with 0 drift.
 	database, err := store.OpenAt(ctx, dbPath)
@@ -353,18 +414,15 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 	dbPath := filepath.Join(dir, "server.db")
 
 	// Seed a DB simulating an existing alpha DB on legacy seaql_server_migrations (0014, before 0015/0016).
-	d, err := store.OpenAt(ctx, dbPath)
+	rawPool, err := db.OpenSQLiteSplit(ctx, dbPath, db.WriterSQLiteConfig(dbPath).WithServerPragmas(), db.ReaderSQLiteConfig(dbPath, 1).WithServerPragmas())
 	if err != nil {
-		t.Fatalf("OpenAt: %v", err)
+		t.Fatalf("OpenSQLiteSplit: %v", err)
 	}
-	if err := store.ExportDatabasePool(d).ExecScript(ctx, `
-		CREATE TABLE channel_agent_binding (
-			channel_id TEXT NOT NULL PRIMARY KEY REFERENCES channel (id) ON DELETE CASCADE,
-			agent_id TEXT NOT NULL,
-			resident_session_id TEXT,
-			updated_at INTEGER NOT NULL
-		);
-		ALTER TABLE session DROP COLUMN archived_at;
+	if _, err := db.RunMigrations(ctx, rawPool, store.MigrationsTable, sqlitedb.Migrations()[:1], 1700000000); err != nil {
+		_ = rawPool.Close()
+		t.Fatalf("run 0001_init: %v", err)
+	}
+	if err := rawPool.ExecScript(ctx, `
 		INSERT INTO channel (id, type, is_default, created_at, name) VALUES ('general', 'channel', 1, 100, 'general');
 		DROP TABLE schema_migrations;
 		CREATE TABLE seaql_server_migrations (version TEXT NOT NULL PRIMARY KEY, applied_at BIGINT NOT NULL);
@@ -373,10 +431,10 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 		INSERT INTO seaql_server_migrations VALUES ('m20261216_000002_full_structural_upgrade', 1700000001);
 		INSERT INTO seaql_migrations VALUES ('m20261124_000001_create_durable_tables', 1700000000);
 	`); err != nil {
-		_ = d.Close()
+		_ = rawPool.Close()
 		t.Fatalf("seed legacy seaql history: %v", err)
 	}
-	_ = d.Close()
+	_ = rawPool.Close()
 
 	// Pre-seed 5 old backups to verify VACUUM INTO backup creation + rotation.
 	backupDir := filepath.Join(dir, "backups", "migrations")
@@ -405,7 +463,7 @@ func TestLegacySeaQLHandoffAndVacuumBackupRotation(t *testing.T) {
 		gotVersions = append(gotVersions, v)
 	}
 	_ = verRows.Close()
-	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive", "0005_projects_table"}
+	wantVersions := []string{"0001_init", "0002_drop_channel_agent_binding", "0003_vivian_agent_profile", "0004_session_archive", "0005_projects_table", "0006_bot_dual_mailbox"}
 	if !slices.Equal(gotVersions, wantVersions) {
 		t.Fatalf("expected %v in schema_migrations, got %v", wantVersions, gotVersions)
 	}

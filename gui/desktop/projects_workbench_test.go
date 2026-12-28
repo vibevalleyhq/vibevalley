@@ -157,11 +157,7 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 				},
 			}
 		}
-		// Exercise the wire decoder with a valid preset on both catalog paths.
 		list = append([]protocol.RuntimeInfo(nil), list...)
-		for i := range list {
-			list[i].Preset.Look = protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}
-		}
 		if op == protocol.OpRuntimeRefresh.Op() {
 			var in protocol.RuntimeRefreshInput
 			_ = json.Unmarshal(reqPayload, &in)

@@ -84,7 +84,7 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 						if trimmed := strings.TrimSpace(curOpt.Name); trimmed != "" {
 							name = trimmed
 						}
-						showReady = curOpt.Ref.Kind == protocol.ActorRefKindAgent
+						showReady = curOpt.Ref.Kind == protocol.ActorRefKindBot
 						ready = curOpt.Ready
 					}
 					design.AgentAvatar(name, kind, 16, p)
@@ -130,7 +130,7 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 									continue
 								}
 								active := props.Current != nil && props.Current.Kind == o.Ref.Kind && props.Current.Id == o.Ref.Id
-								showReady := o.Ref.Kind == protocol.ActorRefKindAgent
+								showReady := o.Ref.Kind == protocol.ActorRefKindBot
 								matches++
 								ownerPopoverRow(p, "owner-option-"+o.Ref.Id, displayName, string(o.Ref.Kind), o.RuntimeLabel, showReady, o.Ready, active, func() {
 									open.Set(false)

@@ -63,7 +63,7 @@ func (pg *Page) CreateRichBoardIssue(s *state.App, draft RichIssueDraft) error {
 	if draft.Owner != nil && draft.Owner.Id != "" {
 		ownerCopy := *draft.Owner
 		req.Owner = &ownerCopy
-		if ownerCopy.Kind == protocol.ActorRefKindAgent {
+		if ownerCopy.Kind == protocol.ActorRefKindBot {
 			ag := ownerCopy.Id
 			req.Agent = &ag
 		}

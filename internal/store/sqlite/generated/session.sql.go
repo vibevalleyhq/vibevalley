@@ -11,54 +11,6 @@ import (
 	"strings"
 )
 
-const sessionClaimNextMailbox = `-- name: SessionClaimNextMailbox :one
-UPDATE session_inbox
-SET status = 'claimed', updated_at = ?1, locked_until = ?2
-WHERE id IN (
-    SELECT si.id
-    FROM session_inbox si
-    WHERE si.recipient_kind = 'session'
-      AND si.recipient_id = ?3
-      AND si.source <> 'channel'
-      AND (si.status = 'pending' OR (si.status = 'claimed' AND (si.locked_until IS NULL OR si.locked_until <= ?1)))
-    ORDER BY si.id ASC
-    LIMIT 1
-)
-  AND (status = 'pending' OR (status = 'claimed' AND (locked_until IS NULL OR locked_until <= ?1)))
-RETURNING id, recipient_kind, recipient_id, idempotency_key, source, channel_id, source_message_id,
-          reason, wakes, held_by, payload, status, result, created_at, updated_at, locked_until
-`
-
-type SessionClaimNextMailboxParams struct {
-	At          int64
-	LockedUntil sql.NullInt64
-	RecipientID string
-}
-
-func (q *Queries) SessionClaimNextMailbox(ctx context.Context, arg SessionClaimNextMailboxParams) (SessionInbox, error) {
-	row := q.db.QueryRowContext(ctx, sessionClaimNextMailbox, arg.At, arg.LockedUntil, arg.RecipientID)
-	var i SessionInbox
-	err := row.Scan(
-		&i.ID,
-		&i.RecipientKind,
-		&i.RecipientID,
-		&i.IdempotencyKey,
-		&i.Source,
-		&i.ChannelID,
-		&i.SourceMessageID,
-		&i.Reason,
-		&i.Wakes,
-		&i.HeldBy,
-		&i.Payload,
-		&i.Status,
-		&i.Result,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LockedUntil,
-	)
-	return i, err
-}
-
 const sessionDeleteEventsBySeqs = `-- name: SessionDeleteEventsBySeqs :execrows
 DELETE FROM session_event
 WHERE session_id = ?1
@@ -89,29 +41,6 @@ func (q *Queries) SessionDeleteEventsBySeqs(ctx context.Context, arg SessionDele
 	return result.RowsAffected()
 }
 
-const sessionDeleteInboxByIDs = `-- name: SessionDeleteInboxByIDs :execrows
-DELETE FROM session_inbox
-WHERE id IN (/*SLICE:ids*/?)
-`
-
-func (q *Queries) SessionDeleteInboxByIDs(ctx context.Context, ids []int64) (int64, error) {
-	query := sessionDeleteInboxByIDs
-	var queryParams []interface{}
-	if len(ids) > 0 {
-		for _, v := range ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	result, err := q.db.ExecContext(ctx, query, queryParams...)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const sessionExists = `-- name: SessionExists :one
 SELECT 1
 FROM session
@@ -131,7 +60,8 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at,
+       pending_action, pending_request_id
 FROM session
 WHERE departed = ? AND id = ?
 LIMIT 1
@@ -176,6 +106,8 @@ func (q *Queries) SessionGetByDeparted(ctx context.Context, arg SessionGetByDepa
 		&i.PermissionMode,
 		&i.CrewState,
 		&i.ArchivedAt,
+		&i.PendingAction,
+		&i.PendingRequestID,
 	)
 	return i, err
 }
@@ -241,44 +173,13 @@ func (q *Queries) SessionGetExtra(ctx context.Context, id string) (SessionGetExt
 	return i, err
 }
 
-const sessionGetMailboxByIdempotencyKey = `-- name: SessionGetMailboxByIdempotencyKey :one
-SELECT id, recipient_kind, recipient_id, idempotency_key, source, channel_id, source_message_id,
-       reason, wakes, held_by, payload, status, result, created_at, updated_at, locked_until
-FROM session_inbox
-WHERE idempotency_key = ?
-LIMIT 1
-`
-
-func (q *Queries) SessionGetMailboxByIdempotencyKey(ctx context.Context, idempotencyKey string) (SessionInbox, error) {
-	row := q.db.QueryRowContext(ctx, sessionGetMailboxByIdempotencyKey, idempotencyKey)
-	var i SessionInbox
-	err := row.Scan(
-		&i.ID,
-		&i.RecipientKind,
-		&i.RecipientID,
-		&i.IdempotencyKey,
-		&i.Source,
-		&i.ChannelID,
-		&i.SourceMessageID,
-		&i.Reason,
-		&i.Wakes,
-		&i.HeldBy,
-		&i.Payload,
-		&i.Status,
-		&i.Result,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.LockedUntil,
-	)
-	return i, err
-}
-
 const sessionGetManyByDeparted = `-- name: SessionGetManyByDeparted :many
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at,
+       pending_action, pending_request_id
 FROM session
 WHERE departed = ?1
   AND id IN (/*SLICE:ids*/?)
@@ -340,6 +241,8 @@ func (q *Queries) SessionGetManyByDeparted(ctx context.Context, arg SessionGetMa
 			&i.PermissionMode,
 			&i.CrewState,
 			&i.ArchivedAt,
+			&i.PendingAction,
+			&i.PendingRequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -455,120 +358,14 @@ func (q *Queries) SessionIDsForIssueOwners(ctx context.Context, issueIds []sql.N
 	return items, nil
 }
 
-const sessionInsertMailboxDoNothing = `-- name: SessionInsertMailboxDoNothing :exec
-
-INSERT INTO session_inbox (
-    recipient_kind, recipient_id, idempotency_key, source, channel_id,
-    source_message_id, reason, wakes, held_by, payload, status, result,
-    created_at, updated_at, locked_until
-) VALUES (
-    'session', ?, ?, ?, NULL,
-    ?, NULL, ?, NULL, ?, 'pending', NULL,
-    ?, ?, NULL
-)
-ON CONFLICT (idempotency_key) DO NOTHING
-`
-
-type SessionInsertMailboxDoNothingParams struct {
-	RecipientID     string
-	IdempotencyKey  string
-	Source          string
-	SourceMessageID sql.NullString
-	Wakes           bool
-	Payload         string
-	CreatedAt       int64
-	UpdatedAt       int64
-}
-
-// Session inbox (mailbox) queries
-func (q *Queries) SessionInsertMailboxDoNothing(ctx context.Context, arg SessionInsertMailboxDoNothingParams) error {
-	_, err := q.db.ExecContext(ctx, sessionInsertMailboxDoNothing,
-		arg.RecipientID,
-		arg.IdempotencyKey,
-		arg.Source,
-		arg.SourceMessageID,
-		arg.Wakes,
-		arg.Payload,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-	return err
-}
-
-const sessionLatestSubagentsBatch = `-- name: SessionLatestSubagentsBatch :many
-WITH ranked AS (
-    SELECT session, subagent_summary,
-           ROW_NUMBER() OVER (PARTITION BY session ORDER BY started_at DESC, LENGTH(id) DESC, id DESC) AS rn
-    FROM session_run
-    WHERE session IN (/*SLICE:session_ids*/?)
-)
-SELECT session, subagent_summary
-FROM ranked
-WHERE rn = 1 AND subagent_summary IS NOT NULL
-`
-
-type SessionLatestSubagentsBatchRow struct {
-	Session         string
-	SubagentSummary sql.NullString
-}
-
-func (q *Queries) SessionLatestSubagentsBatch(ctx context.Context, sessionIds []string) ([]SessionLatestSubagentsBatchRow, error) {
-	query := sessionLatestSubagentsBatch
-	var queryParams []interface{}
-	if len(sessionIds) > 0 {
-		for _, v := range sessionIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:session_ids*/?", strings.Repeat(",?", len(sessionIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:session_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionLatestSubagentsBatchRow{}
-	for rows.Next() {
-		var i SessionLatestSubagentsBatchRow
-		if err := rows.Scan(&i.Session, &i.SubagentSummary); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionLatestSubagentsOne = `-- name: SessionLatestSubagentsOne :one
-
-SELECT subagent_summary
-FROM session_run
-WHERE session = ?
-ORDER BY started_at DESC, LENGTH(id) DESC, id DESC
-LIMIT 1
-`
-
-// Session run queries
-func (q *Queries) SessionLatestSubagentsOne(ctx context.Context, session string) (sql.NullString, error) {
-	row := q.db.QueryRowContext(ctx, sessionLatestSubagentsOne, session)
-	var subagent_summary sql.NullString
-	err := row.Scan(&subagent_summary)
-	return subagent_summary, err
-}
-
 const sessionListActive = `-- name: SessionListActive :many
 
 SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at,
+       pending_action, pending_request_id
 FROM session
 WHERE departed = FALSE
 ORDER BY hired_at ASC, id ASC
@@ -615,6 +412,8 @@ func (q *Queries) SessionListActive(ctx context.Context) ([]Session, error) {
 			&i.PermissionMode,
 			&i.CrewState,
 			&i.ArchivedAt,
+			&i.PendingAction,
+			&i.PendingRequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -634,7 +433,8 @@ SELECT id, controller, role, name, profile, runtime, brief, cwd,
        policy, bindings, hired_at, runs, last_run, spent,
        tool_connections, machine, phase, departed,
        title, model, effort, agent_session, run,
-       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at
+       mode, owner_type, owner_id, user_questions, permission_mode, crew_state, archived_at,
+       pending_action, pending_request_id
 FROM session
 WHERE owner_type = ? AND owner_id = ? AND departed = FALSE
 ORDER BY hired_at DESC
@@ -685,6 +485,8 @@ func (q *Queries) SessionListByOwner(ctx context.Context, arg SessionListByOwner
 			&i.PermissionMode,
 			&i.CrewState,
 			&i.ArchivedAt,
+			&i.PendingAction,
+			&i.PendingRequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -1186,43 +988,6 @@ func (q *Queries) SessionListExcessEventKeys(ctx context.Context, arg SessionLis
 	return items, nil
 }
 
-const sessionListPrunableSettledInboxIDs = `-- name: SessionListPrunableSettledInboxIDs :many
-SELECT id
-FROM session_inbox
-WHERE status NOT IN ('pending', 'claimed')
-  AND updated_at < ?
-ORDER BY updated_at ASC, id ASC
-LIMIT ?
-`
-
-type SessionListPrunableSettledInboxIDsParams struct {
-	UpdatedAt int64
-	Limit     int64
-}
-
-func (q *Queries) SessionListPrunableSettledInboxIDs(ctx context.Context, arg SessionListPrunableSettledInboxIDsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, sessionListPrunableSettledInboxIDs, arg.UpdatedAt, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const sessionListRecentRunSpans = `-- name: SessionListRecentRunSpans :many
 SELECT run_id, CAST(MIN(seq) AS INTEGER) AS min_seq, CAST(MAX(seq) AS INTEGER) AS max_seq
 FROM session_event
@@ -1297,105 +1062,6 @@ func (q *Queries) SessionListRecentRunSpansBefore(ctx context.Context, arg Sessi
 	for rows.Next() {
 		var i SessionListRecentRunSpansBeforeRow
 		if err := rows.Scan(&i.RunID, &i.MinSeq, &i.MaxSeq); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionListRunTimestampsForSessions = `-- name: SessionListRunTimestampsForSessions :many
-SELECT session, ended_at, started_at
-FROM session_run
-WHERE session IN (/*SLICE:session_ids*/?)
-`
-
-type SessionListRunTimestampsForSessionsRow struct {
-	Session   string
-	EndedAt   sql.NullInt64
-	StartedAt int64
-}
-
-func (q *Queries) SessionListRunTimestampsForSessions(ctx context.Context, sessionIds []string) ([]SessionListRunTimestampsForSessionsRow, error) {
-	query := sessionListRunTimestampsForSessions
-	var queryParams []interface{}
-	if len(sessionIds) > 0 {
-		for _, v := range sessionIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:session_ids*/?", strings.Repeat(",?", len(sessionIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:session_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionListRunTimestampsForSessionsRow{}
-	for rows.Next() {
-		var i SessionListRunTimestampsForSessionsRow
-		if err := rows.Scan(&i.Session, &i.EndedAt, &i.StartedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const sessionListRunsForSessions = `-- name: SessionListRunsForSessions :many
-SELECT id, session, triggered_by, heard, started_at, ended_at,
-       outcome, summary, spent, subagent_summary, needs_reconciliation, fix, pgid
-FROM session_run
-WHERE session IN (/*SLICE:session_ids*/?)
-`
-
-func (q *Queries) SessionListRunsForSessions(ctx context.Context, sessionIds []string) ([]SessionRun, error) {
-	query := sessionListRunsForSessions
-	var queryParams []interface{}
-	if len(sessionIds) > 0 {
-		for _, v := range sessionIds {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:session_ids*/?", strings.Repeat(",?", len(sessionIds))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:session_ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SessionRun{}
-	for rows.Next() {
-		var i SessionRun
-		if err := rows.Scan(
-			&i.ID,
-			&i.Session,
-			&i.TriggeredBy,
-			&i.Heard,
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.Outcome,
-			&i.Summary,
-			&i.Spent,
-			&i.SubagentSummary,
-			&i.NeedsReconciliation,
-			&i.Fix,
-			&i.Pgid,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1526,26 +1192,20 @@ func (q *Queries) SessionSetOwner(ctx context.Context, arg SessionSetOwnerParams
 	return err
 }
 
-const sessionSettleMailbox = `-- name: SessionSettleMailbox :exec
-UPDATE session_inbox
-SET status = ?, result = ?, updated_at = ?, locked_until = NULL
+const sessionSetPendingAction = `-- name: SessionSetPendingAction :exec
+UPDATE session
+SET pending_action = ?, pending_request_id = ?
 WHERE id = ?
 `
 
-type SessionSettleMailboxParams struct {
-	Status    string
-	Result    sql.NullString
-	UpdatedAt int64
-	ID        int64
+type SessionSetPendingActionParams struct {
+	PendingAction    sql.NullString
+	PendingRequestID sql.NullString
+	ID               string
 }
 
-func (q *Queries) SessionSettleMailbox(ctx context.Context, arg SessionSettleMailboxParams) error {
-	_, err := q.db.ExecContext(ctx, sessionSettleMailbox,
-		arg.Status,
-		arg.Result,
-		arg.UpdatedAt,
-		arg.ID,
-	)
+func (q *Queries) SessionSetPendingAction(ctx context.Context, arg SessionSetPendingActionParams) error {
+	_, err := q.db.ExecContext(ctx, sessionSetPendingAction, arg.PendingAction, arg.PendingRequestID, arg.ID)
 	return err
 }
 
@@ -1554,12 +1214,12 @@ INSERT INTO session (
     id, controller, role, name, profile, runtime, brief, cwd,
     policy, bindings, hired_at, runs, last_run, spent,
     tool_connections, machine, phase, departed,
-    mode, owner_type, owner_id, archived_at
+    mode, owner_type, owner_id, archived_at, pending_action, pending_request_id
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?,
-    ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?
 )
 ON CONFLICT (id) DO UPDATE
 SET controller = EXCLUDED.controller,
@@ -1580,32 +1240,36 @@ SET controller = EXCLUDED.controller,
     phase = EXCLUDED.phase,
     departed = EXCLUDED.departed,
     mode = COALESCE(EXCLUDED.mode, session.mode),
-    archived_at = EXCLUDED.archived_at
+    archived_at = EXCLUDED.archived_at,
+    pending_action = EXCLUDED.pending_action,
+    pending_request_id = EXCLUDED.pending_request_id
 `
 
 type SessionUpsertParams struct {
-	ID              string
-	Controller      string
-	Role            sql.NullString
-	Name            string
-	Profile         sql.NullString
-	Runtime         string
-	Brief           string
-	Cwd             sql.NullString
-	Policy          string
-	Bindings        string
-	HiredAt         int64
-	Runs            int64
-	LastRun         sql.NullString
-	Spent           sql.NullString
-	ToolConnections sql.NullString
-	Machine         sql.NullString
-	Phase           string
-	Departed        bool
-	Mode            sql.NullString
-	OwnerType       sql.NullString
-	OwnerID         sql.NullString
-	ArchivedAt      sql.NullInt64
+	ID               string
+	Controller       string
+	Role             sql.NullString
+	Name             string
+	Profile          sql.NullString
+	Runtime          string
+	Brief            string
+	Cwd              sql.NullString
+	Policy           string
+	Bindings         string
+	HiredAt          int64
+	Runs             int64
+	LastRun          sql.NullString
+	Spent            sql.NullString
+	ToolConnections  sql.NullString
+	Machine          sql.NullString
+	Phase            string
+	Departed         bool
+	Mode             sql.NullString
+	OwnerType        sql.NullString
+	OwnerID          sql.NullString
+	ArchivedAt       sql.NullInt64
+	PendingAction    sql.NullString
+	PendingRequestID sql.NullString
 }
 
 func (q *Queries) SessionUpsert(ctx context.Context, arg SessionUpsertParams) error {
@@ -1632,6 +1296,8 @@ func (q *Queries) SessionUpsert(ctx context.Context, arg SessionUpsertParams) er
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.ArchivedAt,
+		arg.PendingAction,
+		arg.PendingRequestID,
 	)
 	return err
 }
@@ -1669,12 +1335,12 @@ INSERT INTO session (
     id, controller, role, name, profile, runtime, brief, cwd,
     policy, bindings, hired_at, runs, last_run, spent,
     tool_connections, machine, phase, departed,
-    mode, owner_type, owner_id, archived_at
+    mode, owner_type, owner_id, archived_at, pending_action, pending_request_id
 ) VALUES (
     ?, ?, ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?, ?, ?,
     ?, ?, ?, ?,
-    ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?
 )
 ON CONFLICT (id) DO UPDATE
 SET controller = EXCLUDED.controller,
@@ -1697,32 +1363,36 @@ SET controller = EXCLUDED.controller,
     mode = COALESCE(EXCLUDED.mode, session.mode),
     owner_type = EXCLUDED.owner_type,
     owner_id = EXCLUDED.owner_id,
-    archived_at = EXCLUDED.archived_at
+    archived_at = EXCLUDED.archived_at,
+    pending_action = EXCLUDED.pending_action,
+    pending_request_id = EXCLUDED.pending_request_id
 `
 
 type SessionUpsertWithOwnerParams struct {
-	ID              string
-	Controller      string
-	Role            sql.NullString
-	Name            string
-	Profile         sql.NullString
-	Runtime         string
-	Brief           string
-	Cwd             sql.NullString
-	Policy          string
-	Bindings        string
-	HiredAt         int64
-	Runs            int64
-	LastRun         sql.NullString
-	Spent           sql.NullString
-	ToolConnections sql.NullString
-	Machine         sql.NullString
-	Phase           string
-	Departed        bool
-	Mode            sql.NullString
-	OwnerType       sql.NullString
-	OwnerID         sql.NullString
-	ArchivedAt      sql.NullInt64
+	ID               string
+	Controller       string
+	Role             sql.NullString
+	Name             string
+	Profile          sql.NullString
+	Runtime          string
+	Brief            string
+	Cwd              sql.NullString
+	Policy           string
+	Bindings         string
+	HiredAt          int64
+	Runs             int64
+	LastRun          sql.NullString
+	Spent            sql.NullString
+	ToolConnections  sql.NullString
+	Machine          sql.NullString
+	Phase            string
+	Departed         bool
+	Mode             sql.NullString
+	OwnerType        sql.NullString
+	OwnerID          sql.NullString
+	ArchivedAt       sql.NullInt64
+	PendingAction    sql.NullString
+	PendingRequestID sql.NullString
 }
 
 func (q *Queries) SessionUpsertWithOwner(ctx context.Context, arg SessionUpsertWithOwnerParams) error {
@@ -1749,6 +1419,8 @@ func (q *Queries) SessionUpsertWithOwner(ctx context.Context, arg SessionUpsertW
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.ArchivedAt,
+		arg.PendingAction,
+		arg.PendingRequestID,
 	)
 	return err
 }

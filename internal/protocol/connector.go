@@ -4,14 +4,10 @@ type ConnectorID string
 
 const (
 	ConnectorIDWeixin ConnectorID = "weixin"
-	ConnectorIDFeishu ConnectorID = "feishu"
-	ConnectorIDQq     ConnectorID = "qq"
 )
 
 var AllConnectorIDs = []ConnectorID{
 	ConnectorIDWeixin,
-	ConnectorIDFeishu,
-	ConnectorIDQq,
 }
 
 func ParseConnectorID(s string) (ConnectorID, bool) {
@@ -72,24 +68,24 @@ type FactConnectorChanged struct {
 }
 
 type ConnectorLoginInput struct {
-	Id     string  `json:"id"`
-	Force  *bool   `json:"force,omitempty"`
-	AppId  *string `json:"appId,omitempty"`
-	Secret *string `json:"secret,omitempty"`
+	Id     ConnectorID `json:"id"`
+	Force  *bool       `json:"force,omitempty"`
+	AppId  *string     `json:"appId,omitempty"`
+	Secret *string     `json:"secret,omitempty"`
 }
 
 type ConnectorVerifyInput struct {
-	Id   string `json:"id"`
-	Code string `json:"code"`
+	Id   ConnectorID `json:"id"`
+	Code string      `json:"code"`
 }
 
 type ConnectorLogoutInput struct {
-	Id string `json:"id"`
+	Id ConnectorID `json:"id"`
 }
 
 type ConnectorChannelSetInput struct {
-	Id      string `json:"id"`
-	Channel string `json:"channel"`
+	Id      ConnectorID `json:"id"`
+	Channel string      `json:"channel"`
 }
 
 type ConnectorOutboxSettings struct {
@@ -99,12 +95,12 @@ type ConnectorOutboxSettings struct {
 }
 
 type ConnectorOutboxClearInput struct {
-	Id         string `json:"id"`
-	KeepLatest *int64 `json:"keepLatest,omitempty"`
+	Id         ConnectorID `json:"id"`
+	KeepLatest *int64      `json:"keepLatest,omitempty"`
 }
 
 type ConnectorOutboxClearResult struct {
-	Id      string `json:"id"`
-	Dropped int64  `json:"dropped"`
-	Pending int64  `json:"pending"`
+	Id      ConnectorID `json:"id"`
+	Dropped int64       `json:"dropped"`
+	Pending int64       `json:"pending"`
 }

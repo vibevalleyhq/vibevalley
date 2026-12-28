@@ -18,9 +18,9 @@ func noteCommentRowFromSQLite(r sqlitegen.NoteComment) (NoteCommentRow, error) {
 		}
 		mentions = decoded
 	}
-	kind := protocol.ActorRefKind(r.AuthorKind)
-	if kind != protocol.ActorRefKindAgent {
-		kind = protocol.ActorRefKindUser
+	kind := protocol.ActorRefKindUser
+	if r.AuthorKind == string(protocol.ActorRefKindBot) {
+		kind = protocol.ActorRefKindBot
 	}
 	st := protocol.NoteCommentStatus(r.Status)
 	if st != protocol.NoteCommentStatusResolved {

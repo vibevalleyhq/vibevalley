@@ -39,7 +39,7 @@ func actorDisplay(actor protocol.ActorRef, agentName func(string) *string) *stri
 	case protocol.ActorRefKindUser:
 		s := coreMsgs().ServerIssueTimelineActorUser()
 		return &s
-	case protocol.ActorRefKindAgent:
+	case protocol.ActorRefKindBot:
 		if agentName != nil {
 			if name := agentName(actor.Id); name != nil {
 				cp := *name

@@ -182,18 +182,46 @@ func isFTSAuxTable(name string, prefixes []string) bool {
 	return false
 }
 
-// Only databases opened through the Go store have forward Go migrations on session.
+// Only databases opened through the Go store have forward Go migrations applied (0001..0006).
 func assertMigratedSessionSchema(t *testing.T, db *sql.DB, want SchemaManifest) {
 	t.Helper()
 	want.Tables = maps.Clone(want.Tables)
+	for _, dropped := range []string{"pull", "session_run", "session_inbox", "channel_policy", "outbox_item", "connector_outbox"} {
+		delete(want.Tables, dropped)
+	}
 	session := want.Tables["session"]
 	session.Columns = append(
 		slices.Clone(session.Columns),
 		ColumnSchema{Name: "user_questions", Type: "BOOLEAN"},
 		ColumnSchema{Name: "crew_state", Type: "TEXT"},
 		ColumnSchema{Name: "archived_at", Type: "INTEGER"},
+		ColumnSchema{Name: "pending_action", Type: "TEXT"},
+		ColumnSchema{Name: "pending_request_id", Type: "TEXT"},
 	)
 	want.Tables["session"] = session
+	ch := want.Tables["channel"]
+	ch.Columns = append(
+		slices.Clone(ch.Columns),
+		ColumnSchema{Name: "visibility", Type: "TEXT", NotNull: true},
+		ColumnSchema{Name: "machine_id", Type: "TEXT"},
+		ColumnSchema{Name: "permission_mode", Type: "TEXT"},
+		ColumnSchema{Name: "issue_id", Type: "TEXT"},
+	)
+	want.Tables["channel"] = ch
+	cp := want.Tables["channel_participant"]
+	cpCols := make([]ColumnSchema, 0, len(cp.Columns))
+	for _, c := range cp.Columns {
+		if c.Name == "is_home" {
+			continue
+		}
+		if c.Name == "agent_id" {
+			c.Name = "bot_id"
+		}
+		cpCols = append(cpCols, c)
+	}
+	cpCols = append(cpCols, ColumnSchema{Name: "reply_policy", Type: "TEXT", NotNull: true})
+	cp.Columns = cpCols
+	want.Tables["channel_participant"] = cp
 	assertSQLiteSchemaParity(t, db, want)
 }
 

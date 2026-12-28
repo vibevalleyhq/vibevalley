@@ -45,6 +45,9 @@ func (pg *Page) SendIssueChatMessage(s *state.App, channelID, text string) error
 			Text:    text,
 			At:      time.Now().UnixMilli(),
 		})
+		if fetched, fErr := s.Bridge.Call(context.Background(), protocol.OpChannelMessageList, protocol.ChannelMessageListInput{Id: channelID}); fErr == nil && len(fetched) > 0 {
+			ps.chatMessages[channelID] = fetched
+		}
 	} else {
 		s.NotifyError(locales.MobileMessageFailed(), err)
 	}

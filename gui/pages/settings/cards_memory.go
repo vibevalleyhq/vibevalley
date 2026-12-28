@@ -153,17 +153,16 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 	})
 }
 
-// MemorySourcesPanel renders the Nowledge Mem and EverOS memory-source cards and their SaveBar.
-func memorySourcesPanelImpl(p design.Palette, props MemorySourcesPanelProps) {
+// MemorySourcesPanel renders the built-in SQLite memory notice (EverOS/Nowledge stubs removed).
+func memorySourcesPanelImpl(p design.Palette, _ MemorySourcesPanelProps) {
 	myui.Column().
 		Label("settings-memory-panel").
 		Style(style.Width(style.Percent(100)), style.Gap(20)).
 		Children(func() {
-			for _, kind := range protocol.AllMemorySourceKinds {
-				vmsMemoryCard(p, props, kind)
-			}
-			SaveBar(p, SaveBarProps{
-				Dirty: props.Dirty, Busy: props.Busy, Error: props.Error, Notice: props.Notice, TestID: "memory", OnSave: props.OnSave, OnUndo: props.OnUndo,
+			group(p, locales.SettingsRead(), locales.SettingsSqliteWALStoreLogsAnd(), func() {
+				intRow(p, "SQLite Memory", locales.SettingsOn(), true, func() {
+					vmsChip(p, "check", locales.SettingsOn(), design.TagToneOk, "memory-builtin-sqlite")
+				})
 			})
 		})
 }

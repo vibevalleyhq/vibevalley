@@ -8,7 +8,6 @@ package sqlitegen
 import (
 	"context"
 	"database/sql"
-	"strings"
 )
 
 const connectorAccountExists = `-- name: ConnectorAccountExists :one
@@ -19,74 +18,6 @@ WHERE connector = ?
 
 func (q *Queries) ConnectorAccountExists(ctx context.Context, connector string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, connectorAccountExists, connector)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const connectorClaimOutgoing = `-- name: ConnectorClaimOutgoing :execrows
-UPDATE connector_outbox
-SET state = 'processing',
-    locked_until = ?1
-WHERE seq IN (/*SLICE:seqs*/?)
-  AND (
-      state = 'pending'
-      OR (state = 'processing' AND (locked_until IS NULL OR locked_until <= ?3))
-  )
-`
-
-type ConnectorClaimOutgoingParams struct {
-	LockedUntil sql.NullInt64
-	Seqs        []int64
-	At          sql.NullInt64
-}
-
-func (q *Queries) ConnectorClaimOutgoing(ctx context.Context, arg ConnectorClaimOutgoingParams) (int64, error) {
-	query := connectorClaimOutgoing
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.LockedUntil)
-	if len(arg.Seqs) > 0 {
-		for _, v := range arg.Seqs {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:seqs*/?", strings.Repeat(",?", len(arg.Seqs))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:seqs*/?", "NULL", 1)
-	}
-	queryParams = append(queryParams, arg.At)
-	result, err := q.db.ExecContext(ctx, query, queryParams...)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const connectorCountActiveOutgoingByMessage = `-- name: ConnectorCountActiveOutgoingByMessage :one
-SELECT COUNT(*)
-FROM connector_outbox
-WHERE connector = ? AND message_id = ? AND state <> 'dropped'
-`
-
-type ConnectorCountActiveOutgoingByMessageParams struct {
-	Connector string
-	MessageID string
-}
-
-func (q *Queries) ConnectorCountActiveOutgoingByMessage(ctx context.Context, arg ConnectorCountActiveOutgoingByMessageParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, connectorCountActiveOutgoingByMessage, arg.Connector, arg.MessageID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const connectorCountPendingOutbox = `-- name: ConnectorCountPendingOutbox :one
-SELECT COUNT(*)
-FROM connector_outbox
-WHERE connector = ? AND state IN ('pending', 'processing')
-`
-
-func (q *Queries) ConnectorCountPendingOutbox(ctx context.Context, connector string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, connectorCountPendingOutbox, connector)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -112,76 +43,6 @@ func (q *Queries) ConnectorDeleteInboundByConnector(ctx context.Context, connect
 	return err
 }
 
-const connectorDropActiveOutbox = `-- name: ConnectorDropActiveOutbox :execrows
-UPDATE connector_outbox
-SET state = 'dropped',
-    error = ?,
-    locked_until = NULL
-WHERE connector = ?
-  AND state IN ('pending', 'processing')
-`
-
-type ConnectorDropActiveOutboxParams struct {
-	Error     sql.NullString
-	Connector string
-}
-
-func (q *Queries) ConnectorDropActiveOutbox(ctx context.Context, arg ConnectorDropActiveOutboxParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, connectorDropActiveOutbox, arg.Error, arg.Connector)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const connectorDropActiveOutboxBeforeSeq = `-- name: ConnectorDropActiveOutboxBeforeSeq :execrows
-UPDATE connector_outbox
-SET state = 'dropped',
-    error = ?,
-    locked_until = NULL
-WHERE connector = ?
-  AND state IN ('pending', 'processing')
-  AND seq < ?
-`
-
-type ConnectorDropActiveOutboxBeforeSeqParams struct {
-	Error     sql.NullString
-	Connector string
-	Seq       int64
-}
-
-func (q *Queries) ConnectorDropActiveOutboxBeforeSeq(ctx context.Context, arg ConnectorDropActiveOutboxBeforeSeqParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, connectorDropActiveOutboxBeforeSeq, arg.Error, arg.Connector, arg.Seq)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const connectorDropStaleActiveOutbox = `-- name: ConnectorDropStaleActiveOutbox :execrows
-UPDATE connector_outbox
-SET state = 'dropped',
-    error = ?,
-    locked_until = NULL
-WHERE connector = ?
-  AND state IN ('pending', 'processing')
-  AND created_at < ?
-`
-
-type ConnectorDropStaleActiveOutboxParams struct {
-	Error     sql.NullString
-	Connector string
-	CreatedAt int64
-}
-
-func (q *Queries) ConnectorDropStaleActiveOutbox(ctx context.Context, arg ConnectorDropStaleActiveOutboxParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, connectorDropStaleActiveOutbox, arg.Error, arg.Connector, arg.CreatedAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const connectorFindInboundMessageByExt = `-- name: ConnectorFindInboundMessageByExt :one
 SELECT message_id
 FROM connector_inbound
@@ -197,25 +58,6 @@ type ConnectorFindInboundMessageByExtParams struct {
 func (q *Queries) ConnectorFindInboundMessageByExt(ctx context.Context, arg ConnectorFindInboundMessageByExtParams) (sql.NullString, error) {
 	row := q.db.QueryRowContext(ctx, connectorFindInboundMessageByExt, arg.Connector, arg.ExtID)
 	var message_id sql.NullString
-	err := row.Scan(&message_id)
-	return message_id, err
-}
-
-const connectorFindOutboxMessageByExt = `-- name: ConnectorFindOutboxMessageByExt :one
-SELECT message_id
-FROM connector_outbox
-WHERE connector = ? AND ext_id = ?
-LIMIT 1
-`
-
-type ConnectorFindOutboxMessageByExtParams struct {
-	Connector string
-	ExtID     sql.NullString
-}
-
-func (q *Queries) ConnectorFindOutboxMessageByExt(ctx context.Context, arg ConnectorFindOutboxMessageByExtParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, connectorFindOutboxMessageByExt, arg.Connector, arg.ExtID)
-	var message_id string
 	err := row.Scan(&message_id)
 	return message_id, err
 }
@@ -277,71 +119,6 @@ func (q *Queries) ConnectorInsertInboundIgnore(ctx context.Context, arg Connecto
 	return err
 }
 
-const connectorInsertOutbox = `-- name: ConnectorInsertOutbox :exec
-INSERT INTO connector_outbox (
-    connector, message_id, body, meta, state, ext_id, error,
-    created_at, available_at, sent_at, locked_until
-)
-VALUES (?, ?, ?, ?, 'pending', NULL, NULL, ?, ?, NULL, NULL)
-`
-
-type ConnectorInsertOutboxParams struct {
-	Connector   string
-	MessageID   string
-	Body        string
-	Meta        sql.NullString
-	CreatedAt   int64
-	AvailableAt int64
-}
-
-func (q *Queries) ConnectorInsertOutbox(ctx context.Context, arg ConnectorInsertOutboxParams) error {
-	_, err := q.db.ExecContext(ctx, connectorInsertOutbox,
-		arg.Connector,
-		arg.MessageID,
-		arg.Body,
-		arg.Meta,
-		arg.CreatedAt,
-		arg.AvailableAt,
-	)
-	return err
-}
-
-const connectorListLatestActiveOutboxSeqs = `-- name: ConnectorListLatestActiveOutboxSeqs :many
-SELECT seq
-FROM connector_outbox
-WHERE connector = ? AND state IN ('pending', 'processing')
-ORDER BY seq DESC
-LIMIT ?
-`
-
-type ConnectorListLatestActiveOutboxSeqsParams struct {
-	Connector string
-	Limit     int64
-}
-
-func (q *Queries) ConnectorListLatestActiveOutboxSeqs(ctx context.Context, arg ConnectorListLatestActiveOutboxSeqsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, connectorListLatestActiveOutboxSeqs, arg.Connector, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var seq int64
-		if err := rows.Scan(&seq); err != nil {
-			return nil, err
-		}
-		items = append(items, seq)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const connectorListPendingInbound = `-- name: ConnectorListPendingInbound :many
 SELECT ext_id, from_id, body, reply, quoted
 FROM connector_inbound
@@ -386,95 +163,6 @@ func (q *Queries) ConnectorListPendingInbound(ctx context.Context, connector str
 	return items, nil
 }
 
-const connectorListPendingOutgoing = `-- name: ConnectorListPendingOutgoing :many
-SELECT seq, message_id, body, meta
-FROM connector_outbox
-WHERE connector = ? AND state = 'pending'
-ORDER BY seq ASC
-`
-
-type ConnectorListPendingOutgoingRow struct {
-	Seq       int64
-	MessageID string
-	Body      string
-	Meta      sql.NullString
-}
-
-func (q *Queries) ConnectorListPendingOutgoing(ctx context.Context, connector string) ([]ConnectorListPendingOutgoingRow, error) {
-	rows, err := q.db.QueryContext(ctx, connectorListPendingOutgoing, connector)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ConnectorListPendingOutgoingRow{}
-	for rows.Next() {
-		var i ConnectorListPendingOutgoingRow
-		if err := rows.Scan(
-			&i.Seq,
-			&i.MessageID,
-			&i.Body,
-			&i.Meta,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const connectorListPendingOutgoingDue = `-- name: ConnectorListPendingOutgoingDue :many
-SELECT seq, message_id, body, meta
-FROM connector_outbox
-WHERE connector = ? AND state = 'pending' AND available_at <= ?
-ORDER BY seq ASC
-`
-
-type ConnectorListPendingOutgoingDueParams struct {
-	Connector   string
-	AvailableAt int64
-}
-
-type ConnectorListPendingOutgoingDueRow struct {
-	Seq       int64
-	MessageID string
-	Body      string
-	Meta      sql.NullString
-}
-
-func (q *Queries) ConnectorListPendingOutgoingDue(ctx context.Context, arg ConnectorListPendingOutgoingDueParams) ([]ConnectorListPendingOutgoingDueRow, error) {
-	rows, err := q.db.QueryContext(ctx, connectorListPendingOutgoingDue, arg.Connector, arg.AvailableAt)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ConnectorListPendingOutgoingDueRow{}
-	for rows.Next() {
-		var i ConnectorListPendingOutgoingDueRow
-		if err := rows.Scan(
-			&i.Seq,
-			&i.MessageID,
-			&i.Body,
-			&i.Meta,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const connectorMarkInboundDelivered = `-- name: ConnectorMarkInboundDelivered :exec
 UPDATE connector_inbound
 SET delivered = TRUE,
@@ -491,69 +179,6 @@ type ConnectorMarkInboundDeliveredParams struct {
 
 func (q *Queries) ConnectorMarkInboundDelivered(ctx context.Context, arg ConnectorMarkInboundDeliveredParams) error {
 	_, err := q.db.ExecContext(ctx, connectorMarkInboundDelivered, arg.MessageID, arg.Connector, arg.ExtID)
-	return err
-}
-
-const connectorMarkOutboxNotSent = `-- name: ConnectorMarkOutboxNotSent :exec
-UPDATE connector_outbox
-SET state = 'pending',
-    locked_until = NULL,
-    error = ?1
-WHERE seq IN (/*SLICE:seqs*/?)
-  AND state IN ('pending', 'processing')
-`
-
-type ConnectorMarkOutboxNotSentParams struct {
-	Error sql.NullString
-	Seqs  []int64
-}
-
-func (q *Queries) ConnectorMarkOutboxNotSent(ctx context.Context, arg ConnectorMarkOutboxNotSentParams) error {
-	query := connectorMarkOutboxNotSent
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.Error)
-	if len(arg.Seqs) > 0 {
-		for _, v := range arg.Seqs {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:seqs*/?", strings.Repeat(",?", len(arg.Seqs))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:seqs*/?", "NULL", 1)
-	}
-	_, err := q.db.ExecContext(ctx, query, queryParams...)
-	return err
-}
-
-const connectorMarkOutboxSent = `-- name: ConnectorMarkOutboxSent :exec
-UPDATE connector_outbox
-SET state = 'sent',
-    sent_at = ?1,
-    ext_id = ?2,
-    error = NULL,
-    locked_until = NULL
-WHERE seq IN (/*SLICE:seqs*/?)
-`
-
-type ConnectorMarkOutboxSentParams struct {
-	SentAt sql.NullInt64
-	ExtID  sql.NullString
-	Seqs   []int64
-}
-
-func (q *Queries) ConnectorMarkOutboxSent(ctx context.Context, arg ConnectorMarkOutboxSentParams) error {
-	query := connectorMarkOutboxSent
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.SentAt)
-	queryParams = append(queryParams, arg.ExtID)
-	if len(arg.Seqs) > 0 {
-		for _, v := range arg.Seqs {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:seqs*/?", strings.Repeat(",?", len(arg.Seqs))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:seqs*/?", "NULL", 1)
-	}
-	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
 }
 
@@ -575,21 +200,6 @@ func (q *Queries) ConnectorMarkReplied(ctx context.Context, arg ConnectorMarkRep
 	return err
 }
 
-const connectorNextPendingOutgoingAt = `-- name: ConnectorNextPendingOutgoingAt :one
-SELECT available_at
-FROM connector_outbox
-WHERE connector = ? AND state = 'pending'
-ORDER BY available_at ASC, seq ASC
-LIMIT 1
-`
-
-func (q *Queries) ConnectorNextPendingOutgoingAt(ctx context.Context, connector string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, connectorNextPendingOutgoingAt, connector)
-	var available_at int64
-	err := row.Scan(&available_at)
-	return available_at, err
-}
-
 const connectorPruneInbound = `-- name: ConnectorPruneInbound :exec
 DELETE FROM connector_inbound
 WHERE delivered = TRUE AND created_at < ?
@@ -598,47 +208,6 @@ WHERE delivered = TRUE AND created_at < ?
 func (q *Queries) ConnectorPruneInbound(ctx context.Context, createdAt int64) error {
 	_, err := q.db.ExecContext(ctx, connectorPruneInbound, createdAt)
 	return err
-}
-
-const connectorPruneOutbox = `-- name: ConnectorPruneOutbox :exec
-DELETE FROM connector_outbox
-WHERE state NOT IN ('pending', 'processing') AND created_at < ?
-`
-
-func (q *Queries) ConnectorPruneOutbox(ctx context.Context, createdAt int64) error {
-	_, err := q.db.ExecContext(ctx, connectorPruneOutbox, createdAt)
-	return err
-}
-
-const connectorReclaimExpiredOutbox = `-- name: ConnectorReclaimExpiredOutbox :execrows
-UPDATE connector_outbox
-SET state = 'pending',
-    locked_until = NULL
-WHERE state = 'processing'
-  AND (locked_until IS NULL OR locked_until <= ?)
-`
-
-func (q *Queries) ConnectorReclaimExpiredOutbox(ctx context.Context, lockedUntil sql.NullInt64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, connectorReclaimExpiredOutbox, lockedUntil)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const connectorRecoverProcessingOutbox = `-- name: ConnectorRecoverProcessingOutbox :execrows
-UPDATE connector_outbox
-SET state = 'pending',
-    locked_until = NULL
-WHERE state = 'processing'
-`
-
-func (q *Queries) ConnectorRecoverProcessingOutbox(ctx context.Context) (int64, error) {
-	result, err := q.db.ExecContext(ctx, connectorRecoverProcessingOutbox)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const connectorSetChannel = `-- name: ConnectorSetChannel :exec

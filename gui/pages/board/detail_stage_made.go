@@ -509,7 +509,7 @@ func (pg *Page) collectMentionActors(s *state.App, board *protocol.BoardSlice) (
 	}
 	if board != nil {
 		for _, iss := range board.Issues {
-			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent && iss.Owner.Id != "" {
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindBot && iss.Owner.Id != "" {
 				add(iss.Owner.Id, iss.Owner.Id, "agent")
 			}
 		}

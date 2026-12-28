@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/store"
+	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
@@ -15,25 +16,15 @@ func TestMigration0015UpgradesChannelBindingsRemovesGhostOrchestratorAndDropsTab
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "upgrade0015.db")
 
-	initSvc, err := store.OpenStoreAt(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("initial OpenServiceAt: %v", err)
-	}
-	_ = initSvc.Close()
-
 	raw, err := db.OpenConfig(ctx, db.DatabaseConfig{Backend: db.BackendSQLite, Path: dbPath})
 	if err != nil {
 		t.Fatalf("OpenConfig: %v", err)
 	}
+	if _, err := db.RunMigrations(ctx, raw, store.MigrationsTable, sqlitedb.Migrations()[:1], 1700000000); err != nil {
+		_ = raw.Close()
+		t.Fatalf("run 0001_init: %v", err)
+	}
 	seedPre0015 := `
-		CREATE TABLE channel_agent_binding (
-			channel_id TEXT NOT NULL PRIMARY KEY REFERENCES channel (id) ON DELETE CASCADE,
-			agent_id TEXT NOT NULL,
-			resident_session_id TEXT,
-			updated_at INTEGER NOT NULL
-		);
-		DELETE FROM schema_migrations WHERE version = '0002_drop_channel_agent_binding';
-
 		INSERT INTO domain_kv (namespace, key, value_json, updated_at) VALUES
 			('agent_profile', 'fullstack', '{"id":"fullstack","name":"全栈工程师","enabled":true,"runtime":"claude"}', 1000),
 			('agent_profile', 'architect', '{"id":"architect","name":"系统架构师","enabled":true,"runtime":"codex"}', 1001),
@@ -57,17 +48,17 @@ func TestMigration0015UpgradesChannelBindingsRemovesGhostOrchestratorAndDropsTab
 			('general', 'orchestrator', 'sess-orch', 1500);
 	`
 	if err := raw.ExecScript(ctx, seedPre0015); err != nil {
+		_ = raw.Close()
 		t.Fatalf("seed pre-0015 data: %v", err)
 	}
 	_ = raw.Close()
 
 	svc, err := store.OpenStoreAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("OpenServiceAt (runs 0015): %v", err)
+		t.Fatalf("OpenStoreAt (runs 0002..0006): %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 
-	// 1. Phantom orchestrator DMs must be gone, while real channels and dm_fullstack remain.
 	chs, err := svc.Channel.AllChannels(ctx)
 	if err != nil {
 		t.Fatalf("AllChannels: %v", err)
@@ -87,13 +78,15 @@ func TestMigration0015UpgradesChannelBindingsRemovesGhostOrchestratorAndDropsTab
 		}
 	}
 
-	// 2. Verify channel_participant upgraded cleanly.
 	parts, err := svc.Channel.Participants(ctx)
 	if err != nil {
 		t.Fatalf("Participants: %v", err)
 	}
 	byChannel := make(map[string][]string)
 	for _, pt := range parts {
+		if pt.ChannelID == "" {
+			t.Fatalf("unexpected directory row after 0006: %+v", pt)
+		}
 		if pt.ID == "orchestrator" || pt.ID == "agent:orchestrator" {
 			t.Fatalf("unexpected leftover orchestrator participant: %+v", pt)
 		}

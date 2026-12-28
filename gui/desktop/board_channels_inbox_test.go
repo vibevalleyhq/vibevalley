@@ -303,7 +303,7 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 		t.Fatalf("expected DragIdle after drop, got %+v", wb.Board.Drag)
 	}
 	ops := stub.CallOps()
-	if len(ops) == 0 || ops[0] != protocol.OpIssueStatusUpdate.Op() {
+	if !slices.Contains(ops, protocol.OpIssueStatusUpdate.Op()) {
 		t.Fatalf("expected optimistic %s RPC call, got %v", protocol.OpIssueStatusUpdate.Op(), ops)
 	}
 

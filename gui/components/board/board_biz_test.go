@@ -156,7 +156,7 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 				Current: &protocol.ActorRef{Kind: protocol.ActorRefKindUser, Id: "alice"},
 				Options: []bizboard.OwnerOption{
 					{Ref: protocol.ActorRefUser("alice"), Name: "Alice"},
-					{Ref: protocol.ActorRefAgent("coder-1"), Name: "Coder", RuntimeLabel: "codex", Ready: true},
+					{Ref: protocol.ActorRefBot("coder-1"), Name: "Coder", RuntimeLabel: "codex", Ready: true},
 				},
 				OnSelect: func(next *protocol.ActorRef) { pickedOwner = next },
 			})
@@ -395,7 +395,7 @@ func TestIssueCalendarGridLayoutAndClicks(t *testing.T) {
 
 func TestActivityFeedActLinesReopenAndImpactPreview(t *testing.T) {
 	nowMs := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC).UnixMilli()
-	ownerTo := protocol.ActorRefAgent("coder-1")
+	ownerTo := protocol.ActorRefBot("coder-1")
 	outcome := protocol.OutcomeCompleted
 
 	records := []protocol.IssueActivityRecord{

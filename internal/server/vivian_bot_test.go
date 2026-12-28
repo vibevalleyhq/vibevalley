@@ -38,17 +38,27 @@ func TestVivianBot_CronSelfScheduleExecuteAndMemoryGateway(t *testing.T) {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "vivian",
 	})
 
 	mcp := app.Ports().MCP.(*McpService)
-	hdrs := map[string]string{
-		HeaderMCPCaller:    "orchestrator",
-		HeaderMCPSessionID: "vivian-bot-sess-1",
-		HeaderMCPAgentID:   vivianBot.Id,
+	ctx = mcp.BindBotSessionContext(ctx, "vivian-bot-sess-1", "vivian")
+	// Attach a real bot session profile so BindBotSessionContext resolves Profile=vivianBot.Id.
+	if err := app.store.SQL.Session.Put(ctx, &protocol.Session{
+		Id:         "vivian-bot-sess-1",
+		Controller: protocol.SessionControllerChannel,
+		Name:       "Vivian Chat",
+		Runtime:    "vivian",
+		Profile:    &vivianBot.Id,
+		Policy:     protocol.ExecutionPolicy{Kind: protocol.ExecutionPolicyKindSandboxDir},
+		Phase:      protocol.NewPhaseResting(),
+		HiredAt:    clk.Now().UnixMilli(),
+	}, false); err != nil {
+		t.Fatalf("save vivian session: %v", err)
 	}
+	ctx = mcp.BindBotSessionContext(ctx, "vivian-bot-sess-1", "vivian")
+	hdrs := map[string]string{}
 
 	// 1. Progressive disclosure: inspect cron_create, cron_list, memory_save, memory_list.
 	batchArgs := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"tools":["cron/cron_create","cron/cron_list","memory/memory_save","memory/memory_list"]}}}`
@@ -101,22 +111,13 @@ func TestVivianBot_CronSelfScheduleExecuteAndMemoryGateway(t *testing.T) {
 		t.Fatalf("expected 1 deduplicated mention of %s (ignoring ghost orchestrator), got %+v", vivianBot.Id, mentions)
 	}
 
-	// 5. Heartbeat pre-check alerts once for an issue with questions, then deduplicates.
-	applied, apiErr := mcp.issues.Create(ctx, protocol.IssueRequest{Title: "Need decision"})
-	if apiErr != nil {
-		t.Fatalf("create issue: %v", apiErr)
+	// 5. Built-in patrol cron seeds disabled by default; silent HEARTBEAT_OK settles inbox with zero chat noise.
+	app.orch.EnsurePatrolCron(ctx)
+	patrol, _, gErr := app.store.SQL.Cron.GetWithRevision(ctx, builtInPatrolCronID)
+	if gErr != nil || patrol == nil || patrol.Enabled || patrol.By != protocol.ActorKindSystem {
+		t.Fatalf("expected disabled system patrol cron, got %+v err=%v", patrol, gErr)
 	}
-	issCopy := applied.Issue
-	issCopy.Questions = []protocol.Question{{Question: "Ship today?"}}
-	if err := app.store.SQL.Issue.Put(ctx, &issCopy); err != nil {
-		t.Fatalf("put issue questions: %v", err)
-	}
-	alerts1 := app.orch.collectHeartbeatAlerts(ctx, clk.Now().UnixMilli())
-	if len(alerts1) != 1 || !strings.Contains(alerts1[0], "Need decision") {
-		t.Fatalf("expected 1 heartbeat alert, got %+v", alerts1)
-	}
-	alerts2 := app.orch.collectHeartbeatAlerts(ctx, clk.Now().Add(time.Minute).UnixMilli())
-	if len(alerts2) != 0 {
-		t.Fatalf("expected deduplicated heartbeat alerts on repeat sweep, got %+v", alerts2)
+	if !isSilentHeartbeatReply("HEARTBEAT_OK") || !isSilentHeartbeatReply("heartbeat_ok.") || isSilentHeartbeatReply("Issue #1 needs review") {
+		t.Fatalf("unexpected isSilentHeartbeatReply classification")
 	}
 }

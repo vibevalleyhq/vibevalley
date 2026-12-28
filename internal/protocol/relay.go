@@ -63,18 +63,8 @@ func CheckEvent(name string, event json.RawMessage) error {
 		return &RelayDecodeError{Kind: RelayDecodeErrorUnknownSubscription, What: name}
 	}
 	switch id {
-	case SubscriptionChannelFollow, SubscriptionChannelReports:
-		return decodeRelayPayload[ChannelEvent](name, event)
-	case SubscriptionNoteFollow:
-		return decodeRelayPayload[NoteEvent](name, event)
-	case SubscriptionNoteSuggestionFollow:
-		return decodeRelayPayload[SuggestionEvent](name, event)
 	case SubscriptionNotePresenceFollow:
 		return decodeRelayPayload[NotePresenceEvent](name, event)
-	case SubscriptionSessionWatch:
-		return decodeRelayPayload[SessionWatchEvent](name, event)
-	case SubscriptionIssueWatch:
-		return decodeRelayPayload[IssueWatch](name, event)
 	default:
 		return &RelayDecodeError{Kind: RelayDecodeErrorUnknownSubscription, What: name}
 	}

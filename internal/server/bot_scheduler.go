@@ -2,23 +2,41 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"strings"
-	"time"
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-const (
-	heartbeatIntervalMS   int64 = int64(30 * time.Minute / time.Millisecond)
-	heartbeatQuietStartHr       = 23
-	heartbeatQuietEndHr         = 8
-)
+const builtInPatrolCronID = "cron_patrol"
+
+// EnsurePatrolCron seeds the built-in toggleable workspace patrol cron (disabled by default)
+// so users can opt in to periodic silent HEARTBEAT_OK patrols without a special heartbeat subsystem.
+func (o *Orchestration) EnsurePatrolCron(ctx context.Context) {
+	if o == nil || o.store == nil || o.store.SQL == nil || o.store.SQL.Cron == nil || o.channel == nil {
+		return
+	}
+	existing, _, err := o.store.SQL.Cron.GetWithRevision(ctx, builtInPatrolCronID)
+	if err != nil || existing != nil {
+		return
+	}
+	patrol := protocol.Cron{
+		Id:      builtInPatrolCronID,
+		Name:    "Workspace Patrol",
+		Text:    "Inspect open issues, failed runs, and pending questions. If nothing requires human attention, reply with exact token HEARTBEAT_OK. Otherwise summarize actionable findings concisely.",
+		Channel: o.channel.DefaultChannelID(ctx),
+		When:    protocol.CronWhen{Kind: protocol.CronWhenKindEvery, Every: &protocol.CronWhenEvery{Minutes: 30}},
+		Tz:      "Local",
+		Enabled: false,
+		Created: o.store.NowMS(),
+		By:      protocol.ActorKindSystem,
+	}
+	_ = o.store.SQL.Cron.Upsert(ctx, &patrol, nil)
+}
 
 // RunDueCrons evaluates all enabled cron schedules against the server clock,
-// atomically claims each due cron, and dispatches a proactive bot turn on the
-// target channel's serialized agent lane. Returns the number of crons dispatched.
+// atomically claims each due cron, enqueues a durable bot inbox item, and wakes
+// the target bot's serialized lane. Returns the number of crons dispatched.
 func (o *Orchestration) RunDueCrons(ctx context.Context) int {
 	if o == nil || o.cron == nil || o.channel == nil || o.agent == nil || o.store == nil || o.store.Tasks == nil {
 		return 0
@@ -45,11 +63,12 @@ func (o *Orchestration) RunDueCrons(ctx context.Context) int {
 			continue
 		}
 		cronCopy := updated
-		o.enqueueChannelTurn(targetChannel, ag, channelTurnItem{
-			channelID:   targetChannel,
-			targetAgent: ag,
-			cron:        &cronCopy,
-			cronMissed:  missed,
+		o.enqueueChannelTurn(ctx, targetChannel, ag, channelTurnItem{
+			channelID:    targetChannel,
+			targetAgent:  ag,
+			skipDebounce: true,
+			cron:         &cronCopy,
+			cronMissed:   missed,
 		})
 		dispatched++
 	}
@@ -79,73 +98,4 @@ func (o *Orchestration) resolveBotForChannel(ctx context.Context, channelID stri
 		}
 	}
 	return o.agent.FirstEnabledAgent(ctx)
-}
-
-// maybeRunHeartbeat performs a zero-token local pre-check every heartbeatIntervalMS
-// (skipping local quiet hours). Only when actionable board items exist (e.g. an issue
-// newly asking a question or with a failed run) does it wake Vivian to post a concise update.
-func (o *Orchestration) maybeRunHeartbeat(ctx context.Context, now int64) {
-	if o == nil || o.issue == nil || o.channel == nil || o.agent == nil || o.store == nil || o.store.Tasks == nil {
-		return
-	}
-	last := o.lastHeartbeatAtMS.Load()
-	if last != 0 && now-last < heartbeatIntervalMS {
-		return
-	}
-	localHr := time.UnixMilli(now).Local().Hour()
-	if localHr >= heartbeatQuietStartHr || localHr < heartbeatQuietEndHr {
-		return
-	}
-	if !o.lastHeartbeatAtMS.CompareAndSwap(last, now) {
-		return
-	}
-	items := o.collectHeartbeatAlerts(ctx, now)
-	if len(items) == 0 {
-		return
-	}
-	targetChannel := o.channel.DefaultChannelID(ctx)
-	ag, ok := o.resolveBotForChannel(ctx, targetChannel, nil)
-	if !ok {
-		return
-	}
-	prompt := "Heartbeat check-in found items that may need the user's attention:\n" +
-		strings.Join(items, "\n") +
-		"\nSend a brief, helpful status heads-up to the user in this channel."
-	o.enqueueChannelTurn(targetChannel, ag, channelTurnItem{
-		channelID:      targetChannel,
-		targetAgent:    ag,
-		proactiveKey:   fmt.Sprintf("heartbeat:%d", now),
-		proactiveText:  prompt,
-		proactiveTitle: "Heartbeat",
-	})
-}
-
-func (o *Orchestration) collectHeartbeatAlerts(ctx context.Context, now int64) []string {
-	issues := o.issue.List(ctx, protocol.IssueFilter{})
-	o.heartbeatMu.Lock()
-	defer o.heartbeatMu.Unlock()
-	if o.heartbeatSeen == nil {
-		o.heartbeatSeen = make(map[string]int64)
-	}
-	var alerts []string
-	for _, iss := range issues {
-		if iss.Status.IsClosed() {
-			continue
-		}
-		if len(iss.Questions) > 0 {
-			key := fmt.Sprintf("ask:%s:%d", iss.Id, len(iss.Questions))
-			if _, seen := o.heartbeatSeen[key]; !seen {
-				o.heartbeatSeen[key] = now
-				alerts = append(alerts, fmt.Sprintf("- Issue #%d (%s) is waiting on %d question(s).", iss.Number, iss.Title, len(iss.Questions)))
-			}
-		}
-		if iss.LastRun != nil && iss.LastRun.Outcome != nil && *iss.LastRun.Outcome == protocol.OutcomeFailed {
-			key := fmt.Sprintf("fail:%s:%d", iss.Id, iss.LastRun.StartedAt)
-			if _, seen := o.heartbeatSeen[key]; !seen {
-				o.heartbeatSeen[key] = now
-				alerts = append(alerts, fmt.Sprintf("- Issue #%d (%s) failed its latest run.", iss.Number, iss.Title))
-			}
-		}
-	}
-	return alerts
 }

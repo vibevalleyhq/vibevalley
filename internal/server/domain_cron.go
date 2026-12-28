@@ -69,7 +69,7 @@ func (s *cronService) Create(ctx context.Context, req protocol.CronRequest) (pro
 		Tz:      tz,
 		Enabled: true,
 		Created: s.nowMS(),
-		By:      protocol.ActorKindUser,
+		By:      ActorFrom(ctx).ActorKind(),
 	}
 	if err := s.repo.Upsert(ctx, &cron, nil); err != nil {
 		return protocol.Cron{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())

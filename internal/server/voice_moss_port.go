@@ -282,7 +282,7 @@ func (p *mossLivePort) MossLine() (media.LiveVoiceLine, error) {
 }
 
 func (p *mossLivePort) Start(channel, uid string) (media.VoiceCall, error) {
-	return media.VoiceCall{AgentID: protocol.DefaultOrchestrator, Channel: channel, UID: uid}, nil
+	return media.VoiceCall{AgentID: "", Channel: channel, UID: uid}, nil
 }
 func (p *mossLivePort) Heard(_, _ string, _ *string) error { return nil }
 func (p *mossLivePort) Said(_, _ string) error             { return nil }

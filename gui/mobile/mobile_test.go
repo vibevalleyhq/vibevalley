@@ -98,7 +98,7 @@ func TestMobileAppPairsOverHTTPAndRendersAllTabsCleanly(t *testing.T) {
 						{
 							Id:     "in_1",
 							Kind:   protocol.InboxKindReview,
-							From:   protocol.NewInboxFromOrchestrator(),
+							From:   protocol.NewInboxFromBot(protocol.InboxFromBot{Id: "bot-1", Name: "Bot"}),
 							Who:    "Architect",
 							Text:   "Review PR #42",
 							Target: protocol.NewInboxTargetIssue("iss_1"),

@@ -57,7 +57,7 @@ func (pg *Page) runConnectorOp[Req any](
 	return retErr
 }
 
-// ConnectorLogin dispatches connector.login for a chat connector (e.g. weixin/feishu/qq).
+// ConnectorLogin dispatches connector.login for a chat connector (weixin).
 func (pg *Page) ConnectorLogin(s *state.App, connectorID, appID, secret string) error {
 	return pg.ConnectorLoginWithForce(s, connectorID, appID, secret, false)
 }
@@ -67,10 +67,11 @@ func (pg *Page) ConnectorLoginWithForce(s *state.App, connectorID, appID, secret
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
-	if _, bot := pg.extra.bots[protocol.ConnectorID(connectorID)]; bot && (strings.TrimSpace(appID) == "" || strings.TrimSpace(secret) == "") {
+	cid := protocol.ConnectorID(connectorID)
+	if _, bot := pg.extra.bots[cid]; bot && (strings.TrimSpace(appID) == "" || strings.TrimSpace(secret) == "") {
 		return errors.New("incomplete bot credentials")
 	}
-	req := protocol.ConnectorLoginInput{Id: connectorID}
+	req := protocol.ConnectorLoginInput{Id: cid}
 	if force {
 		f := true
 		req.Force = &f
@@ -90,7 +91,7 @@ func (pg *Page) ConnectorVerify(s *state.App, connectorID, code string) error {
 		return nil
 	}
 	return pg.runConnectorOp(s, connectorID, protocol.OpConnectorVerify, protocol.ConnectorVerifyInput{
-		Id:   connectorID,
+		Id:   protocol.ConnectorID(connectorID),
 		Code: strings.TrimSpace(code),
 	}, locales.SettingsConnectorVerifyDone(connectorID))
 }
@@ -101,7 +102,7 @@ func (pg *Page) ConnectorLogout(s *state.App, connectorID string) error {
 		return nil
 	}
 	return pg.runConnectorOp(s, connectorID, protocol.OpConnectorLogout, protocol.ConnectorLogoutInput{
-		Id: connectorID,
+		Id: protocol.ConnectorID(connectorID),
 	}, locales.SettingsConnectorLoggedOut(connectorID))
 }
 
@@ -112,7 +113,7 @@ func (pg *Page) ConnectorSetChannel(s *state.App, connectorID, channelID string)
 	}
 	ch := strings.TrimSpace(channelID)
 	return pg.runConnectorOp(s, connectorID, protocol.OpConnectorChannelSet, protocol.ConnectorChannelSetInput{
-		Id:      connectorID,
+		Id:      protocol.ConnectorID(connectorID),
 		Channel: ch,
 	}, locales.SettingsConnectorChannelBound(ch))
 }
@@ -170,134 +171,9 @@ func (pg *Page) renderConnectorsSettingsPanel(s *state.App, p design.Palette) {
 
 				switch wxStatus.State {
 				case protocol.ConnectorStateWaiting, protocol.ConnectorStateScanned, protocol.ConnectorStateVerify:
-					qrBmp := pg.cachedQRBitmap(wxStatus.Qr)
-					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
-						myui.Box().
-							Style(
-								style.Width(196),
-								style.Height(196),
-								style.Padding(10),
-								style.Radius(design.DefaultRadii.LG),
-								style.Background(style.RGB(255, 255, 255)),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-								style.Align(style.Center),
-								style.Justify(style.Center),
-								style.NoShrink(true),
-							).
-							Children(func() {
-								if qrBmp != nil {
-									myui.Image(func() myui.ImageSource { return qrBmp }).
-										Fit(myui.Contain).
-										Style(style.Width(176), style.Height(176)).
-										Label("connector-qr-weixin")
-								} else {
-									design.Text(locales.SettingsWeixinGettingQr(), design.RoleMuted, p, style.TextColor(style.RGB(0x2F, 0x2C, 0x28)))
-								}
-							})
-
-						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(10)).Children(func() {
-							prompt := locales.SettingsWeixinScanPrompt()
-							switch wxStatus.State {
-							case protocol.ConnectorStateScanned:
-								prompt = locales.SettingsWeixinScannedPrompt()
-							case protocol.ConnectorStateVerify:
-								prompt = locales.SettingsWeixinVerifyPrompt()
-							}
-							design.Text(prompt, design.RoleMuted, p, style.TextColor(p.Ink))
-
-							if wxStatus.State == protocol.ConnectorStateVerify {
-								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-									codeIn := design.BareInput(ex.connectorVerifyCode, p)
-									codeIn.Placeholder(locales.SettingsCode())
-									codeIn.Style(style.Width(120), style.Height(28), style.FontSize(12))
-									design.ActionButton(locales.SettingsVerify(), design.ButtonPrimary, p).
-										Label("connector-verify-weixin").
-										Disabled(wxBusy).
-										OnClick(func() {
-											_ = pg.ConnectorVerify(s, wxID, ex.connectorVerifyCode.Get())
-										})
-								})
-							}
-
-							myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-								if wxStatus.Qr != "" {
-									qrText := wxStatus.Qr
-									design.ActionButton(locales.SettingsWeixinCopyLink(), design.ButtonSecondary, p).
-										Label("connector-copy-qr-weixin").
-										OnClick(func() {
-											platform.ClipboardWrite(qrText)
-											pg.setConnectorNotice(s, nil, locales.SettingsWeixinCopyLink())
-										})
-								}
-								design.ActionButtonWithIcon("refresh", locales.SettingsWeixinRefreshQr(), design.ButtonSecondary, p).
-									Label("connector-refresh-weixin").
-									Disabled(wxBusy).
-									OnClick(func() {
-										_ = pg.ConnectorLoginWithForce(s, wxID, "", "", true)
-									})
-								design.ActionButton(locales.SettingsWeixinCancel(), design.ButtonGhost, p).
-									Label("connector-logout-weixin").
-									Disabled(wxBusy).
-									OnClick(func() {
-										_ = pg.ConnectorLogout(s, wxID)
-									})
-							})
-						})
-					})
-
+					pg.renderWeixinQRState(s, p, wxID, wxStatus, wxBusy)
 				case protocol.ConnectorStateConnected, protocol.ConnectorStatePaused:
-					userText := "-"
-					if wxStatus.User != nil && *wxStatus.User != "" {
-						userText = *wxStatus.User
-					}
-					chName := "general"
-					if wxStatus.Channel != nil && *wxStatus.Channel != "" {
-						chName = *wxStatus.Channel
-					}
-					myui.Column().
-						Style(
-							style.Width(style.Percent(100)),
-							style.Padding(12),
-							style.Gap(6),
-							style.Radius(design.DefaultRadii.LG),
-							style.Background(p.Side),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-						).
-						Children(func() {
-							design.Text(locales.SettingsWeixinAccount()+": "+userText, design.RoleCode, p)
-							design.Text(locales.SettingsWeixinBoundChannel()+": #"+chName, design.RoleCode, p, style.TextColor(p.Muted))
-							pg.renderConnectorPendingRow(s, p, wxID, wxStatus.Pending, wxBusy)
-							pg.renderConnectorPendingReason(s, p, wxStatus)
-						})
-
-					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						chIn := design.BareInput(ex.connectorChannelID, p)
-						chIn.Placeholder("general")
-						chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-						design.ActionButton(locales.SettingsBindChannel(), design.ButtonSecondary, p).
-							Label("connector-channel-weixin").
-							Disabled(wxBusy).
-							OnClick(func() {
-								_ = pg.ConnectorSetChannel(s, wxID, ex.connectorChannelID.Get())
-							})
-						if wxStatus.State == protocol.ConnectorStatePaused {
-							design.ActionButton(locales.SettingsWeixinReconnect(), design.ButtonPrimary, p).
-								Label("connector-login-weixin").
-								Disabled(wxBusy).
-								OnClick(func() {
-									_ = pg.ConnectorLoginWithForce(s, wxID, "", "", true)
-								})
-						}
-						design.ActionButton(locales.SettingsLogout(), design.ButtonGhost, p).
-							Label("connector-logout-weixin").
-							Disabled(wxBusy).
-							OnClick(func() {
-								_ = pg.ConnectorLogout(s, wxID)
-							})
-					})
-
+					pg.renderWeixinConnectedState(s, p, wxID, wxStatus, wxBusy)
 				default:
 					design.Text(locales.SettingsWeixinIntro(), design.RoleMuted, p)
 					if pg.effectiveConnectorPending(s, wxID, wxStatus.Pending) > 0 || pg.hasLocalClearOverride(s, wxID) {
@@ -316,9 +192,178 @@ func (pg *Page) renderConnectorsSettingsPanel(s *state.App, p design.Palette) {
 			})
 		})
 
-		// Feishu & QQ bot connector card (progressive disclosure by lifecycle stage)
 		pg.renderExternalConnectorsCard(s, p, ex, statusByID, notice)
-
 		pg.renderConnectorOutboxPolicyCard(s, p, statusByID)
 	})
+}
+
+func (pg *Page) renderWeixinQRState(s *state.App, p design.Palette, wxID string, wxStatus protocol.ConnectorStatus, wxBusy bool) {
+	ex := pg.extra
+	qrBmp := pg.cachedQRBitmap(wxStatus.Qr)
+	myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
+		myui.Box().
+			Style(
+				style.Width(196),
+				style.Height(196),
+				style.Padding(10),
+				style.Radius(design.DefaultRadii.LG),
+				style.Background(style.RGB(255, 255, 255)),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.NoShrink(true),
+			).
+			Children(func() {
+				if qrBmp != nil {
+					myui.Image(func() myui.ImageSource { return qrBmp }).
+						Fit(myui.Contain).
+						Style(style.Width(176), style.Height(176)).
+						Label("connector-qr-weixin")
+				} else {
+					design.Text(locales.SettingsWeixinGettingQr(), design.RoleMuted, p, style.TextColor(style.RGB(0x2F, 0x2C, 0x28)))
+				}
+			})
+
+		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(10)).Children(func() {
+			prompt := locales.SettingsWeixinScanPrompt()
+			switch wxStatus.State {
+			case protocol.ConnectorStateScanned:
+				prompt = locales.SettingsWeixinScannedPrompt()
+			case protocol.ConnectorStateVerify:
+				prompt = locales.SettingsWeixinVerifyPrompt()
+			}
+			design.Text(prompt, design.RoleMuted, p, style.TextColor(p.Ink))
+
+			if wxStatus.State == protocol.ConnectorStateVerify {
+				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					codeIn := design.BareInput(ex.connectorVerifyCode, p)
+					codeIn.Placeholder(locales.SettingsCode())
+					codeIn.Style(style.Width(120), style.Height(28), style.FontSize(12))
+					design.ActionButton(locales.SettingsVerify(), design.ButtonPrimary, p).
+						Label("connector-verify-weixin").
+						Disabled(wxBusy).
+						OnClick(func() {
+							_ = pg.ConnectorVerify(s, wxID, ex.connectorVerifyCode.Get())
+						})
+				})
+			}
+
+			myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				if wxStatus.Qr != "" {
+					qrText := wxStatus.Qr
+					design.ActionButton(locales.SettingsWeixinCopyLink(), design.ButtonSecondary, p).
+						Label("connector-copy-qr-weixin").
+						OnClick(func() {
+							platform.ClipboardWrite(qrText)
+							pg.setConnectorNotice(s, nil, locales.SettingsWeixinCopyLink())
+						})
+				}
+				design.ActionButtonWithIcon("refresh", locales.SettingsWeixinRefreshQr(), design.ButtonSecondary, p).
+					Label("connector-refresh-weixin").
+					Disabled(wxBusy).
+					OnClick(func() {
+						_ = pg.ConnectorLoginWithForce(s, wxID, "", "", true)
+					})
+				design.ActionButton(locales.SettingsWeixinCancel(), design.ButtonGhost, p).
+					Label("connector-logout-weixin").
+					Disabled(wxBusy).
+					OnClick(func() {
+						_ = pg.ConnectorLogout(s, wxID)
+					})
+			})
+		})
+	})
+}
+
+func (pg *Page) renderWeixinConnectedState(s *state.App, p design.Palette, wxID string, wxStatus protocol.ConnectorStatus, wxBusy bool) {
+	userText := "-"
+	if wxStatus.User != nil && *wxStatus.User != "" {
+		userText = *wxStatus.User
+	}
+	chName := "general"
+	if wxStatus.Channel != nil && *wxStatus.Channel != "" {
+		chName = *wxStatus.Channel
+	}
+	myui.Column().
+		Style(
+			style.Width(style.Percent(100)),
+			style.Padding(12),
+			style.Gap(6),
+			style.Radius(design.DefaultRadii.LG),
+			style.Background(p.Side),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			design.Text(locales.SettingsWeixinAccount()+": "+userText, design.RoleCode, p)
+			design.Text(locales.SettingsWeixinBoundChannel()+": #"+chName, design.RoleCode, p, style.TextColor(p.Muted))
+			pg.renderConnectorPendingRow(s, p, wxID, wxStatus.Pending, wxBusy)
+			pg.renderConnectorPendingReason(s, p, wxStatus)
+		})
+
+	myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		pg.renderWeixinChannelBinder(s, p, wxID, wxStatus, wxBusy)
+		if wxStatus.State == protocol.ConnectorStatePaused {
+			design.ActionButton(locales.SettingsWeixinReconnect(), design.ButtonPrimary, p).
+				Label("connector-login-weixin").
+				Disabled(wxBusy).
+				OnClick(func() {
+					_ = pg.ConnectorLoginWithForce(s, wxID, "", "", true)
+				})
+		}
+		design.ActionButton(locales.SettingsLogout(), design.ButtonGhost, p).
+			Label("connector-logout-weixin").
+			Disabled(wxBusy).
+			OnClick(func() {
+				_ = pg.ConnectorLogout(s, wxID)
+			})
+	})
+}
+
+func (pg *Page) renderWeixinChannelBinder(s *state.App, p design.Palette, wxID string, wxStatus protocol.ConnectorStatus, wxBusy bool) {
+	ex := pg.extra
+	var opts []design.SelectOption
+	if s != nil && s.Store != nil && s.Store.Collab != nil && s.Store.Collab.Get().Chat != nil {
+		for _, ch := range s.Store.Collab.Get().Chat.Channels {
+			if ch.Type != protocol.ChannelTypeChannel {
+				continue
+			}
+			lbl := ch.Title
+			if lbl == "" {
+				lbl = ch.Id
+			}
+			opts = append(opts, design.SelectOption{Value: ch.Id, Label: "#" + lbl})
+		}
+	}
+	if len(opts) > 0 {
+		curVal := strings.TrimSpace(ex.connectorChannelID.Peek())
+		if curVal == "" && wxStatus.Channel != nil {
+			curVal = *wxStatus.Channel
+		}
+		if curVal == "" {
+			curVal = opts[0].Value
+		}
+		selectedSig := myui.NewSignal(curVal)
+		openSig := myui.NewSignal(false)
+		design.Select(selectedSig, openSig, opts, "general", p).Label("connector-channel-select-weixin").Style(style.Width(180))
+		design.ActionButton(locales.SettingsBindChannel(), design.ButtonSecondary, p).
+			Label("connector-channel-weixin").
+			Disabled(wxBusy).
+			OnClick(func() {
+				chosen := selectedSig.Peek()
+				ex.connectorChannelID.Set(chosen)
+				_ = pg.ConnectorSetChannel(s, wxID, chosen)
+			})
+		return
+	}
+	chIn := design.BareInput(ex.connectorChannelID, p)
+	chIn.Placeholder("general")
+	chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
+	design.ActionButton(locales.SettingsBindChannel(), design.ButtonSecondary, p).
+		Label("connector-channel-weixin").
+		Disabled(wxBusy).
+		OnClick(func() {
+			_ = pg.ConnectorSetChannel(s, wxID, ex.connectorChannelID.Peek())
+		})
 }

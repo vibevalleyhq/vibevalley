@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 	"uuid"
+
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )

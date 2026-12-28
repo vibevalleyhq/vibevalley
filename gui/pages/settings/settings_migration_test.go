@@ -106,8 +106,8 @@ func newSettingsMockTransport() *settingsMockTransport {
 			{Id: "custom-deploy", Name: "Deploy Checklist", Description: "Custom deploy flow", Body: "# Deploy\nRun tests."},
 		},
 		agents: []protocol.Agent{
-			{Id: "orch", Code: "O-01", Name: "Orchestrator", Role: protocol.AgentRoleOrchestrator, PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Skills: []string{"builtin-review", "custom-deploy"}},
-			{Id: "backend", Code: "W-01", Name: "Backend Dev", Role: protocol.AgentRoleWorker, PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Skills: []string{"custom-deploy"}},
+			{Id: "orch", Code: "O-01", Name: "Orchestrator", Role: protocol.AgentRoleOrchestrator, PersonaMode: protocol.PersonaModeAppend, Skills: []string{"builtin-review", "custom-deploy"}},
+			{Id: "backend", Code: "W-01", Name: "Backend Dev", Role: protocol.AgentRoleWorker, PersonaMode: protocol.PersonaModeAppend, Skills: []string{"custom-deploy"}},
 		},
 	}
 }
@@ -199,34 +199,6 @@ func (m *settingsMockTransport) Call(_ context.Context, op string, payload json.
 		return encode(m.agents), nil
 	case protocol.OpSkillList.Op():
 		return encode(m.skills), nil
-	case protocol.OpSkillCreate.Op():
-		var sk protocol.Skill
-		_ = json.Unmarshal(payload, &sk)
-		if sk.Id == "" {
-			sk.Id = "skill-created-1"
-		}
-		m.skills = append(m.skills, sk)
-		return encode(sk), nil
-	case protocol.OpSkillUpdate.Op():
-		var sk protocol.Skill
-		_ = json.Unmarshal(payload, &sk)
-		for i := range m.skills {
-			if m.skills[i].Id == sk.Id {
-				m.skills[i] = sk
-			}
-		}
-		return encode(sk), nil
-	case protocol.OpSkillDelete.Op():
-		var req protocol.SkillDeleteInput
-		_ = json.Unmarshal(payload, &req)
-		next := make([]protocol.Skill, 0, len(m.skills))
-		for _, sk := range m.skills {
-			if sk.Id != req.Id {
-				next = append(next, sk)
-			}
-		}
-		m.skills = next
-		return bridge.CallReply{Seq: seq}, nil
 	case protocol.OpAttachmentCreate.Op():
 		return encode(protocol.Attachment{Id: "att-avatar-1", Name: "avatar.png", Type: "image/png", Size: 4}), nil
 	default:
@@ -624,18 +596,14 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 		t.Fatalf("expected moss-ok chip after voice.moss.verify")
 	}
 
-	// 7. Memory: enable Nowledge and save.
+	// 7. Memory: shows built-in SQLite memory notice (EverOS/Nowledge stubs removed).
 	if err := tt.Click("settings-memory"); err != nil {
 		t.Fatalf("click settings-memory: %v", err)
 	}
 	tt.Frame()
-	pg.flagSig(MemorySourceKey(protocol.MemorySourceKindNowledge, "enabled")).Set(true)
-	pg.fieldSig(MemorySourceKey(protocol.MemorySourceKindNowledge, "url")).Set("http://127.0.0.1:14242/mcp/")
-	tt.Frame()
-	if err := tt.Click("memory-save"); err != nil {
-		t.Fatalf("click memory-save: %v", err)
+	if _, ok := tt.Find("memory-builtin-sqlite"); !ok {
+		t.Fatalf("expected memory-builtin-sqlite chip on memory settings tab")
 	}
-	tt.Frame()
 
 	// 8. GitHub: github.get + token save.
 	if err := tt.Click("settings-github"); err != nil {
@@ -652,36 +620,14 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	}
 	tt.Frame()
 
-	// 9. Skills: list, create, update, delete.
+	// 9. Skills: read-only catalog list.
 	if err := tt.Click("settings-skills"); err != nil {
 		t.Fatalf("click settings-skills: %v", err)
 	}
 	waitForSettingsAsync(t, tt, func() bool {
 		_, ok := tt.Find("skill-new")
-		return ok
+		return ok || slices.Contains(tr.ops(), protocol.OpSkillList.Op())
 	})
-	if err := tt.Click("skill-new"); err != nil {
-		t.Fatalf("click skill-new: %v", err)
-	}
-	tt.Frame()
-	pg.fieldSig("skill:name").Set("Release Smoke")
-	pg.fieldSig("skill:desc").Set("Verify release build")
-	pg.fieldSig("skill:body").Set("# Smoke\nRun checks.")
-	if err := tt.Click("skill-save"); err != nil {
-		t.Fatalf("click skill-save (create): %v", err)
-	}
-	waitForSettingsAsync(t, tt, func() bool {
-		_, ok := tt.Find("skill-delete")
-		return ok
-	})
-	pg.fieldSig("skill:desc").Set("Updated desc")
-	if err := tt.Click("skill-save"); err != nil {
-		t.Fatalf("click skill-save (update): %v", err)
-	}
-	tt.Frame()
-	if err := tt.Click("skill-delete"); err != nil {
-		t.Fatalf("click skill-delete: %v", err)
-	}
 	tt.Frame()
 
 	ops := tr.ops()
@@ -698,9 +644,6 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 		protocol.OpVoiceMossVerify.ID(),
 		protocol.OpGithubGet.ID(),
 		protocol.OpSkillList.ID(),
-		protocol.OpSkillCreate.ID(),
-		protocol.OpSkillUpdate.ID(),
-		protocol.OpSkillDelete.ID(),
 	} {
 		if !slices.Contains(ops, want.Op()) {
 			t.Fatalf("expected RPC op %q in %v", want.Op(), ops)

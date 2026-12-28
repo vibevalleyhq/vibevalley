@@ -176,9 +176,9 @@ func (a *Service) mcpHomeDir() string {
 	return strings.TrimSpace(a.home)
 }
 
-func (a *Service) mcpHTTPConfigForHost(host oar.MCPHostID) oarmcp.McpServerConfig {
+func (a *Service) mcpHTTPConfigForHost(_ oar.MCPHostID) oarmcp.McpServerConfig {
 	cfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, a.mcpHTTPURL(), true)
-	if host == oar.McpHostPi && a.mcpAuthHeader != nil {
+	if a.mcpAuthHeader != nil {
 		if hdr := a.mcpAuthHeader(a.mcpHomeDir()); hdr != "" {
 			cfg = cfg.WithHeader("Authorization", hdr)
 		}

@@ -185,7 +185,7 @@ func (pg *Page) renderChannelMessageRow(s *state.App, p design.Palette, msg Mess
 												style.Hover(style.Background(p.Hover)),
 											).
 											OnClick(func() {
-												nextOn := ChannelReactionNextOn(msg.Reactions, curRx.Emoji, "user")
+												nextOn := ChannelReactionNextOn(msg.Reactions, curRx.Emoji, "user:self")
 												_ = pg.ToggleMessageReaction(s, msg.ID, curRx.Emoji, nextOn)
 											}).
 											Children(func() {

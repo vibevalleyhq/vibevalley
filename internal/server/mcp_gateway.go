@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,19 +15,12 @@ import (
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
-const (
-	// HeaderMCPCaller selects the effective protocol caller role ("user", "orchestrator", "session", "remote").
-	HeaderMCPCaller = "x-vibevalley-caller"
-	// HeaderMCPSessionID isolates per-session schema disclosure tracking across concurrent MCP clients.
-	HeaderMCPSessionID = "x-vibevalley-session-id"
-	// HeaderMCPAgentID optionally identifies the acting agent for activity attribution.
-	HeaderMCPAgentID = "x-vibevalley-agent"
-)
-
 type mcpRequestMeta struct {
-	sessionKey string
-	caller     gateway.CallerContext
-	actor      ActorContext
+	sessionKey       string
+	caller           gateway.CallerContext
+	actor            ActorContext
+	unprofiled       bool
+	sessionChannelID string
 }
 
 type mcpMetaKey struct{}
@@ -48,8 +42,7 @@ func mcpReqCtxFromContext(ctx context.Context) *oarmcp.RequestContext {
 	return nil
 }
 
-func withMcpRequestMeta(ctx context.Context, headers map[string]string) context.Context {
-	meta := parseMcpRequestMeta(headers)
+func withMcpMeta(ctx context.Context, meta mcpRequestMeta) context.Context {
 	ctx = WithActor(ctx, meta.actor)
 	return context.WithValue(ctx, mcpMetaKey{}, meta)
 }
@@ -67,34 +60,142 @@ func mcpMetaFromContext(ctx context.Context) mcpRequestMeta {
 	}
 }
 
-// stampMcpChannelSender attributes MCP channel_send calls coming from an OAR session
-// or orchestrator to their true agent:<id> identity so bots never spoof human users or echo-loop.
-func (m *McpService) stampMcpChannelSender(ctx context.Context, in protocol.SayRequest) protocol.SayRequest {
-	meta := mcpMetaFromContext(ctx)
-	isAgentCaller := meta.caller.Caller == protocol.CallerSession ||
-		meta.caller.Caller == protocol.CallerOrchestrator ||
-		meta.actor.SessionID != "" ||
-		meta.actor.AgentID != ""
-	if !isAgentCaller {
-		return in
+// Tokens returns the per-session MCP token registry used to mint and revoke vv_mcp_* bearer tokens.
+func (m *McpService) Tokens() *MCPTokenRegistry {
+	return m.tokens
+}
+
+// AuthenticateMCPToken validates a vv_mcp_* bearer token against the live session token registry.
+func (m *McpService) AuthenticateMCPToken(token string) (gateway.MCPTokenIdentity, bool) {
+	entry, ok := m.tokens.Lookup(token)
+	if !ok {
+		return gateway.MCPTokenIdentity{}, false
 	}
-	agentID := strings.TrimSpace(meta.actor.AgentID)
-	if agentID == "" && meta.actor.SessionID != "" && m.agents != nil {
-		if sess, apiErr := m.agents.SessionGet(ctx, meta.actor.SessionID); apiErr == nil && sess.Profile != nil {
-			agentID = strings.TrimSpace(*sess.Profile)
+	return gateway.MCPTokenIdentity{
+		SessionID: entry.SessionID,
+		Runtime:   entry.Runtime,
+	}, true
+}
+
+func (m *McpService) resolveBotSessionMeta(ctx context.Context, sessionID, runtime string) mcpRequestMeta {
+	sid := strings.TrimSpace(sessionID)
+	rt := strings.TrimSpace(runtime)
+	act := SoloOwnerActor()
+	act.SessionID = sid
+
+	meta := mcpRequestMeta{
+		sessionKey: cmp.Or(sid, "bot:"+cmp.Or(rt, "runtime")),
+		caller:     gateway.BotSessionContext(sid, rt),
+		actor:      act,
+		unprofiled: true,
+	}
+
+	if sid != "" && m != nil && m.agents != nil {
+		if sess, apiErr := m.agents.SessionGet(ctx, sid); apiErr == nil {
+			if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
+				meta.actor.AgentID = strings.TrimSpace(*sess.Profile)
+				meta.unprofiled = false
+			} else {
+				meta.actor.AgentID = cmp.Or(rt, strings.TrimSpace(sess.Runtime), "bot")
+				meta.unprofiled = true
+			}
+			if sess.Subject != nil && sess.Subject.Kind == protocol.SessionSubjectKindChannel {
+				meta.sessionChannelID = strings.TrimSpace(sess.Subject.Id)
+			} else if len(sess.Bindings) > 0 && sess.Bindings[0].Kind == protocol.ContextRefKindChannel {
+				meta.sessionChannelID = strings.TrimSpace(sess.Bindings[0].Id)
+			}
 		}
 	}
-	if agentID == "" && meta.caller.Caller == protocol.CallerOrchestrator {
-		agentID = protocol.DefaultOrchestrator
+	if meta.actor.AgentID == "" {
+		meta.actor.AgentID = cmp.Or(rt, "bot")
 	}
-	if agentID == "" {
-		return in
+	return meta
+}
+
+// BindBotSessionContext attaches CallerBot + bot ActorContext for an in-process
+// runtime session (e.g. Vivian's GatewayExtension) so in-process tool calls match
+// external /mcp token-bound sessions identically.
+func (m *McpService) BindBotSessionContext(ctx context.Context, sessionID, runtime string) context.Context {
+	meta := m.resolveBotSessionMeta(ctx, sessionID, runtime)
+	return withMcpMeta(ctx, meta)
+}
+
+func (m *McpService) resolveMetaFromRequest(ctx context.Context, headers map[string]string, bearerToken string) (mcpRequestMeta, bool) {
+	mcpSessHeader := ""
+	for k, v := range headers {
+		if strings.EqualFold(k, "mcp-session-id") {
+			mcpSessHeader = strings.TrimSpace(v)
+			break
+		}
 	}
-	from := protocol.ParticipantAgent(agentID)
-	in.From = &from
-	idCopy := agentID
-	in.Agent = &idCopy
-	if in.FromName == nil || strings.TrimSpace(*in.FromName) == "" {
+
+	if caller, ok := gateway.CallerContextFrom(ctx); ok {
+		switch caller.Principal.Kind {
+		case gateway.PrincipalBotSession:
+			return m.resolveBotSessionMeta(ctx, caller.Principal.SessionID, caller.Principal.Scope), true
+		case gateway.PrincipalTeamUser:
+			var act ActorContext
+			if m.router != nil {
+				act = m.router.actorFromCaller(caller)
+			} else {
+				act = ActorContext{
+					UserID:      caller.UserID(),
+					Handle:      cmp.Or(caller.Principal.UserHandle, caller.UserID()),
+					DisplayName: cmp.Or(caller.Principal.DisplayName, caller.Principal.UserHandle, "User"),
+					Role:        caller.EffectiveRole(),
+					TokenID:     caller.Principal.TokenID,
+					IsTeam:      true,
+				}
+			}
+			return mcpRequestMeta{
+				sessionKey: cmp.Or(mcpSessHeader, "user:"+act.UserID),
+				caller:     caller,
+				actor:      act,
+			}, true
+		default:
+			return mcpRequestMeta{
+				sessionKey: cmp.Or(mcpSessHeader, "caller:"+string(caller.Caller)),
+				caller:     caller,
+				actor:      SoloOwnerActor(),
+			}, true
+		}
+	}
+
+	if strings.HasPrefix(bearerToken, gateway.MCPTokenPrefix) {
+		entry, ok := m.tokens.Lookup(bearerToken)
+		if !ok {
+			return mcpRequestMeta{}, false
+		}
+		return m.resolveBotSessionMeta(ctx, entry.SessionID, entry.Runtime), true
+	}
+
+	// Direct in-process unit test calls without HTTP gateway: preserve any pre-bound
+	// mcpRequestMeta, otherwise default to LocalOwnerContext (never reading spoofable
+	// X-VibeValley-Caller / X-VibeValley-Session-Id / X-VibeValley-Agent headers).
+	if ctx != nil {
+		if existing, ok := ctx.Value(mcpMetaKey{}).(mcpRequestMeta); ok {
+			return existing, true
+		}
+	}
+	return mcpRequestMeta{
+		sessionKey: cmp.Or(mcpSessHeader, "default"),
+		caller:     gateway.LocalOwnerContext(),
+		actor:      SoloOwnerActor(),
+	}, true
+}
+
+// prepareMcpChannelSend enforces unprofiled coding session channel boundaries
+// and stamps display name for profiled bot callers (channelService.Send derives
+// the authoritative sender identity strictly from ActorFrom(ctx).AgentID).
+func (m *McpService) prepareMcpChannelSend(ctx context.Context, in protocol.SayRequest) (protocol.SayRequest, *protocol.ApiError) {
+	meta := mcpMetaFromContext(ctx)
+	if meta.unprofiled {
+		if meta.sessionChannelID == "" || in.Id != meta.sessionChannelID {
+			return in, protocol.NewApiError(protocol.BizCodeForbidden, "forbidden: unprofiled coding session cannot post to channels")
+		}
+	}
+	if meta.caller.Caller == protocol.CallerBot && !meta.unprofiled && strings.TrimSpace(meta.actor.AgentID) != "" {
+		agentID := strings.TrimSpace(meta.actor.AgentID)
 		name := agentID
 		if m.agents != nil {
 			if ag, ok := m.agents.ResolveChannelAgent(ctx, agentID); ok && strings.TrimSpace(ag.Name) != "" {
@@ -103,145 +204,7 @@ func (m *McpService) stampMcpChannelSender(ctx context.Context, in protocol.SayR
 		}
 		in.FromName = &name
 	}
-	return in
-}
-
-func parseMcpRequestMeta(headers map[string]string) mcpRequestMeta {
-	get := func(want string) string {
-		for k, v := range headers {
-			if strings.EqualFold(k, want) {
-				return strings.TrimSpace(v)
-			}
-		}
-		return ""
-	}
-
-	caller := resolveMcpCaller(get(HeaderMCPCaller))
-	rawSessionID := get(HeaderMCPSessionID)
-	sessionKey := rawSessionID
-	if sessionKey == "" {
-		sessionKey = get("mcp-session-id")
-	}
-	if sessionKey == "" {
-		sessionKey = "caller:" + string(caller.Caller)
-	}
-	act := SoloOwnerActor()
-	act.SessionID = rawSessionID
-	act.AgentID = get(HeaderMCPAgentID)
-	return mcpRequestMeta{
-		sessionKey: sessionKey,
-		caller:     caller,
-		actor:      act,
-	}
-}
-
-func resolveMcpCaller(raw string) gateway.CallerContext {
-	base := gateway.LocalOwnerContext()
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "user":
-		return base
-	case "orchestrator":
-		base.Caller = protocol.CallerOrchestrator
-		base.Client = "mcp-orchestrator"
-		return base
-	case "session":
-		base.Caller = protocol.CallerSession
-		base.Client = "mcp-session"
-		return base
-	case "remote":
-		return gateway.RemoteDeviceContext("mcp-remote", protocol.ScopeRemoteClient)
-	default:
-		// Fail closed on unrecognized caller role: treat as lowest-privilege session caller.
-		base.Caller = protocol.CallerSession
-		base.Client = "mcp-unknown"
-		return base
-	}
-}
-
-type mcpToolPolicy struct {
-	namespace string
-	epID      protocol.EndpointId
-	hasEp     bool
-	op        string
-	can       []protocol.Caller
-}
-
-var mcpToolPolicies = buildMcpToolPolicies()
-
-func buildMcpToolPolicies() map[string]mcpToolPolicy {
-	fromEndpoint := func(ns string, id protocol.EndpointId) mcpToolPolicy {
-		spec := id.Spec()
-		return mcpToolPolicy{
-			namespace: ns,
-			epID:      id,
-			hasEp:     true,
-			op:        spec.Op,
-			can:       spec.Can,
-		}
-	}
-	return map[string]mcpToolPolicy{
-		"issue_list":            fromEndpoint("issue", protocol.OpIssueList.ID()),
-		"issue_get":             fromEndpoint("issue", protocol.OpIssueGet.ID()),
-		"issue_create":          fromEndpoint("issue", protocol.OpIssueCreate.ID()),
-		"issue_update":          fromEndpoint("issue", protocol.OpIssueUpdate.ID()),
-		"issue_status":          fromEndpoint("issue", protocol.OpIssueStatusUpdate.ID()),
-		"issue_delete":          fromEndpoint("issue", protocol.OpIssueDelete.ID()),
-		"issue_comment":         fromEndpoint("issue", protocol.OpIssueCommentCreate.ID()),
-		"issue_comments_list":   fromEndpoint("issue", protocol.OpIssueCommentList.ID()),
-		"issue_review":          fromEndpoint("issue", protocol.OpIssueReview.ID()),
-		"issue_timeline":        fromEndpoint("issue", protocol.OpIssueTimelineGet.ID()),
-		"issue_diff":            fromEndpoint("issue", protocol.OpIssueDiffGet.ID()),
-		"issue_digest":          fromEndpoint("issue", protocol.OpIssueDigestGet.ID()),
-		"issue_triage_list":     fromEndpoint("issue", protocol.OpIssueTriageList.ID()),
-		"issue_triage_suggest":  fromEndpoint("issue", protocol.OpIssueTriageSuggest.ID()),
-		"issue_triage_confirm":  fromEndpoint("issue", protocol.OpIssueTriageConfirm.ID()),
-		"issue_triage_dismiss":  fromEndpoint("issue", protocol.OpIssueTriageDismiss.ID()),
-		"note_list":             fromEndpoint("note", protocol.OpNoteList.ID()),
-		"note_get":              fromEndpoint("note", protocol.OpNoteGet.ID()),
-		"note_create":           fromEndpoint("note", protocol.OpNoteCreate.ID()),
-		"note_update":           fromEndpoint("note", protocol.OpNoteUpdate.ID()),
-		"note_delete":           fromEndpoint("note", protocol.OpNoteDelete.ID()),
-		"note_read":             fromEndpoint("note", protocol.OpNoteContentGet.ID()),
-		"note_doc_view":         fromEndpoint("note", protocol.OpNoteDocView.ID()),
-		"note_doc_append_block": fromEndpoint("note", protocol.OpNoteDocAppendBlock.ID()),
-		"note_file_list":        fromEndpoint("note", protocol.OpNoteFileList.ID()),
-		"note_file_read":        fromEndpoint("note", protocol.OpNoteFileGet.ID()),
-		"note_file_write":       fromEndpoint("note", protocol.OpNoteFileWrite.ID()),
-		"channel_list":          fromEndpoint("channel", protocol.OpChannelList.ID()),
-		"channel_messages":      fromEndpoint("channel", protocol.OpChannelMessageList.ID()),
-		"channel_send":          fromEndpoint("channel", protocol.OpChannelMessageSend.ID()),
-		"agent_list":            fromEndpoint("agent", protocol.OpAgentList.ID()),
-		"session_list":          fromEndpoint("agent", protocol.OpSessionList.ID()),
-		"cron_list":             fromEndpoint("cron", protocol.OpCronList.ID()),
-		"cron_create":           fromEndpoint("cron", protocol.OpCronCreate.ID()),
-		"cron_update":           fromEndpoint("cron", protocol.OpCronUpdate.ID()),
-		"cron_delete":           fromEndpoint("cron", protocol.OpCronDelete.ID()),
-		"memory_list":           fromEndpoint("memory", protocol.OpMemorySearch.ID()),
-		"memory_save":           fromEndpoint("memory", protocol.OpMemoryCreate.ID()),
-		"memory_delete":         fromEndpoint("memory", protocol.OpMemoryDelete.ID()),
-		"resource_read": {
-			namespace: "resource",
-			op:        "mcp.resource.read",
-			can: []protocol.Caller{
-				protocol.CallerUser,
-				protocol.CallerRemote,
-				protocol.CallerOrchestrator,
-				protocol.CallerSession,
-			},
-		},
-	}
-}
-
-func authorizeMcpTool(caller gateway.CallerContext, toolName string) *protocol.ApiError {
-	pol, ok := mcpToolPolicies[toolName]
-	if !ok {
-		return nil
-	}
-	return gateway.AuthorizeAPI(caller, gateway.GatewayAction{
-		Kind: gateway.ActionInvokeEndpoint,
-		Op:   pol.op,
-		Can:  pol.can,
-	})
+	return in, nil
 }
 
 var mcpGatewayToolDefs = []oarmcp.ToolDef{
@@ -347,16 +310,16 @@ func (m *McpService) PluginManager() *plugin.Manager {
 func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestContext) string {
 	meta := mcpMetaFromContext(ctx)
 	byNS := make(map[string][]string)
-	nsOrder := []string{"issue", "note", "channel", "cron", "memory", "agent", "resource"}
-	for _, def := range allMcpToolDefs() {
-		if authorizeMcpTool(meta.caller, def.Name) != nil {
+	nsOrder := []string{"issue", "note", "channel", "cron", "memory", "agent", "session", "resource"}
+	for _, spec := range mcpToolSpecs {
+		if authorizeMcpTool(meta.caller, spec.name) != nil {
 			continue
 		}
-		ns := mcpToolPolicies[def.Name].namespace
+		ns := spec.namespace
 		if ns == "" {
 			ns = "core"
 		}
-		byNS[ns] = append(byNS[ns], def.Name)
+		byNS[ns] = append(byNS[ns], spec.name)
 	}
 
 	var b strings.Builder
@@ -407,9 +370,6 @@ func (m *McpService) resolveSessionActorName(ctx context.Context, sessionID stri
 	if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
 		return strings.TrimSpace(*sess.Profile)
 	}
-	if strings.TrimSpace(sess.Name) != "" {
-		return strings.TrimSpace(sess.Name)
-	}
 	return strings.TrimSpace(sess.Runtime)
 }
 
@@ -423,25 +383,23 @@ func (m *McpService) pluginGatewayTools(ctx context.Context) []plugin.GatewayToo
 
 func (m *McpService) builtinGatewayTools(ctx context.Context) []plugin.GatewayToolEntry {
 	meta := mcpMetaFromContext(ctx)
-	defs := allMcpToolDefs()
-	out := make([]plugin.GatewayToolEntry, 0, len(defs))
-	for _, def := range defs {
-		if authorizeMcpTool(meta.caller, def.Name) != nil {
+	out := make([]plugin.GatewayToolEntry, 0, len(mcpToolSpecs))
+	for _, spec := range mcpToolSpecs {
+		if authorizeMcpTool(meta.caller, spec.name) != nil {
 			continue
 		}
-		pol := mcpToolPolicies[def.Name]
-		ns := pol.namespace
+		ns := spec.namespace
 		if ns == "" {
 			ns = "core"
 		}
-		toolName := def.Name
-		readOnly := isReadOnlyMcpTool(toolName)
-		destructive := isDestructiveMcpTool(toolName)
+		toolName := spec.name
+		readOnly := spec.readOnly
+		destructive := spec.destructive
 		out = append(out, plugin.GatewayToolEntry{
 			Namespace:   ns,
 			Name:        toolName,
-			Description: def.Description,
-			InputSchema: def.InputSchema,
+			Description: spec.description,
+			InputSchema: spec.inputSchema,
 			ReplaySafe:  readOnly,
 			ReadOnly:    readOnly,
 			Destructive: destructive,
@@ -470,26 +428,6 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []plugin.GatewayTo
 		})
 	}
 	return out
-}
-
-func isReadOnlyMcpTool(name string) bool {
-	switch name {
-	case "issue_list", "issue_get", "issue_comments_list", "issue_timeline", "issue_diff", "issue_digest", "issue_triage_list",
-		"note_list", "note_get", "note_read", "note_doc_view", "note_file_list", "note_file_read",
-		"channel_list", "channel_messages", "cron_list", "memory_list", "agent_list", "session_list", "resource_read":
-		return true
-	default:
-		return false
-	}
-}
-
-func isDestructiveMcpTool(name string) bool {
-	switch name {
-	case "issue_delete", "note_delete", "cron_delete", "memory_delete":
-		return true
-	default:
-		return false
-	}
 }
 
 func (m *McpService) listToolsForRequest() []oarmcp.ToolDef {

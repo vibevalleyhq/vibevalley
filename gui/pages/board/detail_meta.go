@@ -36,23 +36,27 @@ func (pg *Page) collectOwnerOptions(s *state.App, board *protocol.BoardSlice) []
 		}
 		seen[key] = struct{}{}
 		opts = append(opts, bizboard.OwnerOption{
-			Ref:          protocol.ActorRef{Kind: protocol.ActorRefKindAgent, Id: id},
+			Ref:          protocol.ActorRef{Kind: protocol.ActorRefKindBot, Id: id},
 			Name:         id,
 			RuntimeLabel: rt,
 			Ready:        ready,
 		})
 	}
 
-	if board != nil {
-		for _, iss := range board.Issues {
-			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent {
-				addAgent(iss.Owner.Id, true, "agent")
+	if s != nil && s.Bridge != nil {
+		if bots, err := s.Bridge.Call(s.Tasks().Context(), protocol.OpAgentList, protocol.NoInput{}); err == nil {
+			for _, ag := range bots {
+				if ag.Enabled && !strings.EqualFold(ag.Id, "orchestrator") {
+					addAgent(ag.Id, true, ag.Runtime)
+				}
 			}
 		}
 	}
-	if sessSlice := sessionsSlicePeek(s); sessSlice != nil {
-		for _, sess := range sessSlice.Sessions {
-			addAgent(sess.Name, true, string(sess.Runtime))
+	if board != nil {
+		for _, iss := range board.Issues {
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindBot {
+				addAgent(iss.Owner.Id, true, "bot")
+			}
 		}
 	}
 	return opts

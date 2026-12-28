@@ -44,9 +44,7 @@ func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		Id: "he", Name: "小何", Enabled: true,
 		Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 	}}
-
 	tr.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -121,7 +119,6 @@ func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		Id: "han", Name: "小韩", Enabled: true,
 		Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 	})
 	mu.Unlock()
 
@@ -130,14 +127,14 @@ func TestChannelsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 	s.Bridge.ApplyBundle(protocol.SliceMaskOps, bundle)
 	s.BumpSlice(protocol.SliceMaskOps)
 	waitForChannelsAsync(t, tt, func() bool {
-		return countOp(protocol.OpAgentList.Op()) > initAgentLists && len(pg.availableChannelAgents(pg.getExtra())) >= 3
+		return countOp(protocol.OpAgentList.Op()) > initAgentLists && len(pg.availableChannelAgents(pg.getExtra())) >= 2
 	})
 
 	if got := countOp(protocol.OpAgentList.Op()); got != initAgentLists+1 {
 		t.Fatalf("expected Agents stamp bump to reload agent.list (%d -> %d)", initAgentLists, got)
 	}
-	if got := len(pg.availableChannelAgents(pg.getExtra())); got < 3 {
-		t.Fatalf("expected orchestrator + 2 refreshed agents, got %d", got)
+	if got := len(pg.availableChannelAgents(pg.getExtra())); got < 2 {
+		t.Fatalf("expected 2 refreshed bots, got %d", got)
 	}
 
 	if u := tt.Untracked(); len(u) != 0 {
@@ -168,7 +165,6 @@ func TestChannelsBindingAsyncErrorBannerAndRetry(t *testing.T) {
 				Id: "he", Name: "小何", Enabled: true,
 				Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged,
 				PersonaMode: protocol.PersonaModeAppend,
-				Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 			}})
 			return bridge.CallReply{Payload: raw}, nil
 		case protocol.OpRepoList.Op():
@@ -191,10 +187,10 @@ func TestChannelsBindingAsyncErrorBannerAndRetry(t *testing.T) {
 	click("channel-binding-async-retry")
 	waitForChannelsAsync(t, tt, func() bool {
 		_, errVisible := tt.Find("channel-binding-async-error")
-		return !errVisible && len(pg.availableChannelAgents(pg.getExtra())) >= 2
+		return !errVisible && len(pg.availableChannelAgents(pg.getExtra())) == 1
 	})
-	if got := len(pg.availableChannelAgents(pg.getExtra())); got < 2 {
-		t.Fatalf("expected recovered agents after retry, got %d", got)
+	if got := len(pg.availableChannelAgents(pg.getExtra())); got != 1 {
+		t.Fatalf("expected 1 recovered agent after retry, got %d", got)
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 || len(tt.StoreWrites()) != 0 || len(tt.OwnedWrites()) != 0 {
 		t.Fatalf("reactive issues: untracked=%v static=%v storeWrites=%v ownedWrites=%v",

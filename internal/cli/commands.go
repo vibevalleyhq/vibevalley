@@ -17,13 +17,14 @@ type RootCLI struct {
 	Cron    CronCmd    `cmd:"" help:"Schedule recurring or one-shot jobs."`
 
 	// Team domain
-	Agent   AgentCmd   `cmd:"" help:"Manage worker and orchestrator agent profiles."`
+	Bot     AgentCmd   `cmd:"" help:"Manage bot profiles."`
+	Agent   AgentCmd   `cmd:"" help:"Manage bot profiles (alias of bot)."`
 	Runtime RuntimeCmd `cmd:"" help:"Inspect and refresh coding runtimes."`
-	Memory  MemoryCmd  `cmd:"" help:"Manage agent memories."`
+	Memory  MemoryCmd  `cmd:"" help:"Manage bot memories."`
 
 	// Collab domain
 	Channel ChannelCmd `cmd:"" help:"List, create, pin, and message channels."`
-	Chat    ChatCmd    `cmd:"" help:"Talk to the server orchestrator in a channel."`
+	Chat    ChatCmd    `cmd:"" help:"Send a message or list recent messages in a channel."`
 
 	// Content domain
 	Note       NoteCmd       `cmd:"" help:"Manage notes, block docs, multi-dimensional bases, canvases, and media."`
@@ -348,8 +349,11 @@ type SessionApprovalCmd struct {
 		SessionID string `arg:"" optional:"" help:"Optional session id filter."`
 	} `cmd:"" help:"List pending approvals."`
 	Resolve struct {
-		ID       string `arg:"" help:"Approval id."`
-		Decision string `arg:"" help:"Decision (allow or deny)."`
+		ID         string `arg:"" help:"Session id."`
+		TaskID     string `name:"task" required:"" help:"Durable task id."`
+		ToolCallID string `name:"tool-call" required:"" help:"Tool call id."`
+		Decision   string `arg:"" enum:"allow,deny" help:"Decision (allow or deny)."`
+		Reason     string `name:"reason" help:"Optional decision reason."`
 	} `cmd:"" help:"Resolve a pending approval."`
 }
 
@@ -379,14 +383,16 @@ type CronCmd struct {
 }
 type CronCreateCmd struct {
 	Name     string `name:"name" required:"" help:"Cron job name."`
-	Schedule string `name:"schedule" required:"" help:"Cron expression."`
+	Schedule string `name:"schedule" required:"" help:"Cron expression, 'every:<N>m', or 'daily:<HH:MM>'."`
 	Prompt   string `name:"prompt" required:"" help:"Prompt to execute."`
+	Channel  string `name:"channel" help:"Optional target channel id."`
+	Agent    string `name:"agent" help:"Optional target bot id."`
+	Repo     string `name:"repo" help:"Optional repository id."`
+	Tz       string `name:"tz" help:"Optional IANA timezone (default UTC)."`
 }
 type CronEditCmd struct {
-	ID       string  `arg:"" help:"Cron job id."`
-	Name     *string `name:"name" help:"New name."`
-	Schedule *string `name:"schedule" help:"New cron expression."`
-	Enabled  *bool   `name:"enabled" help:"Enable or disable."`
+	ID      string `arg:"" help:"Cron job id."`
+	Enabled *bool  `name:"enabled" help:"Enable or disable."`
 }
 type CronDeleteCmd struct {
 	ID string `arg:"" help:"Cron job id."`
@@ -395,29 +401,41 @@ type CronDeleteCmd struct {
 // ── Team commands ────────────────────────────────────────────────────────────
 
 type AgentCmd struct {
-	List   struct{}       `cmd:"" help:"List agent profiles."`
-	Create AgentCreateCmd `cmd:"" help:"Create an agent profile."`
-	Update AgentUpdateCmd `cmd:"" help:"Update an agent profile."`
-	Delete AgentDeleteCmd `cmd:"" help:"Delete an agent profile."`
+	List   struct{}       `cmd:"" help:"List bot profiles."`
+	Create AgentCreateCmd `cmd:"" help:"Create a bot profile."`
+	Update AgentUpdateCmd `cmd:"" help:"Update a bot profile (preserves omitted fields)."`
+	Delete AgentDeleteCmd `cmd:"" help:"Delete a bot profile."`
 }
 type AgentCreateCmd struct {
-	Name    string `name:"name" required:"" help:"Agent name."`
-	Role    string `name:"role" help:"Agent role."`
+	Name    string `name:"name" required:"" help:"Bot display name."`
+	Role    string `name:"role" help:"Legacy role label."`
 	Runtime string `name:"runtime" help:"Coding runtime id."`
+	Model   string `name:"model" help:"Default model id."`
+	Effort  string `name:"effort" help:"Reasoning effort level."`
+	Prompt  string `name:"prompt" help:"System prompt / persona instructions."`
+	Avatar  string `name:"avatar" help:"Avatar identifier or URL."`
+	Enabled *bool  `name:"enabled" help:"Whether the bot is enabled (default true)."`
 }
 type AgentUpdateCmd struct {
-	ID      string  `arg:"" help:"Agent id."`
-	Name    *string `name:"name" help:"New name."`
+	ID      string  `arg:"" help:"Bot id or handle."`
+	Name    *string `name:"name" help:"New display name."`
 	Runtime *string `name:"runtime" help:"New runtime id."`
+	Model   *string `name:"model" help:"New default model id."`
+	Effort  *string `name:"effort" help:"New reasoning effort level."`
+	Prompt  *string `name:"prompt" help:"New system prompt / persona instructions."`
+	Avatar  *string `name:"avatar" help:"New avatar identifier or URL."`
+	Enabled *bool   `name:"enabled" help:"Enable or disable the bot."`
 }
 type AgentDeleteCmd struct {
-	ID string `arg:"" help:"Agent id."`
+	ID string `arg:"" help:"Bot id."`
 }
 
 type RuntimeCmd struct {
-	List    struct{}      `cmd:"" help:"List detected coding runtimes."`
-	Refresh struct{}      `cmd:"" help:"Re-probe installed coding runtimes."`
-	Mcp     RuntimeMcpCmd `cmd:"" help:"Serve the OAR heterogeneous subagent MCP server over stdio."`
+	List    struct{} `cmd:"" help:"List detected coding runtimes."`
+	Refresh struct {
+		ID string `arg:"" optional:"" help:"Optional runtime id (refreshes all when omitted)."`
+	} `cmd:"" help:"Re-probe installed coding runtimes."`
+	Mcp RuntimeMcpCmd `cmd:"" help:"Serve the OAR heterogeneous subagent MCP server over stdio."`
 }
 
 type RuntimeMcpCmd struct {
@@ -430,46 +448,76 @@ type RuntimeMcpCmd struct {
 }
 
 type MemoryCmd struct {
-	List   struct{}        `cmd:"" help:"List agent memories."`
+	List   MemoryListCmd   `cmd:"" help:"List bot memories."`
 	Search MemorySearchCmd `cmd:"" help:"Search memories by query."`
 	Create MemoryCreateCmd `cmd:"" help:"Create a memory entry."`
 	Delete MemoryDeleteCmd `cmd:"" help:"Delete a memory entry."`
 }
+type MemoryListCmd struct {
+	Agent string `name:"agent" help:"Bot id whose memories to list."`
+}
 type MemorySearchCmd struct {
 	Query string `arg:"" help:"Search query."`
+	Agent string `name:"agent" help:"Optional bot id filter."`
+	Repo  string `name:"repo" help:"Optional repository filter."`
 }
 type MemoryCreateCmd struct {
-	Title   string `name:"title" required:"" help:"Memory title."`
-	Content string `name:"content" required:"" help:"Memory body."`
+	Agent   string `name:"agent" required:"" help:"Bot id owning the memory."`
+	Title   string `name:"title" help:"Optional memory title."`
+	Content string `name:"content" required:"" help:"Memory body text."`
+	Repo    string `name:"repo" help:"Optional repository id."`
+	Scope   string `name:"scope" enum:",agent,repo,farm" default:"" help:"Optional memory scope."`
 }
 type MemoryDeleteCmd struct {
-	ID string `arg:"" help:"Memory id."`
+	ID    string `arg:"" help:"Memory id."`
+	Agent string `name:"agent" required:"" help:"Bot id owning the memory."`
 }
 
 // ── Collab commands ──────────────────────────────────────────────────────────
 
 type ChannelCmd struct {
-	List    struct{}          `cmd:"" help:"List channels."`
-	Create  ChannelCreateCmd  `cmd:"" help:"Create a channel."`
-	Update  ChannelUpdateCmd  `cmd:"" help:"Update channel settings or linked repository."`
-	Member  ChannelMemberCmd  `cmd:"" help:"Add or remove channel members."`
-	Delete  ChannelDeleteCmd  `cmd:"" help:"Delete a channel."`
-	Pin     ChannelPinCmd     `cmd:"" help:"List or update pinned messages."`
-	Message ChannelMessageCmd `cmd:"" help:"List, send, search, or delete channel messages."`
+	List     struct{}           `cmd:"" help:"List channels."`
+	Create   ChannelCreateCmd   `cmd:"" help:"Create a channel."`
+	Update   ChannelUpdateCmd   `cmd:"" help:"Update channel settings, machine, or linked repository."`
+	Direct   ChannelDirectCmd   `cmd:"" help:"Open or create a direct channel with a bot or participant."`
+	Thread   ChannelThreadCmd   `cmd:"" help:"Open or create a thread under a message."`
+	Archive  ChannelArchiveCmd  `cmd:"" help:"Archive or unarchive a channel."`
+	Reaction ChannelReactionCmd `cmd:"" help:"Add or remove a reaction on a message."`
+	Member   ChannelMemberCmd   `cmd:"" help:"Add or remove channel members."`
+	Delete   ChannelDeleteCmd   `cmd:"" help:"Delete a channel."`
+	Pin      ChannelPinCmd      `cmd:"" help:"List or update pinned messages."`
+	Message  ChannelMessageCmd  `cmd:"" help:"List, send, search, or delete channel messages."`
+}
+type ChannelDirectCmd struct {
+	Target string `arg:"" help:"Bot id or participant identifier."`
+}
+type ChannelThreadCmd struct {
+	MessageID string `arg:"" help:"Parent message id."`
+}
+type ChannelArchiveCmd struct {
+	ID  string `arg:"" help:"Channel id."`
+	Off bool   `name:"off" help:"Restore an archived channel instead of archiving it."`
+}
+type ChannelReactionCmd struct {
+	MessageID string `arg:"" help:"Message id."`
+	Emoji     string `arg:"" help:"Reaction emoji."`
+	Off       bool   `name:"off" help:"Remove the reaction instead of adding it."`
 }
 type ChannelCreateCmd struct {
 	Name    string   `arg:"" help:"Channel name."`
 	Desc    string   `name:"desc" help:"Optional channel description."`
 	Repo    string   `name:"repo" help:"Optional linked repository id."`
-	Members []string `name:"member" help:"Optional participant or agent profile ids to add to the channel."`
+	Members []string `name:"member" help:"Optional participant or bot ids to add to the channel."`
 }
 type ChannelUpdateCmd struct {
-	ID        string   `arg:"" help:"Channel id."`
-	Name      string   `name:"name" help:"New channel name."`
-	Desc      string   `name:"desc" help:"New channel description."`
-	Repo      string   `name:"repo" help:"Bind linked repository id."`
-	ClearRepo bool     `name:"clear-repo" help:"Unbind linked repository."`
-	Members   []string `name:"member" help:"Replace channel agent members with the specified profile ids."`
+	ID           string   `arg:"" help:"Channel id."`
+	Name         string   `name:"name" help:"New channel name."`
+	Desc         string   `name:"desc" help:"New channel description."`
+	Repo         string   `name:"repo" help:"Bind linked repository id."`
+	ClearRepo    bool     `name:"clear-repo" help:"Unbind linked repository."`
+	Machine      string   `name:"machine" help:"Target execution machine id."`
+	ClearMachine bool     `name:"clear-machine" help:"Clear execution machine override (default local)."`
+	Members      []string `name:"member" help:"Replace channel bot members with the specified ids."`
 }
 type ChannelMemberCmd struct {
 	Add struct {
@@ -504,7 +552,8 @@ type ChannelMessageCmd struct {
 		Content   string `arg:"" help:"Message text (inline, '-', or '@file')."`
 	} `cmd:"" help:"Send a channel message."`
 	Search struct {
-		Query string `arg:"" help:"Search query."`
+		Query   string `arg:"" help:"Search query."`
+		Channel string `name:"channel" help:"Optional channel id filter."`
 	} `cmd:"" help:"Search channel messages."`
 	Delete struct {
 		MessageID string `arg:"" help:"Message id."`
@@ -512,8 +561,8 @@ type ChannelMessageCmd struct {
 }
 
 type ChatCmd struct {
-	Message   string `arg:"" optional:"" help:"Message to send to the orchestrator."`
-	ChannelID string `name:"channel" help:"Target channel id."`
+	Message   string `arg:"" optional:"" help:"Message to send to the channel."`
+	ChannelID string `name:"channel" help:"Target channel id (default general)."`
 }
 
 // ── Content commands ─────────────────────────────────────────────────────────

@@ -9,8 +9,12 @@ import (
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
-// ReactionSet toggles a reaction emoji on a message.
+// ReactionSet toggles a reaction emoji on a message as the calling actor.
 func (c *channelService) ReactionSet(ctx context.Context, req protocol.ReactionSet) (protocol.ChatMessage, *protocol.ApiError) {
+	return c.reactionSetAs(ctx, req, ActorFrom(ctx).ParticipantString())
+}
+
+func (c *channelService) reactionSetAs(ctx context.Context, req protocol.ReactionSet, who string) (protocol.ChatMessage, *protocol.ApiError) {
 	row, err := c.chRepo.MessageByID(ctx, req.Id)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -22,10 +26,6 @@ func (c *channelService) ReactionSet(ctx context.Context, req protocol.ReactionS
 		return protocol.ChatMessage{}, apiErr
 	}
 	msg := msgRowToChatMessage(*row)
-	who := ActorFrom(ctx).ParticipantString()
-	if req.From != nil {
-		who = req.From.String()
-	}
 	found := false
 	nextReactions := make([]protocol.Reaction, 0, len(msg.Reactions))
 	for _, r := range msg.Reactions {
@@ -115,12 +115,9 @@ func (c *channelService) PinList(ctx context.Context, channelID string) ([]proto
 
 // ThreadCreate creates or returns a thread channel under a message.
 func (c *channelService) ThreadCreate(ctx context.Context, req protocol.ChannelThreadCreateInput) (string, *protocol.ApiError) {
-	row, err := c.chRepo.MessageByID(ctx, req.Id)
-	if err != nil {
-		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if row == nil {
-		return "", protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
+	row, apiErr := c.requireMessageAccess(ctx, req.Id)
+	if apiErr != nil {
+		return "", apiErr
 	}
 	id := "th_" + row.ID
 	if existing, _ := c.findChannel(ctx, id); existing != nil {
@@ -138,9 +135,9 @@ func (c *channelService) ThreadCreate(ctx context.Context, req protocol.ChannelT
 
 // ArchiveSet archives or restores a channel.
 func (c *channelService) ArchiveSet(ctx context.Context, req protocol.OnSet) *protocol.ApiError {
-	existing, _ := c.findChannel(ctx, req.Id)
-	if existing == nil {
-		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
+	existing, apiErr := c.requireChannelAccess(ctx, req.Id)
+	if apiErr != nil {
+		return apiErr
 	}
 	if existing.IsDefault && req.On {
 		return protocol.NewApiError(protocol.BizCodeChannelRefused, "cannot archive default channel")
@@ -160,8 +157,8 @@ func (c *channelService) ArchiveSet(ctx context.Context, req protocol.OnSet) *pr
 
 // NotifySet updates a channel's notification preference.
 func (c *channelService) NotifySet(ctx context.Context, req protocol.NotifyRequest) *protocol.ApiError {
-	if existing, _ := c.findChannel(ctx, req.Id); existing == nil {
-		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
+	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
+		return apiErr
 	}
 	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		return c.chRepo.SetNotifyInTx(ctx, tx, req.Id, req.Notify)
@@ -171,17 +168,19 @@ func (c *channelService) NotifySet(ctx context.Context, req protocol.NotifyReque
 	return nil
 }
 
-// MarkRead advances a channel's read cursor.
+// MarkRead advances a channel's read cursor and settles pending user mention inbox items.
 func (c *channelService) MarkRead(ctx context.Context, req protocol.ChannelMarkReadInput) *protocol.ApiError {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
-	who := ActorFrom(ctx).ParticipantString()
-	if req.From != nil {
-		who = req.From.String()
-	}
-	if err := c.chRepo.SetReadCursor(ctx, who, req.Id, req.Number, c.nowMS()); err != nil {
+	caller := ActorFrom(ctx)
+	who := caller.ParticipantString()
+	now := c.nowMS()
+	if err := c.chRepo.SetReadCursor(ctx, who, req.Id, req.Number, now); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if c.inboxRepo != nil && caller.UserID != "" {
+		_ = c.inboxRepo.SettleBySubjectAndKinds(ctx, store.InboxRecipientUser, caller.UserID, store.InboxSubjectChannel, req.Id, []store.InboxEntryKind{store.InboxEntryMention}, store.InboxStatusDone, now)
 	}
 	return nil
 }
@@ -192,9 +191,6 @@ func (c *channelService) MarkUnread(ctx context.Context, req protocol.ChannelMar
 		return apiErr
 	}
 	who := ActorFrom(ctx).ParticipantString()
-	if req.From != nil {
-		who = req.From.String()
-	}
 	before := max(req.Number-1, 0)
 	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		return c.chRepo.MarkUnreadInTx(ctx, tx, who, req.Id, before, c.nowMS())

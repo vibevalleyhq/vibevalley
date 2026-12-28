@@ -3,19 +3,87 @@ CREATE TABLE IF NOT EXISTS seq_counter (
     name TEXT NOT NULL PRIMARY KEY,
     last_number INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS outbox_item (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    topic TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'done', 'failed')),
-    attempts INTEGER NOT NULL DEFAULT 0,
-    available_at INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    last_error TEXT,
-    locked_until INTEGER
+
+-- Bot registry & symmetric dual mailboxes
+CREATE TABLE IF NOT EXISTS bot (
+    id          TEXT    NOT NULL PRIMARY KEY,
+    name        TEXT    NOT NULL,
+    avatar      TEXT    NOT NULL DEFAULT '',
+    runtime     TEXT    NOT NULL,
+    model       TEXT    NOT NULL DEFAULT '',
+    effort      TEXT    NOT NULL DEFAULT '',
+    prompt      TEXT    NOT NULL DEFAULT '',
+    skills_json TEXT    NOT NULL DEFAULT '[]',
+    enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at  INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS outbox_item_claim ON outbox_item (status, available_at, id);
-CREATE INDEX IF NOT EXISTS outbox_item_done_prune ON outbox_item (status, created_at, id) WHERE status = 'done';
+
+CREATE TABLE IF NOT EXISTS inbox (
+    id               TEXT    NOT NULL PRIMARY KEY,
+    idempotency_key  TEXT    NOT NULL UNIQUE,
+    recipient_kind   TEXT    NOT NULL CHECK (recipient_kind IN ('user', 'bot')),
+    recipient_id     TEXT    NOT NULL,
+    kind             TEXT    NOT NULL CHECK (kind IN (
+                         'message', 'mention', 'handoff', 'cron', 'issue',
+                         'approval', 'question', 'review', 'suggestion', 'alert'
+                     )),
+    subject_kind     TEXT    NOT NULL CHECK (subject_kind IN ('channel', 'issue', 'session', 'note')),
+    subject_id       TEXT    NOT NULL,
+    trigger_id       TEXT,
+    sender_kind      TEXT    NOT NULL CHECK (sender_kind IN ('user', 'bot', 'system')),
+    sender_id        TEXT    NOT NULL,
+    sender_name      TEXT    NOT NULL DEFAULT '',
+    title            TEXT    NOT NULL DEFAULT '',
+    body             TEXT    NOT NULL DEFAULT '',
+    payload_json     TEXT    NOT NULL DEFAULT '{}',
+    status           TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN (
+                         'pending', 'working', 'done', 'cancelled', 'failed'
+                     )),
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    available_at     INTEGER NOT NULL,
+    locked_until     INTEGER,
+    result           TEXT,
+    created_at       INTEGER NOT NULL,
+    settled_at       INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS inbox_one_working_bot_lane
+    ON inbox (recipient_id, subject_kind, subject_id)
+    WHERE recipient_kind = 'bot' AND status = 'working';
+CREATE INDEX IF NOT EXISTS inbox_active_by_recipient
+    ON inbox (recipient_kind, recipient_id, status, available_at, created_at);
+CREATE INDEX IF NOT EXISTS inbox_by_trigger
+    ON inbox (trigger_id, status)
+    WHERE trigger_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS inbox_by_subject
+    ON inbox (subject_kind, subject_id, status);
+CREATE INDEX IF NOT EXISTS inbox_settled_prune
+    ON inbox (settled_at)
+    WHERE status IN ('done', 'cancelled', 'failed') AND settled_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS outbox (
+    id               TEXT    NOT NULL PRIMARY KEY,
+    topic            TEXT    NOT NULL,
+    idempotency_key  TEXT    NOT NULL UNIQUE,
+    payload_json     TEXT    NOT NULL,
+    ext_id           TEXT,
+    status           TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN (
+                         'pending', 'processing', 'done', 'failed'
+                     )),
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    available_at     INTEGER NOT NULL,
+    locked_until     INTEGER,
+    last_error       TEXT,
+    created_at       INTEGER NOT NULL,
+    settled_at       INTEGER
+);
+CREATE INDEX IF NOT EXISTS outbox_claim
+    ON outbox (topic, status, available_at, created_at);
+CREATE INDEX IF NOT EXISTS outbox_ext
+    ON outbox (topic, ext_id)
+    WHERE ext_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS outbox_settled_prune
+    ON outbox (settled_at)
+    WHERE status IN ('done', 'failed') AND settled_at IS NOT NULL;
 
 -- Note & entity graph
 CREATE TABLE IF NOT EXISTS note (
@@ -107,7 +175,7 @@ CREATE TABLE IF NOT EXISTS note_comment (
     end_offset INTEGER NOT NULL DEFAULT 0,
     author_id TEXT NOT NULL,
     author_name TEXT NOT NULL,
-    author_kind TEXT NOT NULL DEFAULT 'user' CHECK (author_kind IN ('user', 'agent')),
+    author_kind TEXT NOT NULL DEFAULT 'user' CHECK (author_kind IN ('user', 'bot')),
     body TEXT NOT NULL,
     mentions_json TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
@@ -221,7 +289,7 @@ CREATE TABLE IF NOT EXISTS cron (
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at INTEGER NOT NULL,
     last_run INTEGER,
-    set_by TEXT NOT NULL DEFAULT 'user' CHECK (set_by IN ('user', 'agent', 'system')),
+    set_by TEXT NOT NULL DEFAULT 'user' CHECK (set_by IN ('user', 'bot', 'system')),
     pending BOOLEAN NOT NULL DEFAULT FALSE,
     revision INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (issue_id) REFERENCES issue (id) ON DELETE SET NULL
@@ -229,32 +297,11 @@ CREATE TABLE IF NOT EXISTS cron (
 CREATE INDEX IF NOT EXISTS cron_by_channel ON cron (channel_id);
 CREATE INDEX IF NOT EXISTS cron_by_issue ON cron (issue_id);
 
-CREATE TABLE IF NOT EXISTS pull (
-    id TEXT NOT NULL PRIMARY KEY,
-    platform TEXT NOT NULL CHECK (platform IN ('github', 'gitlab')),
-    repo TEXT NOT NULL,
-    number INTEGER NOT NULL,
-    url TEXT NOT NULL,
-    branch TEXT NOT NULL DEFAULT '',
-    base TEXT NOT NULL DEFAULT '',
-    state TEXT NOT NULL CHECK (state IN ('open', 'merged', 'closed')),
-    issue_id TEXT,
-    check_fingerprint TEXT NOT NULL DEFAULT '',
-    check_revision INTEGER NOT NULL DEFAULT 0,
-    known_events TEXT NOT NULL DEFAULT '[]',
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    FOREIGN KEY (issue_id) REFERENCES issue (id) ON DELETE SET NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS pull_repo_number_uidx ON pull (repo, number);
-CREATE INDEX IF NOT EXISTS pull_by_issue ON pull (issue_id);
-CREATE INDEX IF NOT EXISTS pull_by_state ON pull (state) WHERE state = 'open';
-
 -- Session & execution
 CREATE TABLE IF NOT EXISTS session (
     id TEXT NOT NULL PRIMARY KEY,
     controller TEXT NOT NULL CHECK (controller IN ('user', 'issueBoard', 'channel', 'daemon')),
-    role TEXT CHECK (role IS NULL OR role IN ('orchestrator', 'worker')),
+    role TEXT CHECK (role IS NULL OR role IN ('worker')),
     name TEXT NOT NULL,
     profile TEXT,
     runtime TEXT NOT NULL,
@@ -276,32 +323,20 @@ CREATE TABLE IF NOT EXISTS session (
     agent_session TEXT,
     run TEXT,
     mode TEXT CHECK (mode IS NULL OR mode IN ('interactive', 'execute', 'draft', 'review', 'collaborate', 'daemon')),
-    owner_type TEXT CHECK (owner_type IS NULL OR owner_type IN ('issue', 'channel', 'workspace', 'orchestrator')),
+    owner_type TEXT CHECK (owner_type IS NULL OR owner_type IN ('project', 'issue', 'channel')),
     owner_id TEXT,
     user_questions BOOLEAN,
     permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'plan')),
     crew_state TEXT,
-    archived_at INTEGER
+    archived_at INTEGER,
+    pending_action TEXT CHECK (pending_action IS NULL OR pending_action IN ('approval', 'question')),
+    pending_request_id TEXT
 );
 CREATE INDEX IF NOT EXISTS session_departed_hired_id ON session (departed, hired_at, id);
 CREATE INDEX IF NOT EXISTS session_owner ON session (owner_type, owner_id, departed, hired_at DESC);
-
-CREATE TABLE IF NOT EXISTS session_run (
-    id TEXT NOT NULL PRIMARY KEY,
-    session TEXT NOT NULL,
-    triggered_by TEXT NOT NULL,
-    heard TEXT NOT NULL,
-    started_at INTEGER NOT NULL,
-    ended_at INTEGER,
-    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('completed', 'failed', 'interrupted')),
-    summary TEXT NOT NULL,
-    spent TEXT,
-    subagent_summary TEXT,
-    needs_reconciliation BOOLEAN NOT NULL DEFAULT FALSE,
-    fix TEXT,
-    pgid INTEGER
-);
-CREATE INDEX IF NOT EXISTS session_run_session_started_id ON session_run (session, started_at DESC, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS session_one_active_channel_bot
+    ON session (owner_id, profile)
+    WHERE owner_type = 'channel' AND profile IS NOT NULL AND departed = FALSE AND archived_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS session_event (
     session_id TEXT NOT NULL,
@@ -316,19 +351,19 @@ CREATE INDEX IF NOT EXISTS session_event_telemetry ON session_event (session_id,
 
 -- Channels
 CREATE TABLE IF NOT EXISTS channel_participant (
-    channel_id TEXT NOT NULL,
-    participant_id TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('user', 'agent', 'system')),
-    name TEXT NOT NULL,
-    agent_id TEXT,
-    is_home BOOLEAN NOT NULL DEFAULT FALSE,
-    from_number INTEGER,
-    read_number INTEGER NOT NULL DEFAULT 0,
-    read_at INTEGER,
-    joined_at INTEGER NOT NULL,
-    left_at INTEGER,
+    channel_id     TEXT    NOT NULL CHECK (channel_id <> ''),
+    participant_id TEXT    NOT NULL,
+    kind           TEXT    NOT NULL CHECK (kind IN ('user', 'bot')),
+    name           TEXT    NOT NULL,
+    bot_id         TEXT,
+    reply_policy   TEXT    NOT NULL DEFAULT 'mention' CHECK (reply_policy IN ('auto', 'mention', 'mute')),
+    from_number    INTEGER,
+    read_number    INTEGER NOT NULL DEFAULT 0,
+    read_at        INTEGER,
+    joined_at      INTEGER NOT NULL,
+    left_at        INTEGER,
     PRIMARY KEY (channel_id, participant_id),
-    CHECK (kind = 'agent' OR agent_id IS NULL)
+    CHECK (kind = 'bot' OR bot_id IS NULL)
 );
 CREATE INDEX IF NOT EXISTS channel_participant_by_participant ON channel_participant (participant_id, channel_id);
 
@@ -350,18 +385,23 @@ CREATE TABLE IF NOT EXISTS channel (
     position INTEGER,
     archived_at INTEGER,
     notify TEXT NOT NULL DEFAULT 'all' CHECK (notify IN ('all', 'mentions', 'none')),
+    visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'private')),
+    machine_id TEXT,
+    permission_mode TEXT CHECK (permission_mode IS NULL OR permission_mode IN ('ask', 'acceptEdits', 'bypass', 'plan')),
+    issue_id TEXT,
     FOREIGN KEY (parent_id) REFERENCES channel (id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS channel_by_name ON channel (name) WHERE name IS NOT NULL AND "type" <> 'thread';
 CREATE UNIQUE INDEX IF NOT EXISTS channel_one_default ON channel (is_default) WHERE is_default = TRUE;
 CREATE INDEX IF NOT EXISTS channel_by_parent ON channel (parent_id) WHERE parent_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS channel_one_issue_thread ON channel (issue_id) WHERE issue_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS channel_message (
     id TEXT NOT NULL PRIMARY KEY,
     channel_id TEXT NOT NULL,
     number INTEGER NOT NULL,
     sender_id TEXT NOT NULL,
-    sender_kind TEXT NOT NULL CHECK (sender_kind IN ('user', 'agent', 'system')),
+    sender_kind TEXT NOT NULL CHECK (sender_kind IN ('user', 'bot', 'system')),
     sender_name TEXT NOT NULL,
     sender_agent TEXT,
     kind TEXT NOT NULL CHECK (kind IN ('chat', 'dispatch', 'report', 'notice')),
@@ -403,31 +443,6 @@ CREATE TABLE IF NOT EXISTS channel_mention (
 );
 CREATE INDEX IF NOT EXISTS channel_mention_by_target ON channel_mention (target_id, message_id);
 
-CREATE TABLE IF NOT EXISTS session_inbox (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    recipient_kind TEXT NOT NULL CHECK (recipient_kind IN ('user', 'agent', 'session')),
-    recipient_id TEXT NOT NULL,
-    idempotency_key TEXT NOT NULL UNIQUE,
-    source TEXT NOT NULL CHECK (source IN ('channel', 'workspace_user', 'channel_direct', 'channel_orchestrator', 'issue_comment', 'passive_context')),
-    channel_id TEXT,
-    source_message_id TEXT,
-    reason TEXT CHECK (reason IS NULL OR reason IN ('mention', 'everyone', 'own_thread', 'member', 'channel', 'direct', 'addressed')),
-    wakes BOOLEAN NOT NULL DEFAULT TRUE,
-    held_by TEXT CHECK (held_by IS NULL OR held_by IN ('hop_limit', 'cooldown')),
-    payload TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'claimed', 'done', 'failed', 'withdrawn')),
-    result TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    locked_until INTEGER,
-    FOREIGN KEY (channel_id) REFERENCES channel (id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS session_inbox_pending ON session_inbox (recipient_kind, recipient_id, status, id);
-CREATE INDEX IF NOT EXISTS session_inbox_source_message ON session_inbox (source_message_id, status) WHERE source_message_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS session_inbox_channel_pending ON session_inbox (recipient_kind, id) WHERE source = 'channel' AND status = 'pending';
-CREATE UNIQUE INDEX IF NOT EXISTS session_inbox_channel_msg_recipient_uidx ON session_inbox (source_message_id, recipient_kind, recipient_id) WHERE source = 'channel' AND source_message_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS session_inbox_settled_prune ON session_inbox (updated_at, id) WHERE status NOT IN ('pending', 'claimed');
-
 -- Connectors
 CREATE TABLE IF NOT EXISTS connector_account (
     connector TEXT NOT NULL PRIMARY KEY,
@@ -456,24 +471,6 @@ CREATE TABLE IF NOT EXISTS connector_inbound (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS connector_inbound_ext_uidx ON connector_inbound (connector, ext_id);
 CREATE INDEX IF NOT EXISTS connector_inbound_pending ON connector_inbound (connector, seq) WHERE delivered = FALSE;
-
-CREATE TABLE IF NOT EXISTS connector_outbox (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    connector TEXT NOT NULL,
-    message_id TEXT NOT NULL,
-    body TEXT NOT NULL,
-    meta TEXT,
-    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'processing', 'sent', 'dropped')),
-    ext_id TEXT,
-    error TEXT,
-    created_at INTEGER NOT NULL,
-    available_at INTEGER NOT NULL DEFAULT 0,
-    sent_at INTEGER,
-    locked_until INTEGER
-);
-CREATE INDEX IF NOT EXISTS connector_outbox_waiting ON connector_outbox (connector, state, available_at, seq);
-CREATE INDEX IF NOT EXISTS connector_outbox_ext ON connector_outbox (connector, ext_id);
-CREATE INDEX IF NOT EXISTS connector_outbox_message ON connector_outbox (connector, message_id, state);
 
 -- Media & attachments
 CREATE TABLE IF NOT EXISTS attachment (
@@ -536,7 +533,7 @@ CREATE TABLE IF NOT EXISTS memory (
     body TEXT NOT NULL,
     repo TEXT,
     session TEXT,
-    author TEXT NOT NULL CHECK (author IN ('user', 'agent', 'system')),
+    author TEXT NOT NULL CHECK (author IN ('user', 'bot', 'system')),
     importance INTEGER NOT NULL DEFAULT 0,
     replaced_by TEXT,
     created_at INTEGER NOT NULL,
@@ -564,13 +561,11 @@ CREATE TABLE IF NOT EXISTS remote_device (
 );
 
 CREATE INDEX IF NOT EXISTS connector_inbound_created_at ON connector_inbound (created_at);
-CREATE INDEX IF NOT EXISTS connector_outbox_created_at ON connector_outbox (created_at);
 CREATE INDEX IF NOT EXISTS media_input_expires_at ON media_input (expires_at);
 CREATE INDEX IF NOT EXISTS media_input_phase ON media_input (phase);
 CREATE INDEX IF NOT EXISTS media_input_pin_holder ON media_input_pin (holder);
 CREATE INDEX IF NOT EXISTS issue_parent_closed_number ON issue (parent, closed_at, number);
 CREATE INDEX IF NOT EXISTS issue_acceptance_note_id ON issue (acceptance_note_id);
-CREATE INDEX IF NOT EXISTS session_inbox_channel_id ON session_inbox (channel_id);
 
 CREATE TABLE IF NOT EXISTS domain_kv (
     namespace TEXT NOT NULL,
@@ -582,8 +577,6 @@ CREATE TABLE IF NOT EXISTS domain_kv (
 
 CREATE INDEX IF NOT EXISTS "issue_open_number"
     ON "issue" ("number" ASC) WHERE "closed_at" IS NULL;
-CREATE INDEX IF NOT EXISTS "session_run_active_pgid"
-    ON "session_run" ("id") WHERE "pgid" IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS "durable_conversation" (
     "id" TEXT NOT NULL PRIMARY KEY,
@@ -747,14 +740,6 @@ CREATE TABLE IF NOT EXISTS user_invite (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS user_invite_created_by ON user_invite (created_by);
-
-CREATE TABLE IF NOT EXISTS channel_policy (
-    channel_id TEXT NOT NULL PRIMARY KEY REFERENCES channel (id) ON DELETE CASCADE,
-    visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
-    created_by TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS project (
     id TEXT NOT NULL PRIMARY KEY,

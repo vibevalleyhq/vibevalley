@@ -14,28 +14,31 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/store"
+	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestCompatServerBootsOnRustSeededDBAndServesWireProtocol(t *testing.T) {
 	ctx := context.Background()
 	manifest := loadJSONFixture[SchemaManifest](t, "schema_manifest.json")
 
-	// 1. Materialize a seeded server.db inside a temp home dir.
+	// 1. Materialize a pre-0006 seeded server.db inside a temp home dir.
 	home := t.TempDir()
 	dbPath := filepath.Join(home, "server.db")
-	initDB, err := store.OpenAt(ctx, dbPath)
+	rawPool, err := db.OpenSQLiteSplit(ctx, dbPath, db.WriterSQLiteConfig(dbPath).WithServerPragmas(), db.ReaderSQLiteConfig(dbPath, 1).WithServerPragmas())
 	if err != nil {
-		t.Fatalf("store.OpenAt init: %v", err)
+		t.Fatalf("OpenSQLiteSplit: %v", err)
 	}
-	if err := initDB.Close(); err != nil {
-		t.Fatalf("close init db: %v", err)
+	if _, err := db.RunMigrations(ctx, rawPool, store.MigrationsTable, sqlitedb.Migrations()[:5], 1700000000); err != nil {
+		_ = rawPool.Close()
+		t.Fatalf("run pre-0006 migrations: %v", err)
 	}
-	raw := openSQLiteForCompat(t, dbPath)
-	if _, err := raw.Exec(string(loadFixtureBytes(t, "server_seed.sql"))); err != nil {
+	if err := rawPool.ExecScript(ctx, string(loadFixtureBytes(t, "server_seed.sql"))); err != nil {
+		_ = rawPool.Close()
 		t.Fatalf("exec server_seed.sql: %v", err)
 	}
-	if err := raw.Close(); err != nil {
-		t.Fatalf("close seeded db: %v", err)
+	if err := rawPool.Close(); err != nil {
+		t.Fatalf("close seeded pool: %v", err)
 	}
 
 	// 2. Boot the real Go server on top of the Rust-seeded server.db!

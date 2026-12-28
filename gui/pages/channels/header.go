@@ -15,7 +15,7 @@ func (pg *Page) renderChannelHeaderBar(s *state.App, p design.Palette, ex *chann
 	panel := ex.rightPanelSig.Get()
 	design.Toolbar(p, func() {
 		if ch != nil && ch.Type == protocol.ChannelTypeDirect {
-			design.AgentAvatar(tl.DisplayName, "orchestrator", 34, p)
+			design.AgentAvatar(tl.DisplayName, "bot", 34, p)
 		} else {
 			channelMark(34, true, p)
 		}
@@ -26,7 +26,7 @@ func (pg *Page) renderChannelHeaderBar(s *state.App, p design.Palette, ex *chann
 			}
 		})
 	}, func() {
-		pg.renderChannelResidentAgentChip(s, p, ex, ch, id)
+		pg.renderChannelBotsChip(s, p, ex, ch, id)
 		design.IconButton("record", locales.ChannelsVoiceMode(), s.Voice.Snapshot().Active, p).OnClick(func() {
 			if s.Voice.Snapshot().Active {
 				s.Voice.StopCall()
@@ -95,7 +95,7 @@ func (pg *Page) renderChannelHeaderBar(s *state.App, p design.Palette, ex *chann
 func renderChannelWelcome(p design.Palette, tl TimelineSnapshot) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(64, 20), style.Align(style.Center), style.Gap(10)).Children(func() {
 		if tl.ActiveCh != nil && tl.ActiveCh.Type == protocol.ChannelTypeDirect {
-			design.AgentAvatar(tl.DisplayName, "orchestrator", 44, p)
+			design.AgentAvatar(tl.DisplayName, "bot", 44, p)
 			design.Text(fmt.Sprintf(locales.ChannelsChatPrivatelyWith(), tl.DisplayName), design.RoleHeading, p)
 			design.Text(locales.ChannelsNoMessagesYet2(), design.RoleMuted, p)
 			return

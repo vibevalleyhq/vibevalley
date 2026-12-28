@@ -166,7 +166,7 @@ func TestI2MetaControlsAndRichNewIssue(t *testing.T) {
 	pg.SelectIssue(s, iss1.Id)
 
 	// Exercise all I2 meta control mutations
-	owner := &protocol.ActorRef{Kind: protocol.ActorRefKindAgent, Id: "codex"}
+	owner := &protocol.ActorRef{Kind: protocol.ActorRefKindBot, Id: "codex"}
 	_ = pg.UpdateIssueOwner(s, iss1.Id, owner)
 	_ = pg.AddIssueTag(s, iss1, "migration")
 	_ = pg.RemoveIssueTag(s, iss1, "ui")

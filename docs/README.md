@@ -23,11 +23,11 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | [plugin.md](subsystems/plugin.md) | 插件与两工具网关：`vv_list_tools` + `vv_call_tool`、`moejs` TS/JS 沙箱、`vivian.kv`、热重载与统一 `/mcp` |
 | [browser.md](subsystems/browser.md) | 浏览器操控（`pkg/browser`）：纯 Go CDP、多标签、AX 短引用快照、`snapshotId` 代数防误点与 SSRF 围栏 |
 | [computer.md](subsystems/computer.md) | 桌面操控（`pkg/computer`）：纯 Go `purego` 键鼠/截图/AX 树、`[0..1000]` 归一化坐标、安全闸门与灵动岛急停 |
-| [session.md](subsystems/session.md) | 执行会话、队友与运行机：Session/Run、经 `pkg/oar` 驱动本机与远程 `Machine`、主助手编排、档案、技能与记忆 |
+| [session.md](subsystems/session.md) | 执行会话、Bot 与运行机：Session、`owner_type`、经 `pkg/oar` 驱动本机与远程 `Machine`、档案、技能与记忆 |
 | [issue.md](subsystems/issue.md) | 工单与定时任务：模型、父子拆单、状态流转与派活、验收标准、完成交付与 `Cron` 定时触发 |
 | [repo.md](subsystems/repo.md) | 项目与仓库：逻辑 `Project`、Git 工作目录与隔离 `worktree`、本地合并、分支推送与 GitHub PR / GitLab MR 状态同步 |
 | [note.md](subsystems/note.md) | Note 笔记工作台：3+1 原语（`doc`/`base`/`canvas`/`media`）、目录化存储、`PageTree`、双向图谱与 `pkg/crdt` 协同 |
-| [channel.md](subsystems/channel.md) | 频道与连接器：默认频道、私聊、工单话题、受众投递、互 `@` 环路刹车与外部连接器 |
+| [channel.md](subsystems/channel.md) | 频道与连接器：默认频道、私聊、工单话题、`channel_participant` 多 Bot 席位、互 `@` 交接刹车与微信 iLink 连接器 |
 | [media.md](subsystems/media.md) | 媒体、语音与附件：SHA-256 内容寻址附件、生图/理解/视频导出、独占音频队列与 MOSS Live 双工语音 |
 | [farm.md](subsystems/farm.md) | 农场皮肤与游戏账本：纯 Go `gui/engine` 3D Low-Poly 赛博江南机房院落、地块映射、过桥寻路、`ledger.jsonl` 金币与成就 |
 
@@ -65,23 +65,22 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 
 ## 用语
 
-叫法分两张表。下面这张是活本身的叫法：工作台、命令行、主助手、工具和提醒都用它，中文界面用左边一列，英文界面用 English 一列。「不用」一列只管对用户说的话：中文界面不用其中的词，英文界面不用其中的英文词，English 一列里有的照用；代码和讲服务端的文档照「代码里」一列和实际的概念来（[concepts.md](concepts.md)），代码里碰到「不用」里的词，只有指的是这一行的东西才算错。带括号说明的词只在那个意思上不用，「（中文界面）」的只在中文界面不用。界面上的字写在词典里（`locales/zh-Hans.json`、`locales/en.json`），经 `make i18n-gen` 生成 `locales/catalog_gen.go` 并由 `make i18n-check` 校验。农场把这些画成种地，种地的词在[第二张表](#农场的皮)，只在农场的画面和游戏里用。
+工作台、CLI、Bot 与提醒统一使用下表业务用语（左中文、右英文，「不用」列仅约束用户文案；代码按「代码里」一列，见 [concepts.md](concepts.md)）。词典 `locales/{zh-Hans,en}.json` 经 `make i18n-gen` 与 `make i18n-check` 维护。农场隐喻仅用于[第二张表](#农场的皮)。
 
 | 叫法 | English | 代码里 | 不用 |
 |---|---|---|---|
-| 主助手 | assistant | orchestrator（角色是 `orchestrator` 的档案） | 管家（指这个角色时）、manager、工头（指主助手时）、主 agent |
-| 执行会话 | helper | `Session`（[concepts](concepts.md)） | 工人、子 agent、worker、执行（指执行会话时）、帮工（中文界面） |
-| 在场 | here | `Session.hired`（核心状态里雇来的会话） | 地里 |
-| 一轮 | a round of work | `Run` | 一次干活、turn（指一轮时） |
-| 队友 | teammate | agent（`Agent`） | 专家、帮工档案、档案（中文界面） |
+| Bot | bot | `bot` 表、`ActorKindBot`、`CallerBot`（`Agent` 线上结构） | 主助手、管家、manager、工头、主 agent、驻场 Agent |
+| 执行会话 | session | `Session`（[concepts](concepts.md)） | 工人、子 agent、worker、执行（指执行会话时）、帮工（中文界面） |
+| 频道参与方 | participant | `channel_participant`、`reply_policy`（`auto`/`mention`/`mute`） | `channel_agent_binding`、驻场绑定 |
+| 统一收件箱 | inbox | `inbox` 表（`recipient_kind IN ('user','bot')`、`InboxSlice.items`） | `session_inbox`、`turn_queue`、通知（指收件箱时）、来电（农场的皮里用） |
+| 出站发件箱 | outbox | `outbox` 表（`issue.assigned`、`media.announcement`、`connector.weixin`） | `outbox_item`、`connector_outbox` |
 | 环境 | environment | runtime（`RuntimeInfo`） | 引擎、harness、runtime（中文界面）、农机（中文界面） |
 | 工单 | ticket | issue（`Issue`） | job、ticket（中文界面）、任务（中文界面，指工单时） |
 | 笔记 | note | note（`Note`，原语 `doc`、`base`、`canvas`、`media`） | 作品、稿子、草稿（指笔记时）、产出、Artifact（中文界面） |
 | 项目 | project | repo（`RepoSummary`） | 一块地（指农场皮肤外）、工作区（指项目导航时） |
 | 空间 | space | 6 路切片 `SliceBundle`；目录是 `work_root`（`VIBEVALLEY_WORK_ROOT`） | 世界、全图 |
 | 宿主 | host | `Config.home`（`$VIBEVALLEY_HOME`） |  |
-| 并发上限 | spot | `Config`（配置 `repo.max_sessions`）、`Session.room`；每个环境另有 `maxWorking` | 并发位、空地、空位（中文界面） |
-| 角色模板 | profile template | `AgentTemplate`（`agent.template.*`） | 种子、预设 |
+| 并发上限 | spot | `Config`（配置 `repo.max_sessions`）；每个环境另有 `maxWorking` | 并发位、空地、空位（中文界面） |
 | 工单模板 | ticket template | issue template（`IssueTemplate`、`repo.template.list`） | seed |
 | 阶段 | what it is doing | phase（`Session.phase`） | 状态（指阶段时） |
 | 核心状态 | core state | `SliceBundle`（6 路不可变切片） |  |
@@ -104,7 +103,7 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | 待办清单 | todo | `Todo`（工具 `todo_add`、`todo_update`、`todo_list`） | 自己的任务（中文界面） |
 | 父工单 | parent issue | `Issue`（有子工单） | 计划图、TaskGraph、父任务（中文界面） |
 | 子工单 | child issue | `Issue`（带 `parent`、`blockedBy`；拆单输入为 `IssueChildDraft`） | Task、步骤状态机、子任务（中文界面） |
-| 派活 | dispatch | hire（`Issue.hire`、事实 `FactSessionChanged`） |  |
+| 派活 | dispatch | `inbox` 投递与 `FactSessionChanged` |  |
 | 派工关联 | assignment | `Assignment`（`Issue.assignments`） |  |
 | 执行器 | executor | `RuntimeDriver`（角色经 `pkg/oar` 开会话） |  |
 | 起草 | refine | refine（`refine`、`refinement_brief`） |  |
@@ -118,14 +117,14 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | 媒体库 | library | `Library`（`media_library_item` 表） | 媒体（指这一页时）、素材库（中文界面） |
 | 工作区 | working folder | `Worktree`（`workdir`） | 工作目录（中文界面） |
 | 定时任务 | scheduled task | cron（`Cron`） | 定时（指定时任务时）、schedule（指定时任务时）、recurrence |
-| 收件箱 | inbox | `InboxItem`（`InboxSlice.items`，服务是 `Inbox`） | 通知（指收件箱时）、来电（农场的皮里用）、Inbox（中文界面，指收件箱时） |
+| 收件箱 | inbox | `InboxItem`（`InboxSlice.items`，源自 `inbox` 表） | 通知（指收件箱时）、来电（农场的皮里用）、Inbox（中文界面，指收件箱时） |
 | 提醒 | notice | `Core.notice`、`NoticeLevel`（事件流里是 `LiveEventNotice`） |  |
 | 通话 | call | `VoiceCall`（`voice.call.*`） |  |
 | 花费 | spending | `Spent`、`RuntimeQuota` |  |
 
 ### 农场的皮
 
-农场把上面的东西画成种地。这些词只在农场的画面（`gui/pages/farm/farm.go`、`gui/engine/`）和游戏（`internal/game/`、`internal/server/domain_game.go`、账本、成就）里用，任务的状态、动作、拒绝、提醒、工具和主助手的话都不用。地长什么样见 [农场的皮](subsystems/farm.md)。
+农场把上面的东西画成种地。这些词只在农场的画面（`gui/pages/farm/farm.go`、`gui/engine/`）和游戏（`internal/game/`、`internal/server/domain_game.go`、账本、成就）里用，任务的状态、动作、拒绝、提醒、工具和 Bot 的话都不用。地长什么样见 [农场的皮](subsystems/farm.md)。
 
 | 农场里 | English | 实际是 | 代码里 |
 |---|---|---|---|

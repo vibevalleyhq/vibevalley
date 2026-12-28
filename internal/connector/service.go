@@ -9,7 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
-	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 const (
@@ -199,38 +198,8 @@ func (c *Service) Statuses(ctx context.Context) []protocol.ConnectorStatus {
 	return out
 }
 
-func (c *Service) statusOf(ctx context.Context, id protocol.ConnectorID) protocol.ConnectorStatus {
-	if id == protocol.ConnectorIDWeixin {
-		return c.weixinStatusOf(ctx)
-	}
-	st := protocol.ConnectorStatus{Id: id, State: protocol.ConnectorStateOff}
-	acct, err := c.repo.Account(ctx, id)
-	if err == nil && acct != nil {
-		st.Channel = acct.Channel
-		st.User = &acct.User
-		st.Since = &acct.ConnectedAt
-		if acct.PausedUntil > 0 {
-			pu := acct.PausedUntil
-			st.PausedUntil = &pu
-		}
-		if acct.PausedUntil > c.nowMS() {
-			st.State = protocol.ConnectorStatePaused
-		} else {
-			st.State = protocol.ConnectorStateConnected
-		}
-		if pending, err := c.repo.CountPending(ctx, id); err == nil {
-			st.Pending = pending
-		}
-		return st
-	}
-	c.mu.Lock()
-	code := c.pairCodes[id]
-	c.mu.Unlock()
-	if code != "" {
-		st.State = protocol.ConnectorStatePairing
-		st.PairCode = code
-	}
-	return st
+func (c *Service) statusOf(ctx context.Context, _ protocol.ConnectorID) protocol.ConnectorStatus {
+	return c.weixinStatusOf(ctx)
 }
 
 func (c *Service) weixinStatusOf(ctx context.Context) protocol.ConnectorStatus {
@@ -259,16 +228,11 @@ func (c *Service) weixinStatusOf(ctx context.Context) protocol.ConnectorStatus {
 	c.mu.Unlock()
 
 	st.Error = errMsg
-	if acct != nil {
-		if host != nil {
-			if chName := host.ChannelName(ctx, acct.Channel); chName != "" {
-				st.Channel = &chName
-			}
-		} else if acct.Channel != nil && *acct.Channel != "" {
-			ch := *acct.Channel
-			st.Channel = &ch
-		}
+	if acct != nil && acct.Channel != nil && strings.TrimSpace(*acct.Channel) != "" {
+		chID := strings.TrimSpace(*acct.Channel)
+		st.Channel = &chID
 	}
+	_ = host
 
 	if signingCopy != nil {
 		st.State = signingCopy.State
@@ -305,37 +269,12 @@ func (c *Service) weixinStatusOf(ctx context.Context) protocol.ConnectorStatus {
 	return st
 }
 
-// Login starts connector pairing or connects with app credentials via store.ConnectorRepo.
+// Login starts connector pairing via store.ConnectorRepo.
 func (c *Service) Login(ctx context.Context, req protocol.ConnectorLoginInput) (protocol.ConnectorStatus, *protocol.ApiError) {
-	id, ok := protocol.ParseConnectorID(req.Id)
-	if !ok {
+	if req.Id != protocol.ConnectorIDWeixin {
 		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeConnectorRefused, "unknown connector id")
 	}
-	if id == protocol.ConnectorIDWeixin {
-		return c.loginWeixin(ctx, req)
-	}
-
-	now := c.nowMS()
-	if req.AppId != nil && strings.TrimSpace(*req.AppId) != "" {
-		type creds struct {
-			AppID  string `json:"appId"`
-			Secret string `json:"secret,omitempty"`
-		}
-		raw, _ := json.Marshal(creds{AppID: strings.TrimSpace(*req.AppId), Secret: core.DerefString(req.Secret)})
-		if err := c.repo.Connect(ctx, id, string(raw), strings.TrimSpace(*req.AppId), nil, now, "reconnected"); err != nil {
-			return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
-		c.mu.Lock()
-		delete(c.pairCodes, id)
-		c.mu.Unlock()
-		return c.statusOf(ctx, id), nil
-	}
-	code := strings.ToUpper(xid.Prefixed("")[:6])
-	c.mu.Lock()
-	c.pairCodes[id] = code
-	c.mu.Unlock()
-	c.notifyInMemoryChange()
-	return c.statusOf(ctx, id), nil
+	return c.loginWeixin(ctx, req)
 }
 
 func (c *Service) loginWeixin(ctx context.Context, req protocol.ConnectorLoginInput) (protocol.ConnectorStatus, *protocol.ApiError) {

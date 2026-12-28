@@ -153,7 +153,7 @@ func runMigrationsAndVerify(ctx context.Context, pool *db.SqlPool, dbPath string
 }
 
 // Open opens `<home>/server.db` with split SQLite read/write pools, runs all migrations,
-// and verifies all 38 tables at column level.
+// and verifies all 42 tables at column level.
 func openImpl(ctx context.Context, home string) (*Database, error) {
 	return OpenAt(ctx, filepath.Join(home, "server.db"))
 }
@@ -277,7 +277,6 @@ func openConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 		config:  cfg,
 		pool:    pool,
 		seq:     db.NewSeqAllocator(pool),
-		outbox:  db.NewSqlOutbox(pool),
 		tasks:   core.NewTaskGroup(context.Background()),
 		txDirty: make(map[*db.Tx]*txDirtyAcc),
 	}

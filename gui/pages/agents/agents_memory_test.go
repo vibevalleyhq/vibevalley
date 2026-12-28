@@ -157,7 +157,7 @@ func TestAgentMemoryListScopeFilterSearchRecallCreateDelete(t *testing.T) {
 			Agent:    "worker-claude",
 			Kind:     protocol.MemoryKindIssue,
 			Text:     "Prefer storesql for persistence",
-			Author:   protocol.ActorKindAgent,
+			Author:   protocol.ActorKindBot,
 			Repo:     &repoA,
 			At:       nowMs - 200_000,
 			Recalled: 0,
