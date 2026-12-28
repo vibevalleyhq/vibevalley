@@ -222,6 +222,9 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 					var archived []protocol.Channel
 					hasDirectOrch := false
 					for _, ch := range channels {
+						if ch.Type == protocol.ChannelTypeThread {
+							continue
+						}
 						dispName := channelDisplayNameWithAgents(ch, agents)
 						if isOrphanRawUUIDDirect(ch, dispName, activeID) {
 							continue
@@ -260,7 +263,8 @@ func (pg *Page) renderChannelSidebar(s *state.App, p design.Palette) {
 					slices.SortFunc(visible, sortByRecency)
 					slices.SortFunc(archived, sortByRecency)
 
-					showOrchestrator := !hasDirectOrch && chFilter != "channel" && (query == "" || strings.Contains(strings.ToLower(locales.ChannelsOrchestrator()), query) || pinyin.Match(locales.ChannelsOrchestrator(), query))
+					showOrchestrator := false
+					_ = hasDirectOrch
 
 					myui.Column().Style(style.Padding(0, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).Children(func() {
 						if len(visible) == 0 && len(archived) == 0 && !showOrchestrator {

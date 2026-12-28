@@ -5,15 +5,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/env"
-	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -56,81 +53,10 @@ func (pg *Page) selectSkillItem(sk SkillItem) {
 	ex.strFields["skill:body"].Set(sk.Body)
 }
 
-func (pg *Page) saveSkill(s *state.App) {
-	ex := pg.extra
-	creating := ex.skillsCreating
-	selID := ex.skillsSelectedID
-	name := strings.TrimSpace(ex.strFields["skill:name"].Peek())
-	desc := strings.TrimSpace(ex.strFields["skill:desc"].Peek())
-	body := ex.strFields["skill:body"].Peek()
-	if name == "" {
-		ex.skillsErr = locales.SettingsSkillNameIsRequired()
-		pg.bump(s)
-		return
-	}
-	ex.skillsBusy = true
-	ex.skillsErr = ""
-	ex.skillsNotice = ""
-	pg.bump(s)
-
-	if s == nil || s.Bridge == nil {
-		ex.skillsBusy = false
-		return
-	}
-
-	op := protocol.OpSkillUpdate
-	req := protocol.Skill{Id: selID, Name: name, Description: desc, Body: body}
-	if creating {
-		op = protocol.OpSkillCreate
-		req.Id = ""
-	}
-	s.CallOp("settings-skill-save", 10*time.Second, op, req, func(saved protocol.Skill, err error) {
-		ex.skillsBusy = false
-		if err != nil {
-			ex.skillsErr = err.Error()
-		} else {
-			if saved.Id != "" {
-				pg.selectSkillItem(SkillItemFromProtocol(saved))
-			} else if creating {
-				ex.skillsSelectedID = strings.ToLower(strings.ReplaceAll(name, " ", "-"))
-			}
-			ex.skillsCreating = false
-			ex.skillsNotice = locales.SettingsSkillSaved()
-			bumpRev(ex.skillsReloadRev)
-		}
-		pg.bump(s)
-	})
-}
-
-func (pg *Page) deleteSkill(s *state.App, id string) {
-	if id == "" || s == nil || s.Bridge == nil {
-		return
-	}
-	ex := pg.extra
-	ex.skillsBusy = true
-	ex.skillsErr = ""
-	ex.skillsNotice = ""
-	pg.bump(s)
-
-	s.CallOpVoid("settings-skill-delete-"+id, 10*time.Second, protocol.OpSkillDelete, protocol.SkillDeleteInput{Id: id}, func(err error) {
-		ex.skillsBusy = false
-		if err != nil {
-			ex.skillsErr = err.Error()
-		} else {
-			if ex.skillsSelectedID == id {
-				ex.skillsSelectedID = ""
-			}
-			ex.skillsNotice = locales.SettingsSkillDeleted()
-			bumpRev(ex.skillsReloadRev)
-		}
-		pg.bump(s)
-	})
-}
-
 func (pg *Page) renderSkillsPanelAsync(s *state.App, p design.Palette, skillsAsync *myui.Async[skillsAsyncData]) {
 	ex := pg.extra
 	renderAsyncPanel(pg, s, p, "skills", skillsAsync, func(data skillsAsyncData) {
-		if ex.skillsSelectedID == "" && len(data.skills) > 0 && !ex.skillsCreating {
+		if ex.skillsSelectedID == "" && len(data.skills) > 0 {
 			pg.selectSkillItem(SkillItemFromProtocol(data.skills[0]))
 		}
 	}, func(data skillsAsyncData) {
@@ -140,11 +66,7 @@ func (pg *Page) renderSkillsPanelAsync(s *state.App, p design.Palette, skillsAsy
 			Filter:     ex.skillsFilter,
 			Search:     ex.skillsSearch,
 			SelectedID: ex.skillsSelectedID,
-			Creating:   ex.skillsCreating,
 			Fields:     func(k string) *myui.Signal[string] { return pg.fieldSig("skill:" + k) },
-			Busy:       ex.skillsBusy,
-			Error:      ex.skillsErr,
-			Notice:     ex.skillsNotice,
 			OnFilter: func(f string) {
 				ex.skillsFilter = f
 				pg.bump(s)
@@ -158,32 +80,10 @@ func (pg *Page) renderSkillsPanelAsync(s *state.App, p design.Palette, skillsAsy
 				}
 				pg.bump(s)
 			},
-			OnNew: func() {
-				ex.skillsCreating = true
-				ex.skillsFilter = string(SkillSourceCustom)
-				ex.skillsErr = ""
-				ex.skillsNotice = ""
-				ex.strFields["skill:name"].Set("")
-				ex.strFields["skill:desc"].Set("")
-				ex.strFields["skill:body"].Set("")
-				pg.bump(s)
-			},
 			OnToggle: func(id string, enabled bool) {
 				ex.skillsDisabled[id] = !enabled
 				pg.bump(s)
 			},
-			OnSave: func() { pg.saveSkill(s) },
-			OnCancel: func() {
-				ex.skillsCreating = false
-				for _, sk := range items {
-					if sk.ID == ex.skillsSelectedID {
-						pg.selectSkillItem(sk)
-						break
-					}
-				}
-				pg.bump(s)
-			},
-			OnDelete: func(id string) { pg.deleteSkill(s, id) },
 		}
 		SkillsCatalogPanel(p, props)
 	})

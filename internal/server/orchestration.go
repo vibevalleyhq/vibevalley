@@ -87,6 +87,9 @@ func (o *Orchestration) WakeIssueOutbox() {
 func (o *Orchestration) Start(tickCrons bool) {
 	// 1. Bidirectional channel <-> connector bridge + channel teammate routing.
 	if o.channel != nil && o.agent != nil {
+		if !o.agent.IsFakeRuntime() {
+			o.agent.EnsureDefaultRuntimeBots(context.Background())
+		}
 		o.channel.SeedDefaultChannelAgents(context.Background(), o.agent.List(context.Background()))
 		o.channel.SetOnChannelEnvChanged(func(envCtx context.Context, chID string) {
 			o.agent.ResetChannelSessionsForChannel(envCtx, chID, "")
@@ -106,42 +109,7 @@ func (o *Orchestration) Start(tickCrons bool) {
 	o.recoverPendingBotInboxes(context.Background())
 
 	// 3. Transactional media.announcement and issue.assigned outbox relays.
-	if o.store != nil && o.store.SQL != nil && o.store.SQL.Outbox != nil {
-		_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), mediaAnnouncementOutboxTopic)
-		_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), issueAssignedOutboxTopic)
-		o.drainMediaOutbox(context.Background())
-		o.drainIssueOutbox(context.Background())
-		if o.store.Tasks != nil && o.media != nil && o.channel != nil {
-			annCh, unsubAnn := o.media.SubscribeAnnouncements()
-			o.store.Tasks.Go("orchestration.media-announcements", func(ctx context.Context) {
-				defer unsubAnn()
-				o.drainMediaOutbox(ctx)
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					case _, open := <-annCh:
-						if !open {
-							return
-						}
-						o.drainMediaOutbox(ctx)
-					}
-				}
-			})
-		}
-		if o.store.Tasks != nil {
-			o.store.Tasks.Go("orchestration.issue-assignments", func(ctx context.Context) {
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					case <-o.issueWakeCh:
-						o.drainIssueOutbox(ctx)
-					}
-				}
-			})
-		}
-	}
+	o.startOutboxRelays()
 
 	// 4. Debounced StateFeed projection flusher (coalesces MarkDirty bursts within 75ms).
 	if o.store != nil && o.store.Feed != nil && o.store.Tasks != nil {
@@ -161,6 +129,46 @@ func (o *Orchestration) Start(tickCrons bool) {
 					return
 				case <-ticker.C:
 					o.tickOnce(ctx)
+				}
+			}
+		})
+	}
+}
+
+func (o *Orchestration) startOutboxRelays() {
+	if o.store == nil || o.store.SQL == nil || o.store.SQL.Outbox == nil {
+		return
+	}
+	_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), mediaAnnouncementOutboxTopic)
+	_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), issueAssignedOutboxTopic)
+	o.drainMediaOutbox(context.Background())
+	o.drainIssueOutbox(context.Background())
+	if o.store.Tasks != nil && o.media != nil && o.channel != nil {
+		annCh, unsubAnn := o.media.SubscribeAnnouncements()
+		o.store.Tasks.Go("orchestration.media-announcements", func(ctx context.Context) {
+			defer unsubAnn()
+			o.drainMediaOutbox(ctx)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, open := <-annCh:
+					if !open {
+						return
+					}
+					o.drainMediaOutbox(ctx)
+				}
+			}
+		})
+	}
+	if o.store.Tasks != nil {
+		o.store.Tasks.Go("orchestration.issue-assignments", func(ctx context.Context) {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-o.issueWakeCh:
+					o.drainIssueOutbox(ctx)
 				}
 			}
 		})
@@ -449,16 +457,32 @@ func (o *Orchestration) ChannelName(ctx context.Context, channelID *string) stri
 	return o.channel.ChannelTitle(ctx, target)
 }
 
+// ChannelExists implements connector.Host, verifying that channelID refers to a real channel.
+func (o *Orchestration) ChannelExists(ctx context.Context, channelID string) bool {
+	if o == nil || o.channel == nil {
+		return false
+	}
+	ch, err := o.channel.GetChannelRow(ctx, strings.TrimSpace(channelID))
+	return err == nil && ch != nil
+}
+
 // HandleInbound implements connector.Host, posting inbound IM text idempotently to the bound channel.
 func (o *Orchestration) HandleInbound(ctx context.Context, req connector.InboundDispatch) (string, string, error) {
 	targetCh := o.channel.DefaultChannelID(ctx)
 	if req.BoundChannelID != nil && strings.TrimSpace(*req.BoundChannelID) != "" {
 		targetCh = strings.TrimSpace(*req.BoundChannelID)
 	}
+	text := req.Text
+	if req.QuotedMessageID != nil && strings.TrimSpace(*req.QuotedMessageID) != "" {
+		qid := strings.TrimSpace(*req.QuotedMessageID)
+		if !strings.Contains(text, qid) {
+			text = "> [quoted:" + qid + "]\n" + text
+		}
+	}
 	sendKey := req.SendKey
 	msg, apiErr := o.channel.Send(ctx, protocol.SayRequest{
 		Id:      targetCh,
-		Text:    req.Text,
+		Text:    text,
 		SendKey: &sendKey,
 	})
 	if apiErr != nil && apiErr.BizCode == protocol.BizCodeChannelNotFound && req.BoundChannelID != nil {
@@ -466,7 +490,7 @@ func (o *Orchestration) HandleInbound(ctx context.Context, req connector.Inbound
 		if fallback != "" && fallback != targetCh {
 			msg, apiErr = o.channel.Send(ctx, protocol.SayRequest{
 				Id:      fallback,
-				Text:    req.Text,
+				Text:    text,
 				SendKey: &sendKey,
 			})
 		}

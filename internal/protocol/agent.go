@@ -179,93 +179,6 @@ func (m *MCPServer) UnmarshalJSON(data []byte) error {
 	}
 }
 
-type Build string
-
-const (
-	BuildBiped  Build = "biped"
-	BuildTreads Build = "treads"
-	BuildWheel  Build = "wheel"
-	BuildHopper Build = "hopper"
-	BuildHover  Build = "hover"
-)
-
-var AllBuilds = []Build{
-	BuildBiped,
-	BuildTreads,
-	BuildWheel,
-	BuildHopper,
-	BuildHover,
-}
-
-func ParseBuild(s string) (Build, bool) {
-	return ParseWireEnum(s, AllBuilds)
-}
-
-func (b *Build) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "Build", ParseBuild, b)
-}
-
-type Head string
-
-const (
-	HeadRounded  Head = "rounded"
-	HeadTerminal Head = "terminal"
-	HeadDome     Head = "dome"
-	HeadOrb      Head = "orb"
-	HeadSaucer   Head = "saucer"
-)
-
-var AllHeads = []Head{
-	HeadRounded,
-	HeadTerminal,
-	HeadDome,
-	HeadOrb,
-	HeadSaucer,
-}
-
-func ParseHead(s string) (Head, bool) {
-	return ParseWireEnum(s, AllHeads)
-}
-
-func (h *Head) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "Head", ParseHead, h)
-}
-
-type Look struct {
-	Build  Build   `json:"build"`
-	Head   Head    `json:"head"`
-	Body   string  `json:"body"`
-	Trim   string  `json:"trim"`
-	Hat    string  `json:"hat"`
-	Eye    string  `json:"eye"`
-	Avatar *string `json:"avatar,omitempty"`
-}
-
-type TemplateCategory string
-
-const (
-	TemplateCategoryEngineering   TemplateCategory = "engineering"
-	TemplateCategoryProduct       TemplateCategory = "product"
-	TemplateCategoryResearch      TemplateCategory = "research"
-	TemplateCategoryOrchestration TemplateCategory = "orchestration"
-)
-
-var AllTemplateCategories = []TemplateCategory{
-	TemplateCategoryEngineering,
-	TemplateCategoryProduct,
-	TemplateCategoryResearch,
-	TemplateCategoryOrchestration,
-}
-
-func ParseTemplateCategory(s string) (TemplateCategory, bool) {
-	return ParseWireEnum(s, AllTemplateCategories)
-}
-
-func (c *TemplateCategory) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "TemplateCategory", ParseTemplateCategory, c)
-}
-
-// AgentExecutionMode controls how a teammate executes work: managed vs external.
 type AgentExecutionMode string
 
 const (
@@ -307,7 +220,7 @@ type Agent struct {
 	Env             map[string]string  `json:"env"`
 	Workdir         string             `json:"workdir"`
 	Tags            []string           `json:"tags"`
-	Look            Look               `json:"look"`
+	Avatar          string             `json:"avatar,omitempty"`
 	Voice           *string            `json:"voice,omitempty"`
 	DefaultRuntime  *string            `json:"defaultRuntime,omitempty"`
 }
@@ -338,56 +251,6 @@ func (a *Agent) UnmarshalJSON(data []byte) error {
 	}
 	*a = Agent(tmp)
 	return nil
-}
-
-type AgentTemplateSource string
-
-const (
-	AgentTemplateSourceBuiltIn AgentTemplateSource = "builtIn"
-	AgentTemplateSourceAdded   AgentTemplateSource = "added"
-)
-
-var AllAgentTemplateSources = []AgentTemplateSource{
-	AgentTemplateSourceBuiltIn,
-	AgentTemplateSourceAdded,
-}
-
-func ParseAgentTemplateSource(s string) (AgentTemplateSource, bool) {
-	return ParseWireEnum(s, AllAgentTemplateSources)
-}
-
-func (s *AgentTemplateSource) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "AgentTemplateSource", ParseAgentTemplateSource, s)
-}
-
-// AgentTemplate is a recipe for a profile (agent.json and persona.md in a folder).
-type AgentTemplate struct {
-	Id          string              `json:"id"`
-	Version     int64               `json:"version"`
-	Role        AgentRole           `json:"role"`
-	Name        string              `json:"name"`
-	Duty        string              `json:"duty"`
-	Tags        []string            `json:"tags"`
-	Runtime     string              `json:"runtime"`
-	Model       string              `json:"model"`
-	Effort      string              `json:"effort"`
-	PersonaMode PersonaMode         `json:"personaMode"`
-	Look        Look                `json:"look"`
-	Persona     string              `json:"persona"`
-	Source      AgentTemplateSource `json:"source"`
-	Category    *TemplateCategory   `json:"category,omitempty"`
-	Style       *string             `json:"style,omitempty"`
-	Skills      []string            `json:"skills"`
-	Installed   []string            `json:"installed"`
-}
-
-func (t AgentTemplate) MarshalJSON() ([]byte, error) {
-	type alias AgentTemplate
-	cp := alias(t)
-	cp.Tags = NonNilSlice(cp.Tags)
-	cp.Skills = NonNilSlice(cp.Skills)
-	cp.Installed = NonNilSlice(cp.Installed)
-	return json.Marshal(cp)
 }
 
 type AgentValidateRequest struct {
@@ -422,14 +285,5 @@ type Skill struct {
 }
 
 type AgentDeleteInput struct {
-	Id string `json:"id"`
-}
-
-type AgentTemplateInstallInput struct {
-	Id      string  `json:"id"`
-	Runtime *string `json:"runtime,omitempty"`
-}
-
-type SkillDeleteInput struct {
 	Id string `json:"id"`
 }

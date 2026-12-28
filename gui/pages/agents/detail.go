@@ -119,11 +119,9 @@ func renderAgentSessionAndIssueOps(s *state.App, p design.Palette, st *Page, ag 
 	targetIssueID := ""
 	if s != nil && s.Store != nil && s.Store.Board != nil {
 		for _, iss := range s.Store.Board.Get().Issues {
-			if (iss.Owner != nil && iss.Owner.Id == ag.Id) || targetIssueID == "" {
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindBot && iss.Owner.Id == ag.Id {
 				targetIssueID = iss.Id
-				if iss.Owner != nil && iss.Owner.Id == ag.Id {
-					break
-				}
+				break
 			}
 		}
 	}
@@ -457,12 +455,6 @@ func marshalAgentForUndo(ag protocol.Agent) []byte {
 	}
 	if ag.PersonaMode == "" {
 		ag.PersonaMode = protocol.PersonaModeAppend
-	}
-	if ag.Look.Build == "" {
-		ag.Look.Build = protocol.BuildBiped
-	}
-	if ag.Look.Head == "" {
-		ag.Look.Head = protocol.HeadRounded
 	}
 	raw, _ := json.Marshal(ag)
 	return raw

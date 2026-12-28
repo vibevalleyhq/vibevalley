@@ -14,11 +14,21 @@ import (
 
 func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	stub.bundle.Board.Issues[0].Owner = &protocol.ActorRef{Kind: protocol.ActorRefKindBot, Id: "worker-claude"}
+	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatalf("AttachEmbedded: %v", err)
+	}
 	st := wb.Agents
 	failErr := errors.New("backend rejected request")
 
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
 		switch op {
+		case protocol.OpAgentList.Op():
+			return setupReply(t, []protocol.Agent{
+				{Id: "worker-claude", Code: "W-01", PersonaMode: protocol.PersonaModeAppend, Name: "Claude Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "claude", Enabled: true},
+			})
+		case protocol.OpRuntimeList.Op():
+			return setupReply(t, testSetupRuntimes())
 		case protocol.OpAgentDelete.Op(),
 			protocol.OpSessionStop.Op(),
 			protocol.OpSessionCloseWorkspace.Op(),
@@ -149,6 +159,12 @@ func TestVV073AgentsApproveToolResolvesRealPendingApproval(t *testing.T) {
 
 	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		switch op {
+		case protocol.OpAgentList.Op():
+			return setupReply(t, []protocol.Agent{
+				{Id: "worker-claude", Code: "W-01", PersonaMode: protocol.PersonaModeAppend, Name: "Claude Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "claude", Enabled: true},
+			})
+		case protocol.OpRuntimeList.Op():
+			return setupReply(t, testSetupRuntimes())
 		case protocol.OpSessionOpenWorkspace.Op():
 			raw, _ := json.Marshal(protocol.SessionWorkspace{
 				Id: "sess-real-1",

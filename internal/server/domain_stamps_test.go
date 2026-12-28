@@ -67,16 +67,14 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 		Revision: prov.Revision,
 	})
 
-	// 3. Agent, Skill, Runtime, Memory writes via Router.
+	// 3. Agent, Runtime, Memory writes via Router.
 	ag := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Name:        "Stamp Tester",
 		Code:        "stamptester",
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 	})
-	_ = callServerTyped[protocol.Skill](t, app, protocol.OpSkillCreate.ID(), protocol.Skill{Name: "stamp-skill", Body: "body"})
 	_ = callServerTyped[protocol.RuntimeInfo](t, app, protocol.OpRuntimeRefresh.ID(), protocol.RuntimeRefreshInput{Id: "vivian"})
 	_ = callServerTyped[protocol.Memory](t, app, protocol.OpMemoryCreate.ID(), protocol.MemoryCreateInput{Agent: ag.Id, Text: "remember stamps"})
 
@@ -119,7 +117,6 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 		if published.Settings > before.Settings &&
 			published.Providers > before.Providers &&
 			published.Agents > before.Agents &&
-			published.Skills > before.Skills &&
 			published.Runtimes > before.Runtimes &&
 			published.Memory > before.Memory &&
 			published.Repos > before.Repos &&

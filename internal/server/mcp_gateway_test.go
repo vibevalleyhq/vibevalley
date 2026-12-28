@@ -768,7 +768,6 @@ func TestMcpHTTP_TokenBindingAntiSpoofRevocationScrubAndFailClosed(t *testing.T)
 	bot := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Id: "bot-sec", Code: "bot-sec", Name: "SecBot", Role: protocol.AgentRoleWorker,
 		Mode: protocol.AgentExecutionModeManaged, PersonaMode: protocol.PersonaModeAppend,
-		Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled: true, Runtime: "codex",
 	})
 	sessID := "sess_mcp_sec_1"
@@ -871,7 +870,6 @@ func TestVivianGateway_ContextBinderMapsWorkerConvToBotSession(t *testing.T) {
 	vivian := callServerTyped[protocol.Agent](t, app, protocol.OpAgentCreate.ID(), protocol.Agent{
 		Id: "vivian-gw", Code: "vivian-gw", Name: "Vivian", Role: protocol.AgentRoleWorker,
 		Mode: protocol.AgentExecutionModeManaged, PersonaMode: protocol.PersonaModeAppend,
-		Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled: true, Runtime: "vivian",
 	})
 	sessID := "sess_vivian_map_1"

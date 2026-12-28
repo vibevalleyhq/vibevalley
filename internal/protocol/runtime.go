@@ -14,7 +14,6 @@ type RuntimePreset struct {
 	Id    string `json:"id"`
 	Label string `json:"label"`
 	Blurb string `json:"blurb"`
-	Look  Look   `json:"look"`
 }
 
 type RuntimeCapability string

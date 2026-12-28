@@ -19,7 +19,6 @@ func TestServerAssetsEmbedded(t *testing.T) {
 		"agent/presets.en.json",
 		"agent/runtime_prompts.json",
 		"agent/template_catalog.json",
-		"agent/templates/index.json",
 		"issue/phrases.json",
 		"issue/starters.json",
 		"orchestrator/prompts.json",

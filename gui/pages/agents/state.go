@@ -8,7 +8,6 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -82,7 +81,6 @@ func newPage() *Page {
 		rev:                  myui.NewSignal(uint64(0)),
 		roleFilter:           "all",
 		Search:               myui.NewSignal(""),
-		templateCategory:     "all",
 		refreshingRuntimes:   make(map[string]bool),
 		editDraft:            editDraft,
 		editName:             editDraft.Field(func(d *agentEditDraft) *string { return &d.Name }),
@@ -98,7 +96,6 @@ func newPage() *Page {
 		createRuntime:        "claude",
 		activeSessionByAgent: make(map[string]string),
 		installingAgentIDs:   make(map[string]bool),
-		installingTemplates:  make(map[string]bool),
 		memory:               newAgentMemoryState(),
 	}
 }
@@ -126,16 +123,8 @@ func (st *Page) Agents() []protocol.Agent {
 	return slices.Clone(st.agents)
 }
 
-func (st *Page) Templates() []protocol.AgentTemplate {
-	return slices.Clone(st.templates)
-}
-
 func (st *Page) RoleFilter() string {
 	return st.roleFilter
-}
-
-func (st *Page) TemplatesOpen() bool {
-	return st.templatesOpen
 }
 
 func (st *Page) ShowUnavailable() bool {
@@ -158,10 +147,6 @@ func (st *Page) HighlightedAgentID() string {
 	return st.highlightedAgentID
 }
 
-func (st *Page) AdoptTemplate(s *state.App, tpl protocol.AgentTemplate, runtimeID string) {
-	adoptAgentTemplate(s, st, tpl, runtimeID)
-}
-
 func (st *Page) DeleteByID(s *state.App, id string) {
 	deleteAgentByID(s, st, id)
 }
@@ -182,7 +167,6 @@ func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 	for _, ag := range st.agents {
 		if strings.EqualFold(ag.Id, target) || (ag.Code != "" && strings.EqualFold(ag.Code, target)) {
 			st.selectedAgentID = ag.Id
-			st.templatesOpen = false
 			st.confirmDeleteAgentID = ""
 			syncAgentEditor(st, ag)
 			found = true
@@ -191,7 +175,6 @@ func (st *Page) LocateAgent(s *state.App, agentID string) bool {
 	}
 	if !found {
 		st.selectedAgentID = target
-		st.templatesOpen = false
 		if st.editDraft != nil {
 			st.editDraft.Commit(agentEditDraft{})
 		}
@@ -231,56 +214,40 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 		return
 	}
 	st.lastSessionsSeq = sessSeq
-	if s != nil && s.IsLiveUI() {
-		if len(st.agents) == 0 {
-			st.agents = defaultSeededAgents()
-		}
-		if len(st.templates) == 0 {
-			st.templates = loadEmbeddedAgentTemplates()
-		}
-	}
 
-	applyLoaded := func(loadedAgents []protocol.Agent, loadedRuntimes []protocol.RuntimeInfo, loadedTemplates []protocol.AgentTemplate) {
-		if len(loadedAgents) == 0 {
-			loadedAgents = defaultSeededAgents()
-		}
-		if len(loadedTemplates) == 0 {
-			loadedTemplates = loadEmbeddedAgentTemplates()
-		}
+	applyLoaded := func(loadedAgents []protocol.Agent, loadedRuntimes []protocol.RuntimeInfo) {
 		st.agents = loadedAgents
-		st.templates = loadedTemplates
 		st.runtimes = loadedRuntimes
 		st.loadStatus.Succeed("")
 		st.hasProbedModels = state.RuntimesHaveLiveModels(loadedRuntimes)
 	}
 
 	if s == nil || s.Bridge == nil {
-		applyLoaded(nil, nil, nil)
+		applyLoaded(nil, nil)
 		return
 	}
 
-	loadAll := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RuntimeInfo, []protocol.AgentTemplate) {
+	loadAll := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RuntimeInfo) {
 		ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 		defer cancel()
-		loadedAgents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})            //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
-		loadedRuntimes, _ := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{})        //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
-		loadedTemplates, _ := s.Bridge.Call(ctx, protocol.OpAgentTemplateList, protocol.NoInput{}) //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
-		return loadedAgents, loadedRuntimes, loadedTemplates
+		loadedAgents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})     //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		loadedRuntimes, _ := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{}) //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		return loadedAgents, loadedRuntimes
 	}
 
 	if s.IsLiveUI() {
 		s.Tasks().Go("agents-load", func(ctx context.Context) {
-			ag, rt, tpl := loadAll(ctx)
+			ag, rt := loadAll(ctx)
 			s.UpdateOnMain(func() {
-				applyLoaded(ag, rt, tpl)
+				applyLoaded(ag, rt)
 				st.bump(s)
 			})
 		})
 		return
 	}
 
-	ag, rt, tpl := loadAll(context.Background())
-	applyLoaded(ag, rt, tpl)
+	ag, rt := loadAll(context.Background())
+	applyLoaded(ag, rt)
 	st.bump(s)
 }
 
@@ -328,7 +295,6 @@ func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID strin
 	draft := protocol.Agent{
 		Code:        fmt.Sprintf("%s-%02d", codePrefix, nextNum),
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Name:        name,
 		Role:        role,
 		Mode:        protocol.AgentExecutionModeManaged,
@@ -352,10 +318,6 @@ func createNewAgent(s *state.App, st *Page, roleStr, name, duty, runtimeID strin
 		st.createDuty.Set("")
 		st.bump(s)
 	})
-}
-
-func adoptAgentTemplate(s *state.App, st *Page, tpl protocol.AgentTemplate, runtimeID string) {
-	st.adoptTemplateOptimistic(s, tpl, runtimeID)
 }
 
 func mergeSessionAgents(s *state.App, existing []protocol.Agent) []protocol.Agent {
@@ -423,42 +385,6 @@ func filterAgentsByQuery(list []protocol.Agent, runtimes map[string]protocol.Run
 	return out
 }
 
-func filterTemplatesByRoleAndQuery(list []protocol.AgentTemplate, roleFilter, needle string) []protocol.AgentTemplate {
-	out := make([]protocol.AgentTemplate, 0, len(list))
-	for _, tpl := range list {
-		if roleFilter == "orchestrator" && tpl.Role != protocol.AgentRoleOrchestrator {
-			continue
-		}
-		if roleFilter == "worker" && tpl.Role == protocol.AgentRoleOrchestrator {
-			continue
-		}
-		if needle != "" {
-			styleTxt := ""
-			if tpl.Style != nil {
-				styleTxt = *tpl.Style
-			}
-			hay := strings.ToLower(strings.Join([]string{
-				tpl.Id, tpl.Name, tpl.Duty, styleTxt, tpl.Runtime, strings.Join(tpl.Tags, " "),
-			}, " "))
-			if !strings.Contains(hay, needle) {
-				continue
-			}
-		}
-		out = append(out, tpl)
-	}
-	return out
-}
-
-func templateCategoryOf(tpl protocol.AgentTemplate) protocol.TemplateCategory {
-	if tpl.Category != nil && *tpl.Category != "" {
-		return *tpl.Category
-	}
-	if tpl.Role == protocol.AgentRoleOrchestrator {
-		return protocol.TemplateCategoryOrchestration
-	}
-	return protocol.TemplateCategoryEngineering
-}
-
 func isAgentRuntimeReady(ag protocol.Agent, runtimes map[string]protocol.RuntimeInfo) bool {
 	if ag.Mode == protocol.AgentExecutionModeExternal {
 		return true
@@ -468,184 +394,4 @@ func isAgentRuntimeReady(ag protocol.Agent, runtimes map[string]protocol.Runtime
 		return false
 	}
 	return rt.Settings.Enabled && rt.Installation.Status == protocol.InstallationStatusAvailable
-}
-
-func loadEmbeddedAgentTemplates() []protocol.AgentTemplate {
-	ids, err := assets.ReadServerJSON[[]string]("agent/templates/index.json")
-	if err != nil || len(ids) == 0 {
-		return nil
-	}
-	out := make([]protocol.AgentTemplate, 0, len(ids))
-	for _, id := range ids {
-		tpl, err := assets.ReadServerJSON[protocol.AgentTemplate]("agent/templates/" + id + "/agent.json")
-		if err != nil {
-			continue
-		}
-		if tpl.Id == "" {
-			tpl.Id = id
-		}
-		tpl.Source = protocol.AgentTemplateSourceBuiltIn
-		out = append(out, tpl)
-	}
-	return out
-}
-
-func defaultSeededAgents() []protocol.Agent {
-	return []protocol.Agent{
-		{
-			Id:      "orchestrator",
-			Code:    "O-01",
-			Name:    "全能主助手",
-			Role:    protocol.AgentRoleOrchestrator,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    locales.AgentsUnderstandsGoalsPlansWork(),
-			Enabled: true,
-			Runtime: "claude",
-			Look:    protocol.Look{Avatar: new("avatar-orchestrator")},
-		},
-		{
-			Id:      "worker-claude",
-			Code:    "W-01",
-			Name:    "Claude Code",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Anthropic 的命令行编码 agent。",
-			Enabled: true,
-			Runtime: "claude",
-			Look:    protocol.Look{Avatar: new("avatar-architect")},
-		},
-		{
-			Id:      "worker-codex",
-			Code:    "W-02",
-			Name:    "Codex",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "OpenAI 的编码 agent，走 app-server。",
-			Enabled: true,
-			Runtime: "codex",
-			Look:    protocol.Look{Avatar: new("avatar-reviewer")},
-		},
-		{
-			Id:      "worker-opencode",
-			Code:    "W-03",
-			Name:    "opencode",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "开源的终端编码 agent，走 ACP。",
-			Enabled: true,
-			Runtime: "opencode",
-			Look:    protocol.Look{Avatar: new("avatar-fullstack")},
-		},
-		{
-			Id:      "worker-vivian",
-			Code:    "W-07",
-			Name:    "Vivian",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Vivian 是 VibeValley 内置编码队友，默认使用「主力对话（Primary Chat）」配置的模型商与模型。",
-			Enabled: true,
-			Runtime: "vivian",
-			Look:    protocol.Look{Avatar: new("avatar-designer")},
-		},
-		{
-			Id:      "worker-grok",
-			Code:    "W-10",
-			Name:    "Grok",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "xAI 的 grok CLI，走 ACP。",
-			Enabled: true,
-			Runtime: "grok",
-			Look:    protocol.Look{Avatar: new("avatar-backend")},
-		},
-		{
-			Id:      "worker-kimi",
-			Code:    "W-11",
-			Name:    "Kimi",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Moonshot 的 kimi CLI，走 ACP。",
-			Enabled: true,
-			Runtime: "kimi",
-			Look:    protocol.Look{Avatar: new("avatar-frontend")},
-		},
-		{
-			Id:      "worker-dsh",
-			Code:    "W-13",
-			Name:    "DeepSeek Harness",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "DeepSeek 的命令行编码 agent（dsh），走 ACP。",
-			Enabled: true,
-			Runtime: "dsh",
-			Look:    protocol.Look{Avatar: new("avatar-backend")},
-		},
-		{
-			Id:      "worker-antigravity",
-			Code:    "W-12",
-			Name:    "Antigravity",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Google 的 Antigravity agent，走 ACP。",
-			Enabled: true,
-			Runtime: "antigravity",
-			Look:    protocol.Look{Avatar: new("avatar-scout")},
-		},
-		// Unavailable runtime workers (collapsed under 未就绪环境 5 matching agents-light.png)
-		{
-			Id:      "worker-pi",
-			Code:    "W-04",
-			Name:    "Pi",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "跑在 server 进程里的编码 agent SDK。",
-			Enabled: false,
-			Runtime: "pi",
-			Look:    protocol.Look{Avatar: new("avatar-tester")},
-		},
-		{
-			Id:      "worker-cursor",
-			Code:    "W-05",
-			Name:    "Cursor",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Cursor 的 agent SDK，跑在 server 进程里。",
-			Enabled: false,
-			Runtime: "cursor",
-			Look:    protocol.Look{Avatar: new("avatar-docs")},
-		},
-		{
-			Id:      "worker-aider",
-			Code:    "W-06",
-			Name:    "Aider",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "终端 Git 结对编程 agent。",
-			Enabled: false,
-			Runtime: "aider",
-			Look:    protocol.Look{Avatar: new("avatar-product")},
-		},
-		{
-			Id:      "worker-gemini",
-			Code:    "W-08",
-			Name:    "Gemini CLI",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "Google Gemini CLI 编码助手。",
-			Enabled: false,
-			Runtime: "gemini-cli",
-			Look:    protocol.Look{Avatar: new("avatar-collector")},
-		},
-		{
-			Id:      "worker-qwen",
-			Code:    "W-09",
-			Name:    "Qwen Code",
-			Role:    protocol.AgentRoleWorker,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "通义千问命令行编码助手。",
-			Enabled: false,
-			Runtime: "qwen-code",
-			Look:    protocol.Look{Avatar: new("avatar-pages")},
-		},
-	}
 }

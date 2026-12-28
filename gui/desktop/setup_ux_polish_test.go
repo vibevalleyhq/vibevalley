@@ -10,6 +10,7 @@ import (
 	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
@@ -95,11 +96,20 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	sh.Locale = protocol.LocaleZh
 	st := wb.Agents
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
-		if op == protocol.OpAgentTemplateInstall.Op() {
-			return setupReply(t, protocol.Agent{Id: "qa-pro", PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Name: "测试专家", Role: protocol.AgentRoleWorker, Runtime: "claude", Enabled: true})
-		}
-		if op == protocol.OpAgentCreate.Op() {
-			return bridge.CallReply{Payload: raw}, nil
+		switch op {
+		case protocol.OpAgentList.Op():
+			return setupReply(t, []protocol.Agent{
+				{Id: "worker-claude", Code: "W-01", PersonaMode: protocol.PersonaModeAppend, Name: "Claude Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "claude", Enabled: true},
+			})
+		case protocol.OpRuntimeList.Op():
+			return setupReply(t, testSetupRuntimes())
+		case protocol.OpAgentCreate.Op():
+			var ag protocol.Agent
+			_ = json.Unmarshal(raw, &ag)
+			if ag.Id == "" {
+				ag.Id = "qa-pro"
+			}
+			return setupReply(t, ag)
 		}
 		return bridge.CallReply{}, nil
 	}
@@ -134,22 +144,27 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	// #058: Adopting template highlights newly added agent
-	st.AdoptTemplate(sh.App, protocol.AgentTemplate{
-		Id:      "qa-pro",
-		Name:    "测试专家",
-		Role:    protocol.AgentRoleWorker,
-		Duty:    "编写回归测试",
-		Runtime: "claude",
-	}, "claude")
+	// Creating a bot highlights the newly added bot row.
+	if err := tester.Click(locales.RosterAdd()); err != nil {
+		t.Fatalf("click RosterAdd: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("agent-create-name"); err != nil {
+		t.Fatalf("focus agent-create-name: %v", err)
+	}
+	tester.Type("测试专家")
+	tester.Frame()
+	if err := tester.Click(locales.AgentsCreateTeammate()); err != nil {
+		t.Fatalf("click create teammate: %v", err)
+	}
 	sh.Bump()
 	tester.Frame()
 	highlightedID := st.HighlightedAgentID()
 	if highlightedID == "" {
-		t.Fatalf("expected highlightedAgentID to be set after optimistic template adoption")
+		t.Fatalf("expected highlightedAgentID to be set after bot creation")
 	}
 	if _, ok := tester.Find("agent-highlighted-" + highlightedID); !ok {
-		t.Fatalf("expected highlighted badge for newly adopted agent %s", highlightedID)
+		t.Fatalf("expected highlighted badge for newly created agent %s", highlightedID)
 	}
 
 	// #067: Deleting teammate caches JSON and 8s Undo rebuilds it via agent.create

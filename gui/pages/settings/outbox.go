@@ -2,7 +2,6 @@ package settings
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -295,109 +294,12 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *state.App, p design.Palette, 
 	})
 }
 
-// renderExternalConnectorsCard renders Feishu & QQ bot controls with progressive disclosure (#015).
+// renderExternalConnectorsCard is intentionally empty after retiring the unimplemented Feishu/QQ stubs.
 func (pg *Page) renderExternalConnectorsCard(
-	s *state.App,
-	p design.Palette,
-	ex *settingsExtraState,
-	statusByID map[protocol.ConnectorID]protocol.ConnectorStatus,
-	notice string,
+	_ *state.App,
+	_ design.Palette,
+	_ *settingsExtraState,
+	_ map[protocol.ConnectorID]protocol.ConnectorStatus,
+	_ string,
 ) {
-	otherConnectors := []struct {
-		id   protocol.ConnectorID
-		name string
-	}{
-		{protocol.ConnectorIDFeishu, locales.SettingsFeishuBot()},
-		{protocol.ConnectorIDQq, "QQ"},
-	}
-	settingsCard(p, func() {
-		myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-			settingsSectionTitle(p, locales.SettingsExternalChatConnectors(), locales.SettingsLoginVerifyCodeBind())
-			for i, cn := range otherConnectors {
-				cur := cn
-				cid := string(cur.id)
-				fields := ex.bots[cur.id]
-				busy := pg.isConnectorBusy(cid)
-				st := statusByID[cur.id]
-				if st.Id == "" {
-					st = protocol.ConnectorStatus{Id: cur.id, State: protocol.ConnectorStateOff}
-				}
-				tagLabel, tagTone := connectorStateTag(st.State)
-				effPending := pg.effectiveConnectorPending(s, cid, st.Pending)
-
-				if i > 0 {
-					design.Divider(p)
-				}
-				myui.Column().Label("connector-card-"+cid).Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingY(4)).Children(func() {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							design.Text(cur.name, design.RoleBody, p)
-							design.Tag(tagLabel, tagTone, p)
-						})
-						if effPending > 0 {
-							pg.renderConnectorPendingBadge(s, p, cid, st.Pending, busy)
-						}
-					})
-					if st.Error != "" {
-						design.Text(st.Error, design.RoleMuted, p, style.TextColor(p.Berry))
-					}
-					pg.renderConnectorPendingReason(s, p, st)
-
-					switch st.State {
-					case protocol.ConnectorStateWaiting, protocol.ConnectorStateScanned, protocol.ConnectorStateVerify, protocol.ConnectorStatePairing:
-						myui.Row().Label("connector-stage-verify-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							codeIn := design.BareInput(fields.code, p)
-							codeIn.Label("connector-code-" + cid)
-							codeIn.Placeholder(locales.SettingsCode())
-							codeIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-							design.ActionButton(locales.SettingsVerify(), design.ButtonPrimary, p).
-								Label("connector-verify-" + cid).Disabled(busy).
-								OnClick(func() { _ = pg.ConnectorVerify(s, cid, fields.code.Get()) })
-							design.ActionButton(locales.SettingsLogout(), design.ButtonGhost, p).
-								Label("connector-logout-" + cid).Disabled(busy).
-								OnClick(func() { _ = pg.ConnectorLogout(s, cid) })
-						})
-					case protocol.ConnectorStateConnected:
-						bound := "general"
-						if st.Channel != nil && *st.Channel != "" {
-							bound = *st.Channel
-						}
-						hint := locales.OutboxCredsSaved(bound)
-						design.Text(hint, design.RoleMuted, p)
-						myui.Row().Label("connector-stage-connected-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							chIn := design.BareInput(fields.channel, p)
-							chIn.Label("connector-channel-input-" + cid)
-							chIn.Placeholder("general")
-							chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-							design.ActionButton(locales.SettingsBindChannel(), design.ButtonSecondary, p).
-								Label("connector-channel-" + cid).Disabled(busy).
-								OnClick(func() { _ = pg.ConnectorSetChannel(s, cid, fields.channel.Get()) })
-							design.ActionButton(locales.SettingsLogout(), design.ButtonGhost, p).
-								Label("connector-logout-" + cid).Disabled(busy).
-								OnClick(func() { _ = pg.ConnectorLogout(s, cid) })
-						})
-					default:
-						myui.Row().Label("connector-stage-login-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							appIn := design.BareInput(fields.appID, p)
-							appIn.Label("connector-appid-" + cid)
-							appIn.Placeholder("App ID")
-							appIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-							secIn := design.BareInput(fields.secret, p).Password(true)
-							secIn.Label("connector-secret-" + cid)
-							secIn.Placeholder("Secret")
-							secIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-							design.ActionButton(locales.SettingsLogin(), design.ButtonSecondary, p).
-								Label("connector-login-" + cid).Disabled(func() bool {
-								return busy || strings.TrimSpace(fields.appID.Get()) == "" || strings.TrimSpace(fields.secret.Get()) == ""
-							}).
-								OnClick(func() { _ = pg.ConnectorLogin(s, cid, fields.appID.Get(), fields.secret.Get()) })
-						})
-					}
-				})
-			}
-			if notice != "" {
-				design.Text(notice, design.RoleCaption, p, style.TextColor(p.Accent))
-			}
-		})
-	})
 }

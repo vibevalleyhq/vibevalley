@@ -87,6 +87,7 @@ type MessageView struct {
 	ChannelID    string
 	Repo         string
 	Author       string
+	Agent        string
 	Role         string
 	Text         string
 	At           int64
@@ -159,7 +160,7 @@ func SpellOutChannelMentions(text string, picked []PickedChannelName) string {
 	return spellOutChannelMentionsImpl(text, picked)
 }
 
-// BuildChannelMentionCandidates collects live @orchestrator, @everyone, and active sessions.
+// BuildChannelMentionCandidates collects active bot and session mention candidates.
 func BuildChannelMentionCandidates(sessions []protocol.SessionView) []ChannelNameable {
 	return buildChannelMentionCandidatesImpl(sessions)
 }

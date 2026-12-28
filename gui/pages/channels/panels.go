@@ -337,16 +337,33 @@ func (pg *Page) RenderChannelPanels(
 				switch kind {
 				case ChannelPanelThread:
 					if threadRoot != nil {
+						pg.ensureThreadLoaded(s, threadKey, threadRoot, draft)
 						myui.Column().Style(style.Padding(10), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 							design.Text(threadRoot.Name, design.RoleMuted, p, style.TextColor(p.Ink))
 							design.Text(threadRoot.Text, design.RoleBody, p, style.LineHeight(1.45))
 						})
 					}
-					for _, rep := range threadReplies {
-						myui.Column().Style(style.Padding(8), style.Gap(2), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-							design.Text(rep.Author, design.RoleMuted, p)
-							design.Text(rep.Body, design.RoleBody, p)
-						})
+					if len(draft.messages) > 0 {
+						for _, m := range draft.messages {
+							if threadRoot != nil && m.Id == threadRoot.Id {
+								continue
+							}
+							who := m.Name
+							if strings.TrimSpace(who) == "" {
+								who = m.From
+							}
+							myui.Column().Label("thread-msg-"+string(m.Id)).Style(style.Padding(8), style.Gap(2), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+								design.Text(who, design.RoleMuted, p)
+								design.Text(m.Text, design.RoleBody, p)
+							})
+						}
+					} else {
+						for _, rep := range threadReplies {
+							myui.Column().Style(style.Padding(8), style.Gap(2), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+								design.Text(rep.Author, design.RoleMuted, p)
+								design.Text(rep.Body, design.RoleBody, p)
+							})
+						}
 					}
 					sendThreadReply := func() {
 						pg.replyInThread(s, threadKey, threadRoot, draft)
@@ -456,51 +473,7 @@ func (pg *Page) RenderChannelPanels(
 						_ = pg.SetChannelNotify(s, activeID, protocol.Notify(notifyOpts[notifySel.Peek()].ID))
 					})
 					design.Divider(p)
-					pg.renderChannelResidentBindingMenu(s, p, ex, activeCh, activeID, nil)
-					if activeCh != nil && activeCh.Type == protocol.ChannelTypeChannel {
-						agents := pg.availableChannelAgents(ex)
-						if len(agents) > 0 {
-							design.Divider(p)
-							design.Text(locales.ChannelsChannelAgents(), design.RoleMuted, p)
-							var curMembers []string
-							if activeCh.Members != nil {
-								curMembers = *activeCh.Members
-							}
-							myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Wrap(true)).Children(func() {
-								for _, ag := range agents {
-									agCopy := ag
-									pid := protocol.ParticipantAgent(agCopy.Id).String()
-									inChannel := slices.Contains(curMembers, pid) || slices.Contains(curMembers, agCopy.Id)
-									bg, fg, bd := p.Page, p.Muted, p.Line
-									if inChannel {
-										bg, fg, bd = p.Accent.Alpha(0.14), p.Accent, p.Accent
-									}
-									lbl := strings.TrimSpace(agCopy.Name)
-									if lbl == "" {
-										lbl = agCopy.Id
-									}
-									myui.ButtonBase().
-										Label("panel-member-"+agCopy.Id).
-										Style(
-											style.Direction(style.Horizontal), style.Height(26), style.PaddingX(8),
-											style.Gap(4), style.Align(style.Center), style.Radius(design.DefaultRadii.SM),
-											style.Background(bg), style.BorderWidth(1), style.BorderColor(bd),
-											style.Cursor(style.CursorPointer),
-										).
-										OnClick(func() {
-											if inChannel {
-												_ = pg.RemoveChannelMember(s, activeID, pid)
-											} else {
-												_ = pg.AddChannelMember(s, activeID, pid)
-											}
-										}).
-										Children(func() {
-											myui.Text(lbl).Style(design.FontSans(), style.FontSize(11.5), style.TextColor(fg), style.SingleLine(true))
-										})
-								}
-							})
-						}
-					}
+					pg.renderChannelBotsMenu(s, p, ex, activeCh, activeID, nil)
 					design.Divider(p)
 
 					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {

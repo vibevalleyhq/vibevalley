@@ -115,14 +115,18 @@ func (s *App) RenderClearOutbox(p design.Palette) {
 						s.NotifyInfo(title, locales.OutboxQueueChanged())
 						return
 					}
+					reqID := protocol.ConnectorIDWeixin
+					if preview.id != "" && preview.id != "all" {
+						reqID = protocol.ConnectorID(preview.id)
+					}
 					c.busy = true
 					s.RunAsync("connector-clear-outbox", func(parentCtx context.Context) {
 						ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
-						result, err := s.Bridge.Call(ctx, protocol.OpConnectorOutboxClear, protocol.ConnectorOutboxClearInput{Id: preview.id})
+						result, err := s.Bridge.Call(ctx, protocol.OpConnectorOutboxClear, protocol.ConnectorOutboxClearInput{Id: reqID})
 						cancel()
 						s.UpdateOnMain(func() {
 							c.busy = false
-							if err == nil && result.Id != preview.id {
+							if err == nil && result.Id != reqID {
 								err = errors.New(locales.OutboxNoConfirmation())
 							}
 							if err != nil {

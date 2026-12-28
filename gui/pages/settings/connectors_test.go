@@ -70,8 +70,6 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 				Seq: 1,
 				Connectors: []protocol.ConnectorStatus{
 					{Id: protocol.ConnectorIDWeixin, State: protocol.ConnectorStateOff},
-					{Id: protocol.ConnectorIDFeishu, State: protocol.ConnectorStateOff},
-					{Id: protocol.ConnectorIDQq, State: protocol.ConnectorStateOff},
 				},
 			},
 		},
@@ -93,15 +91,13 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	// Canonical IDs render; legacy "wechat" / "slack" IDs must be gone.
-	for _, wantLabel := range []string{"connector-login-weixin", "connector-login-feishu", "connector-login-qq"} {
-		if _, ok := tester.Find(wantLabel); !ok {
-			t.Fatalf("expected canonical connector button %q", wantLabel)
-		}
+	// Canonical weixin ID renders; retired Feishu/QQ & legacy IDs must be gone.
+	if _, ok := tester.Find("connector-login-weixin"); !ok {
+		t.Fatalf("expected canonical connector button connector-login-weixin")
 	}
-	for _, legacyLabel := range []string{"connector-login-wechat", "connector-login-slack"} {
+	for _, legacyLabel := range []string{"connector-login-wechat", "connector-login-slack", "connector-login-feishu", "connector-login-qq"} {
 		if _, ok := tester.Find(legacyLabel); ok {
-			t.Fatalf("legacy connector button %q should not exist", legacyLabel)
+			t.Fatalf("retired connector button %q should not exist", legacyLabel)
 		}
 	}
 
@@ -126,8 +122,6 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			Seq: 2,
 			Connectors: []protocol.ConnectorStatus{
 				{Id: protocol.ConnectorIDWeixin, State: protocol.ConnectorStateWaiting, Qr: "https://liteapp.weixin.qq.com/q/test-qr"},
-				{Id: protocol.ConnectorIDFeishu, State: protocol.ConnectorStateOff},
-				{Id: protocol.ConnectorIDQq, State: protocol.ConnectorStateOff},
 			},
 		},
 	})
@@ -144,8 +138,6 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			Seq: 3,
 			Connectors: []protocol.ConnectorStatus{
 				{Id: protocol.ConnectorIDWeixin, State: protocol.ConnectorStateVerify, Qr: "https://liteapp.weixin.qq.com/q/test-qr"},
-				{Id: protocol.ConnectorIDFeishu, State: protocol.ConnectorStateOff},
-				{Id: protocol.ConnectorIDQq, State: protocol.ConnectorStateOff},
 			},
 		},
 	})
@@ -172,10 +164,11 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 		Seq: 4,
 		Collab: protocol.CollabSlice{
 			Seq: 4,
+			Chat: &protocol.Chat{
+				Channels: []protocol.Channel{{Id: "general", Type: protocol.ChannelTypeChannel, Title: "general"}},
+			},
 			Connectors: []protocol.ConnectorStatus{
 				{Id: protocol.ConnectorIDWeixin, State: protocol.ConnectorStateConnected, User: &user, Channel: &ch},
-				{Id: protocol.ConnectorIDFeishu, State: protocol.ConnectorStateOff},
-				{Id: protocol.ConnectorIDQq, State: protocol.ConnectorStateOff},
 			},
 		},
 	})
@@ -226,8 +219,6 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 			Seq: 1,
 			Connectors: []protocol.ConnectorStatus{
 				{Id: protocol.ConnectorIDWeixin, State: protocol.ConnectorStateConnected, User: &user, Channel: &ch, Pending: 42},
-				{Id: protocol.ConnectorIDFeishu, State: protocol.ConnectorStateOff},
-				{Id: protocol.ConnectorIDQq, State: protocol.ConnectorStateOff},
 			},
 		},
 	})

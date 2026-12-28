@@ -92,16 +92,21 @@ func (c *channelService) List(ctx context.Context) []protocol.Channel {
 	return c.ListForActor(ctx, ActorFrom(ctx))
 }
 
-// ListForActor projects all channels visible to caller with caller's own read/unread cursors.
+// ListForActor projects all non-thread channels visible to caller with caller's own read/unread cursors.
 func (c *channelService) ListForActor(ctx context.Context, caller ActorContext) []protocol.Channel {
+	channels, _ := c.listVisibleForActor(ctx, caller)
+	return channels
+}
+
+func (c *channelService) listVisibleForActor(ctx context.Context, caller ActorContext) ([]protocol.Channel, map[string]bool) {
 	participant := caller.ParticipantString()
 	rows, err := c.chRepo.AllChannelsWithReadCursor(ctx, participant)
 	if err != nil {
-		return []protocol.Channel{}
+		return []protocol.Channel{}, nil
 	}
 	memberOf, err := c.userRepo.ActiveChannelsForParticipant(ctx, participant)
 	if err != nil {
-		return []protocol.Channel{}
+		return []protocol.Channel{}, nil
 	}
 
 	rowByID := make(map[string]store.ChannelRow, len(rows))
@@ -133,9 +138,14 @@ func (c *channelService) ListForActor(ctx context.Context, caller ActorContext) 
 		return true
 	}
 
+	visibleAll := make(map[string]bool, len(rows))
 	out := make([]protocol.Channel, 0, len(rows))
 	for _, r := range rows {
 		if !isVisible(r.ChannelRow) {
+			continue
+		}
+		visibleAll[r.ID] = r.ArchivedAt == nil
+		if r.Type == protocol.ChannelTypeThread {
 			continue
 		}
 		ch := rowToChannelWithRead(r.ChannelRow, r.ReadNumber)
@@ -144,7 +154,7 @@ func (c *channelService) ListForActor(ctx context.Context, caller ActorContext) 
 	}
 	c.populateChannelParticipants(ctx, participant, out)
 	core.SortChannelsForSidebar(out)
-	return out
+	return out, visibleAll
 }
 
 func groupActiveChannelParticipants(parts []store.ParticipantRow) (
@@ -413,13 +423,10 @@ func (c *channelService) ChatForActor(ctx context.Context, caller ActorContext) 
 	// Check access after reading the messages, so membership revoked
 	// between the two reads cannot expose newly posted private content.
 	rows, err := c.chRepo.UserMentions(ctx, caller.ParticipantString())
-	chat := &protocol.Chat{Channels: c.ListForActor(ctx, caller)}
+	channels, visible := c.listVisibleForActor(ctx, caller)
+	chat := &protocol.Chat{Channels: channels}
 	if err != nil || len(rows) == 0 {
 		return chat
-	}
-	visible := make(map[string]bool, len(chat.Channels))
-	for _, ch := range chat.Channels {
-		visible[ch.Id] = ch.Archived == nil
 	}
 	for _, placed := range rows {
 		if !visible[placed.Row.ChannelID] || !visible[placed.TopID] {

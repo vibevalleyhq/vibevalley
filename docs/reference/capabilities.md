@@ -22,12 +22,7 @@
 | `agent.create` | Create allocates an identity; callers with an existing identity use save. | `/api/v1/agent/create` | ✓ |   |   |
 | `agent.update` | 更新 agent | `/api/v1/agent/update` | ✓ |   |   |
 | `agent.delete` | 删除 agent | `/api/v1/agent/delete` | ✓ |   |   |
-| `agent.template.list` | The templates a profile can be installed from: the built-in ones, then those added on this machine. | `/api/v1/agent/template/list` | ✓ | ✓ |   |
-| `agent.template.install` | A new profile from a template; installing one again makes another. | `/api/v1/agent/template/install` | ✓ |   |   |
 | `skill.list` | 列出 skill 列表 | `/api/v1/skill/list` | ✓ | ✓ |   |
-| `skill.create` | Create allocates an identity; callers with an existing identity use save. | `/api/v1/skill/create` | ✓ |   |   |
-| `skill.update` | 更新 skill | `/api/v1/skill/update` | ✓ |   |   |
-| `skill.delete` | 删除 skill | `/api/v1/skill/delete` | ✓ |   |   |
 
 ## runtime
 
@@ -178,6 +173,7 @@
 
 | 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | Bot |
 |---|---|---|---|---|---|
+| `connector.status.list` | 列出 connector.status 列表 | `/api/v1/connector/status/list` | ✓ | ✓ |   |
 | `connector.login` | 执行 connector.login 操作 | `/api/v1/connector/login` | ✓ |   |   |
 | `connector.verify` | 执行 connector.verify 操作 | `/api/v1/connector/verify` | ✓ |   |   |
 | `connector.logout` | 执行 connector.logout 操作 | `/api/v1/connector/logout` | ✓ |   |   |

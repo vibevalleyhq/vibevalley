@@ -63,7 +63,6 @@ func TestRuntimesStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 			Preset: protocol.RuntimePreset{
 				Id:    "claude",
 				Label: "Claude Code",
-				Look:  protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 			},
 			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/usr/bin/claude", Version: new("1.0.0")}),
 			Settings:     protocol.RuntimeSettings{Enabled: true},
@@ -110,7 +109,6 @@ func TestRuntimesStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		Preset: protocol.RuntimePreset{
 			Id:    "codex",
 			Label: "Codex External",
-			Look:  protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		},
 		Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/usr/bin/codex", Version: new("2.0.0")}),
 		Settings:     protocol.RuntimeSettings{Enabled: true},

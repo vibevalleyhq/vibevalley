@@ -84,36 +84,14 @@ func accessClick(t *testing.T, tt *myui.Tester, label string) {
 }
 
 func TestSettingsConnectorDraftIsolation(t *testing.T) {
-	for _, names := range [][2]string{{"feishu", "qq"}, {"qq", "feishu"}} {
-		t.Run(names[0], func(t *testing.T) {
-			pg, _, tr, tt := accessPage(t, "connectors")
-			from, to := names[0], names[1]
-			accessClick(t, tt, "connector-appid-"+from)
-			tt.Type("demo")
-			accessClick(t, tt, "connector-secret-"+from)
-			tt.Type("sample")
-			tt.Frame()
-			inp, ok := tt.AccessNamed("connector-secret-" + from)
-			if !ok || !inp.Password || inp.Value != "" {
-				t.Fatal("connector secret was not protected")
-			}
-			other := pg.extra.bots[protocol.ConnectorID(to)]
-			if other.appID.Peek() != "" || other.secret.Peek() != "" {
-				t.Fatal("draft crossed channels")
-			}
-			_ = tt.Click("connector-login-" + to)
-			if _, ok := tr.lastPayload(protocol.OpConnectorLogin.Op()); ok {
-				t.Fatal("empty form sent a request")
-			}
-			accessClick(t, tt, "connector-login-"+from)
-			data, ok := tr.lastPayload(protocol.OpConnectorLogin.Op())
-			var req protocol.ConnectorLoginInput
-			if !ok || json.Unmarshal(data, &req) != nil || req.Id != from || req.Secret == nil || *req.Secret != "sample" {
-				t.Fatal("valid connector was not submitted")
-			}
-			assertNoReactiveIssues(t, tt)
-		})
+	pg, _, tr, tt := accessPage(t, "connectors")
+	if len(pg.extra.bots) != 0 {
+		t.Fatalf("expected retired Feishu/QQ draft maps empty, got %d", len(pg.extra.bots))
 	}
+	if _, ok := tr.lastPayload(protocol.OpConnectorLogin.Op()); ok {
+		t.Fatal("initial render must not send login")
+	}
+	assertNoReactiveIssues(t, tt)
 }
 
 func TestSettingsRemoteConfirmedOnly(t *testing.T) {

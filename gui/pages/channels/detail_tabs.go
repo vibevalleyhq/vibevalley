@@ -13,10 +13,23 @@ import (
 
 func (pg *Page) renderChannelIssuesTab(s *state.App, p design.Palette, repoName string) {
 	board := boardSliceGet(s)
+	activeIssueID := ""
+	if col := collabSlicePeek(s); col != nil && col.Chat != nil {
+		for _, ch := range col.Chat.Channels {
+			if ch.Id == pg.SelectedChannelID && ch.IssueId != nil {
+				activeIssueID = string(*ch.IssueId)
+				break
+			}
+		}
+	}
 	var issues []protocol.Issue
 	if board != nil {
 		for _, iss := range board.Issues {
-			if repoName == "" || (iss.Repo != nil && *iss.Repo == repoName) {
+			if repoName != "" {
+				if iss.Repo != nil && *iss.Repo == repoName {
+					issues = append(issues, iss)
+				}
+			} else if activeIssueID != "" && string(iss.Id) == activeIssueID {
 				issues = append(issues, iss)
 			}
 		}

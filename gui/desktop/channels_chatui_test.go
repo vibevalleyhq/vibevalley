@@ -223,10 +223,19 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 }
 
 func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
-	wb, sh, _ := newSeededWorkbench(t)
+	wb, sh, stub := newSeededWorkbench(t)
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.OpAgentList.Op() {
+			return setupReply(t, []protocol.Agent{
+				{Id: "coder", Code: "coder", Name: "Coder Bot", Enabled: true, Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, PersonaMode: protocol.PersonaModeAppend, Runtime: "claude"},
+			})
+		}
+		return bridge.CallReply{}, nil
+	}
 	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
+	tester.Frame()
 
 	// Type @ -> autocomplete menu renders and inserts picked mention.
 	wb.Channels.ChannelDraft.Set("请 @")
@@ -236,8 +245,8 @@ func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 		t.Fatalf("click composer-ac-0 for @: %v", err)
 	}
 	tester.Frame()
-	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "@全能主助手") {
-		t.Fatalf("expected @全能主助手 inserted, got %q", wb.Channels.ChannelDraft.Get())
+	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "@coder") {
+		t.Fatalf("expected @coder inserted, got %q", wb.Channels.ChannelDraft.Get())
 	}
 
 	// Type # -> issue ref autocomplete menu renders and inserts #N.

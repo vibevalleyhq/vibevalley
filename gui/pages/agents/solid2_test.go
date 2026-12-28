@@ -23,7 +23,6 @@ func TestAgentsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		Enabled:     true,
 		Runtime:     "claude",
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 	}}
 	memories := []protocol.Memory{{
 		Id:     "mem-1",
@@ -43,7 +42,7 @@ func TestAgentsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		case protocol.OpRuntimeList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.RuntimeInfo{{
 				Id:           "claude",
-				Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude Code", Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}},
+				Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude Code"},
 				Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable}),
 				Settings:     protocol.RuntimeSettings{Enabled: true},
 			}})}, nil
@@ -86,7 +85,6 @@ func TestAgentsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		Enabled:     true,
 		Runtime:     "claude",
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 	})
 	mu.Unlock()
 

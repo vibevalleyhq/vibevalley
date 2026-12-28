@@ -314,7 +314,7 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 							style.Width(26), style.Height(26), style.Align(style.Center), style.Justify(style.Center),
 							style.Radius(5), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer),
 						).OnClick(func() {
-							on := ChannelReactionNextOn(msg.Reactions, glyph, "user")
+							on := ChannelReactionNextOn(msg.Reactions, glyph, "user:self")
 							_ = pg.ToggleMessageReaction(s, msg.ID, glyph, on)
 							ex.quickReactMsgID = ""
 							bumpChannelUI(s, ex)
@@ -386,7 +386,10 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 				{"msg-to-issue-" + string(msg.ID), "issues", locales.ChannelsPromoteToIssue(), false, func() { pg.openPromoteChannelMessageIssue(s, msg) }},
 				{"msg-to-chat-" + string(msg.ID), "chat", toChatLabel, false, func() { pg.continueChannelMessageInProjects(s, msg) }},
 				{"msg-speak-" + string(msg.ID), "record", locales.ChannelsReadAloud(), false, func() { _ = pg.SpeakChannelMessage(s, string(msg.ID), msg.Text) }},
-				{"msg-memory-" + string(msg.ID), "memory", locales.ChannelsSaveToMemory(), false, func() { _ = pg.SaveMessageMemory(s, msg.Author, msg.Text, msg.Repo) }},
+				{"msg-memory-" + string(msg.ID), "memory", locales.ChannelsSaveToMemory(), false, func() {
+					botID := pg.resolveMemoryBotID(s, msg)
+					_ = pg.SaveMessageMemory(s, botID, msg.Text, msg.Repo)
+				}},
 				{"msg-copy-" + string(msg.ID), "copy", locales.ChannelsCopyText(), false, func() { platform.ClipboardWrite(msg.Text) }},
 				{"msg-unread-" + string(msg.ID), "show", locales.ChannelsMarkUnreadHere(), false, func() {
 					_ = pg.MarkChannelUnread(s, msg.ChannelID, max(msg.Number, 1))

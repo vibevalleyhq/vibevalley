@@ -97,7 +97,6 @@ func TestChannelBoundResidentAgentChatResearchIssueLinkageAndMentionOverride(t *
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "codex",
 	})
@@ -107,7 +106,6 @@ func TestChannelBoundResidentAgentChatResearchIssueLinkageAndMentionOverride(t *
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "codex",
 	})
@@ -254,7 +252,6 @@ func TestChannelBotDebounceCoalescesRapidBurst(t *testing.T) {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "codex",
 	})
@@ -306,7 +303,6 @@ func TestChannelBotControlledAgentHandoffAndAntiLoop(t *testing.T) {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "codex",
 	})
@@ -316,7 +312,6 @@ func TestChannelBotControlledAgentHandoffAndAntiLoop(t *testing.T) {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "claude",
 	})
@@ -385,7 +380,6 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "codex",
 	})
@@ -572,7 +566,6 @@ func TestChannelBotMidTurnSteerAndRemoteApproval(t *testing.T) {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "codex",
 	})
@@ -658,7 +651,6 @@ func TestMcpChannelSendStampsSessionAgentIdentity(t *testing.T) {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     "codex",
 	})

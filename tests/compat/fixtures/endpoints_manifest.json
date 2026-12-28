@@ -1,5 +1,5 @@
 {
-  "endpoint_count": 192,
+  "endpoint_count": 188,
   "native_endpoint_count": 3,
   "subscription_count": 7,
   "biz_code_count": 48,
@@ -72,33 +72,6 @@
       "result": null
     },
     {
-      "variant": "AgentTemplateList",
-      "op": "agent.template.list",
-      "module": "agent",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "about": [],
-      "dry_run": null,
-      "input": null,
-      "result": "Vec<AgentTemplate>"
-    },
-    {
-      "variant": "AgentTemplateInstall",
-      "op": "agent.template.install",
-      "module": "agent",
-      "can": [
-        "User"
-      ],
-      "about": [
-        "id"
-      ],
-      "dry_run": null,
-      "input": "AgentTemplateInstallInput",
-      "result": "Agent"
-    },
-    {
       "variant": "SkillList",
       "op": "skill.list",
       "module": "agent",
@@ -110,46 +83,6 @@
       "dry_run": null,
       "input": null,
       "result": "Vec<Skill>"
-    },
-    {
-      "variant": "SkillCreate",
-      "op": "skill.create",
-      "module": "agent",
-      "can": [
-        "User"
-      ],
-      "about": [],
-      "dry_run": null,
-      "input": "Skill",
-      "result": "Skill"
-    },
-    {
-      "variant": "SkillUpdate",
-      "op": "skill.update",
-      "module": "agent",
-      "can": [
-        "User"
-      ],
-      "about": [
-        "id"
-      ],
-      "dry_run": null,
-      "input": "Skill",
-      "result": "Skill"
-    },
-    {
-      "variant": "SkillDelete",
-      "op": "skill.delete",
-      "module": "agent",
-      "can": [
-        "User"
-      ],
-      "about": [
-        "id"
-      ],
-      "dry_run": null,
-      "input": "SkillDeleteInput",
-      "result": null
     },
     {
       "variant": "RuntimeList",
@@ -1392,6 +1325,21 @@
       "dry_run": null,
       "input": null,
       "result": "Vec<ChannelUnread>"
+    },
+    {
+      "variant": "ConnectorStatusList",
+      "op": "connector.status.list",
+      "module": "connector",
+      "doc": "",
+      "about": [],
+      "can": [
+        "user",
+        "remote"
+      ],
+      "input": null,
+      "result": "Vec<ConnectorStatus>",
+      "dry_run": null,
+      "local_only": false
     },
     {
       "variant": "ConnectorLogin",

@@ -23,7 +23,6 @@ func newWave2TestBot(name, code, runtime string) protocol.Agent {
 		Role:        protocol.AgentRoleWorker,
 		Mode:        protocol.AgentExecutionModeManaged,
 		PersonaMode: protocol.PersonaModeAppend,
-		Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
 		Enabled:     true,
 		Runtime:     runtime,
 	}

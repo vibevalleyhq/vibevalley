@@ -89,18 +89,16 @@ func spellOutChannelMentionsImpl(text string, picked []PickedChannelName) string
 	return out
 }
 
-// BuildChannelMentionCandidates collects live @orchestrator, @everyone, and active sessions.
+// BuildChannelMentionCandidates collects active bot and session mention candidates.
 func buildChannelMentionCandidatesImpl(sessions []protocol.SessionView) []ChannelNameable {
 	return buildChannelAgentMentionCandidates(nil, sessions)
 }
 
-// BuildChannelAgentMentionCandidates merges enabled workspace agents (including idle teammates)
+// BuildChannelAgentMentionCandidates merges enabled workspace bots (including idle teammates)
 // with live sessions so multi-bot @mentions are always discoverable.
 func buildChannelAgentMentionCandidates(agents []protocol.Agent, sessions []protocol.SessionView) []ChannelNameable {
-	out := []ChannelNameable{
-		{Token: "@orchestrator", Name: locales.ChannelsOrchestratorName(), Note: locales.ChannelsOrchestratorNote(), Shown: "@" + locales.ChannelsOrchestratorName(), IsAgent: true},
-	}
-	seen := map[string]bool{"orchestrator": true}
+	out := make([]ChannelNameable, 0, len(agents)+len(sessions))
+	seen := map[string]bool{}
 	for _, ag := range agents {
 		if !ag.Enabled {
 			continue
@@ -239,13 +237,13 @@ func filterChannelEmojisImpl(query string) []string {
 // ChannelReactionNextOn mirrors EmojiPicker.tsx:12 — toggles off if selfID already reacted, else on.
 func channelReactionNextOnImpl(reactions []protocol.Reaction, emoji, selfID string) bool {
 	if selfID == "" {
-		selfID = "user"
+		selfID = "user:self"
 	}
 	for _, rx := range reactions {
 		if rx.Emoji != emoji {
 			continue
 		}
-		if slices.Contains(rx.By, selfID) {
+		if slices.Contains(rx.By, selfID) || (selfID == "user:self" && slices.Contains(rx.By, "user")) || (selfID == "user" && slices.Contains(rx.By, "user:self")) {
 			return false
 		}
 	}
@@ -466,7 +464,7 @@ func activeChannelPresencesImpl(sessions []protocol.SessionView) []ChannelPresen
 
 func isChannelHumanParticipant(id string) bool {
 	low := strings.ToLower(strings.TrimSpace(id))
-	return low == "user" || low == "human" || low == "owner" || low == "local" || low == "you" || low == "你"
+	return low == "user" || strings.HasPrefix(low, "user:") || low == "human" || low == "owner" || low == "local" || low == "you" || low == "你"
 }
 
 // PartitionChannelReactions splits automated agent 👀 receipts into HandedBy while preserving human reactions.

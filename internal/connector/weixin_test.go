@@ -102,6 +102,16 @@ func (h *fakeConnectorHost) ChannelName(_ context.Context, channelID *string) st
 	return id
 }
 
+func (h *fakeConnectorHost) ChannelExists(_ context.Context, channelID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if channelID == "general" {
+		return true
+	}
+	_, ok := h.channels[channelID]
+	return ok
+}
+
 func (h *fakeConnectorHost) HandleInbound(_ context.Context, req InboundDispatch) (string, string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -267,7 +277,7 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 	defer svc.Close()
 
 	// 1. Start login and receive QR code.
-	loginSt, apiErr := svc.Login(ctx, protocol.ConnectorLoginInput{Id: string(protocol.ConnectorIDWeixin)})
+	loginSt, apiErr := svc.Login(ctx, protocol.ConnectorLoginInput{Id: protocol.ConnectorIDWeixin})
 	if apiErr != nil {
 		t.Fatalf("login failed: %v", apiErr)
 	}
@@ -279,7 +289,7 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 	waitCondition(t, 4*time.Second, changeCh, func() bool {
 		return svc.statusOf(ctx, protocol.ConnectorIDWeixin).State == protocol.ConnectorStateVerify
 	})
-	if _, apiErr := svc.Verify(ctx, protocol.ConnectorVerifyInput{Id: string(protocol.ConnectorIDWeixin), Code: "654321"}); apiErr != nil {
+	if _, apiErr := svc.Verify(ctx, protocol.ConnectorVerifyInput{Id: protocol.ConnectorIDWeixin, Code: "654321"}); apiErr != nil {
 		t.Fatalf("verify failed: %v", apiErr)
 	}
 
@@ -340,9 +350,9 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 	}
 
 	// 5. SetChannel updates routing; stale -14 error pauses account.
-	setSt, apiErr := svc.SetChannel(ctx, protocol.ConnectorChannelSetInput{Id: string(protocol.ConnectorIDWeixin), Channel: "ch-eng"})
-	if apiErr != nil || setSt.Channel == nil || *setSt.Channel != "engineering" {
-		t.Fatalf("expected bound channel engineering, got %+v (err=%v)", setSt, apiErr)
+	setSt, apiErr := svc.SetChannel(ctx, protocol.ConnectorChannelSetInput{Id: protocol.ConnectorIDWeixin, Channel: "ch-eng"})
+	if apiErr != nil || setSt.Channel == nil || *setSt.Channel != "ch-eng" {
+		t.Fatalf("expected bound channel ch-eng, got %+v (err=%v)", setSt, apiErr)
 	}
 
 	mu.Lock()
@@ -359,7 +369,7 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 	})
 
 	// 6. Logout cleanly tears down workers and disconnects DB account.
-	outSt, apiErr := svc.Logout(ctx, protocol.ConnectorLogoutInput{Id: string(protocol.ConnectorIDWeixin)})
+	outSt, apiErr := svc.Logout(ctx, protocol.ConnectorLogoutInput{Id: protocol.ConnectorIDWeixin})
 	if apiErr != nil || outSt.State != protocol.ConnectorStateOff {
 		t.Fatalf("expected Off after logout, got %+v (err=%v)", outSt, apiErr)
 	}

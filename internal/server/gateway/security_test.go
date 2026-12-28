@@ -332,7 +332,6 @@ func TestWave1_AdminOnlyAndTeamScopeHardening(t *testing.T) {
 		protocol.OpAgentCreate.Spec(),
 		protocol.OpAgentUpdate.Spec(),
 		protocol.OpAgentDelete.Spec(),
-		protocol.OpAgentTemplateInstall.Spec(),
 		protocol.OpRuntimeInstall.Spec(),
 		protocol.OpRuntimeUpgrade.Spec(),
 		protocol.OpVoiceCallStart.Spec(),

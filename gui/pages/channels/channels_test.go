@@ -406,8 +406,8 @@ func TestRightPanelsComposerAutocompleteAndShikiCard(t *testing.T) {
 	if len(stub.CallOps()) != opsBefore {
 		t.Fatalf("expected Enter during autocomplete not to dispatch send")
 	}
-	if !strings.Contains(pg.ChannelDraft.Get(), "@全能主助手") {
-		t.Fatalf("expected @全能主助手 inserted, got %q", pg.ChannelDraft.Get())
+	if !strings.Contains(pg.ChannelDraft.Get(), "@沈括") {
+		t.Fatalf("expected @沈括 inserted, got %q", pg.ChannelDraft.Get())
 	}
 
 	// 3. Optimistic send with NoteCard + click NoteCard navigates to /notes.
@@ -478,7 +478,7 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	_ = pg.PreviewDeleteChannel(sh, "general")
 	_ = pg.DeleteChannel(sh, "general")
 	_ = pg.SetChannelArchived(sh, "general", true)
-	pg.OpenDirectChannel(sh, "orchestrator")
+	pg.OpenDirectChannel(sh, "coder")
 	_ = pg.MarkChannelRead(sh, "general", 5)
 	_ = pg.MarkChannelUnread(sh, "general", 1)
 	_ = pg.SetChannelNotify(sh, "general", protocol.NotifyMentions)
@@ -494,7 +494,7 @@ func TestInlineIssueChipCallbackAndAll24RPCsWired(t *testing.T) {
 	_ = pg.CreateChannelIssue(sh, "Channel follow-up", "core-gateway")
 	_ = pg.UpdateChannelCron(sh, "cron-1", false)
 	_ = pg.DeleteChannelCron(sh, "cron-1")
-	_ = pg.SaveMessageMemory(sh, "orchestrator", "Remember gateway timeout=150ms", "core-gateway")
+	_ = pg.SaveMessageMemory(sh, "coder", "Remember gateway timeout=150ms", "core-gateway")
 	_ = pg.SpeakChannelMessage(sh, "msg-1", "Read this aloud")
 	_ = pg.StopChannelSession(sh, "sess-1")
 

@@ -279,7 +279,6 @@ type Service struct {
 	runtimeSettings map[string]protocol.RuntimeSettings
 	probedAll       bool
 	probingAll      bool
-	addedTemplates  map[string]protocol.AgentTemplate
 	liveStreams     liveStreamRegistry
 }
 

@@ -370,7 +370,11 @@ func weixinMessageText(m weixinMessage) string {
 				part = item.TextItem.Text
 			}
 		case 2:
-			part = "[图片]"
+			if item.FileItem != nil && item.FileItem.FileName != "" {
+				part = fmt.Sprintf("[图片：%s]", item.FileItem.FileName)
+			} else {
+				part = "[图片]"
+			}
 		case 3:
 			if item.VoiceItem != nil && item.VoiceItem.Text != "" {
 				part = item.VoiceItem.Text
@@ -384,7 +388,11 @@ func weixinMessageText(m weixinMessage) string {
 				part = "[文件]"
 			}
 		case 5:
-			part = "[视频]"
+			if item.FileItem != nil && item.FileItem.FileName != "" {
+				part = fmt.Sprintf("[视频：%s]", item.FileItem.FileName)
+			} else {
+				part = "[视频]"
+			}
 		}
 		if part != "" {
 			parts = append(parts, part)

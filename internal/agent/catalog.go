@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -16,101 +15,9 @@ import (
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/x/frontmatter"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
-
-func (a *Service) TemplateList(ctx context.Context) []protocol.AgentTemplate {
-	_ = ctx
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.templateListLocked()
-}
-
-func (a *Service) templateListLocked() []protocol.AgentTemplate {
-	agents := a.listAgentsLocked()
-	installedByTpl := make(map[string][]string)
-	for _, ag := range agents {
-		if ag.Code != "" {
-			installedByTpl[ag.Code] = append(installedByTpl[ag.Code], ag.Id)
-		} else {
-			installedByTpl[ag.Id] = append(installedByTpl[ag.Id], ag.Id)
-		}
-	}
-	builtIn := a.builtInTemplates()
-	out := make([]protocol.AgentTemplate, 0, len(builtIn)+len(a.addedTemplates))
-	for _, tpl := range builtIn {
-		tpl.Installed = protocol.NonNilSlice(installedByTpl[tpl.Id])
-		out = append(out, tpl)
-	}
-	addedIDs := make([]string, 0, len(a.addedTemplates))
-	for id := range a.addedTemplates {
-		addedIDs = append(addedIDs, id)
-	}
-	sort.Strings(addedIDs)
-	for _, id := range addedIDs {
-		tpl := a.addedTemplates[id]
-		tpl.Installed = protocol.NonNilSlice(installedByTpl[tpl.Id])
-		out = append(out, tpl)
-	}
-	return out
-}
-
-func (a *Service) findTemplateLocked(id string) (protocol.AgentTemplate, bool) {
-	for _, tpl := range a.templateListLocked() {
-		if tpl.Id == id {
-			return tpl, true
-		}
-	}
-	return protocol.AgentTemplate{}, false
-}
-
-// TemplateInstall creates an agent profile from a template.
-func (a *Service) TemplateInstall(ctx context.Context, req protocol.AgentTemplateInstallInput) (protocol.Agent, *protocol.ApiError) {
-	_ = ctx
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	tpl, ok := a.findTemplateLocked(req.Id)
-	if !ok {
-		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeAgentNotFound, "template not found")
-	}
-	rt := tpl.Runtime
-	if req.Runtime != nil && strings.TrimSpace(*req.Runtime) != "" {
-		rt = strings.TrimSpace(*req.Runtime)
-	}
-	if rt == "" {
-		rt = "claude"
-	}
-	id := tpl.Id
-	if _, exists := a.getAgentLocked(id); exists {
-		id = xid.Prefixed(tpl.Id)
-	}
-	ag := protocol.Agent{
-		Id:          id,
-		Code:        tpl.Id,
-		Name:        tpl.Name,
-		Role:        tpl.Role,
-		Mode:        protocol.AgentExecutionModeManaged,
-		Duty:        tpl.Duty,
-		Enabled:     true,
-		Runtime:     rt,
-		Model:       tpl.Model,
-		Effort:      tpl.Effort,
-		Persona:     tpl.Persona,
-		PersonaMode: tpl.PersonaMode,
-		Skills:      append([]string(nil), tpl.Skills...),
-		Toolsets:    protocol.ToolsetDefaultsFor(tpl.Role),
-		Tags:        append([]string(nil), tpl.Tags...),
-		Look:        tpl.Look,
-	}
-	normalizeAgentDefaults(&ag)
-	if err := a.saveAgentLocked(ag); err != nil {
-		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.bumpDomain(protocol.StampAgents)
-	return ag, nil
-}
 
 // --- Skills ---
 
@@ -140,28 +47,6 @@ func parseSkillDocument(id string, raw string, builtIn bool) protocol.Skill {
 		Body:        body,
 		BuiltIn:     new(builtIn),
 	}
-}
-
-func formatSkillDocument(s protocol.Skill) string {
-	rawYAML, err := yaml.Marshal(skillDocFrontMatter{
-		Name:        s.Name,
-		Description: s.Description,
-	})
-	if err != nil {
-		rawYAML = []byte("name: \"\"\ndescription: \"\"\n")
-	}
-	var b strings.Builder
-	b.WriteString("---\n")
-	b.Write(rawYAML)
-	if len(rawYAML) > 0 && rawYAML[len(rawYAML)-1] != '\n' {
-		b.WriteByte('\n')
-	}
-	b.WriteString("---\n\n")
-	b.WriteString(s.Body)
-	if !strings.HasSuffix(s.Body, "\n") {
-		b.WriteString("\n")
-	}
-	return b.String()
 }
 
 // SkillList returns built-in embedded skills merged with custom skills stored on disk.
@@ -198,76 +83,6 @@ func (a *Service) SkillList(ctx context.Context) []protocol.Skill {
 	}
 	slices.SortFunc(out, func(a, b protocol.Skill) int { return cmp.Compare(a.Id, b.Id) })
 	return out
-}
-
-// SkillCreate creates a new custom skill.
-func (a *Service) SkillCreate(ctx context.Context, req protocol.Skill) (protocol.Skill, *protocol.ApiError) {
-	_ = ctx
-	id := strings.TrimSpace(req.Id)
-	if id == "" {
-		id = xid.Prefixed("skill")
-	}
-	if !safeAgentFileID(id) {
-		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid skill id")
-	}
-	if strings.TrimSpace(req.Name) == "" {
-		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeAgentRefused, "skill name is required")
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	skillPath := filepath.Join(a.skillsDir(), id, "SKILL.md")
-	if _, err := os.Stat(skillPath); err == nil {
-		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeAgentRefused, "skill already exists")
-	}
-	req.Id = id
-	req.BuiltIn = new(false)
-	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
-		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if err := core.WriteAtomic(skillPath, []byte(formatSkillDocument(req))); err != nil {
-		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.bumpDomain(protocol.StampSkills)
-	return req, nil
-}
-
-// SkillUpdate updates an existing custom skill.
-func (a *Service) SkillUpdate(ctx context.Context, req protocol.Skill) (protocol.Skill, *protocol.ApiError) {
-	_ = ctx
-	if !safeAgentFileID(req.Id) {
-		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid skill id")
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	skillPath := filepath.Join(a.skillsDir(), req.Id, "SKILL.md")
-	if _, err := os.Stat(skillPath); err != nil {
-		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeAgentNotFound, "custom skill not found")
-	}
-	req.BuiltIn = new(false)
-	if err := core.WriteAtomic(skillPath, []byte(formatSkillDocument(req))); err != nil {
-		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.bumpDomain(protocol.StampSkills)
-	return req, nil
-}
-
-// SkillDelete deletes a custom skill.
-func (a *Service) SkillDelete(ctx context.Context, id string) *protocol.ApiError {
-	_ = ctx
-	if !safeAgentFileID(id) {
-		return protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid skill id")
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	skillDir := filepath.Join(a.skillsDir(), id)
-	if _, err := os.Stat(filepath.Join(skillDir, "SKILL.md")); err != nil {
-		return protocol.NewApiError(protocol.BizCodeAgentNotFound, "custom skill not found")
-	}
-	if err := os.RemoveAll(skillDir); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.bumpDomain(protocol.StampSkills)
-	return nil
 }
 
 // --- Runtimes & Host MCP Inventory ---

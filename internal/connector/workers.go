@@ -507,97 +507,79 @@ func (c *Service) pauseWeixin(ctx context.Context) {
 
 // Verify completes a pairing or login verification code for a connector.
 func (c *Service) Verify(ctx context.Context, req protocol.ConnectorVerifyInput) (protocol.ConnectorStatus, *protocol.ApiError) {
-	id, ok := protocol.ParseConnectorID(req.Id)
-	if !ok {
+	if req.Id != protocol.ConnectorIDWeixin {
 		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeConnectorRefused, "unknown connector id")
 	}
 	code := strings.TrimSpace(req.Code)
 	if code == "" {
 		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "verification code required")
 	}
-	if id == protocol.ConnectorIDWeixin {
-		c.mu.Lock()
-		if c.wxSigning != nil {
-			c.wxSigning.VerifyCode = code
-			if c.wxSigning.State == protocol.ConnectorStateVerify {
-				c.wxSigning.State = protocol.ConnectorStateScanned
-			}
-			c.broadcastProgLocked()
-		}
-		c.mu.Unlock()
-		c.markDirtyCollab()
-		return c.statusOf(ctx, id), nil
-	}
-
-	now := c.nowMS()
-	if err := c.repo.Connect(ctx, id, `{"verified":true}`, "paired-user", nil, now, "verified"); err != nil {
-		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
 	c.mu.Lock()
-	delete(c.pairCodes, id)
+	if c.wxSigning != nil {
+		c.wxSigning.VerifyCode = code
+		if c.wxSigning.State == protocol.ConnectorStateVerify {
+			c.wxSigning.State = protocol.ConnectorStateScanned
+		}
+		c.broadcastProgLocked()
+	}
 	c.mu.Unlock()
-	return c.statusOf(ctx, id), nil
+	c.markDirtyCollab()
+	return c.statusOf(ctx, req.Id), nil
 }
 
 // Logout disconnects a connector via store.ConnectorRepo.
 func (c *Service) Logout(ctx context.Context, req protocol.ConnectorLogoutInput) (protocol.ConnectorStatus, *protocol.ApiError) {
-	id, ok := protocol.ParseConnectorID(req.Id)
-	if !ok {
+	if req.Id != protocol.ConnectorIDWeixin {
 		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeConnectorRefused, "unknown connector id")
 	}
-	if id == protocol.ConnectorIDWeixin {
-		c.opMu.Lock()
-		c.mu.Lock()
-		c.wxLoginTry++
-		c.wxSigning = nil
-		c.wxPendingChan = nil
-		c.wxErr = ""
-		c.broadcastProgLocked()
-		oldGen := c.wxGen
-		c.wxGen = nil
-		c.mu.Unlock()
+	c.opMu.Lock()
+	c.mu.Lock()
+	c.wxLoginTry++
+	c.wxSigning = nil
+	c.wxPendingChan = nil
+	c.wxErr = ""
+	c.broadcastProgLocked()
+	oldGen := c.wxGen
+	c.wxGen = nil
+	c.mu.Unlock()
 
-		if oldGen != nil {
-			oldGen.Shutdown(5 * time.Second)
-		}
-
-		_ = c.repo.Disconnect(ctx, id, "logout")
-		c.opMu.Unlock()
-
-		return c.statusOf(ctx, id), nil
+	if oldGen != nil {
+		oldGen.Shutdown(5 * time.Second)
 	}
 
-	_ = c.repo.Disconnect(ctx, id, "logout")
-	c.mu.Lock()
-	delete(c.pairCodes, id)
-	c.mu.Unlock()
-	return c.statusOf(ctx, id), nil
+	_ = c.repo.Disconnect(ctx, req.Id, "logout")
+	c.opMu.Unlock()
+
+	return c.statusOf(ctx, req.Id), nil
 }
 
-// SetChannel binds a connector's routing to a VibeValley channel via store.ConnectorRepo.
+// SetChannel binds a connector's routing to an existing VibeValley channel via store.ConnectorRepo.
 func (c *Service) SetChannel(ctx context.Context, req protocol.ConnectorChannelSetInput) (protocol.ConnectorStatus, *protocol.ApiError) {
-	id, ok := protocol.ParseConnectorID(req.Id)
-	if !ok {
+	if req.Id != protocol.ConnectorIDWeixin {
 		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeConnectorRefused, "unknown connector id")
 	}
 	ch := strings.TrimSpace(req.Channel)
 	if ch == "" {
 		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "channel id required")
 	}
-	if err := c.repo.SetChannel(ctx, id, &ch); err != nil {
+	c.mu.Lock()
+	host := c.host
+	c.mu.Unlock()
+	if host != nil && !host.ChannelExists(ctx, ch) {
+		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
+	}
+	if err := c.repo.SetChannel(ctx, req.Id, &ch); err != nil {
 		return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	if id == protocol.ConnectorIDWeixin {
-		acct, err := c.repo.Account(ctx, id)
-		c.mu.Lock()
-		if err == nil && acct != nil {
-			c.wxPendingChan = nil
-		} else {
-			c.wxPendingChan = &ch
-		}
-		c.mu.Unlock()
+	acct, err := c.repo.Account(ctx, req.Id)
+	c.mu.Lock()
+	if err == nil && acct != nil {
+		c.wxPendingChan = nil
+	} else {
+		c.wxPendingChan = &ch
 	}
-	return c.statusOf(ctx, id), nil
+	c.mu.Unlock()
+	return c.statusOf(ctx, req.Id), nil
 }
 
 // OfferChannelMessage queues a new VibeValley channel message to the WeChat outbox when bound and not echoed.
@@ -609,6 +591,17 @@ func (c *Service) OfferChannelMessage(ctx context.Context, msg protocol.ChatMess
 		return
 	}
 	text := strings.TrimSpace(msg.Text)
+	if text == "" && len(msg.Attachments) > 0 {
+		names := make([]string, 0, len(msg.Attachments))
+		for _, att := range msg.Attachments {
+			if n := strings.TrimSpace(att.Name); n != "" {
+				names = append(names, n)
+			} else {
+				names = append(names, att.Type)
+			}
+		}
+		text = "[附件：" + strings.Join(names, ", ") + "]"
+	}
 	if text == "" {
 		return
 	}

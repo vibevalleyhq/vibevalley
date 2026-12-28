@@ -113,7 +113,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 
 	// Trigger connector.login via RPC.
 	if _, apiErr := callInProc(
-		ctx, app.InProc(), protocol.OpConnectorLogin, protocol.ConnectorLoginInput{Id: string(protocol.ConnectorIDWeixin)},
+		ctx, app.InProc(), protocol.OpConnectorLogin, protocol.ConnectorLoginInput{Id: protocol.ConnectorIDWeixin},
 	); apiErr != nil {
 		t.Fatalf("connector.login: %v", apiErr)
 	}
@@ -189,7 +189,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 
 	// Logout disconnects cleanly.
 	outSt, apiErr := callInProc(
-		ctx, app.InProc(), protocol.OpConnectorLogout, protocol.ConnectorLogoutInput{Id: string(protocol.ConnectorIDWeixin)},
+		ctx, app.InProc(), protocol.OpConnectorLogout, protocol.ConnectorLogoutInput{Id: protocol.ConnectorIDWeixin},
 	)
 	if apiErr != nil || outSt.State != protocol.ConnectorStateOff {
 		t.Fatalf("expected Off after logout, got %+v (err=%v)", outSt, apiErr)
@@ -238,7 +238,7 @@ func TestConnectorOutboxClearAndAutoDropSetting(t *testing.T) {
 	// Explicit connector.outbox.clear drops the remaining 2 rows.
 	cleared, apiErr := callInProc(
 		ctx, app.InProc(), protocol.OpConnectorOutboxClear, protocol.ConnectorOutboxClearInput{
-			Id: string(protocol.ConnectorIDWeixin),
+			Id: protocol.ConnectorIDWeixin,
 		},
 	)
 	if apiErr != nil {

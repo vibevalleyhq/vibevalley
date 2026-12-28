@@ -239,7 +239,7 @@ func TestClearOutboxCommandRequiresCurrentConfirmation(t *testing.T) {
 	tt := myui.NewTester(sh.View, 1440, 900)
 	defer tt.Close()
 	apply := func(seq, n int64) {
-		sh.Bridge.ApplyBundle(protocol.SliceMaskCollab, protocol.SliceBundle{Seq: seq, Collab: protocol.CollabSlice{Seq: seq, Connectors: []protocol.ConnectorStatus{{Id: protocol.ConnectorIDWeixin, Pending: n}, {Id: protocol.ConnectorIDFeishu, Pending: 3}, {Id: protocol.ConnectorIDQq}}}})
+		sh.Bridge.ApplyBundle(protocol.SliceMaskCollab, protocol.SliceBundle{Seq: seq, Collab: protocol.CollabSlice{Seq: seq, Connectors: []protocol.ConnectorStatus{{Id: protocol.ConnectorIDWeixin, Pending: n}}}})
 		sh.BumpSlice(protocol.SliceMaskCollab)
 		tt.Frame()
 	}
@@ -255,7 +255,7 @@ func TestClearOutboxCommandRequiresCurrentConfirmation(t *testing.T) {
 	}
 	open()
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), " "), "全部渠道的 5 条") {
+	if !strings.Contains(strings.Join(tt.Texts(), " "), "全部渠道的 2 条") {
 		t.Fatalf("missing scope/count: %v", tt.Texts())
 	}
 	tt.Key(0, myui.KeyEscape)

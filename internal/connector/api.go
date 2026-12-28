@@ -39,6 +39,7 @@ type InboundDispatch struct {
 // Host connects a connector Service to channels without importing domain siblings directly.
 type Host interface {
 	ChannelName(ctx context.Context, channelID *string) string
+	ChannelExists(ctx context.Context, channelID string) bool
 	HandleInbound(ctx context.Context, req InboundDispatch) (deliveredID string, replyText string, err error)
 }
 
@@ -54,7 +55,7 @@ type Deps struct {
 	BumpDomain     func(...protocol.DomainStampKind)
 }
 
-// Service manages external IM bridges (Feishu, QQ, Weixin) persisted via store.ConnectorRepo.
+// Service manages external IM bridges (Weixin iLink) persisted via store.ConnectorRepo.
 type Service struct {
 	opMu           sync.Mutex
 	mu             sync.Mutex

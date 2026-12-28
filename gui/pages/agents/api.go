@@ -13,21 +13,18 @@ type CapabilityTag struct {
 	Tone  design.TagTone
 }
 
-// Page owns UI state, editors, and template adoption state for `/agents` on the main UI thread.
+// Page owns UI state and editors for `/bots` (aliased at `/agents`) on the main UI thread.
 type Page struct {
 	rev                  *myui.Signal[uint64]
 	loadStatus           state.AsyncStatus
 	hasProbedModels      bool
 	lastSessionsSeq      int64
 	agents               []protocol.Agent
-	templates            []protocol.AgentTemplate
 	runtimes             []protocol.RuntimeInfo
 	refreshingRuntimes   map[string]bool
-	roleFilter           string // "all" | "orchestrator" | "worker"
+	roleFilter           string // "all" | "bot"
 	Search               *myui.Signal[string]
 	showUnavailable      bool
-	templatesOpen        bool
-	templateCategory     string // "all" | "engineering" | "product" | "research" | "orchestration"
 	selectedAgentID      string
 	editDraft            *state.Draft[agentEditDraft]
 	editName             *myui.Signal[string]
@@ -42,13 +39,12 @@ type Page struct {
 	confirmDeleteAgentID string
 	lastActionNotice     string
 	lastActionIsErr      bool
-	createRole           string // "" | "orchestrator" | "worker"
+	createRole           string // "" | "worker"
 	createName           *myui.Signal[string]
 	createDuty           *myui.Signal[string]
 	createRuntime        string
 	adoptedCount         int
 	installingAgentIDs   map[string]bool
-	installingTemplates  map[string]bool
 	highlightedAgentID   string
 	memory               *agentMemoryState
 }

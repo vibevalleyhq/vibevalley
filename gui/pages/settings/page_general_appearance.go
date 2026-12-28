@@ -69,19 +69,15 @@ func (pg *Page) renderAppearanceSettingsPanel(s *state.App, p design.Palette, in
 
 func islandAgentsFromProtocol(agents []protocol.Agent) []IslandAgent {
 	if len(agents) == 0 {
-		return defaultIslandAgents()
+		return nil
 	}
 	next := make([]IslandAgent, 0, len(agents))
 	for _, a := range agents {
-		code := a.Code
-		if code == "" {
-			code = a.Id
-		}
 		next = append(next, IslandAgent{
 			ID:   a.Id,
 			Name: a.Name,
-			Code: code,
-			Role: string(a.Role),
+			Code: a.Id,
+			Role: "bot",
 		})
 	}
 	return next

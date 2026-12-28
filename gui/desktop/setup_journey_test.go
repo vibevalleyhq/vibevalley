@@ -201,7 +201,6 @@ func setupRuntimeReply(t *testing.T, rts []protocol.RuntimeInfo, raw json.RawMes
 	for i, r := range rts {
 		if r.Id == u.Id {
 			r.Settings = protocol.RuntimeSettings{Enabled: u.Enabled, BinPath: u.BinPath, DefaultModel: u.DefaultModel, DefaultEffort: u.DefaultEffort, Env: u.Env, MaxWorking: u.MaxWorking, DailyBudget: u.DailyBudget}
-			r.Preset.Look = protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}
 			rts[i] = r
 			return setupReply(t, r)
 		}
@@ -232,7 +231,7 @@ func testSetupRuntimes() []protocol.RuntimeInfo {
 	avail := func(id, label, cmd string, models *[]protocol.ModelEntry) protocol.RuntimeInfo {
 		return protocol.RuntimeInfo{
 			Id:           id,
-			Preset:       protocol.RuntimePreset{Id: id, Label: label, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}},
+			Preset:       protocol.RuntimePreset{Id: id, Label: label},
 			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: cmd}),
 			Models:       models,
 			Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
@@ -340,9 +339,17 @@ func TestTeammateSetupActions(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	defer wb.Close()
 	defer sh.Close()
+	fixtureAgents := []protocol.Agent{
+		{Id: "worker-claude", Code: "W-01", PersonaMode: protocol.PersonaModeAppend, Name: "Claude Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "claude", Enabled: true},
+		{Id: "worker-codex", Code: "W-02", PersonaMode: protocol.PersonaModeAppend, Name: "Codex Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "codex", Enabled: true},
+		{Id: "worker-aider", Code: "W-03", PersonaMode: protocol.PersonaModeAppend, Name: "Aider Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "aider", Enabled: true},
+		{Id: "worker-disabled", Code: "W-04", PersonaMode: protocol.PersonaModeAppend, Name: "Disabled Worker", Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, Runtime: "claude", Enabled: false},
+	}
 	var created protocol.Agent
 	stub.callFn = func(op string, raw json.RawMessage) (bridge.CallReply, error) {
 		switch op {
+		case protocol.OpAgentList.Op():
+			return setupReply(t, fixtureAgents)
 		case protocol.OpRuntimeList.Op():
 			return setupReply(t, testSetupRuntimes())
 		case protocol.OpAgentCreate.Op():
@@ -351,8 +358,6 @@ func TestTeammateSetupActions(t *testing.T) {
 			}
 			created.Id = "created-agent"
 			return setupReply(t, created)
-		case protocol.OpAgentTemplateInstall.Op():
-			return setupReply(t, protocol.Agent{Id: "installed-architect", PersonaMode: protocol.PersonaModeAppend, Look: protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded}, Name: "系统架构师", Role: protocol.AgentRoleWorker, Runtime: "claude", Enabled: true})
 		}
 		return bridge.CallReply{}, nil
 	}
@@ -362,15 +367,13 @@ func TestTeammateSetupActions(t *testing.T) {
 	tc.click("Toggle Unavailable Runtimes")
 	shown := 0
 	for _, ag := range all {
-		if ag.Role == protocol.AgentRoleWorker {
-			if _, ok := tc.Find("Select Agent " + ag.Id); ok {
-				shown++
-			}
+		if _, ok := tc.Find("Select Agent " + ag.Id); ok {
+			shown++
 		}
 	}
-	// Four unavailable runtimes and one disabled worker.
-	if shown != 5 || len(all) != 14 {
-		t.Fatalf("worker filter showed %d of %d", shown, len(all)-1)
+	// One unavailable runtime (aider) and one disabled bot.
+	if shown != 2 || len(all) != 4 {
+		t.Fatalf("worker filter showed %d of %d", shown, len(all))
 	}
 	tc.click("Show Ready Runtimes")
 	tc.click("Select Agent worker-claude")
@@ -385,7 +388,6 @@ func TestTeammateSetupActions(t *testing.T) {
 	}
 	tc.click(locales.AgentsCloseDetail())
 	tc.click(locales.RosterAdd())
-	tc.click(locales.AgentsNewWorker())
 	tc.click("agent-create-name")
 	tc.Type("   ")
 	tc.settle()
@@ -399,16 +401,9 @@ func TestTeammateSetupActions(t *testing.T) {
 	tc.Type("交互设计师")
 	tc.settle()
 	tc.expect("agent-create-required", false)
-	wb.Agents.Search.Set("系统架构师")
-	sh.Bump()
-	tc.settle()
-	tc.click("Adopt Template architect")
-	if len(wb.Agents.Agents()) != len(all)+1 || wb.Agents.HighlightedAgentID() != "installed-architect" {
-		t.Fatal("no newly installed teammate")
-	}
 	tc.click(locales.AgentsCreateTeammate())
-	if created.Name != "交互设计师" || len(wb.Agents.Agents()) != len(all)+2 {
-		t.Fatal("adoption overwrote the draft")
+	if created.Name != "交互设计师" || len(wb.Agents.Agents()) != len(all)+1 || wb.Agents.HighlightedAgentID() != "created-agent" {
+		t.Fatalf("unexpected created state: name=%q count=%d highlight=%q", created.Name, len(wb.Agents.Agents()), wb.Agents.HighlightedAgentID())
 	}
 }
 

@@ -67,8 +67,8 @@ func TestAllEndpointsNativeAndSubscriptionsHandled(t *testing.T) {
 	ctx := context.Background()
 	owner := gateway.LocalOwnerContext()
 
-	if len(protocol.AllEndpointIds) != 239 {
-		t.Fatalf("expected 239 unified EndpointIds (236 HTTP + 3 LocalOnly), got %d", len(protocol.AllEndpointIds))
+	if len(protocol.AllEndpointIds) != 235 {
+		t.Fatalf("expected 235 unified EndpointIds (232 HTTP + 3 LocalOnly), got %d", len(protocol.AllEndpointIds))
 	}
 	localOnlyCount := 0
 	for _, id := range protocol.AllEndpointIds {

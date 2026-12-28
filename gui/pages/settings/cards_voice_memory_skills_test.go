@@ -224,47 +224,10 @@ func TestMemorySourcesPanelCardsAndControls(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	for _, l := range []string{"settings-memory-panel", "source-nowledge", "source-everos", "source-mark-on", "source-mark-unset",
-		"source-enable-nowledge", "source-enable-everos", "source-configure-nowledge", "source-configure-everos", "memory-savebar"} {
-		vmsHas(t, tt, l, true)
-	}
-	// Collapsed cards hide their forms.
-	vmsHas(t, tt, "source-address-nowledge", false)
-
-	vmsClick(t, tt, "source-enable-everos", "source-configure-nowledge", "source-configure-everos")
-	if !flags["everos:enabled"].Peek() || !flags["nowledge:open"].Peek() || !flags["everos:open"].Peek() {
-		t.Fatalf("flags after clicks: enabled=%v open=%v/%v", flags["everos:enabled"].Peek(), flags["nowledge:open"].Peek(), flags["everos:open"].Peek())
-	}
-	for _, l := range []string{"source-address-nowledge", "source-key-nowledge", "source-key-nowledge-status", "source-key-nowledge-remove",
-		"source-read-nowledge", "source-write-nowledge", "source-everything-nowledge",
-		"source-address-everos", "source-key-everos", "source-user-everos", "source-read-everos", "source-write-everos"} {
-		vmsHas(t, tt, l, true)
-	}
-	vmsHas(t, tt, "source-everything-everos", false)
-	vmsHas(t, tt, "source-user-nowledge", false)
-	vmsHas(t, tt, "source-key-everos-remove", false) // nothing saved to remove
-
-	vmsClick(t, tt, "source-address-everos")
-	tt.Type("x")
-	tt.Frame()
-	if fields["everos:url"].Peek() == "" {
-		t.Fatalf("typing did not reach the EverOS address draft")
-	}
-
-	vmsClick(t, tt, "source-write-nowledge", "source-key-nowledge-remove")
-	if !flags["nowledge:write"].Peek() || !flags["nowledge:removeKey"].Peek() {
-		t.Fatalf("write=%v removeKey=%v", flags["nowledge:write"].Peek(), flags["nowledge:removeKey"].Peek())
-	}
-	if !tt.HasText(locales.SettingsWillBeRemoved()) {
-		t.Fatalf("expected staged-removal chip, texts=%v", tt.Texts())
-	}
-	// Collapse again.
-	vmsClick(t, tt, "source-configure-nowledge")
-	vmsHas(t, tt, "source-address-nowledge", false)
-
-	vmsClick(t, tt, "memory-save", "memory-undo")
-	if saves != 1 || undos != 1 {
-		t.Fatalf("savebar: save=%d undo=%d", saves, undos)
+	vmsHas(t, tt, "settings-memory-panel", true)
+	vmsHas(t, tt, "memory-builtin-sqlite", true)
+	for _, gone := range []string{"source-nowledge", "source-everos", "source-enable-nowledge", "source-enable-everos"} {
+		vmsHas(t, tt, gone, false)
 	}
 	vmsClean(t, tt)
 }
@@ -283,12 +246,8 @@ func TestMemorySourcesPanelOffStateAndZh(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	vmsHas(t, tt, "source-mark-off", true)
-	vmsHas(t, tt, "source-mark-on", false)
-	vmsHas(t, tt, "memory-error", true)
-	if !tt.HasText("配置") {
-		t.Fatalf("expected zh configure button, texts=%v", tt.Texts())
-	}
+	vmsHas(t, tt, "settings-memory-panel", true)
+	vmsHas(t, tt, "memory-builtin-sqlite", true)
 	vmsClean(t, tt)
 }
 

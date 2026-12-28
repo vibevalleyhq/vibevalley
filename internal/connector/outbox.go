@@ -2,7 +2,6 @@ package connector
 
 import (
 	"context"
-	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -26,28 +25,12 @@ func (c *Service) ClearOutbox(ctx context.Context, req protocol.ConnectorOutboxC
 	if req.KeepLatest != nil && *req.KeepLatest > 0 {
 		keepLatest = *req.KeepLatest
 	}
-	rawID := strings.TrimSpace(req.Id)
-	if rawID == "" || strings.EqualFold(rawID, "all") {
-		var totalDropped, totalPending int64
-		for _, id := range protocol.AllConnectorIDs {
-			n, err := c.repo.DropPendingOutgoing(ctx, id, keepLatest, "cleared by user")
-			if err != nil {
-				return protocol.ConnectorOutboxClearResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-			}
-			totalDropped += n
-			if rem, err := c.repo.CountPending(ctx, id); err == nil {
-				totalPending += rem
-			}
-		}
-		return protocol.ConnectorOutboxClearResult{
-			Id:      "all",
-			Dropped: totalDropped,
-			Pending: totalPending,
-		}, nil
+	id := req.Id
+	if id == "" {
+		id = protocol.ConnectorIDWeixin
 	}
-	id, ok := protocol.ParseConnectorID(rawID)
-	if !ok {
-		return protocol.ConnectorOutboxClearResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown connector: "+rawID)
+	if id != protocol.ConnectorIDWeixin {
+		return protocol.ConnectorOutboxClearResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown connector: "+string(id))
 	}
 	dropped, err := c.repo.DropPendingOutgoing(ctx, id, keepLatest, "cleared by user")
 	if err != nil {
@@ -55,7 +38,7 @@ func (c *Service) ClearOutbox(ctx context.Context, req protocol.ConnectorOutboxC
 	}
 	pending, _ := c.repo.CountPending(ctx, id)
 	return protocol.ConnectorOutboxClearResult{
-		Id:      string(id),
+		Id:      id,
 		Dropped: dropped,
 		Pending: pending,
 	}, nil

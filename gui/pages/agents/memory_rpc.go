@@ -199,7 +199,10 @@ func createAgentMemory(s *state.App, st *Page, agentID string) {
 		Text:  text,
 		Kind:  &kind,
 	}
-	if repo != "" && repo != memoryScopeEverywhere {
+	if repo == "" || repo == memoryScopeEverywhere {
+		farm := "farm"
+		req.Scope = &farm
+	} else {
 		req.Repo = &repo
 	}
 

@@ -3,6 +3,7 @@ package channels
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -148,7 +149,21 @@ func (pg *Page) snapshotChannelTimeline(s *state.App) TimelineSnapshot {
 	}
 	chanMsgs := applyChannelMsgOptimisticOverlay(mergeChannelMessages(mentionMsgs, serverMsgs), overlays)
 
-	unavailable := !hasConfiguredProvider && activeCh != nil && len(channelAgentMemberIDs(activeCh)) > 0
+	hasVivianBot := false
+	if activeCh != nil {
+		memberIDs := channelAgentMemberIDs(activeCh)
+		if len(memberIDs) > 0 {
+			for _, ag := range pg.availableChannelAgents(ex) {
+				if slices.ContainsFunc(memberIDs, func(id string) bool { return strings.EqualFold(id, ag.Id) }) {
+					if strings.EqualFold(ag.Runtime, "vivian") {
+						hasVivianBot = true
+						break
+					}
+				}
+			}
+		}
+	}
+	unavailable := !hasConfiguredProvider && hasVivianBot
 
 	res := TimelineSnapshot{
 		Collab:           snap.Collab,
@@ -281,12 +296,17 @@ func (pg *Page) renderChannelTimelinePane(s *state.App, p design.Palette) {
 											}
 										}
 									}
+									var msgAgent string
+									if msg.Agent != nil {
+										msgAgent = *msg.Agent
+									}
 									mv := MessageView{
 										ID:           msg.Id,
 										Number:       msg.Number,
 										ChannelID:    activeID,
 										Repo:         repoName,
 										Author:       msg.Name,
+										Agent:        msgAgent,
 										Role:         rich.ChatAuthorRole(msg),
 										Text:         msg.Text,
 										At:           msg.At,

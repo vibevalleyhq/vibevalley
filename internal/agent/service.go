@@ -3,37 +3,16 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"cmp"
 	"slices"
-	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
-
-type templateAgentJSON struct {
-	ID          string                     `json:"id"`
-	Version     int64                      `json:"version"`
-	Role        protocol.AgentRole         `json:"role"`
-	Category    *protocol.TemplateCategory `json:"category,omitempty"`
-	Name        string                     `json:"name"`
-	Duty        string                     `json:"duty"`
-	Style       *string                    `json:"style,omitempty"`
-	Tags        []string                   `json:"tags"`
-	Runtime     string                     `json:"runtime"`
-	Model       string                     `json:"model"`
-	Effort      string                     `json:"effort"`
-	PersonaMode protocol.PersonaMode       `json:"personaMode"`
-	Look        protocol.Look              `json:"look"`
-	Skills      []string                   `json:"skills"`
-}
 
 func (a *Service) runtimePort() RuntimePort {
 	a.mu.Lock()
@@ -153,10 +132,8 @@ func openImpl(ctx context.Context, deps Deps) *Service {
 		actorKindOf:       deps.ActorKindOf,
 		startedAt:         clk.Now().UnixMilli(),
 		runtimeSettings:   make(map[string]protocol.RuntimeSettings),
-		addedTemplates:    make(map[string]protocol.AgentTemplate),
 	}
 	svc.loadRuntimeSettings()
-	svc.loadAddedTemplates()
 	svc.reconcileSessionsOnBoot(ctx)
 	if svc.runtime != nil {
 		svc.bindCrewHooks()
@@ -181,9 +158,8 @@ func (a *Service) markDirty(mask protocol.SliceMask) {
 	}
 }
 
-func (a *Service) skillsDir() string    { return filepath.Join(a.home, "skills") }
-func (a *Service) templatesDir() string { return filepath.Join(a.home, "templates") }
-func (a *Service) evalsDir() string     { return filepath.Join(a.home, "evals") }
+func (a *Service) skillsDir() string { return a.home + "/skills" }
+func (a *Service) evalsDir() string  { return a.home + "/evals" }
 
 func (a *Service) loadRuntimeSettings() {
 	if a.kvRepo == nil {
@@ -210,22 +186,6 @@ func (a *Service) saveRuntimeSettingsLocked(snapshot map[string]protocol.Runtime
 	return a.kvRepo.PutDirty(context.Background(), "agent", "runtime-settings", string(b), a.nowMS(), protocol.SliceMaskSessions, protocol.StampRuntimes)
 }
 
-func (a *Service) loadAddedTemplates() {
-	entries, err := os.ReadDir(a.templatesDir())
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		tpl, ok := loadTemplateFromDir(filepath.Join(a.templatesDir(), e.Name()), protocol.AgentTemplateSourceAdded)
-		if ok {
-			a.addedTemplates[tpl.Id] = tpl
-		}
-	}
-}
-
 func safeAgentFileID(id string) bool {
 	trimmed := strings.TrimSpace(id)
 	if trimmed == "" || trimmed == "." || trimmed == ".." {
@@ -250,6 +210,7 @@ func botRowToAgent(row store.BotRow) protocol.Agent {
 		Id:      row.ID,
 		Code:    row.ID,
 		Name:    row.Name,
+		Avatar:  row.Avatar,
 		Role:    protocol.AgentRoleWorker,
 		Mode:    protocol.AgentExecutionModeManaged,
 		Enabled: row.Enabled,
@@ -268,6 +229,7 @@ func agentToBotRow(ag protocol.Agent, nowMS int64) store.BotRow {
 	return store.BotRow{
 		ID:        ag.Id,
 		Name:      ag.Name,
+		Avatar:    ag.Avatar,
 		Runtime:   ag.Runtime,
 		Model:     ag.Model,
 		Effort:    ag.Effort,
@@ -343,12 +305,6 @@ func normalizeAgentDefaults(ag *protocol.Agent) {
 	}
 	if ag.Tags == nil {
 		ag.Tags = []string{}
-	}
-	if ag.Look.Build == "" {
-		ag.Look.Build = protocol.BuildBiped
-	}
-	if ag.Look.Head == "" {
-		ag.Look.Head = protocol.HeadRounded
 	}
 }
 
@@ -451,77 +407,54 @@ func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	return nil
 }
 
-// --- Templates ---
-
-func (a *Service) builtInTemplates() []protocol.AgentTemplate {
-	ids, err := assets.ReadServerJSON[[]string]("agent/templates/index.json")
-	if err != nil {
-		return []protocol.AgentTemplate{}
+// EnsureDefaultRuntimeBots creates zero-config Bot records for available runtimes
+// when no persisted Bot uses that runtime yet, so ready runtimes work out of the box.
+func (a *Service) EnsureDefaultRuntimeBots(ctx context.Context) []protocol.Agent {
+	if a.botRepo == nil {
+		return nil
 	}
-	fsys := assets.ServerFS()
-	out := make([]protocol.AgentTemplate, 0, len(ids))
-	for _, id := range ids {
-		metaBytes, err := fs.ReadFile(fsys, "agent/templates/"+id+"/agent.json")
-		if err != nil {
+	runtimes := a.RuntimeList(ctx)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	existing := a.listAgentsLocked()
+	hasRuntime := make(map[string]bool, len(existing))
+	for _, ag := range existing {
+		hasRuntime[NormalizeRuntimeAlias(ag.Runtime)] = true
+	}
+	var created []protocol.Agent
+	for _, rt := range runtimes {
+		if rt.Installation.Status != protocol.InstallationStatusAvailable {
 			continue
 		}
-		var raw templateAgentJSON
-		if json.Unmarshal(metaBytes, &raw) != nil {
+		rtID := NormalizeRuntimeAlias(rt.Id)
+		if rtID == "" || hasRuntime[rtID] {
 			continue
 		}
-		personaBytes, _ := fs.ReadFile(fsys, "agent/templates/"+id+"/persona.md")
-		out = append(out, templateFromJSON(raw, string(personaBytes), protocol.AgentTemplateSourceBuiltIn))
+		if _, exists := a.getAgentLocked(rtID); exists {
+			hasRuntime[rtID] = true
+			continue
+		}
+		name := rtID
+		ag := protocol.Agent{
+			Id:          rtID,
+			Code:        rtID,
+			Name:        name,
+			Role:        protocol.AgentRoleWorker,
+			Mode:        protocol.AgentExecutionModeManaged,
+			PersonaMode: protocol.PersonaModeAppend,
+			Enabled:     true,
+			Runtime:     rtID,
+		}
+		normalizeAgentDefaults(&ag)
+		if err := a.saveAgentLocked(ag); err == nil {
+			hasRuntime[rtID] = true
+			created = append(created, ag)
+		}
 	}
-	return out
-}
-
-func loadTemplateFromDir(dir string, src protocol.AgentTemplateSource) (protocol.AgentTemplate, bool) {
-	metaBytes, err := os.ReadFile(filepath.Join(dir, "agent.json"))
-	if err != nil {
-		return protocol.AgentTemplate{}, false
+	if len(created) > 0 {
+		a.bumpDomain(protocol.StampAgents)
 	}
-	var raw templateAgentJSON
-	if json.Unmarshal(metaBytes, &raw) != nil || strings.TrimSpace(raw.ID) == "" {
-		return protocol.AgentTemplate{}, false
-	}
-	personaBytes, _ := os.ReadFile(filepath.Join(dir, "persona.md"))
-	return templateFromJSON(raw, string(personaBytes), src), true
-}
-
-func templateFromJSON(raw templateAgentJSON, persona string, src protocol.AgentTemplateSource) protocol.AgentTemplate {
-	pm := raw.PersonaMode
-	if pm == "" {
-		pm = protocol.PersonaModeAppend
-	}
-	role := raw.Role
-	if role == "" {
-		role = protocol.AgentRoleWorker
-	}
-	if raw.Look.Build == "" {
-		raw.Look.Build = protocol.BuildBiped
-	}
-	if raw.Look.Head == "" {
-		raw.Look.Head = protocol.HeadRounded
-	}
-	return protocol.AgentTemplate{
-		Id:          raw.ID,
-		Version:     raw.Version,
-		Role:        role,
-		Name:        raw.Name,
-		Duty:        raw.Duty,
-		Tags:        protocol.NonNilSlice(raw.Tags),
-		Runtime:     raw.Runtime,
-		Model:       raw.Model,
-		Effort:      raw.Effort,
-		PersonaMode: pm,
-		Look:        raw.Look,
-		Persona:     persona,
-		Source:      src,
-		Category:    raw.Category,
-		Style:       raw.Style,
-		Skills:      protocol.NonNilSlice(raw.Skills),
-		Installed:   []string{},
-	}
+	return created
 }
 
 // TemplateList returns built-in and user-added agent templates with installed agent ids populated.

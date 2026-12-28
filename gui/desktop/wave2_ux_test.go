@@ -1,12 +1,14 @@
 package desktop
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -61,6 +63,14 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 
 func TestVV070ChannelAutocompleteEnterInsertsInsteadOfSending(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.OpAgentList.Op() {
+			return setupReply(t, []protocol.Agent{
+				{Id: "coder", Code: "coder", Name: "Coder Bot", Enabled: true, Role: protocol.AgentRoleWorker, Mode: protocol.AgentExecutionModeManaged, PersonaMode: protocol.PersonaModeAppend, Runtime: "claude"},
+			})
+		}
+		return bridge.CallReply{}, nil
+	}
 	sh.Navigate(string(state.RouteChannels))
 	tester := myui.NewTester(sh.View, 1280, 800)
 	defer tester.Close()
@@ -132,11 +142,11 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 				Phase:   protocol.PhaseView{Tag: protocol.PhaseKindWorking},
 			},
 			{Id: "w17", Name: "Review", Runtime: "codex"},
-			{Id: "w18", Orchestrator: true, Profile: new("orchestrator")},
+			{Id: "w18", Orchestrator: true, Profile: new("coder")},
 		},
 	}
 	stub.bundle.Collab.Chat.Channels = append(stub.bundle.Collab.Chat.Channels, protocol.Channel{
-		Id: "dm_orchestrator", Title: "Assistant", Type: protocol.ChannelTypeDirect, Peer: new("agent:orchestrator"),
+		Id: "dm_coder", Title: "Coder", Type: protocol.ChannelTypeDirect, Peer: new("agent:coder"),
 	})
 	stub.mu.Unlock()
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
@@ -204,7 +214,7 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	}
 	sh.OpenIslandTarget("w18")
 	tester.Frame()
-	if sh.CurrentRoute() != state.RouteChannels || wb.Channels.SelectedChannel() != "dm_orchestrator" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
+	if sh.CurrentRoute() != state.RouteChannels || wb.Channels.SelectedChannel() != "dm_coder" || slices.Contains(stub.CallOps(), protocol.OpChannelDirectCreate.Op()) {
 		t.Fatalf("existing DM should have been selected without creating one: %s %s %v", sh.CurrentRoute(), wb.Channels.SelectedChannel(), stub.CallOps())
 	}
 
