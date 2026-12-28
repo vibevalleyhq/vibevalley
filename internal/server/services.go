@@ -45,7 +45,7 @@ func buildDebugSources(ctx context.Context, sqlSvc *store.Store, agentSvc *agent
 				Issues:    cnt("issue"),
 				Sessions:  cnt("session"),
 				Channels:  cnt("channel"),
-				Agents:    cnt("agent"),
+				Agents:    cnt("bot"),
 				Repos:     cnt("repo"),
 				Notes:     cnt("note"),
 				MediaJobs: cnt("media_job"),

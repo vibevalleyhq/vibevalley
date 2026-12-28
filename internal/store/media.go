@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -367,8 +368,9 @@ func (s *MediaRepo) AdmitJob(
 				return wrapErr("media.admit_job.pin_input", err)
 			}
 		}
-		for _, ob := range dec.Outbox {
-			if _, err := s.db.outbox.EnqueueInTx(ctx, tx.raw, ob.Topic, ob.PayloadJSON, dec.AdmitRow.UpdatedAt, dec.AdmitRow.UpdatedAt); err != nil {
+		for i, ob := range dec.Outbox {
+			key := fmt.Sprintf("media:admit:%s:%s:%d:%d", id, ob.Topic, dec.AdmitRow.UpdatedAt, i)
+			if _, err := enqueueOutboxExec(ctx, tx.raw, ob.Topic, key, ob.PayloadJSON, dec.AdmitRow.UpdatedAt, dec.AdmitRow.UpdatedAt); err != nil {
 				return wrapErr("media.admit_job.outbox", err)
 			}
 		}
@@ -435,8 +437,9 @@ func (s *MediaRepo) MutateJob(
 				return wrapErr("media.mutate_job.record_library", err)
 			}
 		}
-		for _, ob := range dec.Outbox {
-			if _, err := s.db.outbox.EnqueueInTx(ctx, tx.raw, ob.Topic, ob.PayloadJSON, dec.Updated.UpdatedAt, dec.Updated.UpdatedAt); err != nil {
+		for i, ob := range dec.Outbox {
+			key := fmt.Sprintf("media:mutate:%s:%s:%d:%d", id, ob.Topic, dec.Updated.UpdatedAt, i)
+			if _, err := enqueueOutboxExec(ctx, tx.raw, ob.Topic, key, ob.PayloadJSON, dec.Updated.UpdatedAt, dec.Updated.UpdatedAt); err != nil {
 				return wrapErr("media.mutate_job.outbox", err)
 			}
 		}

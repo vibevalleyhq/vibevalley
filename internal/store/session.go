@@ -4,21 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"strings"
+
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// DefaultMailboxLeaseMs is the default crash-recovery lease duration for claimed session_inbox rows (5 minutes).
-const defaultMailboxLeaseMs = 5 * 60 * 1000
-
 func newSessionRepo(d *Database) *SessionRepo {
-	return &SessionRepo{
-		db:            d,
-		subagentCache: newSubagentSummaryCache(),
-	}
+	return &SessionRepo{db: d}
 }
 
 func encodeJSONString(v any) (string, error) {
@@ -40,7 +34,7 @@ func encodeOptJSONNullString[T any](p *T) (sql.NullString, error) {
 	return sql.NullString{String: s, Valid: true}, nil
 }
 
-func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubagents) (protocol.Session, error) {
+func sessionRowToProtocol(r sqlitegen.Session) (protocol.Session, error) {
 	controller, err := parseEnum("session.controller", r.Controller, protocol.ParseSessionController)
 	if err != nil {
 		return protocol.Session{}, err
@@ -60,6 +54,14 @@ func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubage
 			return protocol.Session{}, err
 		}
 		mode = &mv
+	}
+	var pendingAction *protocol.SessionPendingAction
+	if r.PendingAction.Valid && r.PendingAction.String != "" {
+		pa, err := parseEnum("session.pending_action", r.PendingAction.String, protocol.ParseSessionPendingAction)
+		if err != nil {
+			return protocol.Session{}, err
+		}
+		pendingAction = &pa
 	}
 	policy, err := db.DecodeJSON[protocol.ExecutionPolicy](r.Policy)
 	if err != nil {
@@ -107,57 +109,14 @@ func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubage
 		Subject: readSessionSubject(r.OwnerType, r.OwnerID), Mode: mode,
 		Name: r.Name, Profile: optStringPtr(r.Profile), Runtime: r.Runtime, Brief: r.Brief,
 		Cwd: optStringPtr(r.Cwd), Policy: policy, Bindings: bindings, HiredAt: r.HiredAt,
-		Runs: r.Runs, LastRun: lastRun, Spent: spent, Subagents: subagents,
+		Runs: r.Runs, LastRun: lastRun, Spent: spent,
 		ToolConnections: toolConns, Machine: optStringPtr(r.Machine), Phase: phase,
+		PendingAction: pendingAction, PendingRequestId: optStringPtr(r.PendingRequestID),
 		Archived: optInt64Ptr(r.ArchivedAt),
 	}, nil
 }
 
-func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids []string) (map[string]protocol.SessionSubagents, error) {
-	out := make(map[string]protocol.SessionSubagents)
-	if len(ids) == 0 {
-		return out, nil
-	}
-	q := sqliteQ(exec)
-	if len(ids) == 1 {
-		raw, err := q.SessionLatestSubagentsOne(ctx, ids[0])
-		if db.IsNotFound(err) {
-			return out, nil
-		}
-		if err != nil {
-			return nil, wrapErr("session.latest_subagents.one", err)
-		}
-		if raw.Valid {
-			sub, err := db.DecodeJSON[protocol.SessionSubagents](raw.String)
-			if err != nil {
-				return nil, errCustom("corrupt session_run.subagent_summary JSON: " + err.Error())
-			}
-			out[ids[0]] = sub
-		}
-		return out, nil
-	}
-
-	for start := 0; start < len(ids); start += maxSQLBindParams {
-		chunk := ids[start:min(start+maxSQLBindParams, len(ids))]
-		rows, err := q.SessionLatestSubagentsBatch(ctx, chunk)
-		if err != nil {
-			return nil, wrapErr("session.latest_subagents.batch", err)
-		}
-		for _, r := range rows {
-			if !r.SubagentSummary.Valid {
-				continue
-			}
-			sub, err := db.DecodeJSON[protocol.SessionSubagents](r.SubagentSummary.String)
-			if err != nil {
-				return nil, errCustom("corrupt session_run.subagent_summary JSON: " + err.Error())
-			}
-			out[r.Session] = sub
-		}
-	}
-	return out, nil
-}
-
-func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string, departed bool, cache *subagentSummaryCache) (*protocol.Session, error) {
+func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string, departed bool) (*protocol.Session, error) {
 	row, err := sqliteQ(exec).SessionGetByDeparted(ctx, sqlitegen.SessionGetByDepartedParams{Departed: departed, ID: id})
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -165,23 +124,30 @@ func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string,
 	if err != nil {
 		return nil, wrapErr("session.find", err)
 	}
-	items, err := hydrateSessionRowsCached(ctx, exec, []sqlitegen.Session{row}, cache)
-	if err != nil || len(items) == 0 {
+	s, err := sessionRowToProtocol(row)
+	if err != nil {
 		return nil, err
 	}
-	return &items[0], nil
+	return &s, nil
 }
 
 func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, departed bool) error {
 	ownerType, ownerID := sessionOwnerParts(s)
-	var roleStr, modeStr *string
+	var roleStr, modeStr, paStr *string
 	if s.Role != nil {
 		v := string(*s.Role)
+		if v == string(protocol.AgentRoleOrchestrator) {
+			v = string(protocol.AgentRoleWorker)
+		}
 		roleStr = &v
 	}
 	if s.Mode != nil {
 		v := string(*s.Mode)
 		modeStr = &v
+	}
+	if s.PendingAction != nil && *s.PendingAction != "" {
+		v := string(*s.PendingAction)
+		paStr = &v
 	}
 	bindings := s.Bindings
 	if bindings == nil {
@@ -221,6 +187,7 @@ func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, 
 		Machine: nullString(s.Machine), Phase: phaseJSON, Departed: departed,
 		Mode: nullString(modeStr), OwnerType: nullString(ownerType), OwnerID: nullString(ownerID),
 		ArchivedAt: nullInt64(s.Archived),
+		PendingAction: nullString(paStr), PendingRequestID: nullString(s.PendingRequestId),
 	}
 	if s.Subject != nil {
 		err = sqliteQ(exec).SessionUpsertWithOwner(ctx, sqlitegen.SessionUpsertWithOwnerParams(p))
@@ -231,6 +198,10 @@ func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, 
 }
 
 func setSessionOwnerImpl(ctx context.Context, exec db.Executor, sessionID, ownerType, ownerID string) error {
+	if ownerType == "workspace" || ownerType == "orchestrator" {
+		ownerType = "project"
+		ownerID = strings.TrimPrefix(ownerID, "project:")
+	}
 	err := sqliteQ(exec).SessionSetOwner(ctx, sqlitegen.SessionSetOwnerParams{
 		OwnerType: sql.NullString{String: ownerType, Valid: true},
 		OwnerID:   sql.NullString{String: ownerID, Valid: true},
@@ -256,23 +227,23 @@ func getManySessionsImpl(ctx context.Context, exec db.Executor, ids []string, de
 	if err != nil {
 		return nil, err
 	}
-	return hydrateSessionRows(ctx, exec, raw)
+	return hydrateSessionRows(raw)
 }
 
 func (s *SessionRepo) All(ctx context.Context) ([]protocol.Session, error) {
-	return allSessionsImpl(ctx, s.db.reader(), s.subagentCache)
+	return allSessionsImpl(ctx, s.db.reader())
 }
 
 func (s *SessionRepo) AllInTx(ctx context.Context, tx *Tx) ([]protocol.Session, error) {
-	return allSessionsImpl(ctx, tx.raw, nil)
+	return allSessionsImpl(ctx, tx.raw)
 }
 
 func (s *SessionRepo) Get(ctx context.Context, id string) (*protocol.Session, error) {
-	return findSessionByDepartedImpl(ctx, s.db.reader(), id, false, s.subagentCache)
+	return findSessionByDepartedImpl(ctx, s.db.reader(), id, false)
 }
 
 func (s *SessionRepo) GetInTx(ctx context.Context, tx *Tx, id string) (*protocol.Session, error) {
-	return findSessionByDepartedImpl(ctx, tx.raw, id, false, nil)
+	return findSessionByDepartedImpl(ctx, tx.raw, id, false)
 }
 
 func (s *SessionRepo) GetMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
@@ -301,6 +272,25 @@ func (s *SessionRepo) SetArchived(ctx context.Context, sessionID string, archive
 			ID:         sessionID,
 		}); err != nil {
 			return wrapErr("session.set_archived", err)
+		}
+		return nil
+	})
+}
+
+// SetPendingAction atomically updates durable (pending_action, pending_request_id) and dirties Sessions+Inbox slices.
+func (s *SessionRepo) SetPendingAction(ctx context.Context, sessionID string, action *protocol.SessionPendingAction, requestID *string) error {
+	var actionStr *string
+	if action != nil && *action != "" {
+		v := string(*action)
+		actionStr = &v
+	}
+	return s.db.WriteTx(ctx, protocol.SliceMaskSessions|protocol.SliceMaskInbox, nil, func(tx *Tx) error {
+		if err := sqliteQ(tx.raw).SessionSetPendingAction(ctx, sqlitegen.SessionSetPendingActionParams{
+			PendingAction:    nullString(actionStr),
+			PendingRequestID: nullString(requestID),
+			ID:               sessionID,
+		}); err != nil {
+			return wrapErr("session.set_pending_action", err)
 		}
 		return nil
 	})
@@ -344,7 +334,7 @@ func (s *SessionRepo) ListByOwner(ctx context.Context, ownerType, ownerID string
 	if err != nil {
 		return nil, wrapErr("session.list_by_owner", err)
 	}
-	return hydrateSessionRowsCached(ctx, exec, raw, s.subagentCache)
+	return hydrateSessionRows(raw)
 }
 
 func decodeSessionConfig(title, model, effort, permStr sql.NullString, questions sql.NullBool) (SessionConfig, error) {
@@ -475,135 +465,20 @@ func (s *SessionRepo) RemoveExtra(ctx context.Context, sessionID string) error {
 }
 
 func extraImpl(ctx context.Context, exec db.Executor, sessionID string) (*SessionExtra, error) {
-	var (
-		agentSess, run sql.NullString
-		err            error
-	)
-	row, e := sqliteQ(exec).SessionGetExtra(ctx, sessionID)
-	agentSess, run, err = row.AgentSession, row.Run, e
+	row, err := sqliteQ(exec).SessionGetExtra(ctx, sessionID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, wrapErr("session.extra", err)
 	}
-	if !agentSess.Valid && !run.Valid {
+	if !row.AgentSession.Valid && !row.Run.Valid {
 		return &SessionExtra{}, nil
 	}
-	return &SessionExtra{AgentSession: optStringPtr(agentSess), Run: optStringPtr(run)}, nil
+	return &SessionExtra{AgentSession: optStringPtr(row.AgentSession), Run: optStringPtr(row.Run)}, nil
 }
 
 // Extra returns the persisted agent_session and run pointers for a single session.
 func (s *SessionRepo) Extra(ctx context.Context, sessionID string) (*SessionExtra, error) {
 	return extraImpl(ctx, s.db.reader(), sessionID)
-}
-
-// --- Unified session_inbox mailbox operations ---
-
-func decodeMailboxRow(r sqlitegen.SessionInbox) (MailboxEntry, error) {
-	source, err := parseEnum("session_inbox.source", r.Source, parseMailboxSource)
-	if err != nil {
-		return MailboxEntry{}, err
-	}
-	status, err := parseEnum("session_inbox.status", r.Status, parseMailboxStatus)
-	if err != nil {
-		return MailboxEntry{}, err
-	}
-	return MailboxEntry{
-		ID: r.ID, SessionID: r.RecipientID, IdempotencyKey: r.IdempotencyKey,
-		Source: source, SourceMessageID: optStringPtr(r.SourceMessageID),
-		Payload: r.Payload, Status: status, CreatedAt: r.CreatedAt,
-		UpdatedAt: r.UpdatedAt, Result: optStringPtr(r.Result),
-	}, nil
-}
-
-func (s *SessionRepo) EnqueueMailbox(ctx context.Context, sessionID, idempotencyKey string, source MailboxSource, sourceMessageID *string, payload string, at int64) (MailboxEntry, error) {
-	p := sqlitegen.SessionInsertMailboxDoNothingParams{
-		RecipientID: sessionID, IdempotencyKey: idempotencyKey, Source: string(source),
-		SourceMessageID: nullString(sourceMessageID), Wakes: source != MailboxSourcePassiveContext,
-		Payload: payload, CreatedAt: at, UpdatedAt: at,
-	}
-	var entry MailboxEntry
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		q := sqliteQ(tx.raw)
-		if err := q.SessionInsertMailboxDoNothing(ctx, p); err != nil {
-			return wrapErr("session.enqueue_mailbox", err)
-		}
-		r, err := q.SessionGetMailboxByIdempotencyKey(ctx, idempotencyKey)
-		if db.IsNotFound(err) {
-			return errNotFound(fmt.Sprintf("inbox entry %s missing", idempotencyKey))
-		}
-		if err != nil {
-			return wrapErr("session.enqueue_mailbox.fetch", err)
-		}
-		decoded, err := decodeMailboxRow(r)
-		if err != nil {
-			return err
-		}
-		entry = decoded
-		return nil
-	})
-	return entry, err
-}
-
-func (s *SessionRepo) ClaimNextMailbox(ctx context.Context, sessionID string, at int64) (*MailboxEntry, error) {
-	p := sqlitegen.SessionClaimNextMailboxParams{
-		At: at, LockedUntil: sql.NullInt64{Int64: at + defaultMailboxLeaseMs, Valid: true}, RecipientID: sessionID,
-	}
-	var entry *MailboxEntry
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		r, err := sqliteQ(tx.raw).SessionClaimNextMailbox(ctx, p)
-		if db.IsNotFound(err) {
-			return nil
-		}
-		if err != nil {
-			return wrapErr("session.claim_next_mailbox", err)
-		}
-		decoded, err := decodeMailboxRow(r)
-		if err != nil {
-			return err
-		}
-		entry = &decoded
-		return nil
-	})
-	return entry, err
-}
-
-func (s *SessionRepo) SettleMailbox(ctx context.Context, id int64, ok bool, result *string, at int64) error {
-	status := MailboxStatusFailed
-	if ok {
-		status = MailboxStatusDone
-	}
-	p := sqlitegen.SessionSettleMailboxParams{Status: string(status), Result: nullString(result), UpdatedAt: at, ID: id}
-	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		return wrapErr("session.settle_mailbox", sqliteQ(tx.raw).SessionSettleMailbox(ctx, p))
-	})
-}
-
-func (s *SessionRepo) PruneSettledInboxBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
-	if limit <= 0 {
-		return 0, nil
-	}
-	var total int64
-	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		ids, err := sqliteQ(tx.raw).SessionListPrunableSettledInboxIDs(ctx, sqlitegen.SessionListPrunableSettledInboxIDsParams{
-			UpdatedAt: beforeMs, Limit: limit,
-		})
-		if err != nil {
-			return wrapErr("session.prune_settled_inbox.select", err)
-		}
-		if len(ids) == 0 {
-			return nil
-		}
-		for start := 0; start < len(ids); start += defaultInChunkSize {
-			chunk := ids[start:min(start+defaultInChunkSize, len(ids))]
-			n, err := sqliteQ(tx.raw).SessionDeleteInboxByIDs(ctx, chunk)
-			if err != nil {
-				return wrapErr("session.prune_settled_inbox.delete", err)
-			}
-			total += n
-		}
-		return nil
-	})
-	return total, err
 }

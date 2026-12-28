@@ -104,16 +104,6 @@ func inviteFromSQLite(r sqlitegen.UserInvite) UserInviteRow {
 	}
 }
 
-func policyFromSQLite(r sqlitegen.ChannelPolicy) ChannelPolicyRow {
-	return ChannelPolicyRow{
-		ChannelID:  r.ChannelID,
-		Visibility: protocol.ChannelVisibility(r.Visibility),
-		CreatedBy:  r.CreatedBy,
-		CreatedAt:  r.CreatedAt,
-		UpdatedAt:  r.UpdatedAt,
-	}
-}
-
 // EnsureSelfOwner idempotently seeds the solo local owner row (`id = "self"`).
 func (s *UserRepo) EnsureSelfOwner(ctx context.Context, nowMS int64) error {
 	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
@@ -529,4 +519,50 @@ func (s *UserRepo) RedeemInviteAndCreateUser(ctx context.Context, code string, u
 		return nil
 	})
 	return created, err
+}
+
+// IsChannelMember reports whether participantID is an active (left_at IS NULL) member of channelID.
+func (s *UserRepo) IsChannelMember(ctx context.Context, channelID, participantID string) (bool, error) {
+	_, err := sqliteQ(s.db.reader()).ChannelParticipantIsActive(ctx, sqlitegen.ChannelParticipantIsActiveParams{
+		ChannelID:     channelID,
+		ParticipantID: participantID,
+	})
+	if db.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, wrapErr("user.is_channel_member", err)
+	}
+	return true, nil
+}
+
+// ActiveChannelsForParticipant returns the set of channel IDs where participantID is currently active.
+func (s *UserRepo) ActiveChannelsForParticipant(ctx context.Context, participantID string) (map[string]struct{}, error) {
+	ids, err := sqliteQ(s.db.reader()).ChannelParticipantListActiveByParticipant(ctx, participantID)
+	if err != nil {
+		return nil, wrapErr("user.active_channels", err)
+	}
+	out := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		out[id] = struct{}{}
+	}
+	return out, nil
+}
+
+// RemoveChannelMember marks participantID as having left channelID.
+func (s *UserRepo) RemoveChannelMember(ctx context.Context, channelID, participantID string, nowMS int64) (bool, error) {
+	var removed bool
+	err := s.db.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *Tx) error {
+		n, err := sqliteQ(tx.raw).ChannelParticipantLeave(ctx, sqlitegen.ChannelParticipantLeaveParams{
+			LeftAt:        sql.NullInt64{Int64: nowMS, Valid: true},
+			ChannelID:     channelID,
+			ParticipantID: participantID,
+		})
+		if err != nil {
+			return wrapErr("user.remove_channel_member", err)
+		}
+		removed = n > 0
+		return nil
+	})
+	return removed, err
 }

@@ -416,29 +416,46 @@ func (p *ExecutionPolicy) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type SessionPendingAction string
+
+const (
+	SessionPendingActionApproval SessionPendingAction = "approval"
+	SessionPendingActionQuestion SessionPendingAction = "question"
+)
+
+func ParseSessionPendingAction(s string) (SessionPendingAction, bool) {
+	return parseEnum(s, SessionPendingActionApproval, SessionPendingActionQuestion)
+}
+
+func (a *SessionPendingAction) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "SessionPendingAction", ParseSessionPendingAction, a)
+}
+
 type Session struct {
-	Id              SessionId         `json:"id"`
-	Controller      SessionController `json:"controller"`
-	Role            *AgentRole        `json:"role,omitempty"`
-	Subject         *SessionSubject   `json:"subject,omitempty"`
-	Mode            *SessionMode      `json:"mode,omitempty"`
-	Name            string            `json:"name"`
-	Profile         *string           `json:"profile,omitempty"`
-	Runtime         string            `json:"runtime"`
-	Brief           string            `json:"brief"`
-	Cwd             *string           `json:"cwd,omitempty"`
-	Policy          ExecutionPolicy   `json:"policy"`
-	Bindings        []ContextRef      `json:"bindings"`
-	HiredAt         int64             `json:"hiredAt"`
-	Runs            int64             `json:"runs"`
-	LastRun         *LastRun          `json:"lastRun,omitempty"`
-	Spent           *Spent            `json:"spent,omitempty"`
-	Subagents       *SessionSubagents `json:"subagents,omitempty"`
-	ToolConnections *[]ToolConnection `json:"toolConnections,omitempty"`
-	Telemetry       *SessionTelemetry `json:"telemetry,omitempty"`
-	Machine         *string           `json:"machine,omitempty"`
-	Phase           Phase             `json:"phase"`
-	Archived        *int64            `json:"archived,omitempty"`
+	Id               SessionId             `json:"id"`
+	Controller       SessionController     `json:"controller"`
+	Role             *AgentRole            `json:"role,omitempty"`
+	Subject          *SessionSubject       `json:"subject,omitempty"`
+	Mode             *SessionMode          `json:"mode,omitempty"`
+	Name             string                `json:"name"`
+	Profile          *string               `json:"profile,omitempty"`
+	Runtime          string                `json:"runtime"`
+	Brief            string                `json:"brief"`
+	Cwd              *string               `json:"cwd,omitempty"`
+	Policy           ExecutionPolicy       `json:"policy"`
+	Bindings         []ContextRef          `json:"bindings"`
+	HiredAt          int64                 `json:"hiredAt"`
+	Runs             int64                 `json:"runs"`
+	LastRun          *LastRun              `json:"lastRun,omitempty"`
+	Spent            *Spent                `json:"spent,omitempty"`
+	Subagents        *SessionSubagents     `json:"subagents,omitempty"`
+	ToolConnections  *[]ToolConnection     `json:"toolConnections,omitempty"`
+	Telemetry        *SessionTelemetry     `json:"telemetry,omitempty"`
+	Machine          *string               `json:"machine,omitempty"`
+	Phase            Phase                 `json:"phase"`
+	PendingAction    *SessionPendingAction `json:"pendingAction,omitempty"`
+	PendingRequestId *string               `json:"pendingRequestId,omitempty"`
+	Archived         *int64                `json:"archived,omitempty"`
 }
 
 func (s Session) MarshalJSON() ([]byte, error) {
@@ -449,36 +466,38 @@ func (s Session) MarshalJSON() ([]byte, error) {
 }
 
 type SessionView struct {
-	Id              SessionId         `json:"id"`
-	Controller      SessionController `json:"controller"`
-	Role            *AgentRole        `json:"role,omitempty"`
-	Subject         *SessionSubject   `json:"subject,omitempty"`
-	Mode            *SessionMode      `json:"mode,omitempty"`
-	Name            string            `json:"name"`
-	Profile         *string           `json:"profile,omitempty"`
-	Runtime         string            `json:"runtime"`
-	Brief           string            `json:"brief"`
-	Cwd             *string           `json:"cwd,omitempty"`
-	Policy          ExecutionPolicy   `json:"policy"`
-	Bindings        []ContextRef      `json:"bindings"`
-	HiredAt         int64             `json:"hiredAt"`
-	Runs            int64             `json:"runs"`
-	LastRun         *LastRun          `json:"lastRun,omitempty"`
-	Spent           *Spent            `json:"spent,omitempty"`
-	Subagents       *SessionSubagents `json:"subagents,omitempty"`
-	ToolConnections *[]ToolConnection `json:"toolConnections,omitempty"`
-	Telemetry       *SessionTelemetry `json:"telemetry,omitempty"`
-	Machine         *string           `json:"machine,omitempty"`
-	Phase           PhaseView         `json:"phase"`
-	PhaseText       string            `json:"phaseText"`
-	Issue           *IssueId          `json:"issue,omitempty"`
-	Channel         *string           `json:"channel,omitempty"`
-	ProjectId       *ProjectId        `json:"projectId,omitempty"`
-	Repo            *string           `json:"repo,omitempty"`
-	Repositories    []string          `json:"repositories,omitempty"`
-	Orchestrator    bool              `json:"orchestrator,omitempty"`
-	FreeUser        bool              `json:"freeUser,omitempty"`
-	Archived        *int64            `json:"archived,omitempty"`
+	Id               SessionId             `json:"id"`
+	Controller       SessionController     `json:"controller"`
+	Role             *AgentRole            `json:"role,omitempty"`
+	Subject          *SessionSubject       `json:"subject,omitempty"`
+	Mode             *SessionMode          `json:"mode,omitempty"`
+	Name             string                `json:"name"`
+	Profile          *string               `json:"profile,omitempty"`
+	Runtime          string                `json:"runtime"`
+	Brief            string                `json:"brief"`
+	Cwd              *string               `json:"cwd,omitempty"`
+	Policy           ExecutionPolicy       `json:"policy"`
+	Bindings         []ContextRef          `json:"bindings"`
+	HiredAt          int64                 `json:"hiredAt"`
+	Runs             int64                 `json:"runs"`
+	LastRun          *LastRun              `json:"lastRun,omitempty"`
+	Spent            *Spent                `json:"spent,omitempty"`
+	Subagents        *SessionSubagents     `json:"subagents,omitempty"`
+	ToolConnections  *[]ToolConnection     `json:"toolConnections,omitempty"`
+	Telemetry        *SessionTelemetry     `json:"telemetry,omitempty"`
+	Machine          *string               `json:"machine,omitempty"`
+	Phase            PhaseView             `json:"phase"`
+	PhaseText        string                `json:"phaseText"`
+	PendingAction    *SessionPendingAction `json:"pendingAction,omitempty"`
+	PendingRequestId *string               `json:"pendingRequestId,omitempty"`
+	Issue            *IssueId              `json:"issue,omitempty"`
+	Channel          *string               `json:"channel,omitempty"`
+	ProjectId        *ProjectId            `json:"projectId,omitempty"`
+	Repo             *string               `json:"repo,omitempty"`
+	Repositories     []string              `json:"repositories,omitempty"`
+	Orchestrator     bool                  `json:"orchestrator,omitempty"`
+	FreeUser         bool                  `json:"freeUser,omitempty"`
+	Archived         *int64                `json:"archived,omitempty"`
 }
 
 func (s SessionView) MarshalJSON() ([]byte, error) {

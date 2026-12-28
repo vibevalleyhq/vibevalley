@@ -416,6 +416,28 @@ func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermission
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
 	w.setWorkingAction(protocol.SessionActionWait, req.Summary)
+	if w.agent.sessionRepo != nil && req.RequestId != "" {
+		action := protocol.SessionPendingActionApproval
+		rid := req.RequestId
+		_ = w.agent.sessionRepo.SetPendingAction(context.Background(), w.sessionID, &action, &rid)
+	}
+	if w.agent.inboxRepo != nil && req.RequestId != "" {
+		rid := req.RequestId
+		_, _, _ = w.agent.inboxRepo.Enqueue(context.Background(), store.NewInboxItem{
+			IdempotencyKey: "perm:" + w.sessionID + ":" + rid,
+			RecipientKind:  store.InboxRecipientUser,
+			RecipientID:    "self",
+			Kind:           store.InboxEntryApproval,
+			SubjectKind:    store.InboxSubjectSession,
+			SubjectID:      w.sessionID,
+			TriggerID:      &rid,
+			SenderKind:     protocol.ActorKindBot,
+			SenderID:       w.sessionID,
+			Title:          req.Tool,
+			Body:           req.Summary,
+			CreatedAt:      w.agent.nowMS(),
+		})
+	}
 	if w.onPermNotify != nil {
 		w.onPermNotify(req)
 	}
@@ -439,6 +461,28 @@ func (w *sessionStreamWriter) onInteractionRequest(req protocol.SessionInteracti
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
 	w.setWorkingAction(protocol.SessionActionWait, summary)
+	if w.agent.sessionRepo != nil && req.RequestId != "" {
+		action := protocol.SessionPendingActionQuestion
+		rid := req.RequestId
+		_ = w.agent.sessionRepo.SetPendingAction(context.Background(), w.sessionID, &action, &rid)
+	}
+	if w.agent.inboxRepo != nil && req.RequestId != "" {
+		rid := req.RequestId
+		_, _, _ = w.agent.inboxRepo.Enqueue(context.Background(), store.NewInboxItem{
+			IdempotencyKey: "ask:" + w.sessionID + ":" + rid,
+			RecipientKind:  store.InboxRecipientUser,
+			RecipientID:    "self",
+			Kind:           store.InboxEntryQuestion,
+			SubjectKind:    store.InboxSubjectSession,
+			SubjectID:      w.sessionID,
+			TriggerID:      &rid,
+			SenderKind:     protocol.ActorKindBot,
+			SenderID:       w.sessionID,
+			Title:          "Question",
+			Body:           summary,
+			CreatedAt:      w.agent.nowMS(),
+		})
+	}
 }
 
 func (w *sessionStreamWriter) onPlanProposed(requestID, plan string) {
@@ -536,15 +580,21 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 	w.agent.notifySessionEvent(w.sessionID)
 
 	ctx := context.Background()
+	now := w.agent.nowMS()
 	s, err := w.agent.sessionRepo.Get(ctx, w.sessionID)
 	if err == nil && s != nil && s.Phase.Tag != protocol.PhaseKindClosed {
 		s.Phase = protocol.NewPhaseResting()
+		s.PendingAction = nil
+		s.PendingRequestId = nil
 		s.LastRun = &protocol.LastRun{
 			Outcome: outcome,
 			Summary: summary,
-			At:      w.agent.nowMS(),
+			At:      now,
 		}
 		_ = w.agent.sessionRepo.Put(ctx, s, false)
+	}
+	if w.agent.inboxRepo != nil {
+		_ = w.agent.inboxRepo.SettleBySubjectAndKinds(ctx, store.InboxRecipientUser, "self", store.InboxSubjectSession, w.sessionID, []store.InboxEntryKind{store.InboxEntryApproval, store.InboxEntryQuestion}, store.InboxStatusCancelled, now)
 	}
 }
 
@@ -556,14 +606,20 @@ func (a *Service) reconcileSessionsOnBoot(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	now := a.nowMS()
 	configs, _ := a.sessionRepo.Configs(ctx)
 	for i := range sessions {
 		s := sessions[i]
 		changed := false
-		// Any session still marked Working when the server boots has no live runtime process.
-		if s.Phase.Tag == protocol.PhaseKindWorking {
+		// Any session still marked Working or waiting on an approval/question when the server boots has no live runtime process.
+		if s.Phase.Tag == protocol.PhaseKindWorking || s.PendingAction != nil {
 			s.Phase = protocol.NewPhaseResting()
+			s.PendingAction = nil
+			s.PendingRequestId = nil
 			changed = true
+			if a.inboxRepo != nil {
+				_ = a.inboxRepo.SettleBySubjectAndKinds(ctx, store.InboxRecipientUser, "self", store.InboxSubjectSession, s.Id, []store.InboxEntryKind{store.InboxEntryApproval, store.InboxEntryQuestion}, store.InboxStatusCancelled, now)
+			}
 		}
 		// Backfill default-named user workspace sessions from their first user message.
 		cfg := configs[s.Id]

@@ -168,14 +168,19 @@ func (c *channelService) NotifySet(ctx context.Context, req protocol.NotifyReque
 	return nil
 }
 
-// MarkRead advances a channel's read cursor.
+// MarkRead advances a channel's read cursor and settles pending user mention inbox items.
 func (c *channelService) MarkRead(ctx context.Context, req protocol.ChannelMarkReadInput) *protocol.ApiError {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
-	who := ActorFrom(ctx).ParticipantString()
-	if err := c.chRepo.SetReadCursor(ctx, who, req.Id, req.Number, c.nowMS()); err != nil {
+	caller := ActorFrom(ctx)
+	who := caller.ParticipantString()
+	now := c.nowMS()
+	if err := c.chRepo.SetReadCursor(ctx, who, req.Id, req.Number, now); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if c.inboxRepo != nil && caller.UserID != "" {
+		_ = c.inboxRepo.SettleBySubjectAndKinds(ctx, store.InboxRecipientUser, caller.UserID, store.InboxSubjectChannel, req.Id, []store.InboxEntryKind{store.InboxEntryMention}, store.InboxStatusDone, now)
 	}
 	return nil
 }

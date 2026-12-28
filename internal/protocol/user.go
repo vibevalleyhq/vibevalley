@@ -230,10 +230,11 @@ type UserInviteRevokeRequest struct {
 	Code string `json:"code"`
 }
 
-// ChannelMemberRequest adds or removes a participant on a private channel.
+// ChannelMemberRequest adds or removes a participant on a channel, optionally setting a bot reply policy.
 type ChannelMemberRequest struct {
-	Id          string `json:"id"`
-	Participant string `json:"participant"`
+	Id          string              `json:"id"`
+	Participant string              `json:"participant"`
+	ReplyPolicy *ChannelReplyPolicy `json:"replyPolicy,omitempty"`
 }
 
 func (s AuthStatus) MarshalJSON() ([]byte, error) {

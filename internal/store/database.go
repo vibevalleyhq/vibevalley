@@ -277,7 +277,6 @@ func openConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 		config:  cfg,
 		pool:    pool,
 		seq:     db.NewSeqAllocator(pool),
-		outbox:  db.NewSqlOutbox(pool),
 		tasks:   core.NewTaskGroup(context.Background()),
 		txDirty: make(map[*db.Tx]*txDirtyAcc),
 	}

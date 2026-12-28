@@ -137,10 +137,12 @@ func ProjectSessionView(s protocol.Session) protocol.SessionView {
 		ToolConnections: s.ToolConnections,
 		Telemetry:       s.Telemetry,
 		Machine:         s.Machine,
-		Phase:           pv,
-		PhaseText:       string(pv.Tag),
-		FreeUser:        s.Controller == protocol.SessionControllerUser,
-		Archived:        s.Archived,
+		Phase:            pv,
+		PhaseText:        string(pv.Tag),
+		PendingAction:    s.PendingAction,
+		PendingRequestId: s.PendingRequestId,
+		FreeUser:         s.Controller == protocol.SessionControllerUser,
+		Archived:         s.Archived,
 	}
 	if pid, ok := s.ProjectId(); ok {
 		v.ProjectId = &pid
@@ -163,7 +165,7 @@ func ProjectSessionView(s protocol.Session) protocol.SessionView {
 				v.Repo = &r
 			}
 		case protocol.SessionSubjectKindProject:
-			if id := s.Subject.Id; id != "" {
+			if id := s.Subject.Id; id != "" && v.ProjectId == nil {
 				v.ProjectId = &id
 			}
 		case protocol.SessionSubjectKindOrchestrator:

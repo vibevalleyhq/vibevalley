@@ -361,7 +361,7 @@ func (c *Service) drainWeixinInbox(ctx context.Context) error {
 
 type connectorOutboxBatch struct {
 	messageID string
-	seqs      []int64
+	ids       []string
 	pieces    []string
 }
 
@@ -370,7 +370,7 @@ func coalesceWeixinOutbox(rows []store.ConnectorOutgoingRow) []connectorOutboxBa
 	byMsg := make(map[string]int, len(rows))
 	for _, r := range rows {
 		if idx, ok := byMsg[r.Message]; ok {
-			batches[idx].seqs = append(batches[idx].seqs, r.Seq)
+			batches[idx].ids = append(batches[idx].ids, r.ID)
 			if r.Body != "" {
 				batches[idx].pieces = append(batches[idx].pieces, r.Body)
 			}
@@ -383,7 +383,7 @@ func coalesceWeixinOutbox(rows []store.ConnectorOutgoingRow) []connectorOutboxBa
 		byMsg[r.Message] = len(batches)
 		batches = append(batches, connectorOutboxBatch{
 			messageID: r.Message,
-			seqs:      []int64{r.Seq},
+			ids:       []string{r.ID},
 			pieces:    pieces,
 		})
 	}
@@ -426,7 +426,7 @@ func (c *Service) drainWeixinOutbox(ctx context.Context) bool {
 	leaseMS := store.DefaultConnectorOutboxLeaseMs
 	batches := coalesceWeixinOutbox(rows)
 	for _, batch := range batches {
-		claimed, err := c.repo.ClaimOutgoing(ctx, batch.seqs, c.nowMS(), leaseMS)
+		claimed, err := c.repo.ClaimOutgoing(ctx, batch.ids, c.nowMS(), leaseMS)
 		if err != nil {
 			c.setWeixinErr(ctx, err.Error())
 			return false
@@ -437,12 +437,12 @@ func (c *Service) drainWeixinOutbox(ctx context.Context) bool {
 		var lastExt string
 		for _, piece := range batch.pieces {
 			if ctx.Err() != nil || c.closing.Load() {
-				_ = c.repo.NotSent(context.Background(), batch.seqs, "")
+				_ = c.repo.NotSent(context.Background(), batch.ids, "")
 				return false
 			}
 			extID, fail := c.wx.send(ctx, keys, acct.User, piece, acct.ReplyContext)
 			if fail != nil {
-				_ = c.repo.NotSent(context.Background(), batch.seqs, fail.Message)
+				_ = c.repo.NotSent(context.Background(), batch.ids, fail.Message)
 				switch fail.Kind {
 				case connectorFailedStale:
 					c.pauseWeixin(ctx)
@@ -455,7 +455,7 @@ func (c *Service) drainWeixinOutbox(ctx context.Context) bool {
 			}
 			lastExt = extID
 		}
-		if err := c.repo.Sent(ctx, batch.seqs, c.nowMS(), lastExt); err != nil {
+		if err := c.repo.Sent(ctx, batch.ids, c.nowMS(), lastExt); err != nil {
 			c.setWeixinErr(ctx, err.Error())
 			return false
 		}

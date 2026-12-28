@@ -95,6 +95,8 @@ func openTestAgentService(t *testing.T) (*Service, *store.Store, kitcore.Clock, 
 	fakeRT := newTestFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2")
 	svc := Open(ctx, Deps{
 		SessionRepo:    sqlSvc.Session,
+		BotRepo:        sqlSvc.Bot,
+		InboxRepo:      sqlSvc.Inbox,
 		MemoryRepo:     sqlSvc.Memory,
 		KVRepo:         sqlSvc.KV,
 		StorageRepo:    sqlSvc.Storage,
@@ -363,6 +365,8 @@ func TestSessionStreamWriterPreservesSinceAndRichToolLabel(t *testing.T) {
 	})
 	svc := Open(ctx, Deps{
 		SessionRepo:    sqlSvc.Session,
+		BotRepo:        sqlSvc.Bot,
+		InboxRepo:      sqlSvc.Inbox,
 		MemoryRepo:     sqlSvc.Memory,
 		KVRepo:         sqlSvc.KV,
 		StorageRepo:    sqlSvc.Storage,

@@ -175,11 +175,11 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 	workingPhase.Working.QuietSince = &quietAt
 	workingPhase.Working.Retry = &protocol.Retry{Attempt: 2, Of: &maxRetries}
 
-	wsSubj := protocol.SessionSubjectWorkspace("repo-fallback")
+	projSubj := protocol.SessionSubjectProject("proj-alpha")
 	sWorking := &protocol.Session{
 		Id:         "sess-s0-working",
 		Controller: protocol.SessionControllerUser,
-		Subject:    &wsSubj,
+		Subject:    &projSubj,
 		Name:       "Multi-Repo Worker",
 		Runtime:    "codex",
 		Brief:      "Verify projection",
@@ -188,6 +188,7 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 			protocol.ContextRefProject("proj-alpha"),
 			protocol.ContextRefRepository("repo-primary"),
 			protocol.ContextRefRepository("repo-secondary"),
+			protocol.ContextRefRepository("repo-fallback"),
 		},
 		HiredAt: 1765501000000,
 		Runs:    2,
@@ -215,12 +216,12 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 		Phase: protocol.NewPhaseDone(),
 	}
 
-	orchSubj := protocol.SessionSubjectOrchestrator("vivian")
+	projFailedSubj := protocol.SessionSubjectProject("proj-alpha")
 	sOrchFailed := &protocol.Session{
 		Id:         "sess-s0-orch-failed",
 		Controller: protocol.SessionControllerDaemon,
-		Subject:    &orchSubj,
-		Name:       "Orchestrator",
+		Subject:    &projFailedSubj,
+		Name:       "Background Worker",
 		Runtime:    "vivian",
 		Policy:     protocol.ExecutionPolicySandboxDir(),
 		HiredAt:    1765501000600,
@@ -341,8 +342,8 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 	}
 
 	vo := byID["sess-s0-orch-failed"]
-	if !vo.Orchestrator || vo.Phase.Tag != protocol.PhaseKindFailed || vo.Phase.Failed == nil || vo.PhaseText != "failed" {
-		t.Fatalf("orchestrator failed view mismatch: %+v", vo)
+	if vo.Orchestrator || vo.Phase.Tag != protocol.PhaseKindFailed || vo.Phase.Failed == nil || vo.PhaseText != "failed" {
+		t.Fatalf("failed background worker view mismatch: %+v", vo)
 	}
 
 	vc := byID["sess-s0-closed"]

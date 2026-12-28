@@ -20,11 +20,13 @@ type issueDeps struct {
 	IssueRepo         *store.IssueRepo
 	LinkRepo          *store.EntityLinkRepo
 	SessionRepo       *store.SessionRepo
+	OutboxRepo        *store.OutboxRepo
 	SessionsForIssues func(ctx context.Context, hintIDs, issueIDs []string) ([]protocol.Session, error)
 	Clock             kitcore.Clock
 	WorkRoot          string
 	ListRepos         func(ctx context.Context) []protocol.RepoSummary
 	OnDone            func(ctx context.Context, issueID string)
+	OnIssueAssigned   func()
 	SyncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	NextSeq           func(ctx context.Context) int64
 }
@@ -36,11 +38,13 @@ type issueService struct {
 	issueRepo         *store.IssueRepo
 	linkRepo          *store.EntityLinkRepo
 	sessionRepo       *store.SessionRepo
+	outboxRepo        *store.OutboxRepo
 	sessionsForIssues func(ctx context.Context, hintIDs, issueIDs []string) ([]protocol.Session, error)
 	clock             kitcore.Clock
 	workRoot          string
 	listRepos         func(ctx context.Context) []protocol.RepoSummary
 	onDone            func(ctx context.Context, issueID string)
+	onIssueAssigned   func()
 	syncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	nextSeqFn         func(ctx context.Context) int64
 	nextNum           atomic.Int64
@@ -58,11 +62,13 @@ func openIssueService(ctx context.Context, deps issueDeps) *issueService {
 		issueRepo:         deps.IssueRepo,
 		linkRepo:          deps.LinkRepo,
 		sessionRepo:       deps.SessionRepo,
+		outboxRepo:        deps.OutboxRepo,
 		sessionsForIssues: deps.SessionsForIssues,
 		clock:             clk,
 		workRoot:          deps.WorkRoot,
 		listRepos:         deps.ListRepos,
 		onDone:            deps.OnDone,
+		onIssueAssigned:   deps.OnIssueAssigned,
 		syncBodyNote:      deps.SyncBodyNote,
 		nextSeqFn:         deps.NextSeq,
 		triage:            make(map[string]protocol.BacklogTriageSuggestion),
@@ -71,6 +77,22 @@ func openIssueService(ctx context.Context, deps issueDeps) *issueService {
 	maxN, _ := deps.IssueRepo.MaxNumber(ctx)
 	svc.nextNum.Store(maxN)
 	return svc
+}
+
+func (s *issueService) enqueueBotAssignmentIfNeeded(ctx context.Context, was, now protocol.Issue, ts int64) {
+	if s.outboxRepo == nil || now.Status.IsClosed() || now.Owner == nil || now.Owner.Kind != protocol.ActorRefKindBot {
+		return
+	}
+	ownerChanged := was.Owner == nil || was.Owner.Kind != protocol.ActorRefKindBot || was.Owner.Id != now.Owner.Id
+	enteredActive := (now.Status == protocol.IssueStatusTodo || now.Status == protocol.IssueStatusInProgress) && was.Status != now.Status
+	if !ownerChanged && !enteredActive {
+		return
+	}
+	payload := fmt.Sprintf(`{"issueId":%q,"botId":%q,"status":%q}`, now.Id, now.Owner.Id, now.Status)
+	key := fmt.Sprintf("issue.assigned:%s:%s:%s:%d", now.Id, now.Owner.Id, now.Status, ts)
+	if _, inserted, err := s.outboxRepo.Enqueue(ctx, issueAssignedOutboxTopic, key, payload, ts, ts); err == nil && inserted && s.onIssueAssigned != nil {
+		s.onIssueAssigned()
+	}
 }
 
 func (s *issueService) nowMS() int64 {
@@ -243,6 +265,7 @@ func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 			}
 		}
 	}
+	s.enqueueBotAssignmentIfNeeded(ctx, protocol.Issue{}, iss, now)
 	seq := s.nextSeq(ctx)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
@@ -323,6 +346,7 @@ func (s *issueService) Update(ctx context.Context, req protocol.IssueUpdateInput
 		}
 	}
 	s.recordActivities(ctx, was, iss)
+	s.enqueueBotAssignmentIfNeeded(ctx, was, iss, s.nowMS())
 	seq := s.nextSeq(ctx)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
@@ -402,6 +426,7 @@ func (s *issueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 		}
 	}
 	s.recordActivities(ctx, was, iss)
+	s.enqueueBotAssignmentIfNeeded(ctx, was, iss, now)
 	seq := s.nextSeq(ctx)
 	if prev != protocol.IssueStatusDone && iss.Status == protocol.IssueStatusDone {
 		s.mu.Lock()

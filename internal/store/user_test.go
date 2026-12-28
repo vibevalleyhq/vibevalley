@@ -160,15 +160,14 @@ func TestUserServiceBootstrapInvitesTokensAndChannelPolicy(t *testing.T) {
 		t.Fatalf("expected disabled bob token to be rejected, got %+v err=%v", authedBob, err)
 	}
 
-	// Channel policy & membership.
-	if err := svc.Channel.CreateChannel(ctx, store.NewChannel{ID: "ch_priv", Name: "secret", At: 6000}); err != nil {
+	// Channel visibility & membership live directly on channel.
+	if err := svc.Channel.CreateChannel(ctx, store.NewChannel{
+		ID: "ch_priv", Name: "secret", Visibility: protocol.ChannelVisibilityPrivate, At: 6000,
+	}); err != nil {
 		t.Fatalf("CreateChannel: %v", err)
 	}
-	if err := svc.User.SetChannelVisibility(ctx, "ch_priv", protocol.ChannelVisibilityPrivate, "user:usr_alice", 6000); err != nil {
-		t.Fatalf("SetChannelVisibility: %v", err)
-	}
-	vis, err := svc.User.GetChannelVisibility(ctx, "ch_priv")
-	if err != nil || vis != protocol.ChannelVisibilityPrivate {
-		t.Fatalf("GetChannelVisibility: %s err=%v", vis, err)
+	ch, err := svc.Channel.GetChannel(ctx, "ch_priv")
+	if err != nil || ch == nil || ch.Visibility != protocol.ChannelVisibilityPrivate {
+		t.Fatalf("GetChannel visibility: %+v err=%v", ch, err)
 	}
 }

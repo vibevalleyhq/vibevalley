@@ -9,6 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 // Projector is the L4 single-source-of-truth read-model projector for all 6 StateFeed slices.
@@ -52,7 +53,7 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 			p.env.Feed.PublishCollab(p.collabSlice(ctx, chat, collabSeq))
 		}
 		if mask&protocol.SliceMaskInbox != 0 {
-			p.env.Feed.PublishInbox(p.inboxSlice(chat, inboxSeq))
+			p.env.Feed.PublishInbox(p.inboxSlice(ctx, SoloOwnerActor(), chat, inboxSeq))
 		}
 	}
 
@@ -170,12 +171,13 @@ func (p *Projector) collabSlice(ctx context.Context, chat *protocol.Chat, seq in
 	}
 }
 
-// BuildInboxSliceForActor projects an InboxSlice including live voice call and desktop takeover state.
+// BuildInboxSliceForActor projects an InboxSlice from issues, sessions, crons,
+// user inbox rows, live voice call, and desktop takeover state.
 func (p *Projector) BuildInboxSliceForActor(ctx context.Context, caller ActorContext, seq int64) protocol.InboxSlice {
-	return p.inboxSlice(p.svcs.channel.ChatForActor(ctx, caller), seq)
+	return p.inboxSlice(ctx, caller, p.svcs.channel.ChatForActor(ctx, caller), seq)
 }
 
-func (p *Projector) inboxSlice(chat *protocol.Chat, seq int64) protocol.InboxSlice {
+func (p *Projector) inboxSlice(ctx context.Context, caller ActorContext, chat *protocol.Chat, seq int64) protocol.InboxSlice {
 	call := protocol.CallStateIdle
 	reason := ""
 	var voiceCall *protocol.VoiceCallStatus
@@ -187,14 +189,98 @@ func (p *Projector) inboxSlice(chat *protocol.Chat, seq int64) protocol.InboxSli
 	if p.svcs.computer != nil {
 		takeover = p.svcs.computer.Status()
 	}
+	var issues []protocol.Issue
+	var sessions []protocol.Session
+	var crons []protocol.Cron
+	var runtimeItems []protocol.InboxItem
+	if p.env != nil && p.env.SQL != nil {
+		if p.env.SQL.Issue != nil {
+			issues, _ = p.env.SQL.Issue.All(ctx)
+		}
+		if p.env.SQL.Session != nil {
+			sessions, _ = p.env.SQL.Session.All(ctx)
+		}
+		if p.svcs.cron != nil {
+			crons = p.svcs.cron.List(ctx)
+		}
+		if p.env.SQL.Inbox != nil && caller.UserID != "" {
+			mentionIDs := make(map[string]bool, len(chat.UserMentions))
+			for _, um := range chat.UserMentions {
+				mentionIDs[um.Message.Id] = true
+			}
+			if rows, err := p.env.SQL.Inbox.ListActiveForUser(ctx, caller.UserID, 100); err == nil {
+				runtimeItems = inboxRowsToItems(rows, mentionIDs)
+			}
+		}
+	}
 	return protocol.InboxSlice{
 		Seq:              seq,
-		Items:            core.InboxItems(nil, nil, nil, chat.UserMentions, nil),
+		Items:            core.InboxItems(issues, sessions, crons, chat.UserMentions, runtimeItems),
 		Call:             call,
 		CallReason:       reason,
 		VoiceCall:        voiceCall,
 		ComputerTakeover: takeover,
 	}
+}
+
+func inboxRowsToItems(rows []store.InboxRow, _ map[string]bool) []protocol.InboxItem {
+	out := make([]protocol.InboxItem, 0, len(rows))
+	for _, r := range rows {
+		// Channel mentions are projected strictly from ACL-filtered chat.UserMentions.
+		if r.Kind == store.InboxEntryMention && r.SubjectKind == store.InboxSubjectChannel {
+			continue
+		}
+		kind := protocol.InboxKindReview
+		switch r.Kind {
+		case store.InboxEntryApproval:
+			kind = protocol.InboxKindAsk
+		case store.InboxEntryQuestion:
+			kind = protocol.InboxKindAsk
+		case store.InboxEntryMention:
+			kind = protocol.InboxKindMention
+		case store.InboxEntryAlert:
+			kind = protocol.InboxKindFix
+		case store.InboxEntrySuggestion:
+			kind = protocol.InboxKindReview
+		}
+		var target protocol.InboxTarget
+		switch r.SubjectKind {
+		case store.InboxSubjectChannel:
+			target = protocol.NewInboxTargetChat(r.SubjectID)
+		case store.InboxSubjectIssue:
+			target = protocol.NewInboxTargetIssue(r.SubjectID)
+		default:
+			target = protocol.NewInboxTargetSession(r.SubjectID)
+		}
+		who := r.SenderName
+		if who == "" {
+			who = r.SenderID
+		}
+		var from protocol.InboxFrom
+		switch r.SenderKind {
+		case protocol.ActorKindUser:
+			from = protocol.NewInboxFromUser(protocol.InboxFromUser{Id: r.SenderID, Name: who})
+		case protocol.ActorKindBot:
+			from = protocol.NewInboxFromBot(protocol.InboxFromBot{Id: r.SenderID, Name: who})
+		default:
+			from = protocol.InboxFrom{Kind: protocol.InboxFromKindRuntime, Runtime: &protocol.InboxFromRuntime{}}
+		}
+		out = append(out, protocol.InboxItem{
+			Id:     r.ID,
+			Kind:   kind,
+			From:   from,
+			Who:    who,
+			Text:   r.Body,
+			At:     r.CreatedAt,
+			Target: target,
+			Words: protocol.InboxWords{
+				Label: string(r.Kind),
+				Title: r.Title,
+				Body:  r.Body,
+			},
+		})
+	}
+	return out
 }
 
 func (p *Projector) publishOps(ctx context.Context) {

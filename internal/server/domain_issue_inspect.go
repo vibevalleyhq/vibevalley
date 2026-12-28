@@ -192,11 +192,7 @@ func (s *issueService) Digest(ctx context.Context) protocol.MorningDigest {
 	now := s.nowMS()
 	issues, _ := s.issueRepo.All(ctx)
 	sessions, _ := s.sessionRepo.All(ctx)
-	sessIDs := make([]string, 0, len(sessions))
-	for _, sess := range sessions {
-		sessIDs = append(sessIDs, sess.Id)
-	}
-	runs, _ := s.sessionRepo.RunsForSessions(ctx, sessIDs)
+	runs := deriveRunsFromSessions(sessions)
 	s.mu.Lock()
 	dismissed := make(map[string]bool, len(s.dismissedTriage))
 	maps.Copy(dismissed, s.dismissedTriage)
@@ -316,12 +312,28 @@ func (s *issueService) runsAndSessionsForIssue(ctx context.Context, iss protocol
 	if err != nil || len(sessions) == 0 {
 		return nil, nil
 	}
-	ids := make([]string, 0, len(sessions))
+	return deriveRunsFromSessions(sessions), sessions
+}
+
+func deriveRunsFromSessions(sessions []protocol.Session) []protocol.Run {
+	var runs []protocol.Run
 	for _, sess := range sessions {
-		ids = append(ids, sess.Id)
+		if sess.LastRun == nil {
+			continue
+		}
+		ended := sess.LastRun.At
+		outcome := sess.LastRun.Outcome
+		runs = append(runs, protocol.Run{
+			Id:        sess.Id + ":last",
+			Session:   sess.Id,
+			StartedAt: sess.LastRun.At,
+			EndedAt:   &ended,
+			Outcome:   &outcome,
+			Summary:   sess.LastRun.Summary,
+			Spent:     sess.LastRun.Spent,
+		})
 	}
-	runs, _ := s.sessionRepo.RunsForSessions(ctx, ids)
-	return runs, sessions
+	return runs
 }
 
 func (s *issueService) repoHealthInputs(ctx context.Context) []core.RepoHealthInput {

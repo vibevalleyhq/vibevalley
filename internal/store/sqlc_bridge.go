@@ -7,40 +7,10 @@ import (
 	"strings"
 	"unicode/utf8"
 	"uuid"
-	"vibevalley.dev/vibevalley/internal/protocol"
+
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
-
-// sqlActorKind maps wire ActorKindBot ("bot") to physical SQLite CHECK value "agent"
-// until Wave 2 migration 0006 updates column CHECK constraints.
-func sqlActorKind(k protocol.ActorKind) string {
-	if k == protocol.ActorKindBot {
-		return "agent"
-	}
-	return string(k)
-}
-
-func wireActorKind(field, raw string) (protocol.ActorKind, error) {
-	if raw == "agent" {
-		return protocol.ActorKindBot, nil
-	}
-	return parseEnum(field, raw, protocol.ParseActorKind)
-}
-
-func sqlActorRefKind(k protocol.ActorRefKind) string {
-	if k == protocol.ActorRefKindBot {
-		return "agent"
-	}
-	return string(k)
-}
-
-func wireActorRefKind(raw string) protocol.ActorRefKind {
-	if raw == "agent" || raw == "bot" {
-		return protocol.ActorRefKindBot
-	}
-	return protocol.ActorRefKindUser
-}
 
 func sqliteQ(exec db.Executor) *sqlitegen.Queries {
 	return sqlitegen.New(exec)

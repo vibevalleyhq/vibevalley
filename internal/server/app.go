@@ -316,11 +316,13 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		IssueRepo:         sqlSvc.Issue,
 		LinkRepo:          sqlSvc.Link,
 		SessionRepo:       sqlSvc.Session,
+		OutboxRepo:        sqlSvc.Outbox,
 		SessionsForIssues: sqlSvc.SessionsForIssues,
 		Clock:             clock,
 		WorkRoot:          cfg.WorkRoot,
 		ListRepos:         repoSvc.List,
 		OnDone:            orch.OnIssueDone,
+		OnIssueAssigned:   orch.WakeIssueOutbox,
 		SyncBodyNote:      orch.SyncIssueBodyNote,
 		NextSeq:           store.NextSeq,
 	})
@@ -329,7 +331,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		ChannelRepo:   sqlSvc.Channel,
 		UserRepo:      sqlSvc.User,
 		StorageRepo:   sqlSvc.Storage,
-		KV:            sqlSvc.KV,
+		InboxRepo:     sqlSvc.Inbox,
 		Storage:       backend,
 		Clock:         clock,
 		ResolveHandle: userSvc.ResolveHandle,
@@ -544,6 +546,8 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 	agentSvc := agent.Open(ctx, agent.Deps{
 		SessionRepo:        sqlSvc.Session,
+		BotRepo:            sqlSvc.Bot,
+		InboxRepo:          sqlSvc.Inbox,
 		MemoryRepo:         sqlSvc.Memory,
 		KVRepo:             sqlSvc.KV,
 		StorageRepo:        sqlSvc.Storage,

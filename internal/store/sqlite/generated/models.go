@@ -35,24 +35,41 @@ type AttachmentFt struct {
 	AttachmentFts sql.NullString
 }
 
+type Bot struct {
+	ID         string
+	Name       string
+	Avatar     string
+	Runtime    string
+	Model      string
+	Effort     string
+	Prompt     string
+	SkillsJson string
+	Enabled    bool
+	UpdatedAt  int64
+}
+
 type Channel struct {
-	ID          string
-	Type        string
-	IsDefault   bool
-	RootID      sql.NullString
-	RootNumber  sql.NullInt64
-	LastNumber  sql.NullInt64
-	ReplyCount  int64
-	CreatedAt   int64
-	Name        sql.NullString
-	Description sql.NullString
-	Repo        sql.NullString
-	ParentID    sql.NullString
-	Revision    int64
-	Category    sql.NullString
-	Position    sql.NullInt64
-	ArchivedAt  sql.NullInt64
-	Notify      string
+	ID             string
+	Type           string
+	IsDefault      bool
+	RootID         sql.NullString
+	RootNumber     sql.NullInt64
+	LastNumber     sql.NullInt64
+	ReplyCount     int64
+	CreatedAt      int64
+	Name           sql.NullString
+	Description    sql.NullString
+	Repo           sql.NullString
+	ParentID       sql.NullString
+	Revision       int64
+	Category       sql.NullString
+	Position       sql.NullInt64
+	ArchivedAt     sql.NullInt64
+	Notify         string
+	Visibility     string
+	MachineID      sql.NullString
+	PermissionMode sql.NullString
+	IssueID        sql.NullString
 }
 
 type ChannelMention struct {
@@ -96,21 +113,13 @@ type ChannelParticipant struct {
 	ParticipantID string
 	Kind          string
 	Name          string
-	AgentID       sql.NullString
-	IsHome        bool
+	BotID         sql.NullString
+	ReplyPolicy   string
 	FromNumber    sql.NullInt64
 	ReadNumber    int64
 	ReadAt        sql.NullInt64
 	JoinedAt      int64
 	LeftAt        sql.NullInt64
-}
-
-type ChannelPolicy struct {
-	ChannelID  string
-	Visibility string
-	CreatedBy  string
-	CreatedAt  int64
-	UpdatedAt  int64
 }
 
 type ConnectorAccount struct {
@@ -137,21 +146,6 @@ type ConnectorInbound struct {
 	MessageID sql.NullString
 	CreatedAt int64
 	Delivered bool
-}
-
-type ConnectorOutbox struct {
-	Seq         int64
-	Connector   string
-	MessageID   string
-	Body        string
-	Meta        sql.NullString
-	State       string
-	ExtID       sql.NullString
-	Error       sql.NullString
-	CreatedAt   int64
-	AvailableAt int64
-	SentAt      sql.NullInt64
-	LockedUntil sql.NullInt64
 }
 
 type Cron struct {
@@ -268,6 +262,30 @@ type EntityLink struct {
 	Reason     sql.NullString
 	CreatedBy  string
 	CreatedAt  int64
+}
+
+type Inbox struct {
+	ID             string
+	IdempotencyKey string
+	RecipientKind  string
+	RecipientID    string
+	Kind           string
+	SubjectKind    string
+	SubjectID      string
+	TriggerID      sql.NullString
+	SenderKind     string
+	SenderID       string
+	SenderName     string
+	Title          string
+	Body           string
+	PayloadJson    string
+	Status         string
+	Attempts       int64
+	AvailableAt    int64
+	LockedUntil    sql.NullInt64
+	Result         sql.NullString
+	CreatedAt      int64
+	SettledAt      sql.NullInt64
 }
 
 type Issue struct {
@@ -476,16 +494,19 @@ type NoteVersion struct {
 	CreatedAt int64
 }
 
-type OutboxItem struct {
-	ID          int64
-	Topic       string
-	PayloadJson string
-	Status      string
-	Attempts    int64
-	AvailableAt int64
-	CreatedAt   int64
-	LastError   sql.NullString
-	LockedUntil sql.NullInt64
+type Outbox struct {
+	ID             string
+	Topic          string
+	IdempotencyKey string
+	PayloadJson    string
+	ExtID          sql.NullString
+	Status         string
+	Attempts       int64
+	AvailableAt    int64
+	LockedUntil    sql.NullInt64
+	LastError      sql.NullString
+	CreatedAt      int64
+	SettledAt      sql.NullInt64
 }
 
 type Project struct {
@@ -497,23 +518,6 @@ type Project struct {
 	Archived          bool
 	CreatedAt         int64
 	UpdatedAt         int64
-}
-
-type Pull struct {
-	ID               string
-	Platform         string
-	Repo             string
-	Number           int64
-	Url              string
-	Branch           string
-	Base             string
-	State            string
-	IssueID          sql.NullString
-	CheckFingerprint string
-	CheckRevision    int64
-	KnownEvents      string
-	CreatedAt        int64
-	UpdatedAt        int64
 }
 
 type RemoteDevice struct {
@@ -534,36 +538,38 @@ type SeqCounter struct {
 }
 
 type Session struct {
-	ID              string
-	Controller      string
-	Role            sql.NullString
-	Name            string
-	Profile         sql.NullString
-	Runtime         string
-	Brief           string
-	Cwd             sql.NullString
-	Policy          string
-	Bindings        string
-	HiredAt         int64
-	Runs            int64
-	LastRun         sql.NullString
-	Spent           sql.NullString
-	ToolConnections sql.NullString
-	Machine         sql.NullString
-	Phase           string
-	Departed        bool
-	Title           sql.NullString
-	Model           sql.NullString
-	Effort          sql.NullString
-	AgentSession    sql.NullString
-	Run             sql.NullString
-	Mode            sql.NullString
-	OwnerType       sql.NullString
-	OwnerID         sql.NullString
-	UserQuestions   sql.NullBool
-	PermissionMode  sql.NullString
-	CrewState       sql.NullString
-	ArchivedAt      sql.NullInt64
+	ID               string
+	Controller       string
+	Role             sql.NullString
+	Name             string
+	Profile          sql.NullString
+	Runtime          string
+	Brief            string
+	Cwd              sql.NullString
+	Policy           string
+	Bindings         string
+	HiredAt          int64
+	Runs             int64
+	LastRun          sql.NullString
+	Spent            sql.NullString
+	ToolConnections  sql.NullString
+	Machine          sql.NullString
+	Phase            string
+	Departed         bool
+	Title            sql.NullString
+	Model            sql.NullString
+	Effort           sql.NullString
+	AgentSession     sql.NullString
+	Run              sql.NullString
+	Mode             sql.NullString
+	OwnerType        sql.NullString
+	OwnerID          sql.NullString
+	UserQuestions    sql.NullBool
+	PermissionMode   sql.NullString
+	CrewState        sql.NullString
+	ArchivedAt       sql.NullInt64
+	PendingAction    sql.NullString
+	PendingRequestID sql.NullString
 }
 
 type SessionEvent struct {
@@ -572,41 +578,6 @@ type SessionEvent struct {
 	RunID     sql.NullString
 	EventType sql.NullString
 	Payload   string
-}
-
-type SessionInbox struct {
-	ID              int64
-	RecipientKind   string
-	RecipientID     string
-	IdempotencyKey  string
-	Source          string
-	ChannelID       sql.NullString
-	SourceMessageID sql.NullString
-	Reason          sql.NullString
-	Wakes           bool
-	HeldBy          sql.NullString
-	Payload         string
-	Status          string
-	Result          sql.NullString
-	CreatedAt       int64
-	UpdatedAt       int64
-	LockedUntil     sql.NullInt64
-}
-
-type SessionRun struct {
-	ID                  string
-	Session             string
-	TriggeredBy         string
-	Heard               string
-	StartedAt           int64
-	EndedAt             sql.NullInt64
-	Outcome             sql.NullString
-	Summary             string
-	Spent               sql.NullString
-	SubagentSummary     sql.NullString
-	NeedsReconciliation bool
-	Fix                 sql.NullString
-	Pgid                sql.NullInt64
 }
 
 type UserIdentity struct {

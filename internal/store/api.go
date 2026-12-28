@@ -10,6 +10,127 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
+// BotRow is the persisted collaborator record stored in the SQLite `bot` table.
+type BotRow struct {
+	ID        string
+	Name      string
+	Avatar    string
+	Runtime   string
+	Model     string
+	Effort    string
+	Prompt    string
+	Skills    []string
+	Enabled   bool
+	UpdatedAt int64
+}
+
+// BotRepo provides SQLite persistence for configured Bots (`bot`).
+type BotRepo struct {
+	db *Database
+}
+
+// InboxRecipientKind discriminates user vs bot recipients in `inbox`.
+type InboxRecipientKind string
+
+const (
+	InboxRecipientUser InboxRecipientKind = "user"
+	InboxRecipientBot  InboxRecipientKind = "bot"
+)
+
+// InboxEntryKind categorizes rows stored in the unified `inbox` table.
+type InboxEntryKind string
+
+const (
+	InboxEntryMessage    InboxEntryKind = "message"
+	InboxEntryMention    InboxEntryKind = "mention"
+	InboxEntryHandoff    InboxEntryKind = "handoff"
+	InboxEntryCron       InboxEntryKind = "cron"
+	InboxEntryIssue      InboxEntryKind = "issue"
+	InboxEntryApproval   InboxEntryKind = "approval"
+	InboxEntryQuestion   InboxEntryKind = "question"
+	InboxEntryReview     InboxEntryKind = "review"
+	InboxEntrySuggestion InboxEntryKind = "suggestion"
+	InboxEntryAlert      InboxEntryKind = "alert"
+)
+
+// InboxSubjectKind identifies the subject entity anchor on an `inbox` row.
+type InboxSubjectKind string
+
+const (
+	InboxSubjectChannel InboxSubjectKind = "channel"
+	InboxSubjectIssue   InboxSubjectKind = "issue"
+	InboxSubjectSession InboxSubjectKind = "session"
+	InboxSubjectNote    InboxSubjectKind = "note"
+)
+
+// InboxStatus tracks the lifecycle of an `inbox` row.
+type InboxStatus string
+
+const (
+	InboxStatusPending   InboxStatus = "pending"
+	InboxStatusWorking   InboxStatus = "working"
+	InboxStatusDone      InboxStatus = "done"
+	InboxStatusCancelled InboxStatus = "cancelled"
+	InboxStatusFailed    InboxStatus = "failed"
+)
+
+// InboxRow represents a persisted row in `inbox`.
+type InboxRow struct {
+	ID             string
+	IdempotencyKey string
+	RecipientKind  InboxRecipientKind
+	RecipientID    string
+	Kind           InboxEntryKind
+	SubjectKind    InboxSubjectKind
+	SubjectID      string
+	TriggerID      *string
+	SenderKind     protocol.ActorKind
+	SenderID       string
+	SenderName     string
+	Title          string
+	Body           string
+	PayloadJSON    string
+	Status         InboxStatus
+	Attempts       int64
+	AvailableAt    int64
+	LockedUntil    *int64
+	Result         *string
+	CreatedAt      int64
+	SettledAt      *int64
+}
+
+// NewInboxItem is the insert payload for `InboxRepo.Enqueue`.
+type NewInboxItem struct {
+	ID             string
+	IdempotencyKey string
+	RecipientKind  InboxRecipientKind
+	RecipientID    string
+	Kind           InboxEntryKind
+	SubjectKind    InboxSubjectKind
+	SubjectID      string
+	TriggerID      *string
+	SenderKind     protocol.ActorKind
+	SenderID       string
+	SenderName     string
+	Title          string
+	Body           string
+	PayloadJSON    string
+	AvailableAt    int64
+	CreatedAt      int64
+}
+
+// InboxBotLane identifies a serialized bot execution lane.
+type InboxBotLane struct {
+	BotID       string
+	SubjectKind InboxSubjectKind
+	SubjectID   string
+}
+
+// InboxRepo provides SQLite persistence for the unified Actor Inbox (`inbox`).
+type InboxRepo struct {
+	db *Database
+}
+
 // ChannelRepo provides SQLite persistence for channels, threads, direct messages,
 // unified room participants/cursors, messages, mentions, and deliveries.
 type ChannelRepo struct {
@@ -41,13 +162,12 @@ type CronRepo struct {
 // Database is the single shared SQLite database handle:
 //   - Physically separated writePool (MaxOpenConns=1, _txlock=immediate, WAL)
 //     and readPool (query_only=ON, max=6).
-//   - Mechanism tables (`seq_counter`, `outbox_item`) run on kit/db SeqAllocator and SqlOutbox.
+//   - Mechanism table (`seq_counter`) runs on kit/db SeqAllocator.
 //   - Durable execution tables (6 `durable_*` tables) are owned by pkg/agent/durable on the shared pool.
 type Database struct {
 	config        db.DatabaseConfig
 	pool          *db.SqlPool
 	seq           *db.SeqAllocator
-	outbox        *db.SqlOutbox
 	tasks         *core.TaskGroup
 	onDomainDirty atomic.Pointer[func(protocol.SliceMask, []protocol.DomainStampKind)]
 	txDirtyMu     sync.Mutex
@@ -279,68 +399,29 @@ type NoteTreeOrderUpdate struct {
 	SortOrder int64
 }
 
-// OutboxItem represents a single persisted row in outbox_item.
+// OutboxItem represents a single persisted row in the unified outbox table.
 type OutboxItem struct {
-	ID          int64
-	Topic       string
-	PayloadJSON string
-	Status      string
-	Attempts    int64
-	AvailableAt int64
-	CreatedAt   int64
-	LastError   *string
-	LockedUntil *int64
+	ID             string
+	Topic          string
+	IdempotencyKey string
+	PayloadJSON    string
+	ExtID          *string
+	Status         string
+	Attempts       int64
+	AvailableAt    int64
+	LockedUntil    *int64
+	LastError      *string
+	CreatedAt      int64
+	SettledAt      *int64
 }
 
-// OutboxRepo provides dual-backend persistence for transactional outbox rows (`outbox_item`).
+// OutboxRepo provides SQLite persistence for transactional outbox rows (`outbox`).
 type OutboxRepo struct {
 	db *Database
 }
 
 // ProjectRepo provides SQLite persistence for logical Projects (`project`).
 type ProjectRepo struct {
-	db *Database
-}
-
-// KnownPullEvent records a deduplicated webhook/polling event key for an open pull request.
-type KnownPullEvent struct {
-	Key         string  `json:"key"`
-	BotRoundKey *string `json:"bot_round_key,omitempty"`
-	BotRound    *int64  `json:"bot_round,omitempty"`
-}
-
-// PullRecord is the persistence view of a tracked pull request (`pull`).
-type PullRecord struct {
-	ID               string
-	Platform         protocol.PublishPlatform
-	Repo             string
-	Number           int64
-	URL              string
-	Branch           string
-	Base             string
-	State            protocol.PullRequestState
-	IssueID          *string
-	CheckFingerprint string
-	CheckRevision    int64
-	CreatedAt        int64
-	UpdatedAt        int64
-}
-
-// UpsertPullInput specifies the fields to insert or update a pull request row.
-type UpsertPullInput struct {
-	Platform protocol.PublishPlatform
-	Repo     string
-	Number   int64
-	URL      string
-	Branch   string
-	Base     string
-	State    protocol.PullRequestState
-	IssueID  *string
-	At       int64
-}
-
-// PullRepo provides dual-backend persistence for tracked pull requests (`pull`).
-type PullRepo struct {
 	db *Database
 }
 
@@ -374,43 +455,6 @@ type SessionExtra struct {
 	Run          *string `json:"run,omitempty"`
 }
 
-// MailboxSource categorizes session mailbox entries stored in `session_inbox`.
-type MailboxSource string
-
-const (
-	MailboxSourceChannel             MailboxSource = "channel"
-	MailboxSourceWorkspaceUser       MailboxSource = "workspace_user"
-	MailboxSourceChannelDirect       MailboxSource = "channel_direct"
-	MailboxSourceChannelOrchestrator MailboxSource = "channel_orchestrator"
-	MailboxSourceIssueComment        MailboxSource = "issue_comment"
-	MailboxSourcePassiveContext      MailboxSource = "passive_context"
-)
-
-// MailboxStatus tracks lifecycle state for a session mailbox row in `session_inbox`.
-type MailboxStatus string
-
-const (
-	MailboxStatusPending   MailboxStatus = "pending"
-	MailboxStatusClaimed   MailboxStatus = "claimed"
-	MailboxStatusDone      MailboxStatus = "done"
-	MailboxStatusWithdrawn MailboxStatus = "withdrawn"
-	MailboxStatusFailed    MailboxStatus = "failed"
-)
-
-// MailboxEntry is a session-addressed durable work item in `session_inbox`.
-type MailboxEntry struct {
-	ID              int64
-	SessionID       string
-	IdempotencyKey  string
-	Source          MailboxSource
-	SourceMessageID *string
-	Payload         string
-	Status          MailboxStatus
-	CreatedAt       int64
-	UpdatedAt       int64
-	Result          *string
-}
-
 // RemoteRepo provides dual-backend persistence for paired remote device tokens (`remote_device`).
 type RemoteRepo struct {
 	db *Database
@@ -422,11 +466,9 @@ type SessionOwnerRef struct {
 	OwnerID   string
 }
 
-// SessionRepo provides SQLite persistence for sessions, runs, trajectories,
-// and unified session_inbox mailboxes.
+// SessionRepo provides SQLite persistence for sessions and event trajectories.
 type SessionRepo struct {
-	db            *Database
-	subagentCache *subagentSummaryCache
+	db *Database
 }
 
 // SessionEventBatch pairs a session ID with events to batch-upsert atomically.
@@ -445,6 +487,8 @@ type StorageRepo struct {
 // The 6 durable_* execution tables on the shared SQLite pool are owned exclusively by pkg/agent/durable.
 type Store struct {
 	Database  *Database
+	Bot       *BotRepo
+	Inbox     *InboxRepo
 	Outbox    *OutboxRepo
 	Storage   *StorageRepo
 	Media     *MediaRepo
@@ -454,7 +498,6 @@ type Store struct {
 	Session   *SessionRepo
 	Issue     *IssueRepo
 	Project   *ProjectRepo
-	Pull      *PullRepo
 	Link      *EntityLinkRepo
 	Memory    *MemoryRepo
 	Cron      *CronRepo
@@ -486,30 +529,34 @@ type ConnectorInboundRow struct {
 }
 
 type ConnectorOutgoingRow struct {
-	Seq     int64
+	ID      string
 	Message string
 	Body    string
 	Meta    *string
 }
 
 type ChannelRow struct {
-	ID          string
-	Type        protocol.ChannelType
-	IsDefault   bool
-	RootID      *string
-	RootNumber  *int64
-	LastNumber  *int64
-	ReplyCount  int64
-	CreatedAt   int64
-	Name        *string
-	Description *string
-	Repo        *string
-	ParentID    *string
-	Revision    int64
-	Category    *string
-	Position    *int64
-	ArchivedAt  *int64
-	Notify      protocol.Notify
+	ID             string
+	Type           protocol.ChannelType
+	IsDefault      bool
+	RootID         *string
+	RootNumber     *int64
+	LastNumber     *int64
+	ReplyCount     int64
+	CreatedAt      int64
+	Name           *string
+	Description    *string
+	Repo           *string
+	ParentID       *string
+	Revision       int64
+	Category       *string
+	Position       *int64
+	ArchivedAt     *int64
+	Notify         protocol.Notify
+	Visibility     protocol.ChannelVisibility
+	MachineID      *string
+	PermissionMode *protocol.SessionPermissionMode
+	IssueID        *string
 }
 
 type NewChannel struct {
@@ -518,6 +565,7 @@ type NewChannel struct {
 	Name        string
 	Description *string
 	Repo        *string
+	Visibility  protocol.ChannelVisibility
 	At          int64
 }
 
@@ -526,21 +574,22 @@ type NewThread struct {
 	RootID     string
 	RootNumber int64
 	ParentID   string
+	IssueID    *string
 	At         int64
 }
 
 type ParticipantRow struct {
-	ChannelID  string
-	ID         string
-	Kind       protocol.ActorKind
-	Name       string
-	AgentID    *string
-	IsHome     bool
-	FromNumber *int64
-	ReadNumber int64
-	ReadAt     *int64
-	JoinedAt   int64
-	LeftAt     *int64
+	ChannelID   string
+	ID          string
+	Kind        protocol.ActorKind
+	Name        string
+	BotID       *string
+	ReplyPolicy protocol.ChannelReplyPolicy
+	FromNumber  *int64
+	ReadNumber  int64
+	ReadAt      *int64
+	JoinedAt    int64
+	LeftAt      *int64
 }
 
 type MsgRow struct {
@@ -670,17 +719,8 @@ type UserInviteRow struct {
 	CreatedAt int64
 }
 
-// ChannelPolicyRow stores visibility metadata for a channel.
-type ChannelPolicyRow struct {
-	ChannelID  string
-	Visibility protocol.ChannelVisibility
-	CreatedBy  string
-	CreatedAt  int64
-	UpdatedAt  int64
-}
-
-// UserRepo provides dual-backend persistence for app_user, user_identity, user_token,
-// user_invite, and channel_policy.
+// UserRepo provides SQLite persistence for app_user, user_identity, user_token,
+// user_invite, and channel membership checks.
 type UserRepo struct {
 	db *Database
 }

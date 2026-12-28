@@ -138,7 +138,7 @@ func TestEvictionAndSearch(t *testing.T) {
 			Agent:      "a",
 			Kind:       memoryKindNote,
 			Text:       fmt.Sprintf("第%d条 数据库 迁移", i),
-			Author:     actorKindAgent,
+			Author:     actorKindBot,
 			At:         int64(i),
 			RecalledAt: recalledAt,
 		}

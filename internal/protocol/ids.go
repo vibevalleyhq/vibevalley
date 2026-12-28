@@ -43,6 +43,9 @@ func ParticipantFromParts(kind, id string) (ParticipantId, bool) {
 	if id == "" {
 		return ParticipantId{}, false
 	}
+	if kind == "bot" {
+		return ParticipantId{Kind: ParticipantKindAgent, ID: id}, true
+	}
 	switch ParticipantKind(kind) {
 	case ParticipantKindUser, ParticipantKindAgent, ParticipantKindSession, ParticipantKindSystem:
 		return ParticipantId{Kind: ParticipantKind(kind), ID: id}, true

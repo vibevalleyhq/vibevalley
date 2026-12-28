@@ -62,8 +62,13 @@ func (a *Service) SessionStop(ctx context.Context, id string) *protocol.ApiError
 		_ = rt.StopSession(ctx, id)
 	}
 	s.Phase = protocol.NewPhaseResting()
+	s.PendingAction = nil
+	s.PendingRequestId = nil
 	if err := a.sessionRepo.Put(ctx, s, false); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if a.inboxRepo != nil {
+		_ = a.inboxRepo.SettleBySubjectAndKinds(ctx, store.InboxRecipientUser, "self", store.InboxSubjectSession, id, []store.InboxEntryKind{store.InboxEntryApproval, store.InboxEntryQuestion}, store.InboxStatusCancelled, a.nowMS())
 	}
 	return nil
 }
@@ -209,8 +214,13 @@ func (a *Service) SessionCloseWorkspace(ctx context.Context, id string) *protoco
 		_ = rt.CloseSession(ctx, id)
 	}
 	s.Phase = protocol.NewPhaseClosed(a.nowMS(), protocol.SessionCloseCompleted)
+	s.PendingAction = nil
+	s.PendingRequestId = nil
 	if err := a.sessionRepo.Put(ctx, s, true); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if a.inboxRepo != nil {
+		_ = a.inboxRepo.SettleBySubjectAndKinds(ctx, store.InboxRecipientUser, "self", store.InboxSubjectSession, id, []store.InboxEntryKind{store.InboxEntryApproval, store.InboxEntryQuestion}, store.InboxStatusCancelled, a.nowMS())
 	}
 	return nil
 }
@@ -446,7 +456,64 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	if cur, gErr := a.sessionRepo.Get(ctx, req.Id); gErr == nil && cur != nil && cur.PendingAction != nil && *cur.PendingAction == protocol.SessionPendingActionApproval && (cur.PendingRequestId == nil || *cur.PendingRequestId == req.RequestId) {
+		_ = a.sessionRepo.SetPendingAction(ctx, req.Id, nil, nil)
+	}
+	if a.inboxRepo != nil {
+		resText := string(req.Decision)
+		_ = a.inboxRepo.SettleByIdempotencyKey(ctx, "perm:"+req.Id+":"+req.RequestId, store.InboxStatusDone, &resText, a.nowMS())
+	}
 	return nil
+}
+
+func (a *Service) isPendingInteractionSecret(ctx context.Context, sessionID, requestID string) bool {
+	tail, tailErr := a.sessionRepo.ListEventsTail(ctx, sessionID, "", 60)
+	if tailErr != nil {
+		return true
+	}
+	for _, tev := range slices.Backward(tail) {
+		if tev.Type != protocol.SessionEventTypeInteractionRequest || tev.Interaction == nil || tev.Interaction.RequestId != requestID {
+			continue
+		}
+		for _, qi := range tev.Interaction.Questions {
+			if qi.Secret {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func summarizeInteractionChoice(answers map[string]protocol.SessionQuestionItemAnswer, hasSecret bool) *string {
+	var parts []string
+	for _, ans := range answers {
+		if len(ans.Selected) > 0 {
+			parts = append(parts, strings.Join(ans.Selected, ", "))
+		} else if trimmed := strings.TrimSpace(ans.Text); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	if hasSecret {
+		redacted := "[REDACTED]"
+		return &redacted
+	}
+	joined := strings.Join(parts, " · ")
+	return &joined
+}
+
+func (a *Service) clearSessionPendingQuestion(ctx context.Context, sessionID, requestID string, choice *string) {
+	if cur, gErr := a.sessionRepo.Get(ctx, sessionID); gErr == nil && cur != nil &&
+		cur.PendingAction != nil && *cur.PendingAction == protocol.SessionPendingActionQuestion &&
+		(cur.PendingRequestId == nil || *cur.PendingRequestId == requestID) {
+		_ = a.sessionRepo.SetPendingAction(ctx, sessionID, nil, nil)
+	}
+	if a.inboxRepo != nil {
+		_ = a.inboxRepo.SettleByIdempotencyKey(ctx, "ask:"+sessionID+":"+requestID, store.InboxStatusDone, choice, a.nowMS())
+	}
 }
 
 // SessionRespondInteraction records an interaction resolution event on a session.
@@ -466,40 +533,7 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 		}
 	}
 	// If the request is outside the event window or unreadable, never store the answer in plaintext.
-	hasSecret := true
-	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, req.Id, "", 60); tailErr == nil {
-		for _, tev := range slices.Backward(tail) {
-			if tev.Type == protocol.SessionEventTypeInteractionRequest && tev.Interaction != nil && tev.Interaction.RequestId == requestID {
-				hasSecret = false
-				for _, qi := range tev.Interaction.Questions {
-					if qi.Secret {
-						hasSecret = true
-						break
-					}
-				}
-				break
-			}
-		}
-	}
-	var choice *string
-	if len(req.Answers) > 0 {
-		var parts []string
-		for _, ans := range req.Answers {
-			if len(ans.Selected) > 0 {
-				parts = append(parts, strings.Join(ans.Selected, ", "))
-			} else if strings.TrimSpace(ans.Text) != "" {
-				parts = append(parts, strings.TrimSpace(ans.Text))
-			}
-		}
-		if len(parts) > 0 {
-			joined := strings.Join(parts, " · ")
-			choice = &joined
-		}
-	}
-	if hasSecret && choice != nil && *choice != "" {
-		redacted := "[REDACTED]"
-		choice = &redacted
-	}
+	choice := summarizeInteractionChoice(req.Answers, a.isPendingInteractionSecret(ctx, req.Id, requestID))
 	if rt := a.runtimePort(); rt != nil && rt.HasActiveTurn(req.Id) {
 		if err := rt.RespondInteraction(ctx, req.Id, requestID, !accepted, req.Answers); err != nil {
 			return protocol.NewApiError(protocol.BizCodeSessionRefused, err.Error())
@@ -518,6 +552,7 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.clearSessionPendingQuestion(ctx, req.Id, requestID, choice)
 	return nil
 }
 

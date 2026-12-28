@@ -3,38 +3,62 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"math"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 func newConnectorRepo(d *Database) *ConnectorRepo {
 	return &ConnectorRepo{db: d}
 }
 
-func forgetConnectorImpl(ctx context.Context, exec db.Executor, id protocol.ConnectorID, retired string) error {
-	cid := string(id)
-	dropArg := sqlitegen.ConnectorDropActiveOutboxParams{
-		Error:     sql.NullString{String: retired, Valid: true},
+func connectorTopic(id protocol.ConnectorID) string {
+	return "connector." + string(id)
+}
+
+type connectorOutboxPayload struct {
+	Connector string  `json:"connector"`
+	MessageID string  `json:"messageId"`
+	Body      string  `json:"body"`
+	Meta      *string `json:"meta,omitempty"`
+}
+
+func encodeConnectorPayload(cid, messageID, body string, meta *string) (string, error) {
+	return db.EncodeJSON(connectorOutboxPayload{
 		Connector: cid,
-	}
+		MessageID: messageID,
+		Body:      body,
+		Meta:      meta,
+	})
+}
+
+func decodeConnectorPayload(raw string) connectorOutboxPayload {
+	var p connectorOutboxPayload
+	_ = json.Unmarshal([]byte(raw), &p)
+	return p
+}
+
+func forgetConnectorImpl(ctx context.Context, exec db.Executor, id protocol.ConnectorID, retired string, nowMS int64) error {
+	cid := string(id)
 	q := sqliteQ(exec)
 	if err := q.ConnectorDeleteInboundByConnector(ctx, cid); err != nil {
 		return wrapErr("connector.forget.inbound", err)
 	}
-	_, err := q.ConnectorDropActiveOutbox(ctx, dropArg)
+	_, err := q.OutboxFailActiveByTopic(ctx, sqlitegen.OutboxFailActiveByTopicParams{
+		LastError: sql.NullString{String: retired, Valid: true},
+		SettledAt: sql.NullInt64{Int64: nowMS, Valid: true},
+		Topic:     connectorTopic(id),
+	})
 	return wrapErr("connector.forget.outbox", err)
 }
 
 func (s *ConnectorRepo) Account(ctx context.Context, id protocol.ConnectorID) (*ConnectorAccountRow, error) {
-	exec := s.db.reader()
-	var (
-		row sqlitegen.ConnectorAccount
-		err error
-	)
-	row, err = sqliteQ(exec).ConnectorGetAccount(ctx, string(id))
+	row, err := sqliteQ(s.db.reader()).ConnectorGetAccount(ctx, string(id))
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -76,7 +100,7 @@ func (s *ConnectorRepo) Connect(ctx context.Context, id protocol.ConnectorID, se
 		if err := sqliteQ(tx.raw).ConnectorUpsertAccount(ctx, arg); err != nil {
 			return wrapErr("connector.connect.upsert", err)
 		}
-		return forgetConnectorImpl(ctx, tx.raw, id, retired)
+		return forgetConnectorImpl(ctx, tx.raw, id, retired, at)
 	})
 }
 
@@ -85,7 +109,7 @@ func (s *ConnectorRepo) Disconnect(ctx context.Context, id protocol.ConnectorID,
 		if err := sqliteQ(tx.raw).ConnectorDeleteAccount(ctx, string(id)); err != nil {
 			return wrapErr("connector.disconnect.delete", err)
 		}
-		return forgetConnectorImpl(ctx, tx.raw, id, retired)
+		return forgetConnectorImpl(ctx, tx.raw, id, retired, 0)
 	})
 }
 
@@ -148,12 +172,7 @@ func (s *ConnectorRepo) Accept(ctx context.Context, id protocol.ConnectorID, mes
 }
 
 func (s *ConnectorRepo) PendingInbound(ctx context.Context, id protocol.ConnectorID) ([]ConnectorInboundRow, error) {
-	exec := s.db.reader()
-	var (
-		rows []sqlitegen.ConnectorListPendingInboundRow
-		err  error
-	)
-	rows, err = sqliteQ(exec).ConnectorListPendingInbound(ctx, string(id))
+	rows, err := sqliteQ(s.db.reader()).ConnectorListPendingInbound(ctx, string(id))
 	if err != nil {
 		return nil, wrapErr("connector.pending_inbound", err)
 	}
@@ -175,12 +194,17 @@ func (s *ConnectorRepo) enqueueOutgoing(ctx context.Context, id protocol.Connect
 	if len(pieces) == 0 {
 		return false, nil
 	}
+	cid := string(id)
+	topic := connectorTopic(id)
+	keyPrefix := fmt.Sprintf("connector:%s:%s:", cid, message)
 	var enqueued bool
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		cid := string(id)
+		q := sqliteQ(tx.raw)
 		if onlyIfAbsent {
-			arg := sqlitegen.ConnectorCountActiveOutgoingByMessageParams{Connector: cid, MessageID: message}
-			cnt, err := sqliteQ(tx.raw).ConnectorCountActiveOutgoingByMessage(ctx, arg)
+			cnt, err := q.OutboxCountActiveByTopicKeyPrefix(ctx, sqlitegen.OutboxCountActiveByTopicKeyPrefixParams{
+				Topic:          topic,
+				IdempotencyKey: keyPrefix + "%",
+			})
 			if err != nil {
 				return wrapErr("connector.enqueue.exists", err)
 			}
@@ -188,13 +212,16 @@ func (s *ConnectorRepo) enqueueOutgoing(ctx context.Context, id protocol.Connect
 				return nil
 			}
 		}
-		metaNS := nullString(meta)
-		for _, piece := range pieces {
-			arg := sqlitegen.ConnectorInsertOutboxParams{
-				Connector: cid, MessageID: message, Body: piece,
-				Meta: metaNS, CreatedAt: at, AvailableAt: availableAt,
+		for i, piece := range pieces {
+			payloadJSON, err := encodeConnectorPayload(cid, message, piece, meta)
+			if err != nil {
+				return wrapErr("connector.enqueue.encode", err)
 			}
-			if err := sqliteQ(tx.raw).ConnectorInsertOutbox(ctx, arg); err != nil {
+			key := fmt.Sprintf("%s%d", keyPrefix, i)
+			if !onlyIfAbsent {
+				key = fmt.Sprintf("%s%s:%d", keyPrefix, xid.Prefixed("p"), i)
+			}
+			if _, err := enqueueOutboxExec(ctx, tx.raw, topic, key, payloadJSON, availableAt, at); err != nil {
 				return wrapErr("connector.enqueue.insert", err)
 			}
 		}
@@ -213,48 +240,49 @@ func (s *ConnectorRepo) AddOutgoingOnce(ctx context.Context, id protocol.Connect
 	return s.enqueueOutgoing(ctx, id, message, pieces, nil, at, at, true)
 }
 
-func mapOutgoingRows(rows []sqlitegen.ConnectorListPendingOutgoingRow) []ConnectorOutgoingRow {
-	var out []ConnectorOutgoingRow
+func mapOutboxRowsToConnector(rows []sqlitegen.Outbox) []ConnectorOutgoingRow {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]ConnectorOutgoingRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, ConnectorOutgoingRow{Seq: r.Seq, Message: r.MessageID, Body: r.Body, Meta: optStringPtr(r.Meta)})
+		p := decodeConnectorPayload(r.PayloadJson)
+		out = append(out, ConnectorOutgoingRow{
+			ID:      r.ID,
+			Message: p.MessageID,
+			Body:    p.Body,
+			Meta:    p.Meta,
+		})
 	}
 	return out
 }
 
 func (s *ConnectorRepo) PendingOutgoing(ctx context.Context, id protocol.ConnectorID) ([]ConnectorOutgoingRow, error) {
-	exec := s.db.reader()
-	var (
-		rows []sqlitegen.ConnectorListPendingOutgoingRow
-		err  error
-	)
-	rows, err = sqliteQ(exec).ConnectorListPendingOutgoing(ctx, string(id))
+	rows, err := sqliteQ(s.db.reader()).OutboxListDueByTopic(ctx, sqlitegen.OutboxListDueByTopicParams{
+		Topic:       connectorTopic(id),
+		AvailableAt: math.MaxInt64,
+		Limit:       1000,
+	})
 	if err != nil {
 		return nil, wrapErr("connector.pending_outgoing", err)
 	}
-	return mapOutgoingRows(rows), nil
+	return mapOutboxRowsToConnector(rows), nil
 }
 
 func (s *ConnectorRepo) PendingOutgoingDue(ctx context.Context, id protocol.ConnectorID, nowMs int64) ([]ConnectorOutgoingRow, error) {
-	exec := s.db.reader()
-	arg := sqlitegen.ConnectorListPendingOutgoingDueParams{Connector: string(id), AvailableAt: nowMs}
-	dueRows, err := sqliteQ(exec).ConnectorListPendingOutgoingDue(ctx, arg)
+	rows, err := sqliteQ(s.db.reader()).OutboxListDueByTopic(ctx, sqlitegen.OutboxListDueByTopicParams{
+		Topic:       connectorTopic(id),
+		AvailableAt: nowMs,
+		Limit:       500,
+	})
 	if err != nil {
 		return nil, wrapErr("connector.pending_outgoing_due", err)
 	}
-	rows := make([]sqlitegen.ConnectorListPendingOutgoingRow, len(dueRows))
-	for i, r := range dueRows {
-		rows[i] = sqlitegen.ConnectorListPendingOutgoingRow(r)
-	}
-	return mapOutgoingRows(rows), nil
+	return mapOutboxRowsToConnector(rows), nil
 }
 
 func (s *ConnectorRepo) NextPendingOutgoingAt(ctx context.Context, id protocol.ConnectorID) (*int64, error) {
-	exec := s.db.reader()
-	var (
-		v   int64
-		err error
-	)
-	v, err = sqliteQ(exec).ConnectorNextPendingOutgoingAt(ctx, string(id))
+	v, err := sqliteQ(s.db.reader()).OutboxNextPendingAtByTopic(ctx, connectorTopic(id))
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -265,34 +293,27 @@ func (s *ConnectorRepo) NextPendingOutgoingAt(ctx context.Context, id protocol.C
 }
 
 func (s *ConnectorRepo) CountPending(ctx context.Context, id protocol.ConnectorID) (int64, error) {
-	exec := s.db.reader()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).ConnectorCountPendingOutbox(ctx, string(id))
+	n, err := sqliteQ(s.db.reader()).OutboxCountPendingByTopic(ctx, connectorTopic(id))
 	return n, wrapErr("connector.count_pending", err)
 }
 
-func (s *ConnectorRepo) ClaimOutgoing(ctx context.Context, rowSeqs []int64, at, leaseMs int64) (bool, error) {
-	if len(rowSeqs) == 0 {
+func (s *ConnectorRepo) ClaimOutgoing(ctx context.Context, rowIDs []string, at, leaseMs int64) (bool, error) {
+	if len(rowIDs) == 0 {
 		return false, nil
 	}
 	if leaseMs < 0 {
 		leaseMs = 0
 	}
-	var lockedUntil int64
+	lockedUntil := at + leaseMs
 	if at > math.MaxInt64-leaseMs {
 		lockedUntil = math.MaxInt64
-	} else {
-		lockedUntil = at + leaseMs
 	}
-	lu := sql.NullInt64{Int64: lockedUntil, Valid: true}
-	atVal := sql.NullInt64{Int64: at, Valid: true}
 	var claimed bool
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		n, err := sqliteQ(tx.raw).ConnectorClaimOutgoing(ctx, sqlitegen.ConnectorClaimOutgoingParams{
-			LockedUntil: lu, Seqs: rowSeqs, At: atVal,
+		n, err := sqliteQ(tx.raw).OutboxClaimByIDs(ctx, sqlitegen.OutboxClaimByIDsParams{
+			LockedUntil: sql.NullInt64{Int64: lockedUntil, Valid: true},
+			Ids:         rowIDs,
+			NowMs:       sql.NullInt64{Int64: at, Valid: true},
 		})
 		if err != nil {
 			return wrapErr("connector.claim_outgoing", err)
@@ -304,10 +325,9 @@ func (s *ConnectorRepo) ClaimOutgoing(ctx context.Context, rowSeqs []int64, at, 
 }
 
 func (s *ConnectorRepo) ReclaimExpiredOutbox(ctx context.Context, at int64) (int64, error) {
-	atVal := sql.NullInt64{Int64: at, Valid: true}
 	var n int64
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		cnt, err := sqliteQ(tx.raw).ConnectorReclaimExpiredOutbox(ctx, atVal)
+		cnt, err := sqliteQ(tx.raw).OutboxReclaimExpiredLeases(ctx, sql.NullInt64{Int64: at, Valid: true})
 		if err != nil {
 			return wrapErr("connector.reclaim_expired_outbox", err)
 		}
@@ -320,7 +340,7 @@ func (s *ConnectorRepo) ReclaimExpiredOutbox(ctx context.Context, at int64) (int
 func (s *ConnectorRepo) RecoverProcessingOutbox(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		cnt, err := sqliteQ(tx.raw).ConnectorRecoverProcessingOutbox(ctx)
+		cnt, err := sqliteQ(tx.raw).OutboxRecoverAllProcessing(ctx)
 		if err != nil {
 			return wrapErr("connector.recover_processing_outbox", err)
 		}
@@ -330,28 +350,28 @@ func (s *ConnectorRepo) RecoverProcessingOutbox(ctx context.Context) (int64, err
 	return n, err
 }
 
-func (s *ConnectorRepo) Sent(ctx context.Context, rowSeqs []int64, at int64, ext string) error {
-	if len(rowSeqs) == 0 {
+func (s *ConnectorRepo) Sent(ctx context.Context, rowIDs []string, at int64, ext string) error {
+	if len(rowIDs) == 0 {
 		return nil
 	}
-	sentAt := sql.NullInt64{Int64: at, Valid: true}
-	extNS := nullString(nonemptyPtr(ext))
 	return s.db.WriteTx(ctx, connectorDirtyMask, connectorDirtyStamps, func(tx *Tx) error {
-		err := sqliteQ(tx.raw).ConnectorMarkOutboxSent(ctx, sqlitegen.ConnectorMarkOutboxSentParams{
-			SentAt: sentAt, ExtID: extNS, Seqs: rowSeqs,
+		err := sqliteQ(tx.raw).OutboxCompleteByIDs(ctx, sqlitegen.OutboxCompleteByIDsParams{
+			ExtID:     nullString(nonemptyPtr(ext)),
+			SettledAt: sql.NullInt64{Int64: at, Valid: true},
+			Ids:       rowIDs,
 		})
 		return wrapErr("connector.sent", err)
 	})
 }
 
-func (s *ConnectorRepo) NotSent(ctx context.Context, rowSeqs []int64, errMsg string) error {
-	if len(rowSeqs) == 0 {
+func (s *ConnectorRepo) NotSent(ctx context.Context, rowIDs []string, errMsg string) error {
+	if len(rowIDs) == 0 {
 		return nil
 	}
-	errNS := nullString(nonemptyPtr(errMsg))
 	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		err := sqliteQ(tx.raw).ConnectorMarkOutboxNotSent(ctx, sqlitegen.ConnectorMarkOutboxNotSentParams{
-			Error: errNS, Seqs: rowSeqs,
+		err := sqliteQ(tx.raw).OutboxRescheduleByIDs(ctx, sqlitegen.OutboxRescheduleByIDsParams{
+			LastError: nullString(nonemptyPtr(errMsg)),
+			Ids:       rowIDs,
 		})
 		return wrapErr("connector.not_sent", err)
 	})
@@ -359,25 +379,23 @@ func (s *ConnectorRepo) NotSent(ctx context.Context, rowSeqs []int64, errMsg str
 
 func (s *ConnectorRepo) MessageOfExt(ctx context.Context, id protocol.ConnectorID, ext string) (*string, error) {
 	exec := s.db.reader()
-	outArg := sqlitegen.ConnectorFindOutboxMessageByExtParams{
-		Connector: string(id),
-		ExtID:     sql.NullString{String: ext, Valid: true},
-	}
-	var (
-		msgID string
-		err   error
-	)
-	msgID, err = sqliteQ(exec).ConnectorFindOutboxMessageByExt(ctx, outArg)
+	payloadRaw, err := sqliteQ(exec).OutboxFindByExtID(ctx, sqlitegen.OutboxFindByExtIDParams{
+		Topic: connectorTopic(id),
+		ExtID: sql.NullString{String: ext, Valid: true},
+	})
 	if err == nil {
-		return &msgID, nil
-	}
-	if !db.IsNotFound(err) {
+		p := decodeConnectorPayload(payloadRaw)
+		if p.MessageID != "" {
+			return &p.MessageID, nil
+		}
+	} else if !db.IsNotFound(err) {
 		return nil, wrapErr("connector.message_of_ext.outbox", err)
 	}
 
-	inArg := sqlitegen.ConnectorFindInboundMessageByExtParams{Connector: string(id), ExtID: ext}
-	var ns sql.NullString
-	ns, err = sqliteQ(exec).ConnectorFindInboundMessageByExt(ctx, inArg)
+	ns, err := sqliteQ(exec).ConnectorFindInboundMessageByExt(ctx, sqlitegen.ConnectorFindInboundMessageByExtParams{
+		Connector: string(id),
+		ExtID:     ext,
+	})
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -393,44 +411,78 @@ func (s *ConnectorRepo) Prune(ctx context.Context, before int64) error {
 		if err := q.ConnectorPruneInbound(ctx, before); err != nil {
 			return wrapErr("connector.prune.inbound", err)
 		}
-		return wrapErr("connector.prune.outbox", q.ConnectorPruneOutbox(ctx, before))
+		ids, err := q.OutboxListPrunableSettledIDs(ctx, sqlitegen.OutboxListPrunableSettledIDsParams{
+			SettledAt: sql.NullInt64{Int64: before, Valid: true},
+			Limit:     500,
+		})
+		if err != nil {
+			return wrapErr("connector.prune.outbox_select", err)
+		}
+		if len(ids) > 0 {
+			if _, err := q.OutboxDeleteByIDs(ctx, ids); err != nil {
+				return wrapErr("connector.prune.outbox_delete", err)
+			}
+		}
+		return nil
 	})
 }
 
-// DropPendingOutgoing marks undelivered (pending/processing) outbox rows for a connector as dropped.
+// DropPendingOutgoing marks undelivered (pending/processing) outbox rows for a connector as failed.
 // When keepLatest <= 0, all pending rows are dropped; otherwise the newest keepLatest rows are preserved.
 func (s *ConnectorRepo) DropPendingOutgoing(ctx context.Context, id protocol.ConnectorID, keepLatest int64, reason string) (int64, error) {
 	if reason == "" {
 		reason = "cleared"
 	}
-	cid := string(id)
+	topic := connectorTopic(id)
 	errNS := sql.NullString{String: reason, Valid: true}
 	var n int64
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
+		q := sqliteQ(tx.raw)
 		if keepLatest <= 0 {
-			cnt, err := sqliteQ(tx.raw).ConnectorDropActiveOutbox(ctx, sqlitegen.ConnectorDropActiveOutboxParams{
-				Error: errNS, Connector: cid,
+			cnt, err := q.OutboxFailActiveByTopic(ctx, sqlitegen.OutboxFailActiveByTopicParams{
+				LastError: errNS,
+				SettledAt: sql.NullInt64{Int64: 0, Valid: true},
+				Topic:     topic,
 			})
 			if err != nil {
 				return wrapErr("connector.drop_pending_outgoing", err)
 			}
 			n = cnt
 		} else {
-			seqs, err := sqliteQ(tx.raw).ConnectorListLatestActiveOutboxSeqs(ctx, sqlitegen.ConnectorListLatestActiveOutboxSeqsParams{
-				Connector: cid, Limit: keepLatest,
+			latest, err := q.OutboxListLatestActiveIDsByTopic(ctx, sqlitegen.OutboxListLatestActiveIDsByTopicParams{
+				Topic: topic,
+				Limit: keepLatest,
 			})
 			if err != nil {
 				return wrapErr("connector.drop_pending_outgoing.select", err)
 			}
-			if int64(len(seqs)) < keepLatest || len(seqs) == 0 {
+			if int64(len(latest)) < keepLatest || len(latest) == 0 {
 				return nil
 			}
-			minKeptSq := seqs[len(seqs)-1]
-			if minKeptSq <= 0 {
+			keepSet := make(map[string]struct{}, len(latest))
+			for _, row := range latest {
+				keepSet[row.ID] = struct{}{}
+			}
+			all, err := q.OutboxListActiveIDsOlderThan(ctx, sqlitegen.OutboxListActiveIDsOlderThanParams{
+				Topic:     topic,
+				CreatedAt: math.MaxInt64,
+			})
+			if err != nil {
+				return wrapErr("connector.drop_pending_outgoing.list", err)
+			}
+			var dropIDs []string
+			for _, oid := range all {
+				if _, keep := keepSet[oid]; !keep {
+					dropIDs = append(dropIDs, oid)
+				}
+			}
+			if len(dropIDs) == 0 {
 				return nil
 			}
-			cnt, err := sqliteQ(tx.raw).ConnectorDropActiveOutboxBeforeSeq(ctx, sqlitegen.ConnectorDropActiveOutboxBeforeSeqParams{
-				Error: errNS, Connector: cid, Seq: minKeptSq,
+			cnt, err := q.OutboxFailByIDs(ctx, sqlitegen.OutboxFailByIDsParams{
+				LastError: errNS,
+				SettledAt: sql.NullInt64{Int64: 0, Valid: true},
+				Ids:       dropIDs,
 			})
 			if err != nil {
 				return wrapErr("connector.drop_pending_outgoing.excess", err)
@@ -445,7 +497,7 @@ func (s *ConnectorRepo) DropPendingOutgoing(ctx context.Context, id protocol.Con
 	return n, err
 }
 
-// DropStalePendingOutgoing marks pending/processing outbox rows older than olderThanMs as dropped.
+// DropStalePendingOutgoing marks pending/processing outbox rows older than olderThanMs as failed.
 func (s *ConnectorRepo) DropStalePendingOutgoing(ctx context.Context, id protocol.ConnectorID, olderThanMs int64, reason string) (int64, error) {
 	if olderThanMs <= 0 {
 		return 0, nil
@@ -453,12 +505,24 @@ func (s *ConnectorRepo) DropStalePendingOutgoing(ctx context.Context, id protoco
 	if reason == "" {
 		reason = "expired"
 	}
-	arg := sqlitegen.ConnectorDropStaleActiveOutboxParams{
-		Error: sql.NullString{String: reason, Valid: true}, Connector: string(id), CreatedAt: olderThanMs,
-	}
 	var n int64
 	err := s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
-		cnt, err := sqliteQ(tx.raw).ConnectorDropStaleActiveOutbox(ctx, arg)
+		q := sqliteQ(tx.raw)
+		ids, err := q.OutboxListActiveIDsOlderThan(ctx, sqlitegen.OutboxListActiveIDsOlderThanParams{
+			Topic:     connectorTopic(id),
+			CreatedAt: olderThanMs,
+		})
+		if err != nil {
+			return wrapErr("connector.drop_stale_pending_outgoing.select", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		cnt, err := q.OutboxFailByIDs(ctx, sqlitegen.OutboxFailByIDsParams{
+			LastError: sql.NullString{String: reason, Valid: true},
+			SettledAt: sql.NullInt64{Int64: olderThanMs, Valid: true},
+			Ids:       ids,
+		})
 		if err != nil {
 			return wrapErr("connector.drop_stale_pending_outgoing", err)
 		}

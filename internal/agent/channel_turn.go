@@ -86,13 +86,103 @@ func (a *Service) ExtractExplicitAgentMention(ctx context.Context, text string) 
 	return all[0], true
 }
 
+func blankCodeRange(out []rune, start, end int) {
+	for p := start; p < end && p < len(out); p++ {
+		if out[p] != '\n' {
+			out[p] = ' '
+		}
+	}
+}
+
+func skipFencedCodeBlock(runes []rune, start int) (int, bool) {
+	n := len(runes)
+	if (runes[start] != '`' && runes[start] != '~') || (start > 0 && runes[start-1] != '\n') {
+		return start, false
+	}
+	fence := runes[start]
+	k := start
+	for k < n && runes[k] == fence {
+		k++
+	}
+	fenceLen := k - start
+	if fenceLen < 3 {
+		return start, false
+	}
+	for j := k; j < n; j++ {
+		if runes[j] != '\n' {
+			continue
+		}
+		m := j + 1
+		for m < n && runes[m] == fence {
+			m++
+		}
+		if m-(j+1) >= fenceLen {
+			return m, true
+		}
+	}
+	return n, true
+}
+
+func skipInlineCodeSpan(runes []rune, start int) (int, bool) {
+	if runes[start] != '`' {
+		return start, false
+	}
+	n := len(runes)
+	k := start
+	for k < n && runes[k] == '`' {
+		k++
+	}
+	tickLen := k - start
+	for j := k; j < n; j++ {
+		if runes[j] != '`' {
+			continue
+		}
+		m := j
+		for m < n && runes[m] == '`' {
+			m++
+		}
+		if m-j == tickLen {
+			return m, true
+		}
+		j = m - 1
+	}
+	return k, false
+}
+
+func stripMarkdownCodeForMentions(text string) string {
+	if !strings.Contains(text, "`") && !strings.Contains(text, "~") {
+		return text
+	}
+	runes := []rune(text)
+	out := make([]rune, len(runes))
+	copy(out, runes)
+	for i := 0; i < len(runes); {
+		if end, ok := skipFencedCodeBlock(runes, i); ok {
+			blankCodeRange(out, i, end)
+			i = end
+			continue
+		}
+		if end, ok := skipInlineCodeSpan(runes, i); ok {
+			blankCodeRange(out, i, end)
+			i = end
+			continue
+		} else if end > i {
+			i = end
+			continue
+		}
+		i++
+	}
+	return string(out)
+}
+
 // ExtractExplicitAgentMentions returns all distinct enabled Agent profiles explicitly
 // @mentioned in text, preserving order of appearance.
 func (a *Service) ExtractExplicitAgentMentions(ctx context.Context, text string) []protocol.Agent {
-	if !strings.Contains(text, "@") {
+	cleaned := stripMarkdownCodeForMentions(text)
+	if !strings.Contains(cleaned, "@") {
 		return nil
 	}
-	runes := []rune(text)
+	runes := []rune(cleaned)
 	var out []protocol.Agent
 	seen := make(map[string]bool)
 	for i := range len(runes) {
@@ -522,8 +612,13 @@ func (a *Service) ResetChannelSession(ctx context.Context, sessionID string) err
 	if a.sessionRepo != nil {
 		if s, err := a.sessionRepo.Get(ctx, sid); err == nil && s != nil && s.Phase.Tag != protocol.PhaseKindClosed {
 			s.Phase = protocol.NewPhaseClosed(a.nowMS(), protocol.SessionCloseDismissed)
-			_ = a.sessionRepo.Put(ctx, s, false)
+			s.PendingAction = nil
+			s.PendingRequestId = nil
+			_ = a.sessionRepo.Put(ctx, s, true)
 		}
+	}
+	if a.inboxRepo != nil {
+		_ = a.inboxRepo.SettleBySubjectAndKinds(ctx, store.InboxRecipientUser, "self", store.InboxSubjectSession, sid, []store.InboxEntryKind{store.InboxEntryApproval, store.InboxEntryQuestion}, store.InboxStatusCancelled, a.nowMS())
 	}
 	rt := a.runtimePort()
 	if rt == nil || rt.IsFake() {

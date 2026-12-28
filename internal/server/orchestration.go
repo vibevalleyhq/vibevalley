@@ -19,6 +19,7 @@ import (
 
 const (
 	mediaAnnouncementOutboxTopic       = "media.announcement"
+	issueAssignedOutboxTopic           = "issue.assigned"
 	mediaAnnouncementRetryBackoffMS    = 5_000
 	mediaAnnouncementMaxOutboxAttempts = 5
 )
@@ -50,16 +51,14 @@ type MaintenanceReport struct {
 
 // Orchestration is the single L4 cross-domain coordinator owning multi-service workflows
 // between isolated L3 services (Issue <-> Note, Issue -> Game, Provider/Setting -> Agent/Connector,
-// Media -> Channel, voice fast tools, connector <-> channel bridge, retention).
+// Media -> Channel, Issue -> Bot Inbox, voice fast tools, connector <-> channel bridge, retention).
 type Orchestration struct {
 	*serverServices
-	store             *serverEnv
-	lastPruneAtMS     atomic.Int64
-	lastHeartbeatAtMS atomic.Int64
-	heartbeatMu       sync.Mutex
-	heartbeatSeen     map[string]int64
-	dispOnce          sync.Once
-	chanDisp          *channelAgentDispatcher
+	store         *serverEnv
+	lastPruneAtMS atomic.Int64
+	issueWakeCh   chan struct{}
+	dispOnce      sync.Once
+	chanDisp      *channelAgentDispatcher
 }
 
 // newOrchestration creates the single L4 coordinator bound to store and svcs before
@@ -68,13 +67,24 @@ func newOrchestration(store *serverEnv, svcs *serverServices) *Orchestration {
 	return &Orchestration{
 		serverServices: svcs,
 		store:          store,
+		issueWakeCh:    make(chan struct{}, 1),
 	}
 }
 
-// Start wires runtime cross-domain hooks (connector <-> channel, media outbox)
+// WakeIssueOutbox signals the issue.assigned outbox worker immediately.
+func (o *Orchestration) WakeIssueOutbox() {
+	if o == nil || o.issueWakeCh == nil {
+		return
+	}
+	select {
+	case o.issueWakeCh <- struct{}{}:
+	default:
+	}
+}
+
+// Start wires runtime cross-domain hooks (connector <-> channel, media outbox, issue outbox, bot inbox recovery)
 // and launches background maintenance tasks once all L3 services are constructed.
 func (o *Orchestration) Start(tickCrons bool) {
-	// Cross-domain workflow wiring:
 	// 1. Bidirectional channel <-> connector bridge + channel teammate routing.
 	if o.channel != nil && o.agent != nil {
 		o.channel.SeedDefaultChannelAgents(context.Background(), o.agent.List(context.Background()))
@@ -89,11 +99,19 @@ func (o *Orchestration) Start(tickCrons bool) {
 	})
 	o.connector.Start(context.Background())
 
-	// 2. Transactional media.announcement outbox relay into collaboration channels.
-	if o.store != nil && o.store.SQL != nil && o.store.SQL.Outbox != nil && o.media != nil && o.channel != nil {
-		_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), mediaAnnouncementOutboxTopic, o.store.NowMS())
+	// 2. Recover durable bot inbox lanes & seed opt-in patrol cron when background ticking is active.
+	if tickCrons {
+		o.EnsurePatrolCron(context.Background())
+	}
+	o.recoverPendingBotInboxes(context.Background())
+
+	// 3. Transactional media.announcement and issue.assigned outbox relays.
+	if o.store != nil && o.store.SQL != nil && o.store.SQL.Outbox != nil {
+		_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), mediaAnnouncementOutboxTopic)
+		_, _ = o.store.SQL.Outbox.RecoverProcessingByTopic(context.Background(), issueAssignedOutboxTopic)
 		o.drainMediaOutbox(context.Background())
-		if o.store.Tasks != nil {
+		o.drainIssueOutbox(context.Background())
+		if o.store.Tasks != nil && o.media != nil && o.channel != nil {
 			annCh, unsubAnn := o.media.SubscribeAnnouncements()
 			o.store.Tasks.Go("orchestration.media-announcements", func(ctx context.Context) {
 				defer unsubAnn()
@@ -111,6 +129,18 @@ func (o *Orchestration) Start(tickCrons bool) {
 				}
 			})
 		}
+		if o.store.Tasks != nil {
+			o.store.Tasks.Go("orchestration.issue-assignments", func(ctx context.Context) {
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-o.issueWakeCh:
+						o.drainIssueOutbox(ctx)
+					}
+				}
+			})
+		}
 	}
 
 	// 4. Debounced StateFeed projection flusher (coalesces MarkDirty bursts within 75ms).
@@ -120,7 +150,7 @@ func (o *Orchestration) Start(tickCrons bool) {
 		})
 	}
 
-	// 5. Periodic outbox/cron/retention maintenance on pkg/core.TaskGroup (no bare goroutines).
+	// 5. Periodic outbox/inbox/cron/retention maintenance on pkg/core.TaskGroup.
 	if tickCrons {
 		o.store.Tasks.Go("orchestration.cron-tick", func(ctx context.Context) {
 			ticker := time.NewTicker(20 * time.Second)
@@ -137,7 +167,7 @@ func (o *Orchestration) Start(tickCrons bool) {
 	}
 }
 
-// --- L4 Cross-Domain Service Coordination (Issue <-> Note / Game, Media -> Channel, Provider/Setting -> Agent/Connector) ---
+// --- L4 Cross-Domain Service Coordination ---
 
 func (o *Orchestration) OnIssueDone(ctx context.Context, _ string) {
 	if o.game != nil {
@@ -248,8 +278,9 @@ func (o *Orchestration) tickOnce(ctx context.Context) {
 		_, _ = o.store.SQL.Outbox.ReclaimExpiredLeases(ctx, now)
 	}
 	o.drainMediaOutbox(ctx)
+	o.drainIssueOutbox(ctx)
 	o.RunDueCrons(ctx)
-	o.maybeRunHeartbeat(ctx, now)
+	o.recoverPendingBotInboxes(ctx)
 	last := o.lastPruneAtMS.Load()
 	if last == 0 || now-last >= maintenanceIntervalMS {
 		if o.lastPruneAtMS.CompareAndSwap(last, now) {
@@ -271,7 +302,7 @@ func (o *Orchestration) drainMediaOutbox(ctx context.Context) {
 		for _, item := range items {
 			var ann domainmedia.Announcement
 			if uerr := json.Unmarshal([]byte(item.PayloadJSON), &ann); uerr != nil {
-				_ = o.store.SQL.Outbox.Fail(ctx, item.ID, "invalid media.announcement payload: "+uerr.Error())
+				_ = o.store.SQL.Outbox.Fail(ctx, item.ID, "invalid media.announcement payload: "+uerr.Error(), now)
 				continue
 			}
 			targetCh := strings.TrimSpace(ann.Channel)
@@ -280,7 +311,7 @@ func (o *Orchestration) drainMediaOutbox(ctx context.Context) {
 			}
 			sendKey := strings.TrimSpace(ann.SendKey)
 			if sendKey == "" {
-				sendKey = fmt.Sprintf("media-outbox:%d", item.ID)
+				sendKey = "media-outbox:" + item.ID
 			}
 			attachments := ann.Attachments
 			sayReq := protocol.SayRequest{
@@ -289,34 +320,33 @@ func (o *Orchestration) drainMediaOutbox(ctx context.Context) {
 				Attachments: &attachments,
 				SendKey:     &sendKey,
 			}
-			var apiErr *protocol.ApiError
-			if agentID := strings.TrimSpace(ann.From); agentID != "" {
-				_, apiErr = o.channel.sendAs(ctx, sayReq, protocol.ParticipantAgent(agentID).String(), protocol.ActorKindBot, agentID, &agentID)
-			} else {
-				_, apiErr = o.channel.sendAs(ctx, sayReq, protocol.ParticipantSystem("system").String(), protocol.ActorKindSystem, "VibeValley", nil)
-			}
+			apiErr := o.postMediaAnnouncement(ctx, sayReq, ann.From)
 			if apiErr != nil && apiErr.BizCode == protocol.BizCodeChannelNotFound {
-				fallback := o.channel.DefaultChannelID(ctx)
-				if fallback != "" && fallback != targetCh {
+				if fallback := o.channel.DefaultChannelID(ctx); fallback != "" && fallback != targetCh {
 					sayReq.Id = fallback
-					if agentID := strings.TrimSpace(ann.From); agentID != "" {
-						_, apiErr = o.channel.sendAs(ctx, sayReq, protocol.ParticipantAgent(agentID).String(), protocol.ActorKindBot, agentID, &agentID)
-					} else {
-						_, apiErr = o.channel.sendAs(ctx, sayReq, protocol.ParticipantSystem("system").String(), protocol.ActorKindSystem, "VibeValley", nil)
-					}
+					apiErr = o.postMediaAnnouncement(ctx, sayReq, ann.From)
 				}
 			}
 			if apiErr != nil {
 				if item.Attempts >= mediaAnnouncementMaxOutboxAttempts {
-					_ = o.store.SQL.Outbox.Fail(ctx, item.ID, apiErr.Message)
+					_ = o.store.SQL.Outbox.Fail(ctx, item.ID, apiErr.Message, now)
 				} else {
 					_ = o.store.SQL.Outbox.Reschedule(ctx, item.ID, now+mediaAnnouncementRetryBackoffMS, apiErr.Message)
 				}
 				continue
 			}
-			_ = o.store.SQL.Outbox.Complete(ctx, item.ID)
+			_ = o.store.SQL.Outbox.Complete(ctx, item.ID, now)
 		}
 	}
+}
+
+func (o *Orchestration) postMediaAnnouncement(ctx context.Context, sayReq protocol.SayRequest, from string) *protocol.ApiError {
+	if agentID := strings.TrimSpace(from); agentID != "" {
+		_, err := o.channel.sendAs(ctx, sayReq, protocol.ParticipantAgent(agentID).String(), protocol.ActorKindBot, agentID, &agentID)
+		return err
+	}
+	_, err := o.channel.sendAs(ctx, sayReq, protocol.ParticipantSystem("system").String(), protocol.ActorKindSystem, "VibeValley", nil)
+	return err
 }
 
 // RunMaintenance executes one bounded retention pass across connector history, SQL tables,
@@ -331,7 +361,7 @@ func (o *Orchestration) RunMaintenance(ctx context.Context) MaintenanceReport {
 
 	if o.store.SQL != nil {
 		if o.store.SQL.Outbox != nil {
-			if n, err := o.store.SQL.Outbox.PruneDoneBatch(ctx, now-outboxDoneRetentionMS, maintenanceBatchLimit); err == nil {
+			if n, err := o.store.SQL.Outbox.PruneSettledBatch(ctx, now-outboxDoneRetentionMS, maintenanceBatchLimit); err == nil {
 				rep.OutboxPruned = n
 			}
 		}
@@ -342,7 +372,9 @@ func (o *Orchestration) RunMaintenance(ctx context.Context) MaintenanceReport {
 			if n, err := o.store.SQL.Session.PruneExcessActiveEventsBatch(ctx, activeEventsKeepPerSess, maintenanceBatchLimit); err == nil {
 				rep.ExcessEventsPruned = n
 			}
-			if n, err := o.store.SQL.Session.PruneSettledInboxBatch(ctx, now-settledInboxRetentionMS, maintenanceBatchLimit); err == nil {
+		}
+		if o.store.SQL.Inbox != nil {
+			if n, err := o.store.SQL.Inbox.PruneSettledBatch(ctx, now-settledInboxRetentionMS, maintenanceBatchLimit); err == nil {
 				rep.SettledInboxPruned = n
 			}
 		}

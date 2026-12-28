@@ -79,13 +79,13 @@ func SessionSubjectProject(projectId ProjectId) SessionSubject {
 
 // ProjectId returns the logical Project this session belongs to, if any.
 func (s Session) ProjectId() (ProjectId, bool) {
-	if s.Subject != nil && s.Subject.Kind == SessionSubjectKindProject && s.Subject.Id != "" {
-		return s.Subject.Id, true
-	}
 	for _, b := range s.Bindings {
 		if b.Kind == ContextRefKindProject && b.Id != "" {
 			return b.Id, true
 		}
+	}
+	if s.Subject != nil && s.Subject.Kind == SessionSubjectKindProject && s.Subject.Id != "" {
+		return s.Subject.Id, true
 	}
 	return "", false
 }

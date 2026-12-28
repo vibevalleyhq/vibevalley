@@ -44,7 +44,7 @@ func decodeMsgRow(r sqlitegen.ChannelMessage) (MsgRow, error) {
 	if err != nil {
 		return MsgRow{}, err
 	}
-	sk, err := wireActorKind("channel_message.sender_kind", r.SenderKind)
+	sk, err := parseEnum("channel_message.sender_kind", r.SenderKind, protocol.ParseActorKind)
 	if err != nil {
 		return MsgRow{}, err
 	}
@@ -126,7 +126,7 @@ func decodePlacedRows[T any](rows []T, conv func(T) channelPlacedRow) ([]PlacedR
 		if err != nil {
 			return nil, err
 		}
-		sk, err := wireActorKind("channel_message.sender_kind", r.SenderKind)
+		sk, err := parseEnum("channel_message.sender_kind", r.SenderKind, protocol.ParseActorKind)
 		if err != nil {
 			return nil, err
 		}
@@ -170,7 +170,7 @@ func (s *ChannelRepo) InsertMessageInTx(ctx context.Context, tx *Tx, msg NewMess
 		ID:          msg.ID,
 		ChannelID:   msg.ChannelID,
 		SenderID:    msg.Sender,
-		SenderKind:  sqlActorKind(msg.SenderKind),
+		SenderKind:  string(msg.SenderKind),
 		SenderName:  msg.SenderName,
 		SenderAgent: nullString(msg.SenderAgent),
 		Kind:        string(msg.Kind),

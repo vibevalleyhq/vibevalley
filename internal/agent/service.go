@@ -13,6 +13,7 @@ import (
 	"slices"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
@@ -131,6 +132,8 @@ func openImpl(ctx context.Context, deps Deps) *Service {
 	}
 	svc := &Service{
 		sessionRepo:       deps.SessionRepo,
+		botRepo:           deps.BotRepo,
+		inboxRepo:         deps.InboxRepo,
 		memoryRepo:        deps.MemoryRepo,
 		kvRepo:            deps.KVRepo,
 		storageRepo:       deps.StorageRepo,
@@ -242,52 +245,75 @@ func (a *Service) listAgentsLocked() []protocol.Agent {
 	return a.listAgents(context.Background())
 }
 
+func botRowToAgent(row store.BotRow) protocol.Agent {
+	ag := protocol.Agent{
+		Id:      row.ID,
+		Code:    row.ID,
+		Name:    row.Name,
+		Role:    protocol.AgentRoleWorker,
+		Mode:    protocol.AgentExecutionModeManaged,
+		Enabled: row.Enabled,
+		Runtime: row.Runtime,
+		Model:   row.Model,
+		Effort:  row.Effort,
+		Persona: row.Prompt,
+		Skills:  row.Skills,
+	}
+	normalizeAgentDefaults(&ag)
+	return ag
+}
+
+func agentToBotRow(ag protocol.Agent, nowMS int64) store.BotRow {
+	normalizeAgentDefaults(&ag)
+	return store.BotRow{
+		ID:        ag.Id,
+		Name:      ag.Name,
+		Runtime:   ag.Runtime,
+		Model:     ag.Model,
+		Effort:    ag.Effort,
+		Prompt:    ag.Persona,
+		Skills:    ag.Skills,
+		Enabled:   ag.Enabled,
+		UpdatedAt: nowMS,
+	}
+}
+
 func (a *Service) listAgents(ctx context.Context) []protocol.Agent {
-	if a.kvRepo == nil {
+	if a.botRepo == nil {
 		return []protocol.Agent{}
 	}
-	items, err := a.kvRepo.ListNamespace(ctx, "agent_profile")
+	rows, err := a.botRepo.List(ctx)
 	if err != nil {
 		return []protocol.Agent{}
 	}
-	out := make([]protocol.Agent, 0, len(items))
-	for _, raw := range items {
-		var ag protocol.Agent
-		if json.Unmarshal([]byte(raw), &ag) == nil && ag.Id != "" {
-			normalizeAgentDefaults(&ag)
-			out = append(out, ag)
+	out := make([]protocol.Agent, 0, len(rows))
+	for _, r := range rows {
+		if r.ID == "" || strings.EqualFold(r.ID, "orchestrator") {
+			continue
 		}
+		out = append(out, botRowToAgent(r))
 	}
 	slices.SortFunc(out, func(a, b protocol.Agent) int { return cmp.Compare(a.Id, b.Id) })
 	return out
 }
 
 func (a *Service) getAgentLocked(id string) (*protocol.Agent, bool) {
-	if !safeAgentFileID(id) || a.kvRepo == nil {
+	if !safeAgentFileID(id) || a.botRepo == nil {
 		return nil, false
 	}
-	raw, ok, err := a.kvRepo.Get(context.Background(), "agent_profile", id)
-	if err != nil || !ok {
+	row, err := a.botRepo.Get(context.Background(), id)
+	if err != nil || row == nil {
 		return nil, false
 	}
-	var ag protocol.Agent
-	if json.Unmarshal([]byte(raw), &ag) != nil {
-		return nil, false
-	}
-	normalizeAgentDefaults(&ag)
+	ag := botRowToAgent(*row)
 	return &ag, true
 }
 
 func (a *Service) saveAgentLocked(ag protocol.Agent) error {
-	if a.kvRepo == nil {
+	if a.botRepo == nil {
 		return nil
 	}
-	normalizeAgentDefaults(&ag)
-	b, err := json.Marshal(ag)
-	if err != nil {
-		return err
-	}
-	return a.kvRepo.PutDirty(context.Background(), "agent_profile", ag.Id, string(b), a.nowMS(), 0, protocol.StampAgents)
+	return a.botRepo.Upsert(context.Background(), agentToBotRow(ag, a.nowMS()))
 }
 
 func normalizeAgentDefaults(ag *protocol.Agent) {
@@ -360,7 +386,11 @@ func (a *Service) Create(ctx context.Context, req protocol.Agent) (protocol.Agen
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = xid.Prefixed("ag")
+		if code := strings.TrimSpace(req.Code); code != "" && safeAgentFileID(code) {
+			req.Id = code
+		} else {
+			req.Id = xid.Prefixed("ag")
+		}
 	}
 	if !safeAgentFileID(req.Id) {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid agent id")
@@ -413,8 +443,8 @@ func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	if _, ok := a.getAgentLocked(id); !ok {
 		return protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
 	}
-	if a.kvRepo != nil {
-		if err := a.kvRepo.DeleteDirty(ctx, "agent_profile", id, 0, protocol.StampAgents); err != nil {
+	if a.botRepo != nil {
+		if _, err := a.botRepo.Delete(ctx, id); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}

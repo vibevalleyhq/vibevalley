@@ -405,7 +405,42 @@ func (a *Service) RuntimeSettingUpdate(ctx context.Context, req protocol.Runtime
 	return a.runtimeInfoFor(normID, nextSettings, rt), nil
 }
 
-// --- Memories (SQL-backed via store.SQL.Memory) ---
+// --- Memories (SQL-backed via store.MemoryRepo + rules.go / gse.go) ---
+
+const maxMemoryChars = 300
+
+func memoryProtocolToRuleRow(m protocol.Memory) memoryRow {
+	ak := actorKindBot
+	if m.Author == protocol.ActorKindUser {
+		ak = actorKindUser
+	}
+	return memoryRow{
+		ID:         m.Id,
+		Agent:      m.Agent,
+		Kind:       memoryKind(m.Kind),
+		Text:       m.Text,
+		Author:     ak,
+		Repo:       m.Repo,
+		Session:    m.Session,
+		At:         m.At,
+		Recalled:   m.Recalled,
+		RecalledAt: m.RecalledAt,
+		Fading:     m.Fading,
+		Source:     m.Source,
+		Scope:      m.Scope,
+		Title:      m.Title,
+		Importance: m.Importance,
+		ReplacedBy: m.ReplacedBy,
+	}
+}
+
+func memoryProtocolSliceToRuleRows(items []protocol.Memory) []memoryRow {
+	rows := make([]memoryRow, len(items))
+	for i, m := range items {
+		rows[i] = memoryProtocolToRuleRow(m)
+	}
+	return rows
+}
 
 // MemoryList returns active memories for an agent from store.MemoryRepo.
 func (a *Service) MemoryList(ctx context.Context, req protocol.MemoryListInput) (protocol.MemoryList, *protocol.ApiError) {
@@ -419,34 +454,60 @@ func (a *Service) MemoryList(ctx context.Context, req protocol.MemoryListInput) 
 	}, nil
 }
 
-// MemoryRecall computes a bounded recall preview for an agent and records recall hits.
+// MemoryRecall computes a bounded recall preview for an agent using rules.go ranking and records recall hits.
 func (a *Service) MemoryRecall(ctx context.Context, req protocol.MemoryRecallInput) (protocol.RecallPreview, *protocol.ApiError) {
 	items, err := a.memoryRepo.List(ctx, req.Agent)
 	if err != nil {
 		return protocol.RecallPreview{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	const charLimit int64 = 4000
-	query := ""
-	if req.Text != nil {
-		query = strings.ToLower(strings.TrimSpace(*req.Text))
+	repoStr := ""
+	if req.Repo != nil {
+		repoStr = strings.TrimSpace(*req.Repo)
 	}
-	lines := make([]string, 0, len(items))
-	recalledIDs := make([]string, 0, len(items))
+	queryText := ""
+	if req.Text != nil {
+		queryText = strings.TrimSpace(*req.Text)
+	}
+	matches := make(map[string]float64)
+	if queryText != "" {
+		if hits, sErr := a.memoryRepo.Search(ctx, req.Agent, queryText, 50); sErr == nil {
+			for i, h := range hits {
+				matches[h.Id] = max(float64(len(hits)-i)*0.5, 1.0)
+			}
+		}
+	}
+	rows := memoryProtocolSliceToRuleRows(items)
+	cue := &intCue{
+		Repo:    repoStr,
+		Text:    queryText,
+		Now:     a.nowMS(),
+		Matches: matches,
+	}
+	picked := make([]memoryRow, 0, recallCount)
+	seen := make(map[string]bool)
+	for i := range rows {
+		if rows[i].Kind == memoryKindProfile && rows[i].ReplacedBy == nil {
+			picked = append(picked, rows[i])
+			seen[rows[i].ID] = true
+		}
+	}
+	for _, r := range pick(rows, cue) {
+		if !seen[r.ID] {
+			picked = append(picked, r)
+			seen[r.ID] = true
+		}
+	}
+	lines := make([]string, 0, len(picked))
+	recalledIDs := make([]string, 0, len(picked))
 	var chars int64
-	for _, m := range items {
-		if req.Repo != nil && *req.Repo != "" && m.Repo != nil && *m.Repo != *req.Repo {
-			continue
-		}
-		if query != "" && !strings.Contains(strings.ToLower(m.Text), query) {
-			continue
-		}
-		line := "- " + m.Text
-		if chars+int64(len(line)) > charLimit {
+	for i := range picked {
+		line := lineOf(&picked[i], repoStr)
+		if chars+int64(utf16Len(line)) > recallChars && len(lines) > 0 {
 			break
 		}
 		lines = append(lines, line)
-		recalledIDs = append(recalledIDs, m.Id)
-		chars += int64(len(line))
+		recalledIDs = append(recalledIDs, picked[i].ID)
+		chars += int64(utf16Len(line))
 	}
 	if len(recalledIDs) > 0 {
 		_, _ = a.memoryRepo.RecordRecalled(ctx, recalledIDs, a.nowMS())
@@ -454,15 +515,23 @@ func (a *Service) MemoryRecall(ctx context.Context, req protocol.MemoryRecallInp
 	return protocol.RecallPreview{
 		Lines: lines,
 		Chars: chars,
-		Limit: charLimit,
+		Limit: recallChars,
 	}, nil
 }
 
-// MemoryCreate inserts a new memory into store.MemoryRepo.
+// MemoryCreate scrubs secrets, clips length, deduplicates via 0.8 Jaccard similarity (protecting
+// user-authored memories from bot overwrites), and enforces the memoryKeep eviction budget.
 func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInput) (protocol.Memory, *protocol.ApiError) {
-	text := strings.TrimSpace(req.Text)
-	if strings.TrimSpace(req.Agent) == "" || text == "" {
+	cleaned := clip(redact(strings.TrimSpace(req.Text)), maxMemoryChars)
+	agentID := strings.TrimSpace(req.Agent)
+	if agentID == "" || cleaned == "" {
 		return protocol.Memory{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "agent and memory text are required")
+	}
+	var titlePtr *string
+	if req.Title != nil {
+		if t := clip(redact(strings.TrimSpace(*req.Title)), 120); t != "" {
+			titlePtr = &t
+		}
 	}
 	kind := protocol.MemoryKindNote
 	if req.Kind != nil && *req.Kind != "" {
@@ -470,12 +539,9 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 	}
 	scope := "agent"
 	if req.Scope != nil && strings.TrimSpace(*req.Scope) != "" {
-		s := strings.TrimSpace(*req.Scope)
-		switch s {
+		switch strings.TrimSpace(*req.Scope) {
 		case "agent", "repo", "farm":
-			scope = s
-		default:
-			scope = "agent"
+			scope = strings.TrimSpace(*req.Scope)
 		}
 	} else if req.Repo != nil && strings.TrimSpace(*req.Repo) != "" {
 		scope = "repo"
@@ -494,18 +560,31 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 	}
 	entry := store.NewMemory{
 		ID:         id,
-		Agent:      strings.TrimSpace(req.Agent),
+		Agent:      agentID,
 		Kind:       kind,
 		Scope:      scope,
-		Title:      req.Title,
-		Body:       text,
+		Title:      titlePtr,
+		Body:       cleaned,
 		Repo:       req.Repo,
 		Author:     author,
 		Importance: importance,
 		CreatedAt:  now,
 	}
-	if _, err := a.memoryRepo.InsertSuperseding(ctx, entry, nil); err != nil {
+	overlaps := func(existing protocol.Memory) bool {
+		if existing.Author == protocol.ActorKindUser && author != protocol.ActorKindUser {
+			return false
+		}
+		return isSimilar(existing.Text, cleaned)
+	}
+	if _, err := a.memoryRepo.InsertSuperseding(ctx, entry, overlaps); err != nil {
 		return protocol.Memory{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if active, err := a.memoryRepo.List(ctx, agentID); err == nil && len(active) > memoryKeep {
+		for _, evictID := range nextForgotten(memoryProtocolSliceToRuleRows(active), 0) {
+			if evictID != id {
+				_, _ = a.memoryRepo.Delete(ctx, agentID, evictID)
+			}
+		}
 	}
 	created, err := a.memoryRepo.Get(ctx, id)
 	if err != nil || created == nil {
@@ -514,7 +593,7 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 	return *created, nil
 }
 
-// MemorySearch searches SQL-persisted memories.
+// MemorySearch searches SQL-persisted memories using FTS5 candidates ranked by rules.go/gse.go.
 func (a *Service) MemorySearch(ctx context.Context, req protocol.MemorySearchInput) (protocol.MemorySearch, *protocol.ApiError) {
 	query := ""
 	if req.Text != nil {
@@ -523,26 +602,33 @@ func (a *Service) MemorySearch(ctx context.Context, req protocol.MemorySearchInp
 	var items []protocol.Memory
 	var err error
 	if req.Agent != nil && strings.TrimSpace(*req.Agent) != "" {
-		if query != "" {
-			items, err = a.memoryRepo.Search(ctx, strings.TrimSpace(*req.Agent), query, 50)
-		} else {
-			items, err = a.memoryRepo.List(ctx, strings.TrimSpace(*req.Agent))
-		}
+		items, err = a.memoryRepo.List(ctx, strings.TrimSpace(*req.Agent))
 	} else {
 		items, err = a.memoryRepo.ListAllActive(ctx)
 	}
 	if err != nil {
 		return protocol.MemorySearch{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	qLower := strings.ToLower(query)
-	found := make([]protocol.MemoryFound, 0, len(items))
+	matches := make(map[string]float64)
+	if query != "" && req.Agent != nil && strings.TrimSpace(*req.Agent) != "" {
+		if ftsHits, fErr := a.memoryRepo.Search(ctx, strings.TrimSpace(*req.Agent), query, 50); fErr == nil {
+			for i, h := range ftsHits {
+				matches[h.Id] = max(float64(len(ftsHits)-i)*0.5, 1.0)
+			}
+		}
+	}
+	repoFilter := ""
+	if req.Repo != nil {
+		repoFilter = strings.TrimSpace(*req.Repo)
+	}
+	byID := make(map[string]protocol.Memory, len(items))
 	for _, m := range items {
-		if req.Repo != nil && *req.Repo != "" && (m.Repo == nil || *m.Repo != *req.Repo) {
-			continue
-		}
-		if qLower != "" && !strings.Contains(strings.ToLower(m.Text), qLower) {
-			continue
-		}
+		byID[m.Id] = m
+	}
+	scored := search(memoryProtocolSliceToRuleRows(items), repoFilter, query, nil, 50, matches)
+	found := make([]protocol.MemoryFound, 0, len(scored))
+	for _, s := range scored {
+		m := byID[s.Memory.ID]
 		sc := protocol.MemoryScopeGlobal()
 		if m.Repo != nil && *m.Repo != "" {
 			sc = protocol.MemoryScopeRepo(*m.Repo)
@@ -560,7 +646,7 @@ func (a *Service) MemorySearch(ctx context.Context, req protocol.MemorySearchInp
 			RecalledAt: m.RecalledAt,
 			Fading:     m.Fading,
 			Source:     "local",
-			Score:      1,
+			Score:      protocol.JsNumber(max(s.Score, 0.1)),
 			Scope:      sc,
 			Title:      m.Title,
 			Importance: m.Importance,

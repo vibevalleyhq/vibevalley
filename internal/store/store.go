@@ -13,6 +13,8 @@ import (
 func newStore(d *Database) *Store {
 	return &Store{
 		Database:  d,
+		Bot:       newBotRepo(d),
+		Inbox:     newInboxRepo(d),
 		Outbox:    newOutboxRepo(d),
 		Storage:   newStorageRepo(d),
 		Media:     newMediaRepo(d),
@@ -22,7 +24,6 @@ func newStore(d *Database) *Store {
 		Session:   newSessionRepo(d),
 		Issue:     newIssueRepo(d),
 		Project:   newProjectRepo(d),
-		Pull:      newPullRepo(d),
 		Link:      newEntityLinkRepo(d),
 		Memory:    newMemoryRepo(d),
 		Cron:      newCronRepo(d),

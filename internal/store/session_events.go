@@ -339,21 +339,9 @@ func (s *SessionRepo) PruneDepartedEventsBatch(ctx context.Context, beforeMs, li
 		if len(departed) == 0 {
 			return nil
 		}
-		depIDs := make([]string, len(departed))
-		for i, d := range departed {
-			depIDs[i] = d.ID
-		}
-		latestEnded, err := latestRunEndedBySession(ctx, tx.raw, depIDs)
-		if err != nil {
-			return err
-		}
 		var expiredIDs []string
 		for _, d := range departed {
-			ts := d.HiredAt
-			if end, ok := latestEnded[d.ID]; ok {
-				ts = end
-			}
-			if ts < beforeMs {
+			if d.HiredAt < beforeMs {
 				expiredIDs = append(expiredIDs, d.ID)
 			}
 		}

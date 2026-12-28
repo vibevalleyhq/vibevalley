@@ -18,7 +18,10 @@ func noteCommentRowFromSQLite(r sqlitegen.NoteComment) (NoteCommentRow, error) {
 		}
 		mentions = decoded
 	}
-	kind := wireActorRefKind(r.AuthorKind)
+	kind := protocol.ActorRefKindUser
+	if r.AuthorKind == string(protocol.ActorRefKindBot) {
+		kind = protocol.ActorRefKindBot
+	}
 	st := protocol.NoteCommentStatus(r.Status)
 	if st != protocol.NoteCommentStatusResolved {
 		st = protocol.NoteCommentStatusOpen
@@ -64,7 +67,7 @@ func (s *NoteRepo) AddComment(ctx context.Context, row NoteCommentRow) error {
 	if err != nil {
 		return wrapErr("note.comment.encode_mentions", err)
 	}
-	kind := sqlActorRefKind(row.AuthorKind)
+	kind := string(row.AuthorKind)
 	if kind == "" {
 		kind = string(protocol.ActorRefKindUser)
 	}

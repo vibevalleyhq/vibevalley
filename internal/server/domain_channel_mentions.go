@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"vibevalley.dev/vibevalley/internal/agent"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 )
@@ -14,12 +15,13 @@ import (
 var userMention = regexp.MustCompile(`(?:^|[\s(（\[【，,：:、。！？])@([a-zA-Z0-9][a-zA-Z0-9._-]+)(:[^\s]+)?`)
 
 func (c *channelService) mentionTargets(ctx context.Context, text string) ([]string, *protocol.ApiError) {
-	if c.resolveHandle == nil || !strings.Contains(text, "@") {
+	cleaned := agent.StripMarkdownCodeForMentions(text)
+	if c.resolveHandle == nil || !strings.Contains(cleaned, "@") {
 		return nil, nil
 	}
 	seen := make(map[string]bool)
 	var targets []string
-	for _, m := range userMention.FindAllStringSubmatch(text, -1) {
+	for _, m := range userMention.FindAllStringSubmatch(cleaned, -1) {
 		handle := strings.ToLower(strings.TrimRight(m[1], "."))
 		if m[2] != "" || seen[handle] {
 			continue

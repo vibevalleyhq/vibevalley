@@ -49,7 +49,6 @@ func (o *Orchestration) buildChannelTurnSystemContext(
 		}
 	}
 
-	// Surface available sibling teammates so the bot can @mention peers for transparent in-channel handoffs.
 	var peers []string
 	for _, other := range o.agent.List(ctx) {
 		if !other.Enabled || strings.EqualFold(other.Id, ag.Id) {
@@ -83,7 +82,6 @@ func (o *Orchestration) buildChannelTurnSystemContext(
 		sb.WriteString(strings.Join(recall.Lines[:maxLines], "\n"))
 	}
 
-	// Include recent channel transcript prior to this batch so newly woken or @mentioned agents have context.
 	if msgs, mErr := o.channel.MessageList(ctx, protocol.ChannelMessageListInput{Id: channelID}); mErr == nil && len(msgs) > 0 {
 		var prior []protocol.ChatMessage
 		for _, m := range msgs {
@@ -208,7 +206,7 @@ func (o *Orchestration) tryHandleChannelBotCommand(
 	case "/mode":
 		handleChannelBotModeCmd(ctx, o, cc, fields[1:])
 	case "/approve", "/deny":
-		handleChannelBotPermCmd(ctx, o, cc, cmd, fields[1:])
+		handleChannelBotPermCmd(ctx, o, cc, cmd, fields[1:], text)
 	default:
 		return false
 	}
@@ -220,7 +218,7 @@ func handleChannelBotStatusCmd(ctx context.Context, o *Orchestration, cc *channe
 		o.sendChannelCommandReply(ctx, cc.channelID, nil, "当前频道暂无 AI 队友成员，请先在频道中添加队友或输入 `@队友` 点名。", cc.sendKey)
 		return
 	}
-	laneKey := cc.channelID + "|" + cc.ag.Id
+	laneKey := botLaneKey(cc.ag.Id, store.InboxSubjectChannel, cc.channelID)
 	existingSessID := o.agent.FindChannelSession(ctx, cc.channelID, cc.ag.Id, cc.repoName, cc.machineID)
 	mode := o.agent.ChannelSessionPermissionMode(ctx, existingSessID, cc.cwd)
 	state := "idle"
@@ -229,7 +227,6 @@ func handleChannelBotStatusCmd(ctx context.Context, o *Orchestration, cc *channe
 		state = "working"
 	}
 	activeID := cc.disp.activeSess[laneKey]
-	pendingCount := len(cc.disp.pending[laneKey])
 	cc.disp.mu.Unlock()
 	if activeID == "" {
 		activeID = existingSessID
@@ -245,28 +242,23 @@ func handleChannelBotStatusCmd(ctx context.Context, o *Orchestration, cc *channe
 	if sessLabel == "" {
 		sessLabel = "未启动"
 	}
-	reply := fmt.Sprintf("Bot 状态：%s（runtime: %s · 机器：%s）· 状态：%s · 权限：%s · 仓库：%s · 排队：%d · 会话：%s",
-		cc.ag.Name, cc.ag.Runtime, cc.machineID, state, mode, repoLabel, pendingCount, sessLabel)
+	reply := fmt.Sprintf("Bot 状态：%s（runtime: %s · 机器：%s）· 状态：%s · 权限：%s · 仓库：%s · 会话：%s",
+		cc.ag.Name, cc.ag.Runtime, cc.machineID, state, mode, repoLabel, sessLabel)
 	o.sendChannelAgentMessage(ctx, cc.channelID, cc.ag, reply, nil, cc.sendKey)
 }
 
 func handleChannelBotStopCmd(ctx context.Context, o *Orchestration, cc *channelBotCmdCtx) {
-	prefix := cc.channelID + "|"
+	if o.store != nil && o.store.SQL != nil && o.store.SQL.Inbox != nil {
+		_ = o.store.SQL.Inbox.CancelByChannel(ctx, cc.channelID, "", o.store.NowMS())
+	}
+	suffix := "|" + string(store.InboxSubjectChannel) + "|" + cc.channelID
 	var activeIDs []string
 	cc.disp.mu.Lock()
-	for k := range cc.disp.pending {
-		if strings.HasPrefix(k, prefix) {
-			delete(cc.disp.pending, k)
-		}
-	}
 	for k, sid := range cc.disp.activeSess {
-		if strings.HasPrefix(k, prefix) && sid != "" {
+		if strings.HasSuffix(k, suffix) && sid != "" {
 			activeIDs = append(activeIDs, sid)
 		}
 	}
-	delete(cc.disp.pendingPerm, cc.channelID)
-	delete(cc.disp.pendingPermSess, cc.channelID)
-	delete(cc.disp.pendingPermAg, cc.channelID)
 	cc.disp.mu.Unlock()
 	for _, sid := range activeIDs {
 		_ = o.agent.StopChannelSession(ctx, sid)
@@ -275,22 +267,16 @@ func handleChannelBotStopCmd(ctx context.Context, o *Orchestration, cc *channelB
 }
 
 func handleChannelBotResetCmd(ctx context.Context, o *Orchestration, cc *channelBotCmdCtx, text string) {
-	prefix := cc.channelID + "|"
-	cc.disp.mu.Lock()
-	for k := range cc.disp.pending {
-		if strings.HasPrefix(k, prefix) {
-			delete(cc.disp.pending, k)
-		}
-	}
-	cc.disp.handoffHops[cc.channelID] = 0
-	delete(cc.disp.pendingPerm, cc.channelID)
-	delete(cc.disp.pendingPermSess, cc.channelID)
-	delete(cc.disp.pendingPermAg, cc.channelID)
-	cc.disp.mu.Unlock()
 	filterAgent := ""
 	if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, text); len(mentioned) == 1 {
 		filterAgent = mentioned[0].Id
 	}
+	if o.store != nil && o.store.SQL != nil && o.store.SQL.Inbox != nil {
+		_ = o.store.SQL.Inbox.CancelByChannel(ctx, cc.channelID, filterAgent, o.store.NowMS())
+	}
+	cc.disp.mu.Lock()
+	cc.disp.handoffHops[cc.channelID] = 0
+	cc.disp.mu.Unlock()
 	o.agent.ResetChannelSessionsForChannel(ctx, cc.channelID, filterAgent)
 	o.sendChannelCommandReply(ctx, cc.channelID, cc.agPtr, "已重置当前频道会话上下文，下一条消息将开启全新会话。", cc.sendKey)
 }
@@ -310,6 +296,9 @@ func handleChannelBotModeCmd(ctx context.Context, o *Orchestration, cc *channelB
 	if !ok {
 		o.sendChannelAgentMessage(ctx, cc.channelID, cc.ag, "无效权限模式，支持：`plan`、`edits`（`acceptEdits`）、`ask`、`bypass`。", nil, cc.sendKey)
 		return
+	}
+	if o.store != nil && o.store.SQL != nil && o.store.SQL.Channel != nil {
+		_ = o.store.SQL.Channel.SetPermissionMode(ctx, cc.channelID, &mode)
 	}
 	chTitle := o.channel.ChannelTitle(ctx, cc.channelID)
 	sessID, apiErr := o.agent.EnsureChannelResidentSession(ctx, agent.ChannelResidentSessionSpec{
@@ -332,40 +321,68 @@ func handleChannelBotModeCmd(ctx context.Context, o *Orchestration, cc *channelB
 	o.sendChannelAgentMessage(ctx, cc.channelID, cc.ag, fmt.Sprintf("已将当前频道权限模式切换为 `%s`。", mode), nil, cc.sendKey)
 }
 
-func handleChannelBotPermCmd(ctx context.Context, o *Orchestration, cc *channelBotCmdCtx, cmd string, args []string) {
-	cc.disp.mu.Lock()
-	reqID := cc.disp.pendingPerm[cc.channelID]
-	sessID := cc.disp.pendingPermSess[cc.channelID]
-	permAgID := cc.disp.pendingPermAg[cc.channelID]
-	cc.disp.mu.Unlock()
+func (o *Orchestration) pendingApprovalSessions(ctx context.Context, channelID, filterBotID string) []protocol.Session {
+	if o.store == nil || o.store.SQL == nil || o.store.SQL.Session == nil {
+		return nil
+	}
+	sessions, err := o.store.SQL.Session.ListByOwner(ctx, "channel", channelID)
+	if err != nil {
+		return nil
+	}
+	var waiting []protocol.Session
+	for _, s := range sessions {
+		if s.Phase.Tag == protocol.PhaseKindClosed {
+			continue
+		}
+		if s.PendingAction == nil || *s.PendingAction != protocol.SessionPendingActionApproval || s.PendingRequestId == nil || *s.PendingRequestId == "" {
+			continue
+		}
+		if filterBotID != "" && (s.Profile == nil || !strings.EqualFold(*s.Profile, filterBotID)) {
+			continue
+		}
+		waiting = append(waiting, s)
+	}
+	return waiting
+}
+
+func handleChannelBotPermCmd(ctx context.Context, o *Orchestration, cc *channelBotCmdCtx, cmd string, args []string, rawText string) {
+	filterBotID := ""
+	if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, rawText); len(mentioned) == 1 {
+		filterBotID = mentioned[0].Id
+	}
+	waiting := o.pendingApprovalSessions(ctx, cc.channelID, filterBotID)
+	if len(waiting) == 0 {
+		o.sendChannelCommandReply(ctx, cc.channelID, cc.agPtr, "当前没有待审批的工具权限请求。", cc.sendKey)
+		return
+	}
+	if len(waiting) > 1 {
+		var handles []string
+		for _, s := range waiting {
+			if s.Profile != nil && *s.Profile != "" {
+				handles = append(handles, "@"+*s.Profile)
+			}
+		}
+		o.sendChannelCommandReply(ctx, cc.channelID, nil, fmt.Sprintf("当前有多个 Bot 等待审批（%s），请使用 `%s @bot` 指定目标。", strings.Join(handles, ", "), cmd), cc.sendKey)
+		return
+	}
+	target := waiting[0]
 	agPtr := cc.agPtr
-	if permAgID != "" {
-		if resolved, ok := o.agent.ResolveChannelAgent(ctx, permAgID); ok {
+	if target.Profile != nil && *target.Profile != "" {
+		if resolved, ok := o.agent.ResolveChannelAgent(ctx, *target.Profile); ok {
 			cp := resolved
 			agPtr = &cp
 		}
 	}
-	if reqID == "" || sessID == "" {
-		o.sendChannelCommandReply(ctx, cc.channelID, agPtr, "当前没有待审批的工具权限请求。", cc.sendKey)
-		return
-	}
 	decision, reason := parseChannelPermDecision(cmd, args)
 	if apiErr := o.agent.SessionRespondPermission(ctx, protocol.SessionRespondPermissionInput{
-		Id:        sessID,
-		RequestId: reqID,
+		Id:        target.Id,
+		RequestId: *target.PendingRequestId,
 		Decision:  decision,
 		Message:   reason,
 	}); apiErr != nil {
 		o.sendChannelCommandReply(ctx, cc.channelID, agPtr, "提交审批结果失败："+apiErr.Message, cc.sendKey)
 		return
 	}
-	cc.disp.mu.Lock()
-	if cc.disp.pendingPerm[cc.channelID] == reqID {
-		delete(cc.disp.pendingPerm, cc.channelID)
-		delete(cc.disp.pendingPermSess, cc.channelID)
-		delete(cc.disp.pendingPermAg, cc.channelID)
-	}
-	cc.disp.mu.Unlock()
 	if cmd == "/deny" {
 		o.sendChannelCommandReply(ctx, cc.channelID, agPtr, "已拒绝该工具权限请求。", cc.sendKey)
 		return
@@ -375,15 +392,23 @@ func handleChannelBotPermCmd(ctx context.Context, o *Orchestration, cc *channelB
 
 func parseChannelPermDecision(cmd string, args []string) (protocol.SessionPermissionDecision, *string) {
 	if cmd == "/deny" {
+		var filtered []string
+		for _, a := range args {
+			if !strings.HasPrefix(a, "@") {
+				filtered = append(filtered, a)
+			}
+		}
 		var reason *string
-		if len(args) > 0 {
-			r := strings.Join(args, " ")
+		if len(filtered) > 0 {
+			r := strings.Join(filtered, " ")
 			reason = &r
 		}
 		return protocol.SessionPermissionDecisionDeny, reason
 	}
-	if len(args) > 0 && strings.EqualFold(args[0], "always") {
-		return protocol.SessionPermissionDecisionAllowAlways, nil
+	for _, a := range args {
+		if strings.EqualFold(a, "always") {
+			return protocol.SessionPermissionDecisionAllowAlways, nil
+		}
 	}
 	return protocol.SessionPermissionDecisionAllowOnce, nil
 }
@@ -399,23 +424,22 @@ func (o *Orchestration) resolveChannelCommandBot(
 	if mentioned := o.agent.ExtractExplicitAgentMentions(ctx, text); len(mentioned) > 0 {
 		return mentioned[0], true
 	}
+	if waiting := o.pendingApprovalSessions(ctx, chRow.ID, ""); len(waiting) > 0 && waiting[0].Profile != nil {
+		if ag, ok := o.agent.ResolveChannelAgent(ctx, *waiting[0].Profile); ok {
+			return ag, true
+		}
+	}
 	disp := o.ensureChannelDispatcher()
-	disp.mu.Lock()
-	permAg := disp.pendingPermAg[chRow.ID]
+	suffix := "|" + string(store.InboxSubjectChannel) + "|" + chRow.ID
 	var runningAg string
-	prefix := chRow.ID + "|"
+	disp.mu.Lock()
 	for k, r := range disp.running {
-		if r && strings.HasPrefix(k, prefix) {
-			runningAg = strings.TrimPrefix(k, prefix)
+		if r && strings.HasSuffix(k, suffix) {
+			runningAg = strings.TrimSuffix(k, suffix)
 			break
 		}
 	}
 	disp.mu.Unlock()
-	if permAg != "" {
-		if ag, ok := o.agent.ResolveChannelAgent(ctx, permAg); ok {
-			return ag, true
-		}
-	}
 	if runningAg != "" {
 		if ag, ok := o.agent.ResolveChannelAgent(ctx, runningAg); ok {
 			return ag, true

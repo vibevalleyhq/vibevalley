@@ -229,6 +229,8 @@ type RuntimePort interface {
 // Deps declares the explicit, immutable dependencies of the Agent service.
 type Deps struct {
 	SessionRepo        *store.SessionRepo
+	BotRepo            *store.BotRepo
+	InboxRepo          *store.InboxRepo
 	MemoryRepo         *store.MemoryRepo
 	KVRepo             *store.KVRepo
 	StorageRepo        *store.StorageRepo
@@ -253,6 +255,8 @@ type Deps struct {
 type Service struct {
 	mu                sync.Mutex
 	sessionRepo       *store.SessionRepo
+	botRepo           *store.BotRepo
+	inboxRepo         *store.InboxRepo
 	memoryRepo        *store.MemoryRepo
 	kvRepo            *store.KVRepo
 	storageRepo       *store.StorageRepo
@@ -307,6 +311,12 @@ func EnsureUserToolPath() {
 // FormatMachineExecOutput formats a MachineExecResult into readable terminal output.
 func FormatMachineExecOutput(res protocol.MachineExecResult) string {
 	return formatMachineExecOutputImpl(res)
+}
+
+// StripMarkdownCodeForMentions blanks fenced code blocks (``` / ~~~) and inline
+// backtick spans so tokens like `@codex` in code are not parsed as bot mentions.
+func StripMarkdownCodeForMentions(text string) string {
+	return stripMarkdownCodeForMentions(text)
 }
 
 // Open initializes Agent Service, loads embedded presets/templates/skills, and reconciles SQL sessions.
