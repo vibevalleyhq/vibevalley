@@ -1,7 +1,7 @@
 {
   "endpoint_count": 188,
   "native_endpoint_count": 3,
-  "subscription_count": 7,
+  "subscription_count": 1,
   "biz_code_count": 48,
   "endpoints": [
     {
@@ -2744,50 +2744,6 @@
   ],
   "subscriptions": [
     {
-      "variant": "ChannelFollow",
-      "name": "channel.follow",
-      "module": "channel",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "ChannelFollowPayload",
-      "event": "ChannelEvent"
-    },
-    {
-      "variant": "ChannelReports",
-      "name": "channel.reports",
-      "module": "channel",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "ChannelReportsPayload",
-      "event": "ChannelEvent"
-    },
-    {
-      "variant": "NoteFollow",
-      "name": "note.follow",
-      "module": "note",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "NoteFollowPayload",
-      "event": "NoteEvent"
-    },
-    {
-      "variant": "NoteSuggestionFollow",
-      "name": "note.suggestion.follow",
-      "module": "note",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "NoteSuggestionFollowPayload",
-      "event": "SuggestionEvent"
-    },
-    {
       "variant": "NotePresenceFollow",
       "name": "note.presence.follow",
       "module": "note",
@@ -2797,28 +2753,6 @@
       ],
       "payload": "NotePresenceFollowRequest",
       "event": "NotePresenceEvent"
-    },
-    {
-      "variant": "SessionWatch",
-      "name": "session.watch",
-      "module": "session",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "SessionWatchPayload",
-      "event": "SessionWatchEvent"
-    },
-    {
-      "variant": "IssueWatch",
-      "name": "issue.watch",
-      "module": "issue",
-      "can": [
-        "User",
-        "Remote"
-      ],
-      "payload": "IssueGetInput",
-      "event": "IssueWatch"
     }
   ],
   "biz_codes": [

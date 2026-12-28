@@ -1,6 +1,6 @@
 # 自研 Agent 运行时（`vivian`）
 
-主助手与 `vivian` 执行会话基于 `pkg/agent` 与 `internal/agent` 运行，收拢三协议族路由 `RoutedModelClient`、六阶段 Durable SQL 状态机、上下文压缩、`codemode` 与无工具验收器 `Grader`。
+内置 `vivian` 运行时（`runtime = "vivian"`，任意 Bot 均可选用，无特权 `orchestrator` 角色）基于 `pkg/agent` 与 `internal/agent` 运行，收拢三协议族路由 `RoutedModelClient`、六阶段 Durable SQL 状态机、上下文压缩、`codemode`、SQLite 内置记忆与无工具验收器 `Grader`。
 
 ## 管什么，不管什么
 
@@ -19,7 +19,7 @@
 | `pkg/agent/tools/` | `Tool`/`TypedTool` 契约、本地编码/只读原语与 SSRF 防护检索（`web_search`/`web_fetch`/`deep_search`） |
 | `pkg/agent/` | 六阶段引擎、上下文压缩、`codemode` JS 批编排、权限/预算/待办/子代理/OAR/`Grader` 扩展、技能/MCP 资源、会话装配与 `vivian` OAR 运行时 |
 | `pkg/agent/plugin/` | JS/TS 插件沙箱与两工具渐进网关（[插件](plugin.md)） |
-| `internal/agent/` | `vivian` 队友提示词、记忆提取与服务端环境桥接 |
+| `internal/agent/` | Bot 提示词、内置 SQLite 记忆提取、默认关闭的巡检 `cron_patrol` 与服务端环境桥接 |
 
 ## 六阶段 Durable 状态机
 
@@ -46,14 +46,12 @@ flowchart LR
 - **事务压缩与批编排**：触及 `soft_tokens`/`hard_tokens` 或 `ContextOverflow` 时，`compaction` 单事务归档历史、生成摘要并调 `OnBeforeCompact` 清空动态 Schema 披露缓存。`codemode` 基于 `pkg/js`（[地基](foundation.md)）在限步限内存内合并多步调用。
 - **独立验收（`Grader`）**：带验收条件的工单在轮末开无工具只读会话输出 JSON 判定。未达标自动打回续做（默认 ≤ 3 次）；触及预算上限则落盘证据暂停，提额后续评。
 
+- **内置记忆与按需巡检**：记忆统一落盘 SQLite `memory` 表（FTS5 检索，已移除 EverOS / Nowledge Mem 外部桩）；主动巡检实现为默认关闭的内置定时任务 `cron_patrol`，返回 `HEARTBEAT_OK` 时静默结算 `inbox`（零聊天刷屏），发现异常时向用户 `inbox` 写入 `suggestion` 条目。
+
 ## 为什么这样
 
 - **Durable SQL 替 JSONL**：单事务提交游标、备忘、子任务树与摘要，避免崩溃后半截工具调用无法恢复。
 - **三协议族加独立 `Grader`**：三套驱动覆盖主流模型；轮末验收隔离到无工具上下文，防执行会话自我放水。
-
-## 还没做的
-
-- 按档案 `toolsets` 裁剪工具集与主助手技能装载：`#52`。
 
 ## 怎么验证
 

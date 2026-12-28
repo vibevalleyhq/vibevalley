@@ -371,7 +371,7 @@ func TestRBACPolicyMatrix(t *testing.T) {
 	whoami := protocol.OpRemoteWhoami.Spec()
 	health := protocol.OpServerHealthGet.Spec()
 	pairExchange := protocol.OpRemotePairExchange.Spec()
-	subReports := protocol.SubscriptionChannelReports.Spec()
+	subPresence := protocol.SubscriptionNotePresenceFollow.Spec()
 
 	epCases := []struct {
 		name    string
@@ -383,7 +383,7 @@ func TestRBACPolicyMatrix(t *testing.T) {
 		{"remote.whoami", GatewayAction{Kind: ActionInvokeEndpoint, Op: whoami.Op, Can: whoami.Can}, []string{"local_owner", "remote_client", "remote_client_empty_id", "remote_machine", "connector_local"}},
 		{"server.health.get", GatewayAction{Kind: ActionInvokeEndpoint, Op: health.Op, Can: health.Can}, []string{"local_owner", "local_anon", "remote_client", "remote_client_empty_id", "remote_machine", "connector_local"}},
 		{"remote.pair.exchange", GatewayAction{Kind: ActionInvokeEndpoint, Op: pairExchange.Op, Can: pairExchange.Can}, []string{"local_owner", "remote_pairing", "remote_client", "remote_client_empty_id", "connector_local"}},
-		{"sub.channel.reports", GatewayAction{Kind: ActionSubscribe, Name: subReports.Name, Can: subReports.Can}, []string{"local_owner", "remote_client", "remote_client_empty_id", "connector_local"}},
+		{"sub.note.presence.follow", GatewayAction{Kind: ActionSubscribe, Name: subPresence.Name, Can: subPresence.Can}, []string{"local_owner", "remote_client", "remote_client_empty_id", "connector_local"}},
 	}
 
 	for _, tc := range epCases {
@@ -586,17 +586,17 @@ func TestInProcBridgeZeroCopyAndCall(t *testing.T) {
 	}
 
 	// Subscribe through InProcBridge
-	subCh, subUnsub, subErr := bridge.Subscribe(context.Background(), "channel.reports", json.RawMessage(`{}`))
+	subCh, subUnsub, subErr := bridge.Subscribe(context.Background(), "note.presence.follow", json.RawMessage(`{}`))
 	if subErr != nil {
 		t.Fatalf("bridge Subscribe failed: %v", subErr)
 	}
 	defer subUnsub()
 	srv.mu.Lock()
-	srv.subChans["channel.reports"] <- LiveEvent{ID: "ev-1", Event: "report", Data: json.RawMessage(`{"ok":true}`)}
+	srv.subChans["note.presence.follow"] <- LiveEvent{ID: "ev-1", Event: "note.presence.follow", Data: json.RawMessage(`{"ok":true}`)}
 	srv.mu.Unlock()
 	select {
 	case ev := <-subCh:
-		if ev.ID != "ev-1" || ev.Event != "report" {
+		if ev.ID != "ev-1" || ev.Event != "note.presence.follow" {
 			t.Fatalf("unexpected live event: %+v", ev)
 		}
 	case <-time.After(time.Second):

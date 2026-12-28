@@ -383,10 +383,14 @@ func TestChannelCreateDeleteMessageSendSearchAndPin(t *testing.T) {
 		{[]string{"channel", "create", "ops"}, "/api/v1/channel/create"},
 		{[]string{"channel", "message", "send", "general", "hello world"}, "/api/v1/channel/message/send"},
 		{[]string{"channel", "message", "list", "general", "--limit", "10"}, "/api/v1/channel/message/list"},
-		{[]string{"channel", "message", "search", "hello"}, "/api/v1/channel/message/search"},
+		{[]string{"channel", "message", "search", "hello", "--channel", "general"}, "/api/v1/channel/message/search"},
 		{[]string{"channel", "message", "delete", "msg_1"}, "/api/v1/channel/message/delete"},
 		{[]string{"channel", "pin", "set", "general", "msg_1", "--pinned"}, "/api/v1/channel/pin/set"},
 		{[]string{"channel", "pin", "list", "general"}, "/api/v1/channel/pin/list"},
+		{[]string{"channel", "direct", "coder"}, "/api/v1/channel/direct/create"},
+		{[]string{"channel", "thread", "msg_1"}, "/api/v1/channel/thread/create"},
+		{[]string{"channel", "archive", "ops"}, "/api/v1/channel/archive/set"},
+		{[]string{"channel", "reaction", "msg_1", "👍"}, "/api/v1/channel/reaction/set"},
 		{[]string{"channel", "delete", "ops"}, "/api/v1/channel/delete"},
 	}
 	for _, tc := range cases {
@@ -520,7 +524,7 @@ func TestSessionListShowEventsStopCompactRunCodeApproval(t *testing.T) {
 		{[]string{"session", "compact", "sess_1"}, "/api/v1/session/compact"},
 		{[]string{"session", "run-code", "sess_1", "return 1"}, "/api/v1/session/run_code"},
 		{[]string{"session", "approval", "list", "sess_1"}, "/api/v1/session/approval/list"},
-		{[]string{"session", "approval", "resolve", "appr_1", "allow"}, "/api/v1/session/approval/resolve"},
+		{[]string{"session", "approval", "resolve", "sess_1", "allow", "--task", "task_1", "--tool-call", "tc_1"}, "/api/v1/session/approval/resolve"},
 		{[]string{"session", "stop", "sess_1"}, "/api/v1/session/stop"},
 	}
 	for _, tc := range cases {
@@ -537,22 +541,33 @@ func TestSessionListShowEventsStopCompactRunCodeApproval(t *testing.T) {
 
 func TestAgentAndRuntimeAndMemoryCommands(t *testing.T) {
 	m := newMockCLIServer(t)
+	m.handle("/api/v1/agent/list", func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":[{"id":"ag_1","code":"worker","name":"Worker","runtime":"claude","model":"claude-sonnet-4-6","effort":"high","persona":"Be concise","enabled":true,"role":"worker","mode":"managed","personaMode":"append"}]}`))
+	})
+	m.handle("/api/v1/runtime/list", func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":[{"id":"claude","preset":{"id":"claude","label":"Claude Code"},"installation":{"status":"available"},"settings":{"enabled":true,"env":{}}}]}`))
+	})
 	home := t.TempDir()
 
 	cases := []struct {
 		args     []string
 		wantPath string
 	}{
+		{[]string{"bot", "list"}, "/api/v1/agent/list"},
 		{[]string{"agent", "list"}, "/api/v1/agent/list"},
-		{[]string{"agent", "create", "--name", "Worker", "--runtime", "claude"}, "/api/v1/agent/create"},
-		{[]string{"agent", "update", "ag_1", "--name", "Worker2"}, "/api/v1/agent/update"},
+		{[]string{"bot", "create", "--name", "Worker", "--runtime", "claude"}, "/api/v1/agent/create"},
+		{[]string{"bot", "update", "ag_1", "--name", "Worker2"}, "/api/v1/agent/update"},
+		{[]string{"agent", "update", "ag_1", "--model", "claude-opus-4-6"}, "/api/v1/agent/update"},
 		{[]string{"agent", "delete", "ag_1"}, "/api/v1/agent/delete"},
 		{[]string{"runtime", "list"}, "/api/v1/runtime/list"},
 		{[]string{"runtime", "refresh"}, "/api/v1/runtime/refresh"},
-		{[]string{"memory", "list"}, "/api/v1/memory/list"},
-		{[]string{"memory", "create", "--title", "Rule", "--content", "Use pure Go"}, "/api/v1/memory/create"},
-		{[]string{"memory", "search", "pure Go"}, "/api/v1/memory/search"},
-		{[]string{"memory", "delete", "mem_1"}, "/api/v1/memory/delete"},
+		{[]string{"runtime", "refresh", "claude"}, "/api/v1/runtime/refresh"},
+		{[]string{"memory", "list", "--agent", "ag_1"}, "/api/v1/memory/list"},
+		{[]string{"memory", "create", "--agent", "ag_1", "--title", "Rule", "--content", "Use pure Go"}, "/api/v1/memory/create"},
+		{[]string{"memory", "search", "pure Go", "--agent", "ag_1"}, "/api/v1/memory/search"},
+		{[]string{"memory", "delete", "mem_1", "--agent", "ag_1"}, "/api/v1/memory/delete"},
 	}
 	for _, tc := range cases {
 		args := append([]string{"--server", m.srv.URL, "--json"}, tc.args...)
@@ -563,6 +578,28 @@ func TestAgentAndRuntimeAndMemoryCommands(t *testing.T) {
 		if got := m.lastCall().Path; got != tc.wantPath {
 			t.Fatalf("%v routed to %q, want %q", tc.args, got, tc.wantPath)
 		}
+	}
+
+	// Verify bot update read-merge-write preserves enabled=true, model, effort, and persona.
+	code, _, errOut := runCLIWith(home, "", "--server", m.srv.URL, "--json", "bot", "update", "ag_1", "--name", "Renamed")
+	if code != ExitOK {
+		t.Fatalf("bot update failed: %s", errOut)
+	}
+	var upd protocol.Agent
+	if err := json.Unmarshal([]byte(m.lastCall().Body), &upd); err != nil {
+		t.Fatalf("decode bot update body: %v (%s)", err, m.lastCall().Body)
+	}
+	if upd.Name != "Renamed" || !upd.Enabled || upd.Model != "claude-sonnet-4-6" || upd.Effort != "high" || upd.Persona != "Be concise" {
+		t.Fatalf("bot update lost existing fields: %+v", upd)
+	}
+
+	// Verify runtime refresh <id> sends typed RuntimeRefreshInput.
+	code, _, errOut = runCLIWith(home, "", "--server", m.srv.URL, "--json", "runtime", "refresh", "claude")
+	if code != ExitOK {
+		t.Fatalf("runtime refresh claude failed: %s", errOut)
+	}
+	if !strings.Contains(m.lastCall().Body, `"id":"claude"`) {
+		t.Fatalf("runtime refresh body missing id: %s", m.lastCall().Body)
 	}
 }
 
@@ -576,7 +613,7 @@ func TestCronListCreateEditDeleteCommands(t *testing.T) {
 	}{
 		{[]string{"cron", "list"}, "/api/v1/cron/list"},
 		{[]string{"cron", "create", "--name", "Standup", "--schedule", "0 9 * * *", "--prompt", "Summarize"}, "/api/v1/cron/create"},
-		{[]string{"cron", "edit", "cron_1", "--name", "Morning"}, "/api/v1/cron/update"},
+		{[]string{"cron", "edit", "cron_1", "--enabled=false"}, "/api/v1/cron/update"},
 		{[]string{"cron", "delete", "cron_1"}, "/api/v1/cron/delete"},
 	}
 	for _, tc := range cases {
@@ -588,6 +625,35 @@ func TestCronListCreateEditDeleteCommands(t *testing.T) {
 		if got := m.lastCall().Path; got != tc.wantPath {
 			t.Fatalf("%v routed to %q, want %q", tc.args, got, tc.wantPath)
 		}
+	}
+
+	// Verify cron create sends typed CronRequest (when/text).
+	code, _, errOut := runCLIWith(home, "", "--server", m.srv.URL, "--json", "cron", "create", "--name", "Standup", "--schedule", "every:30m", "--prompt", "Summarize")
+	if code != ExitOK {
+		t.Fatalf("cron create every failed: %s", errOut)
+	}
+	var cr protocol.CronRequest
+	if err := json.Unmarshal([]byte(m.lastCall().Body), &cr); err != nil {
+		t.Fatalf("decode cron create body: %v (%s)", err, m.lastCall().Body)
+	}
+	if cr.Text != "Summarize" || cr.When.Kind != protocol.CronWhenKindEvery || cr.When.Every == nil || cr.When.Every.Minutes != 30 {
+		t.Fatalf("unexpected cron create payload: %+v", cr)
+	}
+}
+
+func TestTypedChannelMessageSendPayload(t *testing.T) {
+	m := newMockCLIServer(t)
+	home := t.TempDir()
+	code, _, errOut := runCLIWith(home, "", "--server", m.srv.URL, "--json", "channel", "message", "send", "general", "typed hello")
+	if code != ExitOK {
+		t.Fatalf("channel message send failed: %s", errOut)
+	}
+	var say protocol.SayRequest
+	if err := json.Unmarshal([]byte(m.lastCall().Body), &say); err != nil {
+		t.Fatalf("decode SayRequest: %v (%s)", err, m.lastCall().Body)
+	}
+	if say.Id != "general" || say.Text != "typed hello" {
+		t.Fatalf("unexpected SayRequest: %+v", say)
 	}
 }
 

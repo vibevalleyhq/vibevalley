@@ -88,8 +88,8 @@ func TestAllEndpointsNativeAndSubscriptionsHandled(t *testing.T) {
 		t.Fatalf("expected 3 LocalOnly endpoints, got %d", localOnlyCount)
 	}
 
-	if len(protocol.AllSubscriptionIds) != 7 {
-		t.Fatalf("expected 7 SubscriptionIds, got %d", len(protocol.AllSubscriptionIds))
+	if len(protocol.AllSubscriptionIds) != 1 {
+		t.Fatalf("expected 1 SubscriptionId, got %d", len(protocol.AllSubscriptionIds))
 	}
 	for _, id := range protocol.AllSubscriptionIds {
 		name := id.Name()

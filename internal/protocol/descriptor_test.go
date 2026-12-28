@@ -33,6 +33,11 @@ func TestDescriptorMethodsAndNoInputNoOutput(t *testing.T) {
 		if spec.NoOutput != (spec.Result == "") {
 			t.Fatalf("endpoint %s NoOutput=%v mismatches Result=%q", spec.Op, spec.NoOutput, spec.Result)
 		}
+		if spec.DryRun != "" {
+			if _, dryOK := EndpointByOp(spec.DryRun); !dryOK {
+				t.Fatalf("endpoint %s references nonexistent DryRun op %q", spec.Op, spec.DryRun)
+			}
+		}
 	}
 
 	// Verify LocalOnly native endpoints receive unique non-colliding EndpointIds (not 0..2).

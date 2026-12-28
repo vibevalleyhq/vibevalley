@@ -250,13 +250,13 @@ func (msgs Messages) AgentsChat() string {
 	return Catalog.Format(msgs.locale, "agentsChat", nil)
 }
 
-// AgentsChatWithOrchestrator says "Chat with orchestrator"
+// AgentsChatWithOrchestrator says "Chat with bot"
 // in the language the app shows.
 func AgentsChatWithOrchestrator() string {
 	return Catalog.Say("agentsChatWithOrchestrator", nil)
 }
 
-// AgentsChatWithOrchestrator says "Chat with orchestrator"
+// AgentsChatWithOrchestrator says "Chat with bot"
 // in the language of msgs.
 func (msgs Messages) AgentsChatWithOrchestrator() string {
 	return Catalog.Format(msgs.locale, "agentsChatWithOrchestrator", nil)
@@ -574,13 +574,13 @@ func (msgs Messages) AgentsInspectAgent() string {
 	return Catalog.Format(msgs.locale, "agentsInspectAgent", nil)
 }
 
-// AgentsInspectOrchestrator says "Inspect orchestrator"
+// AgentsInspectOrchestrator says "Inspect bot"
 // in the language the app shows.
 func AgentsInspectOrchestrator() string {
 	return Catalog.Say("agentsInspectOrchestrator", nil)
 }
 
-// AgentsInspectOrchestrator says "Inspect orchestrator"
+// AgentsInspectOrchestrator says "Inspect bot"
 // in the language of msgs.
 func (msgs Messages) AgentsInspectOrchestrator() string {
 	return Catalog.Format(msgs.locale, "agentsInspectOrchestrator", nil)
@@ -718,25 +718,25 @@ func (msgs Messages) AgentsNeverRecalled() string {
 	return Catalog.Format(msgs.locale, "agentsNeverRecalled", nil)
 }
 
-// AgentsNewOrchestrator says "New Orchestrator"
+// AgentsNewOrchestrator says "New Bot"
 // in the language the app shows.
 func AgentsNewOrchestrator() string {
 	return Catalog.Say("agentsNewOrchestrator", nil)
 }
 
-// AgentsNewOrchestrator says "New Orchestrator"
+// AgentsNewOrchestrator says "New Bot"
 // in the language of msgs.
 func (msgs Messages) AgentsNewOrchestrator() string {
 	return Catalog.Format(msgs.locale, "agentsNewOrchestrator", nil)
 }
 
-// AgentsNewOrchestrator2 says "New orchestrator"
+// AgentsNewOrchestrator2 says "New bot"
 // in the language the app shows.
 func AgentsNewOrchestrator2() string {
 	return Catalog.Say("agentsNewOrchestrator2", nil)
 }
 
-// AgentsNewOrchestrator2 says "New orchestrator"
+// AgentsNewOrchestrator2 says "New bot"
 // in the language of msgs.
 func (msgs Messages) AgentsNewOrchestrator2() string {
 	return Catalog.Format(msgs.locale, "agentsNewOrchestrator2", nil)
@@ -862,25 +862,25 @@ func (msgs Messages) AgentsOrchestration() string {
 	return Catalog.Format(msgs.locale, "agentsOrchestration", nil)
 }
 
-// AgentsOrchestrator says "Orchestrator"
+// AgentsOrchestrator says "Bot"
 // in the language the app shows.
 func AgentsOrchestrator() string {
 	return Catalog.Say("agentsOrchestrator", nil)
 }
 
-// AgentsOrchestrator says "Orchestrator"
+// AgentsOrchestrator says "Bot"
 // in the language of msgs.
 func (msgs Messages) AgentsOrchestrator() string {
 	return Catalog.Format(msgs.locale, "agentsOrchestrator", nil)
 }
 
-// AgentsOrchestrators says "Orchestrators"
+// AgentsOrchestrators says "Bots"
 // in the language the app shows.
 func AgentsOrchestrators() string {
 	return Catalog.Say("agentsOrchestrators", nil)
 }
 
-// AgentsOrchestrators says "Orchestrators"
+// AgentsOrchestrators says "Bots"
 // in the language of msgs.
 func (msgs Messages) AgentsOrchestrators() string {
 	return Catalog.Format(msgs.locale, "agentsOrchestrators", nil)
@@ -1894,25 +1894,25 @@ func (msgs Messages) BoardChangesRequested() string {
 	return Catalog.Format(msgs.locale, "boardChangesRequested", nil)
 }
 
-// BoardChatWithOrchestrator says "Chat with Orchestrator"
+// BoardChatWithOrchestrator says "Chat with Bot"
 // in the language the app shows.
 func BoardChatWithOrchestrator() string {
 	return Catalog.Say("boardChatWithOrchestrator", nil)
 }
 
-// BoardChatWithOrchestrator says "Chat with Orchestrator"
+// BoardChatWithOrchestrator says "Chat with Bot"
 // in the language of msgs.
 func (msgs Messages) BoardChatWithOrchestrator() string {
 	return Catalog.Format(msgs.locale, "boardChatWithOrchestrator", nil)
 }
 
-// BoardChatWithOrchestrator2 says "Chat with Orchestrator (⌘.)"
+// BoardChatWithOrchestrator2 says "Chat with Bot (⌘.)"
 // in the language the app shows.
 func BoardChatWithOrchestrator2() string {
 	return Catalog.Say("boardChatWithOrchestrator2", nil)
 }
 
-// BoardChatWithOrchestrator2 says "Chat with Orchestrator (⌘.)"
+// BoardChatWithOrchestrator2 says "Chat with Bot (⌘.)"
 // in the language of msgs.
 func (msgs Messages) BoardChatWithOrchestrator2() string {
 	return Catalog.Format(msgs.locale, "boardChatWithOrchestrator2", nil)
@@ -3166,25 +3166,25 @@ func (msgs Messages) BoardMergedCommit() string {
 	return Catalog.Format(msgs.locale, "boardMergedCommit", nil)
 }
 
-// BoardMessageOrchestrator says "Message orchestrator…"
+// BoardMessageOrchestrator says "Message bot…"
 // in the language the app shows.
 func BoardMessageOrchestrator() string {
 	return Catalog.Say("boardMessageOrchestrator", nil)
 }
 
-// BoardMessageOrchestrator says "Message orchestrator…"
+// BoardMessageOrchestrator says "Message bot…"
 // in the language of msgs.
 func (msgs Messages) BoardMessageOrchestrator() string {
 	return Catalog.Format(msgs.locale, "boardMessageOrchestrator", nil)
 }
 
-// BoardMessageTheOrchestratorAboutThis says "Message the orchestrator about this issue."
+// BoardMessageTheOrchestratorAboutThis says "Message a bot about this issue."
 // in the language the app shows.
 func BoardMessageTheOrchestratorAboutThis() string {
 	return Catalog.Say("boardMessageTheOrchestratorAboutThis", nil)
 }
 
-// BoardMessageTheOrchestratorAboutThis says "Message the orchestrator about this issue."
+// BoardMessageTheOrchestratorAboutThis says "Message a bot about this issue."
 // in the language of msgs.
 func (msgs Messages) BoardMessageTheOrchestratorAboutThis() string {
 	return Catalog.Format(msgs.locale, "boardMessageTheOrchestratorAboutThis", nil)
@@ -3562,13 +3562,13 @@ func (msgs Messages) BoardOptionalDescription() string {
 	return Catalog.Format(msgs.locale, "boardOptionalDescription", nil)
 }
 
-// BoardOrchestratorSchedule says "Orchestrator Schedule"
+// BoardOrchestratorSchedule says "Scheduled Jobs"
 // in the language the app shows.
 func BoardOrchestratorSchedule() string {
 	return Catalog.Say("boardOrchestratorSchedule", nil)
 }
 
-// BoardOrchestratorSchedule says "Orchestrator Schedule"
+// BoardOrchestratorSchedule says "Scheduled Jobs"
 // in the language of msgs.
 func (msgs Messages) BoardOrchestratorSchedule() string {
 	return Catalog.Format(msgs.locale, "boardOrchestratorSchedule", nil)
@@ -6094,49 +6094,49 @@ func (msgs Messages) ChannelsOpenProjectFirst() string {
 	return Catalog.Format(msgs.locale, "channelsOpenProjectFirst", nil)
 }
 
-// ChannelsOrchestrator says "Orchestrator"
+// ChannelsOrchestrator says "Bot"
 // in the language the app shows.
 func ChannelsOrchestrator() string {
 	return Catalog.Say("channelsOrchestrator", nil)
 }
 
-// ChannelsOrchestrator says "Orchestrator"
+// ChannelsOrchestrator says "Bot"
 // in the language of msgs.
 func (msgs Messages) ChannelsOrchestrator() string {
 	return Catalog.Format(msgs.locale, "channelsOrchestrator", nil)
 }
 
-// ChannelsOrchestratorName says "Omni Orchestrator"
+// ChannelsOrchestratorName says "Bot"
 // in the language the app shows.
 func ChannelsOrchestratorName() string {
 	return Catalog.Say("channelsOrchestratorName", nil)
 }
 
-// ChannelsOrchestratorName says "Omni Orchestrator"
+// ChannelsOrchestratorName says "Bot"
 // in the language of msgs.
 func (msgs Messages) ChannelsOrchestratorName() string {
 	return Catalog.Format(msgs.locale, "channelsOrchestratorName", nil)
 }
 
-// ChannelsOrchestratorNote says "Channel orchestrator"
+// ChannelsOrchestratorNote says "Channel bot"
 // in the language the app shows.
 func ChannelsOrchestratorNote() string {
 	return Catalog.Say("channelsOrchestratorNote", nil)
 }
 
-// ChannelsOrchestratorNote says "Channel orchestrator"
+// ChannelsOrchestratorNote says "Channel bot"
 // in the language of msgs.
 func (msgs Messages) ChannelsOrchestratorNote() string {
 	return Catalog.Format(msgs.locale, "channelsOrchestratorNote", nil)
 }
 
-// ChannelsOrchestratorUnavailableHumansOnly says "orchestrator unavailable, humans only"
+// ChannelsOrchestratorUnavailableHumansOnly says "bot unavailable, humans only"
 // in the language the app shows.
 func ChannelsOrchestratorUnavailableHumansOnly() string {
 	return Catalog.Say("channelsOrchestratorUnavailableHumansOnly", nil)
 }
 
-// ChannelsOrchestratorUnavailableHumansOnly says "orchestrator unavailable, humans only"
+// ChannelsOrchestratorUnavailableHumansOnly says "bot unavailable, humans only"
 // in the language of msgs.
 func (msgs Messages) ChannelsOrchestratorUnavailableHumansOnly() string {
 	return Catalog.Format(msgs.locale, "channelsOrchestratorUnavailableHumansOnly", nil)
@@ -6706,13 +6706,13 @@ func (msgs Messages) ChannelsSaveToMemory() string {
 	return Catalog.Format(msgs.locale, "channelsSaveToMemory", nil)
 }
 
-// ChannelsSaySomethingOrMention says "Say something or @mention a teammate or orchestrator to get started."
+// ChannelsSaySomethingOrMention says "Say something or @mention a bot to get started."
 // in the language the app shows.
 func ChannelsSaySomethingOrMention() string {
 	return Catalog.Say("channelsSaySomethingOrMention", nil)
 }
 
-// ChannelsSaySomethingOrMention says "Say something or @mention a teammate or orchestrator to get started."
+// ChannelsSaySomethingOrMention says "Say something or @mention a bot to get started."
 // in the language of msgs.
 func (msgs Messages) ChannelsSaySomethingOrMention() string {
 	return Catalog.Format(msgs.locale, "channelsSaySomethingOrMention", nil)
@@ -9970,13 +9970,13 @@ func (msgs Messages) ChatOptionalReasonIfDenying() string {
 	return Catalog.Format(msgs.locale, "chatOptionalReasonIfDenying", nil)
 }
 
-// ChatOrchestrator says "Orchestrator"
+// ChatOrchestrator says "Bot"
 // in the language the app shows.
 func ChatOrchestrator() string {
 	return Catalog.Say("chatOrchestrator", nil)
 }
 
-// ChatOrchestrator says "Orchestrator"
+// ChatOrchestrator says "Bot"
 // in the language of msgs.
 func (msgs Messages) ChatOrchestrator() string {
 	return Catalog.Format(msgs.locale, "chatOrchestrator", nil)
@@ -26578,13 +26578,13 @@ func (msgs Messages) ServerInboxItemReviewTray(who string) string {
 	return Catalog.Format(msgs.locale, "serverInboxItemReviewTray", map[string]any{"who": who})
 }
 
-// ServerInboxOrchestrator says "The assistant"
+// ServerInboxOrchestrator says "Bot"
 // in the language the app shows.
 func ServerInboxOrchestrator() string {
 	return Catalog.Say("serverInboxOrchestrator", nil)
 }
 
-// ServerInboxOrchestrator says "The assistant"
+// ServerInboxOrchestrator says "Bot"
 // in the language of msgs.
 func (msgs Messages) ServerInboxOrchestrator() string {
 	return Catalog.Format(msgs.locale, "serverInboxOrchestrator", nil)
@@ -27754,13 +27754,13 @@ func (msgs Messages) SettingsApplied() string {
 	return Catalog.Format(msgs.locale, "settingsApplied", nil)
 }
 
-// SettingsAppliedAcrossUiOrchestrator says "Applied across UI, orchestrator, and sessions"
+// SettingsAppliedAcrossUiOrchestrator says "Applied across UI, bots, and sessions"
 // in the language the app shows.
 func SettingsAppliedAcrossUiOrchestrator() string {
 	return Catalog.Say("settingsAppliedAcrossUiOrchestrator", nil)
 }
 
-// SettingsAppliedAcrossUiOrchestrator says "Applied across UI, orchestrator, and sessions"
+// SettingsAppliedAcrossUiOrchestrator says "Applied across UI, bots, and sessions"
 // in the language of msgs.
 func (msgs Messages) SettingsAppliedAcrossUiOrchestrator() string {
 	return Catalog.Format(msgs.locale, "settingsAppliedAcrossUiOrchestrator", nil)
@@ -29638,13 +29638,13 @@ func (msgs Messages) SettingsLeaveUnsavedConfirm(target string) string {
 	return Catalog.Format(msgs.locale, "settingsLeaveUnsavedConfirm", map[string]any{"target": target})
 }
 
-// SettingsLetTheOrchestratorSearchThe says "Let the orchestrator search the web while answering."
+// SettingsLetTheOrchestratorSearchThe says "Let bots search the web while answering."
 // in the language the app shows.
 func SettingsLetTheOrchestratorSearchThe() string {
 	return Catalog.Say("settingsLetTheOrchestratorSearchThe", nil)
 }
 
-// SettingsLetTheOrchestratorSearchThe says "Let the orchestrator search the web while answering."
+// SettingsLetTheOrchestratorSearchThe says "Let bots search the web while answering."
 // in the language of msgs.
 func (msgs Messages) SettingsLetTheOrchestratorSearchThe() string {
 	return Catalog.Format(msgs.locale, "settingsLetTheOrchestratorSearchThe", nil)
@@ -31090,13 +31090,13 @@ func (msgs Messages) SettingsOptionalTagline() string {
 	return Catalog.Format(msgs.locale, "settingsOptionalTagline", nil)
 }
 
-// SettingsOrchestrator says "Orchestrator"
+// SettingsOrchestrator says "Bots"
 // in the language the app shows.
 func SettingsOrchestrator() string {
 	return Catalog.Say("settingsOrchestrator", nil)
 }
 
-// SettingsOrchestrator says "Orchestrator"
+// SettingsOrchestrator says "Bots"
 // in the language of msgs.
 func (msgs Messages) SettingsOrchestrator() string {
 	return Catalog.Format(msgs.locale, "settingsOrchestrator", nil)

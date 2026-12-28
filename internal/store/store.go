@@ -34,7 +34,7 @@ func newStore(d *Database) *Store {
 }
 
 // OpenStore opens the default SQLite database at `<home>/server.db`, runs forward migrations,
-// verifies all 38 tables/columns, and returns the ready Store.
+// verifies all 42 tables/columns, and returns the ready Store.
 func openStoreImpl(ctx context.Context, home string) (*Store, error) {
 	d, err := Open(ctx, home)
 	if err != nil {

@@ -740,7 +740,7 @@ const (
 )
 
 // Open opens `<home>/server.db` with split SQLite read/write pools, runs all migrations,
-// and verifies all 38 tables at column level.
+// and verifies all 42 tables at column level.
 func Open(ctx context.Context, home string) (*Database, error) {
 	return openImpl(ctx, home)
 }
@@ -762,7 +762,7 @@ func IsNotFound(err error) bool {
 }
 
 // OpenStore opens the default SQLite database at `<home>/server.db`, runs forward migrations,
-// verifies all 38 tables/columns, and returns the ready Store.
+// verifies all 42 tables/columns, and returns the ready Store.
 func OpenStore(ctx context.Context, home string) (*Store, error) {
 	return openStoreImpl(ctx, home)
 }

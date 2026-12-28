@@ -407,10 +407,4 @@
 
 | 订阅 | 做什么 | 路径（GET） | 用户 | 连进来的设备 | Bot |
 |---|---|---|---|---|---|
-| `channel.follow` | What changed in a channel after the revision after, then each change from now on, each the message as it now is. | `/api/v1/subscribe/channel.follow` | ✓ | ✓ |   |
-| `channel.reports` | The turn reports in any channel after the one with this id (by message id, which sorts by time), or the newest when absent, then each report from now on. | `/api/v1/subscribe/channel.reports` | ✓ | ✓ |   |
-| `note.follow` | A note directory's collaborative file changes after this seq, then each commit from now on. | `/api/v1/subscribe/note.follow` | ✓ | ✓ |   |
-| `note.suggestion.follow` | A note's suggestions as they now are, then the whole list after each change. | `/api/v1/subscribe/note.suggestion.follow` | ✓ | ✓ |   |
 | `note.presence.follow` | A note's ephemeral live presence peers as a snapshot, then incremental upserts and removals. | `/api/v1/subscribe/note.presence.follow` | ✓ | ✓ |   |
-| `session.watch` | One session's state, pending permissions/interactions, and live trajectory events after afterSeq. | `/api/v1/subscribe/session.watch` | ✓ | ✓ |   |
-| `issue.watch` | 实时订阅 issue 变更流 | `/api/v1/subscribe/issue.watch` | ✓ | ✓ |   |
