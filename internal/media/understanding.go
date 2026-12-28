@@ -184,7 +184,7 @@ func (m *Media) StartUnderstandingWithAgent(ctx context.Context, id string, reso
 		return protocol.MediaUnderstandingJob{}, refusedErr("authorizationRequired")
 	}
 	ch := r.Authorization.Channel
-	agent := protocol.DefaultOrchestrator
+	agent := ""
 	if resolveAgent != nil {
 		if resolved := strings.TrimSpace(resolveAgent(ch)); resolved != "" {
 			agent = resolved

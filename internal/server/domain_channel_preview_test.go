@@ -148,8 +148,13 @@ func TestTeamMessageChangesPreserveMentionAccess(t *testing.T) {
 	}
 	_, e = svc.MessageUpdate(reader, protocol.MessageEdit{Id: msg.Id, Text: "No mention"})
 	forbidden("another member removes a mention", e)
-	_, e = svc.Send(author, protocol.SayRequest{Id: id, Text: "OK", From: new(mei.ParticipantID())})
-	forbidden("advance another member's read cursor", e)
+	sent, e := svc.Send(author, protocol.SayRequest{Id: id, Text: "OK", From: new(mei.ParticipantID())})
+	if e != nil {
+		t.Fatalf("expected server to ignore spoofable From and send as author: %v", e)
+	}
+	if sent.From != lin.ParticipantString() {
+		t.Fatalf("expected spoofed From to be ignored (got %q, want %q)", sent.From, lin.ParticipantString())
+	}
 
 	lin.DisplayName = "Lin Zhang"
 	author = WithActor(ctx, lin)

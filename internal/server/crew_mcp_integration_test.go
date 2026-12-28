@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
@@ -99,40 +100,36 @@ func TestMcpCrewHeterogeneousOrchestrationAndV1CrewEndpoints(t *testing.T) {
 	parentSID := string(ws.Id)
 
 	mcp := app.Ports().MCP.(*McpService)
-	hdrs := map[string]string{
-		HeaderMCPCaller:    "session",
-		HeaderMCPSessionID: parentSID,
-	}
-	remoteHdrs := map[string]string{
-		HeaderMCPCaller:    "remote",
-		HeaderMCPSessionID: parentSID,
-	}
+	botCtx := mcp.BindBotSessionContext(ctx, parentSID, "antigravity")
+	remoteCtx := gateway.WithCallerContext(ctx, gateway.RemoteDeviceContext("dev-1", protocol.ScopeRemoteClient))
+	hdrs := map[string]string{}
+	remoteHdrs := map[string]string{}
 
 	// 1. initialize advertises `crew` namespace to local session callers, and blocks remote callers.
-	initRep := mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	initRep := mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	if !strings.Contains(initRep.Body, "`crew`: runtimes, run, spawn, send, wait, list, interrupt, close") {
 		t.Fatalf("expected crew namespace in initialize instructions, got: %s", initRep.Body)
 	}
-	remoteDeny, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, remoteHdrs, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"runtimes","args":{}}}}`).Body)
+	remoteDeny, isErr := decodeToolCallReply(t, mcp.HandleHTTP(remoteCtx, remoteHdrs, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"runtimes","args":{}}}}`).Body)
 	if !isErr || !strings.Contains(remoteDeny, "forbidden") {
 		t.Fatalf("expected remote caller denied crew namespace, got isErr=%v text=%s", isErr, remoteDeny)
 	}
 
 	// 2. Disclose schemas for official 8-tool OAR Crew namespace.
-	listText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"tools":["crew/runtimes","crew/run","crew/spawn","crew/send","crew/wait","crew/list","crew/interrupt","crew/close"]}}}`).Body)
+	listText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"tools":["crew/runtimes","crew/run","crew/spawn","crew/send","crew/wait","crew/list","crew/interrupt","crew/close"]}}}`).Body)
 	if isErr || !strings.Contains(listText, `"spawn"`) || !strings.Contains(listText, `"wait"`) {
 		t.Fatalf("vv_list_tools for crew failed: isErr=%v text=%s", isErr, listText)
 	}
 
 	// 3. Coordinator executes synchronous `crew/run` on `minimax-code`.
-	runText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"run","args":{"runtime":"minimax-code","name":"Builder","task":"Build card.go skeleton"}}}}`).Body)
+	runText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"run","args":{"runtime":"minimax-code","name":"Builder","task":"Build card.go skeleton"}}}}`).Body)
 	if isErr || !strings.Contains(runText, "Initial component structure written in card.go.") {
 		t.Fatalf("crew/run minimax-code failed: isErr=%v text=%s", isErr, runText)
 	}
 
 	// 4. Coordinator executes asynchronous `crew/spawn` on `codex`, then `crew/wait` (or observes idle report wakeup).
 	// Hold an active turn or immediately wait with timeoutMs.
-	spawnText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(ctx, hdrs, "", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"run","args":{"runtime":"codex","name":"VisualPolisher","task":"Tune palette contrast"}}}}`).Body)
+	spawnText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"run","args":{"runtime":"codex","name":"VisualPolisher","task":"Tune palette contrast"}}}}`).Body)
 	if isErr || !strings.Contains(spawnText, "Palette contrast tuned to WCAG AAA.") {
 		t.Fatalf("crew/run codex failed: isErr=%v text=%s", isErr, spawnText)
 	}

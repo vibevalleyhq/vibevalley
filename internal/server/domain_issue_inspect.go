@@ -241,7 +241,7 @@ func (s *issueService) TriageSuggest(ctx context.Context, req protocol.BacklogTr
 		IssueTitle:  iss.Title,
 		Reason:      req.Reason,
 		Summary:     summary,
-		Source:      protocol.ActorKindUser,
+		Source:      ActorFrom(ctx).ActorKind(),
 		Patch:       req.Patch,
 		CreatedAt:   s.nowMS(),
 	}

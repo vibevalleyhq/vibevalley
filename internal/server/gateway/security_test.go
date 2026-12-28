@@ -64,13 +64,13 @@ func TestMCPAuthBypassBlocked(t *testing.T) {
 func TestRepoMountRestrictedToCallerUser(t *testing.T) {
 	if err := AuthorizeAPI(
 		RemoteDeviceContext("dev-1", string(RemoteScopeClient)),
-		GatewayAction{Kind: ActionInvokeEndpoint, Op: "repo.mount"},
+		GatewayAction{Kind: ActionInvokeEndpoint, Op: "repo.mount", Can: protocol.OpRepoMount.Spec().Can},
 	); err == nil || err.BizCode != protocol.BizCodeForbidden {
 		t.Fatalf("expected BizCodeForbidden for CallerRemote on repo.mount, got %v", err)
 	}
 	if err := AuthorizeAPI(
 		LocalOwnerContext(),
-		GatewayAction{Kind: ActionInvokeEndpoint, Op: "repo.mount"},
+		GatewayAction{Kind: ActionInvokeEndpoint, Op: "repo.mount", Can: protocol.OpRepoMount.Spec().Can},
 	); err != nil {
 		t.Fatalf("expected LocalOwnerContext to be allowed on repo.mount, got %v", err)
 	}
@@ -319,5 +319,48 @@ func TestMcpServerAdminOnlyRBACAndRemovedEventsAlias(t *testing.T) {
 	_ = postResp.Body.Close()
 	if postResp.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 for LocalOnly op over HTTP, got %d", postResp.StatusCode)
+	}
+}
+
+func TestWave1_AdminOnlyAndTeamScopeHardening(t *testing.T) {
+	member := TeamUserContext(UserTokenIdentity{
+		TokenID: "tok-m", UserID: "u-m", Handle: "member", DisplayName: "Member",
+		Role: protocol.UserRoleMember, Scope: protocol.ScopeRemoteClient,
+	})
+	for _, spec := range []protocol.Endpoint{
+		protocol.OpMachineExec.Spec(),
+		protocol.OpAgentCreate.Spec(),
+		protocol.OpAgentUpdate.Spec(),
+		protocol.OpAgentDelete.Spec(),
+		protocol.OpAgentTemplateInstall.Spec(),
+		protocol.OpRuntimeInstall.Spec(),
+		protocol.OpRuntimeUpgrade.Spec(),
+		protocol.OpVoiceCallStart.Spec(),
+		protocol.OpConnectorLogin.Spec(),
+		protocol.OpConnectorChannelSet.Spec(),
+	} {
+		if err := AuthorizeAPI(member, GatewayAction{Kind: ActionInvokeEndpoint, Op: spec.Op, Can: spec.Can}); err == nil || err.BizCode != protocol.BizCodeForbidden {
+			t.Fatalf("expected team member forbidden on %s, got %v", spec.Op, err)
+		}
+	}
+
+	// Machine-scoped team PAT may only access remote.whoami / server.health.get.
+	machinePAT := TeamUserContext(UserTokenIdentity{
+		TokenID: "tok-pat", UserID: "u-a", Handle: "admin", DisplayName: "Admin",
+		Role: protocol.UserRoleOwner, Scope: protocol.ScopeRemoteMachine,
+	})
+	if err := AuthorizeAPI(machinePAT, GatewayAction{Kind: ActionInvokeEndpoint, Op: protocol.OpIssueList.Op(), Can: protocol.OpIssueList.Spec().Can}); err == nil || err.BizCode != protocol.BizCodeForbidden {
+		t.Fatalf("expected machine-scoped PAT forbidden on issue.list, got %v", err)
+	}
+	if err := AuthorizeAPI(machinePAT, GatewayAction{Kind: ActionInvokeEndpoint, Op: protocol.OpRemoteWhoami.Op(), Can: protocol.OpRemoteWhoami.Spec().Can}); err != nil {
+		t.Fatalf("expected machine-scoped PAT allowed on remote.whoami, got %v", err)
+	}
+
+	// Unauthenticated principals must return empty UserID().
+	if uid := PublicAuthContext().UserID(); uid != "" {
+		t.Fatalf("PublicAuthContext().UserID() = %q, want empty", uid)
+	}
+	if uid := LocalAnonymousContext().UserID(); uid != "" {
+		t.Fatalf("LocalAnonymousContext().UserID() = %q, want empty", uid)
 	}
 }

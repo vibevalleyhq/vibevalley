@@ -24,6 +24,9 @@ import (
 // CallerPrincipalKind identifies how a caller authenticated at the gateway boundary.
 type CallerPrincipalKind string
 
+// MCPTokenPrefix prefixes per-session MCP bearer tokens bound to a single SQLite session.
+const MCPTokenPrefix = "vv_mcp_"
+
 const (
 	PrincipalLocalOwner     CallerPrincipalKind = "local_owner"
 	PrincipalLocalAnonymous CallerPrincipalKind = "local_anonymous"
@@ -32,6 +35,7 @@ const (
 	PrincipalTeamUser       CallerPrincipalKind = "team_user"
 	PrincipalPublicAuth     CallerPrincipalKind = "public_auth"
 	PrincipalConnector      CallerPrincipalKind = "connector"
+	PrincipalBotSession     CallerPrincipalKind = "bot_session"
 )
 
 // CallerPrincipal carries the authenticated identity metadata for a request.
@@ -42,9 +46,45 @@ type CallerPrincipal struct {
 	DisplayName string
 	Role        protocol.UserRole
 	TokenID     string
+	SessionID   string
 	DeviceID    string
 	Scope       string
 	App         string
+}
+
+// MCPTokenIdentity describes a verified per-session MCP bearer token (vv_mcp_*).
+type MCPTokenIdentity struct {
+	SessionID string
+	Runtime   string
+}
+
+type callerContextKey struct{}
+
+// WithCallerContext attaches an authenticated CallerContext to ctx.
+func WithCallerContext(ctx context.Context, c CallerContext) context.Context {
+	return context.WithValue(ctx, callerContextKey{}, c)
+}
+
+// CallerContextFrom extracts an authenticated CallerContext attached by the gateway.
+func CallerContextFrom(ctx context.Context) (CallerContext, bool) {
+	if ctx == nil {
+		return CallerContext{}, false
+	}
+	c, ok := ctx.Value(callerContextKey{}).(CallerContext)
+	return c, ok
+}
+
+// BotSessionContext constructs a CallerContext for an authenticated bot/coding session token (vv_mcp_*).
+func BotSessionContext(sessionID, runtime string) CallerContext {
+	return CallerContext{
+		Caller: protocol.CallerBot,
+		Principal: CallerPrincipal{
+			Kind:      PrincipalBotSession,
+			SessionID: sessionID,
+			Scope:     runtime,
+		},
+		Client: "mcp-bot",
+	}
 }
 
 // CallerContext binds caller role, authenticated principal, client label, and trace ID.
@@ -260,10 +300,23 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 		}
 		return fmt.Sprintf("%s requires a local authentication token", op)
 	}
-	if ctx.Principal.Kind == PrincipalTeamUser && isAdminOnlyOp(op) && !ctx.EffectiveRole().IsAdmin() {
-		return fmt.Sprintf("%s requires team admin or owner role", op)
+	if ctx.Principal.Kind == PrincipalTeamUser {
+		switch ctx.Principal.Scope {
+		case "", protocol.ScopeRemoteClient:
+		case protocol.ScopeRemoteMachine:
+			switch op {
+			case protocol.OpRemoteWhoami.Op(), protocol.OpServerHealthGet.Op():
+			default:
+				return fmt.Sprintf("token scope `%s` does not permit %s", ctx.Principal.Scope, op)
+			}
+		default:
+			return fmt.Sprintf("unknown token scope `%s` for %s", ctx.Principal.Scope, op)
+		}
+		if isAdminOnlyOp(op) && !ctx.EffectiveRole().IsAdmin() {
+			return fmt.Sprintf("%s requires team admin or owner role", op)
+		}
 	}
-	if ctx.Caller != protocol.CallerUser && !slices.Contains(can, ctx.Caller) {
+	if !slices.Contains(can, ctx.Caller) {
 		return fmt.Sprintf("%s is not for the %s", op, ctx.Caller)
 	}
 	if ctx.Caller != protocol.CallerRemote {
@@ -299,7 +352,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 }
 
 func hasClientScope(ctx CallerContext) bool {
-	if ctx.Principal.Kind == PrincipalLocalAnonymous || ctx.Principal.Kind == PrincipalRemotePairing || ctx.Principal.Kind == PrincipalPublicAuth {
+	if ctx.Principal.Kind == PrincipalLocalAnonymous || ctx.Principal.Kind == PrincipalRemotePairing || ctx.Principal.Kind == PrincipalPublicAuth || ctx.Principal.Kind == PrincipalBotSession {
 		return false
 	}
 	if ctx.Caller != protocol.CallerRemote {
@@ -313,7 +366,7 @@ func hasClientScope(ctx CallerContext) bool {
 }
 
 func checkSubscribePolicy(ctx CallerContext, name string, can []protocol.Caller) string {
-	if ctx.Caller != protocol.CallerUser && !slices.Contains(can, ctx.Caller) {
+	if !slices.Contains(can, ctx.Caller) {
 		return fmt.Sprintf("%s is not for the %s", name, ctx.Caller)
 	}
 	if !hasClientScope(ctx) {
@@ -385,13 +438,14 @@ type MediaPort interface {
 
 // GatewayPorts aggregates non-RPC HTTP ports attached to the gateway listener.
 type GatewayPorts struct {
-	MCP        McpDoor
-	RemoteAuth *RemoteManager
-	UserAuth   UserAuth
-	Media      MediaPort
-	Storage    storage.Backend
-	MachineWS  http.Handler
-	DictateWS  http.Handler
+	MCP                  McpDoor
+	AuthenticateMCPToken func(token string) (MCPTokenIdentity, bool)
+	RemoteAuth           *RemoteManager
+	UserAuth             UserAuth
+	Media                MediaPort
+	Storage              storage.Backend
+	MachineWS            http.Handler
+	DictateWS            http.Handler
 }
 
 // GatewayMeta carries optional RPC instrumentation and fault injection hooks.

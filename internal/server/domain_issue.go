@@ -105,6 +105,72 @@ func (s *issueService) Get(ctx context.Context, id string) (protocol.Issue, *pro
 	return *iss, nil
 }
 
+func resolveIssueOwner(owner *protocol.ActorRef, agent *string) *protocol.ActorRef {
+	if owner != nil {
+		return owner
+	}
+	if agent != nil {
+		if agID := strings.TrimSpace(*agent); agID != "" {
+			ref := protocol.ActorRefBot(agID)
+			return &ref
+		}
+	}
+	return nil
+}
+
+func applyStatusEditPatch(iss *protocol.Issue, edit *protocol.IssueUpdate) (editDesc *string, editRelations bool) {
+	if edit == nil {
+		return nil, false
+	}
+	if edit.Title != nil {
+		if t := strings.TrimSpace(*edit.Title); t != "" {
+			iss.Title = t
+		}
+	}
+	if edit.Description != nil {
+		iss.Description = *edit.Description
+		editDesc = edit.Description
+	}
+	if edit.Repo != nil {
+		iss.Repo = edit.Repo
+	}
+	if edit.MachineId != nil {
+		iss.MachineId = edit.MachineId
+	}
+	if edit.Priority != nil {
+		iss.Priority = *edit.Priority
+	}
+	if edit.Deliver != nil {
+		iss.Deliver = *edit.Deliver
+	}
+	if edit.Parent != nil {
+		iss.Parent = edit.Parent
+	}
+	if edit.BlockedBy != nil {
+		iss.BlockedBy = *edit.BlockedBy
+	}
+	if edit.Tags != nil {
+		iss.Tags = *edit.Tags
+	}
+	if edit.StartAt != nil {
+		iss.StartAt = edit.StartAt
+	}
+	if edit.DueAt != nil {
+		iss.DueAt = edit.DueAt
+	}
+	if edit.Owner != nil {
+		iss.Owner = edit.Owner
+	}
+	if edit.Relations != nil {
+		iss.Relations = *edit.Relations
+		editRelations = true
+	}
+	if edit.DeliveryReceipt != nil {
+		iss.DeliveryReceipt = edit.DeliveryReceipt
+	}
+	return editDesc, editRelations
+}
+
 // Create inserts a new issue into store.IssueRepo and publishes BoardSlice.
 func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (protocol.AppliedIssue, *protocol.ApiError) {
 	title := strings.TrimSpace(req.Title)
@@ -130,6 +196,7 @@ func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 	if req.BodyNoteId != nil {
 		bodyNote = *req.BodyNoteId
 	}
+	owner := resolveIssueOwner(req.Owner, req.Agent)
 	autoPR := req.AutoSubmitPr != nil && *req.AutoSubmitPr
 	iss := protocol.Issue{
 		Id:          id,
@@ -147,7 +214,7 @@ func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 		Stage:       protocol.IssueStage{State: protocol.IssueStageKindDraft, Since: &now},
 		StartAt:     req.StartAt,
 		DueAt:       req.DueAt,
-		Owner:       req.Owner,
+		Owner:       owner,
 		BodyNoteId:  bodyNote,
 		Constraints: req.Constraints,
 	}
@@ -224,8 +291,8 @@ func (s *issueService) Update(ctx context.Context, req protocol.IssueUpdateInput
 	if req.DueAt != nil {
 		iss.DueAt = req.DueAt
 	}
-	if req.Owner != nil {
-		iss.Owner = req.Owner
+	if owner := resolveIssueOwner(req.Owner, req.Agent); owner != nil {
+		iss.Owner = owner
 	}
 	if req.Relations != nil {
 		iss.Relations = *req.Relations
@@ -276,61 +343,17 @@ func (s *issueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 	if req.DeliveryReceipt != nil {
 		iss.DeliveryReceipt = req.DeliveryReceipt
 	}
-	var editDesc *string
-	var editRelations bool
-	if req.Edit != nil {
-		if req.Edit.Title != nil {
-			if t := strings.TrimSpace(*req.Edit.Title); t != "" {
-				iss.Title = t
-			}
-		}
-		if req.Edit.Description != nil {
-			iss.Description = *req.Edit.Description
-			editDesc = req.Edit.Description
-		}
-		if req.Edit.Repo != nil {
-			iss.Repo = req.Edit.Repo
-		}
-		if req.Edit.MachineId != nil {
-			iss.MachineId = req.Edit.MachineId
-		}
-		if req.Edit.Priority != nil {
-			iss.Priority = *req.Edit.Priority
-		}
-		if req.Edit.Deliver != nil {
-			iss.Deliver = *req.Edit.Deliver
-		}
-		if req.Edit.Parent != nil {
-			iss.Parent = req.Edit.Parent
-		}
-		if req.Edit.BlockedBy != nil {
-			iss.BlockedBy = *req.Edit.BlockedBy
-		}
-		if req.Edit.Tags != nil {
-			iss.Tags = *req.Edit.Tags
-		}
-		if req.Edit.StartAt != nil {
-			iss.StartAt = req.Edit.StartAt
-		}
-		if req.Edit.DueAt != nil {
-			iss.DueAt = req.Edit.DueAt
-		}
-		if req.Edit.Owner != nil {
-			iss.Owner = req.Edit.Owner
-		}
-		if req.Edit.Relations != nil {
-			iss.Relations = *req.Edit.Relations
-			editRelations = true
-		}
-		if req.Edit.DeliveryReceipt != nil {
-			iss.DeliveryReceipt = req.Edit.DeliveryReceipt
-		}
-	}
+	editDesc, editRelations := applyStatusEditPatch(&iss, req.Edit)
 	iss.Stage = protocol.IssueStage{State: stageForStatus(req.Status), Since: &now}
 	if req.Status == protocol.IssueStatusTodo && (prev != req.Status || iss.QueuedAt == nil) {
 		iss.QueuedAt = &now
 	} else if req.Status == protocol.IssueStatusBacklog {
 		iss.QueuedAt = nil
+	}
+	if req.Edit == nil || req.Edit.Owner == nil {
+		if owner := resolveIssueOwner(nil, req.Agent); owner != nil {
+			iss.Owner = owner
+		}
 	}
 	switch req.Status {
 	case protocol.IssueStatusDone:

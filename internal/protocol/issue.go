@@ -30,12 +30,12 @@ type IssueRelation struct {
 type ActorRefKind string
 
 const (
-	ActorRefKindUser  ActorRefKind = "user"
-	ActorRefKindAgent ActorRefKind = "agent"
+	ActorRefKindUser ActorRefKind = "user"
+	ActorRefKindBot  ActorRefKind = "bot"
 )
 
 func ParseActorRefKind(s string) (ActorRefKind, bool) {
-	return parseEnum(s, ActorRefKindUser, ActorRefKindAgent)
+	return parseEnum(s, ActorRefKindUser, ActorRefKindBot)
 }
 
 func (k *ActorRefKind) UnmarshalJSON(data []byte) error {
@@ -49,7 +49,7 @@ type ActorRef struct {
 
 func ActorRefSelfUser() ActorRef       { return ActorRef{Kind: ActorRefKindUser, Id: "self"} }
 func ActorRefUser(id string) ActorRef  { return ActorRef{Kind: ActorRefKindUser, Id: id} }
-func ActorRefAgent(id string) ActorRef { return ActorRef{Kind: ActorRefKindAgent, Id: id} }
+func ActorRefBot(id string) ActorRef   { return ActorRef{Kind: ActorRefKindBot, Id: id} }
 
 type Landing string
 

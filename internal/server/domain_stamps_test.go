@@ -92,7 +92,7 @@ func TestDomainStampsMultiActorInvalidationPropagatesToOpsSlice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal issue request: %v", err)
 	}
-	if env := app.Router().Call(ctx, gateway.CallerContext{Caller: protocol.CallerOrchestrator}, protocol.OpIssueCreate.Op(), rawIss); env.BizCode != 0 {
+	if env := app.Router().Call(ctx, gateway.CallerContext{Caller: protocol.CallerBot}, protocol.OpIssueCreate.Op(), rawIss); env.BizCode != 0 {
 		t.Fatalf("orchestrator issue.create failed: %+v", env)
 	}
 
@@ -245,7 +245,7 @@ func TestDomainStampsSingleIncrement(t *testing.T) {
 	c6 := app.Feed().Stamps()
 	assertDelta("channel.markRead", c5.Channels, c6.Channels, 1)
 
-	_ = callServerTyped[struct{}](t, app, protocol.OpChannelDelete.ID(), protocol.ChannelPinListInput{Id: chID})
+	_ = callServerTyped[struct{}](t, app, protocol.OpChannelDelete.ID(), protocol.ChannelDeleteInput{Id: chID})
 	c7 := app.Feed().Stamps()
 	assertDelta("channel.delete", c6.Channels, c7.Channels, 1)
 

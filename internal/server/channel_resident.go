@@ -147,7 +147,7 @@ func (o *Orchestration) resolveThreadFollowedAgents(ctx context.Context, chRow *
 }
 
 func (o *Orchestration) agentsFromChannelMessage(ctx context.Context, m protocol.ChatMessage) []protocol.Agent {
-	if m.Actor.Kind == protocol.ActorKindAgent {
+	if m.Actor.Kind == protocol.ActorKindBot {
 		if ag, ok := o.agent.ResolveChannelAgent(ctx, channelMessageAgentID(m)); ok {
 			return []protocol.Agent{ag}
 		}
@@ -176,7 +176,7 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 	if text == "" && len(msg.Attachments) == 0 {
 		return
 	}
-	if msg.Actor.Kind != protocol.ActorKindUser && msg.Actor.Kind != protocol.ActorKindAgent {
+	if msg.Actor.Kind != protocol.ActorKindUser && msg.Actor.Kind != protocol.ActorKindBot {
 		return
 	}
 
@@ -227,7 +227,7 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 			}
 		}
 
-	case protocol.ActorKindAgent:
+	case protocol.ActorKindBot:
 		// Controlled peer handoff: agent messages NEVER trigger default/DM fallback and NEVER self-trigger.
 		// Only explicit @mentions of distinct sibling agents within maxAgentHandoffHops wake a peer.
 		senderAgentID := channelMessageAgentID(msg)
@@ -274,12 +274,11 @@ func (o *Orchestration) maybeDispatchChannelAgent(ctx context.Context, msg proto
 		}
 		// Acknowledge receipt immediately with an 👀 reaction on the triggering message.
 		agentPID := protocol.ParticipantAgent(ag.Id)
-		_, _ = o.channel.ReactionSet(ctx, protocol.ReactionSet{
+		_, _ = o.channel.reactionSetAs(ctx, protocol.ReactionSet{
 			Id:    msg.Id,
 			Emoji: "👀",
 			On:    true,
-			From:  &agentPID,
-		})
+		}, agentPID.String())
 		o.enqueueChannelTurn(msg.Channel, ag, channelTurnItem{
 			channelID:    msg.Channel,
 			msg:          msg,
@@ -513,7 +512,7 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 				continue
 			}
 			sender := strings.TrimSpace(item.msg.Name)
-			if sender != "" && (len(batch) > 1 || item.msg.Actor.Kind == protocol.ActorKindAgent) {
+			if sender != "" && (len(batch) > 1 || item.msg.Actor.Kind == protocol.ActorKindBot) {
 				fmt.Fprintf(&promptBuilder, "[%s]: %s", sender, body)
 			} else {
 				promptBuilder.WriteString(body)
@@ -562,7 +561,7 @@ func (o *Orchestration) executeChannelAgentBatch(ctx context.Context, laneKey st
 	// Ignore server-generated permission prompts (ch-perm:*) and slash command acks (ch-cmd:*).
 	if afterMsgs, mErr := o.channel.MessageList(ctx, protocol.ChannelMessageListInput{Id: channelID}); mErr == nil {
 		for _, m := range afterMsgs {
-			if m.Number > beforeMaxNum && m.Actor.Kind == protocol.ActorKindAgent && (m.From == "agent:"+ag.Id || (m.Agent != nil && *m.Agent == ag.Id)) {
+			if m.Number > beforeMaxNum && m.Actor.Kind == protocol.ActorKindBot && (m.From == "agent:"+ag.Id || (m.Agent != nil && *m.Agent == ag.Id)) {
 				if m.SendKey != nil && (strings.HasPrefix(*m.SendKey, "ch-perm:") || strings.HasPrefix(*m.SendKey, "ch-cmd:")) {
 					continue
 				}
@@ -620,15 +619,12 @@ func (o *Orchestration) sendChannelAgentMessage(
 		agentName = ag.Id
 	}
 	agentIDCopy := ag.Id
-	_, _ = o.channel.Send(ctx, protocol.SayRequest{
-		Id:       channelID,
-		Text:     text,
-		From:     &agentFrom,
-		FromName: &agentName,
-		Agent:    &agentIDCopy,
-		ReplyTo:  replyTo,
-		SendKey:  &sendKey,
-	})
+	_, _ = o.channel.sendAs(ctx, protocol.SayRequest{
+		Id:      channelID,
+		Text:    text,
+		ReplyTo: replyTo,
+		SendKey: &sendKey,
+	}, agentFrom.String(), protocol.ActorKindBot, agentName, &agentIDCopy)
 }
 
 func (o *Orchestration) sendChannelCommandReply(
@@ -645,13 +641,10 @@ func (o *Orchestration) sendChannelCommandReply(
 	if strings.TrimSpace(text) == "" || o == nil || o.channel == nil {
 		return
 	}
-	sysFrom := protocol.ParticipantId{Kind: protocol.ParticipantKindAgent, ID: "system"}
-	sysName := "VibeValley"
-	_, _ = o.channel.Send(ctx, protocol.SayRequest{
-		Id:       channelID,
-		Text:     text,
-		From:     &sysFrom,
-		FromName: &sysName,
-		SendKey:  &sendKey,
-	})
+	sysFrom := protocol.ParticipantSystem("system")
+	_, _ = o.channel.sendAs(ctx, protocol.SayRequest{
+		Id:      channelID,
+		Text:    text,
+		SendKey: &sendKey,
+	}, sysFrom.String(), protocol.ActorKindSystem, "VibeValley", nil)
 }

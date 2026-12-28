@@ -191,7 +191,7 @@ func (o *Orchestration) ResolveChannelAgent(ctx context.Context, channelID strin
 			}
 		}
 	}
-	return protocol.DefaultOrchestrator
+	return ""
 }
 
 func (o *Orchestration) UpdateProvider(_ context.Context, req protocol.ProviderUpdate) (protocol.ProviderStatus, *protocol.ApiError) {
@@ -289,17 +289,21 @@ func (o *Orchestration) drainMediaOutbox(ctx context.Context) {
 				Attachments: &attachments,
 				SendKey:     &sendKey,
 			}
+			var apiErr *protocol.ApiError
 			if agentID := strings.TrimSpace(ann.From); agentID != "" {
-				fromPID := protocol.ParticipantAgent(agentID)
-				sayReq.From = &fromPID
-				sayReq.Agent = &agentID
+				_, apiErr = o.channel.sendAs(ctx, sayReq, protocol.ParticipantAgent(agentID).String(), protocol.ActorKindBot, agentID, &agentID)
+			} else {
+				_, apiErr = o.channel.sendAs(ctx, sayReq, protocol.ParticipantSystem("system").String(), protocol.ActorKindSystem, "VibeValley", nil)
 			}
-			_, apiErr := o.channel.Send(ctx, sayReq)
 			if apiErr != nil && apiErr.BizCode == protocol.BizCodeChannelNotFound {
 				fallback := o.channel.DefaultChannelID(ctx)
 				if fallback != "" && fallback != targetCh {
 					sayReq.Id = fallback
-					_, apiErr = o.channel.Send(ctx, sayReq)
+					if agentID := strings.TrimSpace(ann.From); agentID != "" {
+						_, apiErr = o.channel.sendAs(ctx, sayReq, protocol.ParticipantAgent(agentID).String(), protocol.ActorKindBot, agentID, &agentID)
+					} else {
+						_, apiErr = o.channel.sendAs(ctx, sayReq, protocol.ParticipantSystem("system").String(), protocol.ActorKindSystem, "VibeValley", nil)
+					}
 				}
 			}
 			if apiErr != nil {

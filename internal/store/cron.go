@@ -59,7 +59,7 @@ func (r cronRow) toProtocol() (protocol.Cron, error) {
 	if err != nil {
 		return protocol.Cron{}, errCustom("corrupt cron.spec JSON: " + err.Error())
 	}
-	by, err := parseEnum("cron.set_by", r.setBy, protocol.ParseActorKind)
+	by, err := wireActorKind("cron.set_by", r.setBy)
 	if err != nil {
 		return protocol.Cron{}, err
 	}
@@ -110,7 +110,7 @@ func cronUpsertImpl(ctx context.Context, exec db.Executor, c *protocol.Cron, iss
 		Enabled:   c.Enabled,
 		CreatedAt: c.Created,
 		LastRun:   nullInt64(c.LastRun),
-		SetBy:     string(c.By),
+		SetBy:     sqlActorKind(c.By),
 		Pending:   c.Pending,
 	})
 	return wrapErr("cron.upsert", err)
@@ -135,7 +135,7 @@ func cronUpsertCheckedImpl(ctx context.Context, exec db.Executor, c *protocol.Cr
 			Enabled:   c.Enabled,
 			CreatedAt: c.Created,
 			LastRun:   nullInt64(c.LastRun),
-			SetBy:     string(c.By),
+			SetBy:     sqlActorKind(c.By),
 			Pending:   c.Pending,
 		})
 		if err != nil {
@@ -159,7 +159,7 @@ func cronUpsertCheckedImpl(ctx context.Context, exec db.Executor, c *protocol.Cr
 		Enabled:   c.Enabled,
 		CreatedAt: c.Created,
 		LastRun:   nullInt64(c.LastRun),
-		SetBy:     string(c.By),
+		SetBy:     sqlActorKind(c.By),
 		Pending:   c.Pending,
 		ID:        c.Id,
 		Revision:  *expectedRevision,

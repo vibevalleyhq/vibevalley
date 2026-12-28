@@ -183,15 +183,15 @@ func (r *Router) remoteWhoamiWithUser(ctx context.Context, caller gateway.Caller
 
 func (r *Router) mediaSourceFromCaller(ctx context.Context, caller gateway.CallerContext) protocol.MediaSource {
 	switch caller.Caller {
-	case protocol.CallerOrchestrator, protocol.CallerSession:
+	case protocol.CallerBot:
 		ch := "general"
 		if r.d.channel != nil {
 			if def := strings.TrimSpace(r.d.channel.DefaultChannelID(ctx)); def != "" {
 				ch = def
 			}
 		}
-		agent := protocol.DefaultOrchestrator
-		if r.d.channel != nil {
+		agent := strings.TrimSpace(ActorFrom(ctx).AgentID)
+		if agent == "" && r.d.channel != nil {
 			for _, id := range r.d.channel.ActiveAgentMemberIDs(ctx, ch) {
 				if r.d.agent == nil {
 					agent = id
@@ -202,6 +202,9 @@ func (r *Router) mediaSourceFromCaller(ctx context.Context, caller gateway.Calle
 					break
 				}
 			}
+		}
+		if agent == "" {
+			return protocol.MediaSourceUser()
 		}
 		return protocol.MediaSourceOrchestrator(agent, ch)
 	default:

@@ -287,10 +287,15 @@ func (b *Bridge) evictIdleSession(ms *managedLiveSession) {
 	ms.mu.Unlock()
 
 	b.liveMu.Lock()
-	if b.liveSessions[ms.sessionID] == ms {
+	removed := b.liveSessions[ms.sessionID] == ms
+	if removed {
 		delete(b.liveSessions, ms.sessionID)
 	}
 	b.liveMu.Unlock()
+	if removed {
+		b.clearRuntimeConv(ms.sessionID)
+		b.notifySessionClosed(ms.sessionID)
+	}
 
 	if ms.sess != nil {
 		b.tasks.Go("oar-session-recycle-"+ms.sessionID, func(_ context.Context) {

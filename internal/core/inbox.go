@@ -222,7 +222,7 @@ func gatheredInbox(issues []protocol.Issue, sessions []protocol.Session, crons [
 		out = append(out, bareInboxItem{
 			id:     fmt.Sprintf("%s:%s:%d", issue.Id, word, at),
 			kind:   kind,
-			from:   protocol.NewInboxFromOrchestrator(),
+			from:   protocol.InboxFrom{Kind: protocol.InboxFromKindRuntime, Runtime: &protocol.InboxFromRuntime{}},
 			text:   Cut(issue.Title, 40),
 			at:     at,
 			target: protocol.NewInboxTargetIssue(issue.Id),
@@ -236,7 +236,7 @@ func gatheredInbox(issues []protocol.Issue, sessions []protocol.Session, crons [
 		out = append(out, bareInboxItem{
 			id:     fmt.Sprintf("%s:ask", sc.Id),
 			kind:   protocol.InboxKindCronAsk,
-			from:   protocol.NewInboxFromOrchestrator(),
+			from:   protocol.InboxFrom{Kind: protocol.InboxFromKindRuntime, Runtime: &protocol.InboxFromRuntime{}},
 			text:   Cut(sc.Name, 40),
 			at:     sc.Created,
 			target: protocol.NewInboxTargetChat(sc.Channel),
@@ -247,21 +247,17 @@ func gatheredInbox(issues []protocol.Issue, sessions []protocol.Session, crons [
 		m := um.Message
 		var from protocol.InboxFrom
 		var userName string
-		if role := ActorRoleOf(m.Actor); role != nil && *role == protocol.AgentRoleWorker {
-			sid := m.From
-			if m.Session != nil {
-				sid = *m.Session
+		if m.Actor.IsHuman() {
+			from = protocol.NewInboxFromUser(protocol.InboxFromUser{Id: m.Actor.ID, Name: m.Name})
+			userName = m.Name
+		} else if m.Actor.Kind == protocol.ActorKindBot {
+			botID := m.Actor.ID
+			if m.Agent != nil && *m.Agent != "" {
+				botID = *m.Agent
 			}
-			ag := ""
-			if m.Agent != nil {
-				ag = *m.Agent
-			}
-			from = protocol.NewInboxFromSession(protocol.InboxFromSession{Id: sid, Name: m.Name, Agent: ag})
+			from = protocol.NewInboxFromBot(protocol.InboxFromBot{Id: botID, Name: m.Name})
 		} else {
-			from = protocol.NewInboxFromOrchestrator()
-			if m.Actor.IsHuman() {
-				userName = m.Name
-			}
+			from = protocol.InboxFrom{Kind: protocol.InboxFromKindRuntime, Runtime: &protocol.InboxFromRuntime{}}
 		}
 		out = append(out, bareInboxItem{
 			id:       m.Id,
@@ -283,8 +279,14 @@ func wordedInbox(b bareInboxItem) protocol.InboxItem {
 		if b.from.Session != nil {
 			who = b.from.Session.Name
 		}
-	case protocol.InboxFromKindOrchestrator:
-		who = coreMsgs().ServerInboxOrchestrator()
+	case protocol.InboxFromKindUser:
+		if b.from.User != nil && b.from.User.Name != "" {
+			who = b.from.User.Name
+		}
+	case protocol.InboxFromKindBot:
+		if b.from.Bot != nil && b.from.Bot.Name != "" {
+			who = b.from.Bot.Name
+		}
 	}
 	if b.userName != "" {
 		who = b.userName

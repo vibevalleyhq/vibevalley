@@ -92,7 +92,7 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 			Agent:  "backend",
 			Kind:   protocol.MemoryKindNote,
 			Text:   "数据库迁移必须使用纯 Go 的 SQLite WAL 双池架构",
-			Author: protocol.ActorKindAgent,
+			Author: protocol.ActorKindBot,
 			At:     1000,
 		},
 		{
@@ -100,7 +100,7 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 			Agent:  "backend",
 			Kind:   protocol.MemoryKindNote,
 			Text:   "MachineBus WebSocket requires RemoteScopeMachine bearer token",
-			Author: protocol.ActorKindAgent,
+			Author: protocol.ActorKindBot,
 			At:     1000,
 		},
 		{
@@ -108,7 +108,7 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 			Agent:  "backend",
 			Kind:   protocol.MemoryKindNote,
 			Text:   "pixel farm rain particle shader tint",
-			Author: protocol.ActorKindAgent,
+			Author: protocol.ActorKindBot,
 			At:     1000,
 		},
 	}

@@ -614,21 +614,52 @@ func (h *gatewayHandler) handleMCP(w http.ResponseWriter, r *http.Request) {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeForbidden, "forbidden"))
 		return
 	}
-	rawToken, hasBearer := parseBearerHeader(r)
-	if strings.HasPrefix(rawToken, DeviceTokenPrefix) {
-		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeForbidden, "forbidden"))
-		return
-	}
-	if !hasBearer || !h.matchesLocalToken(rawToken) {
-		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
-		return
-	}
-	bearerToken := ""
-
 	if h.ports.MCP == nil {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no MCP here"))
 		return
 	}
+	rawToken, hasBearer := parseBearerHeader(r)
+	if !hasBearer {
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
+		return
+	}
+	if strings.HasPrefix(rawToken, DeviceTokenPrefix) {
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeForbidden, "forbidden"))
+		return
+	}
+
+	var caller CallerContext
+	switch {
+	case strings.HasPrefix(rawToken, MCPTokenPrefix):
+		if h.ports.AuthenticateMCPToken == nil {
+			h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
+			return
+		}
+		ident, valid := h.ports.AuthenticateMCPToken(rawToken)
+		if !valid {
+			h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
+			return
+		}
+		caller = BotSessionContext(ident.SessionID, ident.Runtime)
+	case h.matchesLocalToken(rawToken):
+		caller = LocalOwnerContext()
+	case isUserBearerToken(rawToken):
+		if h.ports.UserAuth == nil {
+			h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
+			return
+		}
+		ident, valid := h.ports.UserAuth.AuthenticateUserToken(r.Context(), rawToken)
+		if !valid {
+			h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
+			return
+		}
+		caller = TeamUserContext(ident)
+	default:
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
+		return
+	}
+	caller.TraceID = requestTraceID(r)
+
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBodyBytes+1))
 	if err != nil {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error()))
@@ -646,7 +677,8 @@ func (h *gatewayHandler) handleMCP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	reply := h.ports.MCP.HandleHTTP(r.Context(), headers, bearerToken, string(body))
+	ctx := WithCallerContext(r.Context(), caller)
+	reply := h.ports.MCP.HandleHTTP(ctx, headers, rawToken, string(body))
 	status := reply.Status
 	if status == 0 {
 		status = http.StatusOK

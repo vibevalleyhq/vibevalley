@@ -32,7 +32,7 @@ func (c *channelService) resolveParticipantInput(ctx context.Context, raw string
 			}
 			return pid.String(), protocol.ActorKindUser, name, nil
 		case protocol.ParticipantKindAgent, protocol.ParticipantKindSession:
-			return pid.String(), protocol.ActorKindAgent, pid.ID, nil
+			return pid.String(), protocol.ActorKindBot, pid.ID, nil
 		}
 	}
 	// Bare string: check active user handle first, otherwise treat as agent ID.
@@ -41,7 +41,7 @@ func (c *channelService) resolveParticipantInput(ctx context.Context, raw string
 			return protocol.ParticipantUser(row.ID).String(), protocol.ActorKindUser, row.DisplayName, nil
 		}
 	}
-	return protocol.ParticipantAgent(s).String(), protocol.ActorKindAgent, s, nil
+	return protocol.ParticipantAgent(s).String(), protocol.ActorKindBot, s, nil
 }
 
 // CanAccessChannel reports whether caller is permitted to view/interact with ch.
@@ -267,7 +267,7 @@ func (c *channelService) SeedDefaultChannelAgents(ctx context.Context, agents []
 			name = id
 		}
 		pid := protocol.ParticipantAgent(id).String()
-		_ = c.chRepo.SeedRoomParticipantIfAbsent(ctx, defID, pid, protocol.ActorKindAgent, name, &id, now)
+		_ = c.chRepo.SeedRoomParticipantIfAbsent(ctx, defID, pid, protocol.ActorKindBot, name, &id, now)
 	}
 }
 
@@ -298,7 +298,7 @@ func (c *channelService) EnsureAgentMember(ctx context.Context, channelID string
 	}
 	_ = c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		return c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-			ChannelID: channelID, ID: pid, Kind: protocol.ActorKindAgent, Name: name, AgentID: &id, JoinedAt: c.nowMS(),
+			ChannelID: channelID, ID: pid, Kind: protocol.ActorKindBot, Name: name, AgentID: &id, JoinedAt: c.nowMS(),
 		})
 	})
 }
@@ -332,7 +332,7 @@ func (c *channelService) ActiveAgentMemberIDs(ctx context.Context, channelID str
 		if pt.ChannelID != channelID || pt.LeftAt != nil {
 			continue
 		}
-		if pt.Kind != protocol.ActorKindAgent && !strings.HasPrefix(pt.ID, "agent:") {
+		if pt.Kind != protocol.ActorKindBot && !strings.HasPrefix(pt.ID, "agent:") {
 			continue
 		}
 		agID := strings.TrimSpace(strings.TrimPrefix(pt.ID, "agent:"))
@@ -411,7 +411,7 @@ func (c *channelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 				ChannelID: id, ID: selfPID, Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
 			})
 			_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-				ChannelID: id, ID: peerPID, Kind: protocol.ActorKindAgent, Name: cleanAgentPeer, AgentID: &cleanAgentPeer, JoinedAt: now,
+				ChannelID: id, ID: peerPID, Kind: protocol.ActorKindBot, Name: cleanAgentPeer, AgentID: &cleanAgentPeer, JoinedAt: now,
 			})
 			return nil
 		}); err != nil {
@@ -485,7 +485,7 @@ func (c *channelService) MemberAdd(ctx context.Context, req protocol.ChannelMemb
 		return apiErr
 	}
 	var agPtr *string
-	if kind == protocol.ActorKindAgent {
+	if kind == protocol.ActorKindBot {
 		agID := strings.TrimPrefix(pid, "agent:")
 		if strings.EqualFold(agID, "orchestrator") || agID == "" {
 			return protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
@@ -515,6 +515,9 @@ func (c *channelService) MemberRemove(ctx context.Context, req protocol.ChannelM
 			return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 		}
 		ch = found
+	}
+	if ch.Type != protocol.ChannelTypeChannel {
+		return protocol.NewApiError(protocol.BizCodeChannelRefused, "members can only be managed on channels")
 	}
 	pid, _, _, apiErr := c.resolveParticipantInput(ctx, req.Participant)
 	if apiErr != nil {

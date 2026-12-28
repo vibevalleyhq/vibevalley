@@ -284,7 +284,7 @@ func (sc *boardScreen) renderIssueStageAndHero(iss protocol.Issue, p design.Pale
 		sinceMs = iss.LastRun.StartedAt
 	}
 	agentName := ""
-	if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent {
+	if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindBot {
 		agentName = strings.TrimSpace(iss.Owner.Id)
 	}
 	var mergedPRNum int64

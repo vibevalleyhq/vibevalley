@@ -185,9 +185,6 @@ func (v *VoiceService) Start(ctx context.Context, agentID string) *protocol.ApiE
 // StartCall starts a full-duplex MOSS Live voice call (`voice.call.start`).
 func (v *VoiceService) StartCall(ctx context.Context, req protocol.VoiceCallStartInput) (protocol.VoiceCallStatus, *protocol.ApiError) {
 	agentID := strings.TrimSpace(req.AgentId)
-	if agentID == "" {
-		agentID = protocol.DefaultOrchestrator
-	}
 
 	alreadyActive := false
 	v.rt.live.WithState(func(s *LiveVoiceState) {

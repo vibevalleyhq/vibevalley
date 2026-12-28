@@ -442,7 +442,7 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		}
 
 		orchCaller := gateway.LocalOwnerContext()
-		orchCaller.Caller = protocol.CallerOrchestrator
+		orchCaller.Caller = protocol.CallerBot
 		startRaw, _ := json.Marshal(protocol.MediaJobRequest{Id: "mjob-und-auth"})
 		startEnv := app.Server().Call(context.Background(), orchCaller, protocol.OpMediaUnderstandingStart.Op(), startRaw)
 		if startEnv.BizCode != uint32(protocol.BizCodeOk) {

@@ -121,7 +121,6 @@ func TestTemplateCardPreventsDuplicateInstallAndLocatesExisting(t *testing.T) {
 				Runtime:     "antigravity",
 				PersonaMode: protocol.PersonaModeAppend,
 				Look:        protocol.Look{Build: protocol.BuildBiped, Head: protocol.HeadRounded},
-				From:        &protocol.AgentFrom{Template: "architect", Version: 1},
 			}})}, nil
 		case protocol.OpAgentTemplateList.Op():
 			return bridge.CallReply{Payload: mustJSON(t, []protocol.AgentTemplate{{

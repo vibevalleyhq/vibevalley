@@ -157,19 +157,29 @@ type messageMeta struct {
 	ViewContext *protocol.NoteViewContext `json:"viewContext,omitempty"`
 }
 
+func bareActorID(senderID string) string {
+	for _, pfx := range []string{"user:", "agent:", "bot:", "system:"} {
+		if rest, ok := strings.CutPrefix(senderID, pfx); ok {
+			return rest
+		}
+	}
+	return senderID
+}
+
 func msgRowToChatMessage(r store.MsgRow) protocol.ChatMessage {
 	name := r.SenderName
 	if name == "" {
 		name = r.SenderID
 	}
+	actorID := bareActorID(r.SenderID)
 	var actor protocol.Actor
 	switch r.SenderKind {
-	case protocol.ActorKindAgent:
-		actor = protocol.ActorAgent(r.SenderID, protocol.AgentRoleWorker, &name, nil)
+	case protocol.ActorKindBot:
+		actor = protocol.ActorAgent(actorID, protocol.AgentRoleWorker, &name, nil)
 	case protocol.ActorKindSystem:
-		actor = protocol.ActorSystem(r.SenderID, &name)
+		actor = protocol.ActorSystem(actorID, &name)
 	default:
-		actor = protocol.ActorUser(r.SenderID, &name)
+		actor = protocol.ActorUser(actorID, &name)
 	}
 	var reactions []protocol.Reaction
 	if r.Reactions != nil && *r.Reactions != "" {
@@ -255,7 +265,7 @@ func (c *channelService) Create(ctx context.Context, req protocol.ChannelRequest
 	for _, m := range req.Members {
 		if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
 			var agPtr *string
-			if kind == protocol.ActorKindAgent {
+			if kind == protocol.ActorKindBot {
 				agID := strings.TrimPrefix(pid, "agent:")
 				if strings.EqualFold(agID, "orchestrator") || agID == "" {
 					continue
@@ -295,12 +305,9 @@ func (c *channelService) Create(ctx context.Context, req protocol.ChannelRequest
 
 // Update modifies channel metadata in store.ChannelRepo.
 func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateInput) *protocol.ApiError {
-	existing, err := c.findChannel(ctx, req.Id)
-	if err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if existing == nil {
-		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
+	existing, apiErr := c.requireChannelAccess(ctx, req.Id)
+	if apiErr != nil {
+		return apiErr
 	}
 	sqlStamped := false
 	repoChanged := false
@@ -315,7 +322,7 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 		for _, m := range *req.Members {
 			if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
 				var agPtr *string
-				if kind == protocol.ActorKindAgent {
+				if kind == protocol.ActorKindBot {
 					agID := strings.TrimPrefix(pid, "agent:")
 					if strings.EqualFold(agID, "orchestrator") || agID == "" {
 						continue
@@ -367,7 +374,7 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 				_ = c.chRepo.UpsertParticipantInTx(ctx, tx, p)
 			}
 			for _, pt := range existingParts {
-				if pt.ChannelID != req.Id || pt.LeftAt != nil || pt.Kind != protocol.ActorKindAgent {
+				if pt.ChannelID != req.Id || pt.LeftAt != nil || pt.Kind != protocol.ActorKindBot {
 					continue
 				}
 				if !desiredMembers[pt.ID] {
@@ -454,7 +461,34 @@ func (c *channelService) messageMeta(ctx context.Context, req protocol.SayReques
 }
 
 // Send appends a new message into a channel via store.ChannelRepo.
+// Sender identity is derived strictly from ActorFrom(ctx) (ignoring client-supplied From fields).
 func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (protocol.ChatMessage, *protocol.ApiError) {
+	caller := ActorFrom(ctx)
+	sender := caller.ParticipantString()
+	senderKind := protocol.ActorKindUser
+	senderName := caller.DisplayName
+	var senderAgent *string
+	if aid := strings.TrimSpace(caller.AgentID); aid != "" {
+		sender = protocol.ParticipantAgent(aid).String()
+		senderKind = protocol.ActorKindBot
+		senderName = aid
+		if req.FromName != nil && strings.TrimSpace(*req.FromName) != "" {
+			senderName = strings.TrimSpace(*req.FromName)
+		}
+		aidCopy := aid
+		senderAgent = &aidCopy
+	}
+	return c.sendAs(ctx, req, sender, senderKind, senderName, senderAgent)
+}
+
+func (c *channelService) sendAs(
+	ctx context.Context,
+	req protocol.SayRequest,
+	sender string,
+	senderKind protocol.ActorKind,
+	senderName string,
+	senderAgent *string,
+) (protocol.ChatMessage, *protocol.ApiError) {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return protocol.ChatMessage{}, apiErr
 	}
@@ -467,30 +501,14 @@ func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if apiErr != nil {
 		return protocol.ChatMessage{}, apiErr
 	}
-	caller := ActorFrom(ctx)
 	now := c.nowMS()
-	sender := caller.ParticipantString()
-	senderKind := protocol.ActorKindUser
-	senderName := caller.DisplayName
-	if req.From != nil {
-		sender = req.From.String()
-		if req.From.IsAgent() {
-			senderKind = protocol.ActorKindAgent
-		}
-	}
-	if req.FromName != nil && strings.TrimSpace(*req.FromName) != "" {
-		senderName = strings.TrimSpace(*req.FromName)
+	if senderName == "" {
+		senderName = sender
 	}
 	msgID := xid.Prefixed("msg")
 	targets, apiErr := c.mentionTargets(ctx, text)
 	if apiErr != nil {
 		return protocol.ChatMessage{}, apiErr
-	}
-	// A human send advances that user's read cursor even without a mention.
-	// Internal workers can still post agent replies outside team RPCs.
-	if caller.IsTeam && (senderKind == protocol.ActorKindUser || len(targets) > 0) &&
-		(sender != caller.ParticipantString() || senderName != caller.DisplayName) {
-		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeForbidden, "cannot send as another user")
 	}
 	var dedupMsg *store.MsgRow
 	if err := c.chRepo.WriteTx(ctx, 0, nil, func(tx *store.Tx) error {
@@ -517,7 +535,7 @@ func (c *channelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 			Sender:      sender,
 			SenderKind:  senderKind,
 			SenderName:  senderName,
-			SenderAgent: req.Agent,
+			SenderAgent: senderAgent,
 			Kind:        protocol.MessageKindChat,
 			Body:        text,
 			Meta:        meta,
@@ -637,6 +655,9 @@ func (c *channelService) MessageDelete(ctx context.Context, id string) *protocol
 	if apiErr != nil {
 		return apiErr
 	}
+	if caller := ActorFrom(ctx); caller.IsTeam && !caller.Role.IsAdmin() && row.SenderID != caller.ParticipantString() {
+		return protocol.NewApiError(protocol.BizCodeForbidden, "cannot delete another sender's message")
+	}
 	if err := c.chRepo.WriteTx(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox, []protocol.DomainStampKind{protocol.StampChannels}, func(tx *store.Tx) error {
 		rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
 		return c.chRepo.DeleteMessageInTx(ctx, tx, id, c.nowMS(), rev)
@@ -682,9 +703,9 @@ func (c *channelService) MessageSearch(ctx context.Context, req protocol.Message
 
 // Delete removes a non-default channel.
 func (c *channelService) Delete(ctx context.Context, id string) *protocol.ApiError {
-	existing, _ := c.findChannel(ctx, id)
-	if existing == nil {
-		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
+	existing, apiErr := c.requireChannelAccess(ctx, id)
+	if apiErr != nil {
+		return apiErr
 	}
 	if existing.IsDefault {
 		return protocol.NewApiError(protocol.BizCodeChannelRefused, "cannot delete default channel")
@@ -699,9 +720,9 @@ func (c *channelService) Delete(ctx context.Context, id string) *protocol.ApiErr
 
 // PreviewDelete previews channel deletion.
 func (c *channelService) PreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	existing, _ := c.findChannel(ctx, id)
-	if existing == nil {
-		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
+	existing, apiErr := c.requireChannelAccess(ctx, id)
+	if apiErr != nil {
+		return protocol.Preview{}, apiErr
 	}
 	if existing.IsDefault {
 		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeChannelRefused, "cannot delete default channel")

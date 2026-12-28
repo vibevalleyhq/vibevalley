@@ -164,7 +164,7 @@ func TestChannelBoundResidentAgentChatResearchIssueLinkageAndMentionOverride(t *
 		t.Fatalf("expected 👀 reaction ack from agent:%s on user message, got %+v", researcher.Id, userMsg.Reactions)
 	}
 	agentReply1 := msgs[1]
-	if agentReply1.Actor.Kind != protocol.ActorKindAgent || !strings.Contains(agentReply1.Text, "第 1 轮调研结论") {
+	if agentReply1.Actor.Kind != protocol.ActorKindBot || !strings.Contains(agentReply1.Text, "第 1 轮调研结论") {
 		t.Fatalf("unexpected Turn 1 agent reply: %+v", agentReply1)
 	}
 
@@ -676,21 +676,37 @@ func TestMcpChannelSendStampsSessionAgentIdentity(t *testing.T) {
 	}
 
 	mcp := app.Ports().MCP.(*McpService)
-	headers := map[string]string{
-		HeaderMCPCaller:    string(protocol.CallerSession),
-		HeaderMCPSessionID: sessID,
-	}
+	botTok := mcp.Tokens().MintSession(sessID, "codex")
+	headers := map[string]string{}
 	// 1. Inspect channel_send schema per 2-tool progressive gateway contract.
-	_ = mcp.HandleHTTP(context.Background(), headers, "", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"channel","tool":"channel_send"}}}`)
+	_ = mcp.HandleHTTP(context.Background(), headers, botTok, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"channel","tool":"channel_send"}}}`)
 	// 2. Call channel_send WITHOUT specifying `from` -> must be stamped as agent:<coder.Id>.
 	body := fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"channel","tool":"channel_send","args":{"id":%q,"text":"进度更新：已定位根因"}}}}`, chID)
-	resp := mcp.HandleHTTP(context.Background(), headers, "", body)
+	resp := mcp.HandleHTTP(context.Background(), headers, botTok, body)
 	if resp.Status != 200 || strings.Contains(resp.Body, `"isError":true`) {
 		t.Fatalf("MCP channel_send failed: %+v", resp)
 	}
 
 	msgs := waitForChannelMessages(t, app, chID, 1)
-	if msgs[0].Actor.Kind != protocol.ActorKindAgent || msgs[0].From != "agent:"+coder.Id {
+	if msgs[0].Actor.Kind != protocol.ActorKindBot || msgs[0].From != "agent:"+coder.Id {
 		t.Fatalf("expected MCP channel_send to stamp agent identity agent:%s, got kind=%s from=%q", coder.Id, msgs[0].Actor.Kind, msgs[0].From)
+	}
+}
+
+func TestChannelCommandReply_WithoutAgentWritesSystemActor(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := ConfigForTest(dir)
+	cfg.FakeMode = true
+	app, err := CreateAppWithOverrides(context.Background(), cfg, TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+	chID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{Name: "sys-reply-room"})
+	app.orch.sendChannelCommandReply(context.Background(), chID, nil, "命令已执行", "ch-cmd:sys-1")
+	msgs := waitForChannelMessages(t, app, chID, 1)
+	if msgs[0].Actor.Kind != protocol.ActorKindSystem || msgs[0].From != "system:system" {
+		t.Fatalf("expected system actor system:system, got kind=%s from=%q", msgs[0].Actor.Kind, msgs[0].From)
 	}
 }

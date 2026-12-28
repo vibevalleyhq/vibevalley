@@ -117,7 +117,7 @@ func buildGlanceAndTargetsFromSlicesImpl(
 				title = msg.IslandIssueNumber(int(iss.Number))
 			}
 			var agentID, agentName *string
-			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent && strings.TrimSpace(iss.Owner.Id) != "" {
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindBot && strings.TrimSpace(iss.Owner.Id) != "" {
 				v := strings.TrimSpace(iss.Owner.Id)
 				agentID = &v
 				agentName = &v

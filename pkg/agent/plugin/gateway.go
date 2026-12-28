@@ -122,6 +122,26 @@ type Gateway struct {
 	disclosed      map[string]map[string]struct{} // sessionKey -> set("namespace/tool")
 	sessionOrder   []string
 	maxOutputBytes int
+	contextBinder  func(ctx context.Context, sessionKey string) (context.Context, string)
+}
+
+// SetContextBinder installs an optional hook invoked at entry to ListTools and CallTool
+// to map a runtime conversation ID (e.g. "worker:vv-...") onto its canonical session identity
+// and bind caller/actor provenance onto ctx.
+func (g *Gateway) SetContextBinder(fn func(ctx context.Context, sessionKey string) (context.Context, string)) {
+	g.mu.Lock()
+	g.contextBinder = fn
+	g.mu.Unlock()
+}
+
+func (g *Gateway) bindContext(ctx context.Context, sessionKey string) (context.Context, string) {
+	g.mu.Lock()
+	fn := g.contextBinder
+	g.mu.Unlock()
+	if fn == nil {
+		return ctx, sessionKey
+	}
+	return fn(ctx, sessionKey)
 }
 
 // NewGateway creates a progressive 2-tool Gateway backed by sources.
@@ -267,6 +287,7 @@ func (g *Gateway) collectEntries(ctx context.Context) []GatewayToolEntry {
 //   - With `tool`: returns that tool's full inputSchema and marks it disclosed for sessionKey.
 //   - With `tools`: batch-inspects multiple tools in one round-trip and marks all matched tools disclosed.
 func (g *Gateway) ListTools(ctx context.Context, sessionKey string, in ListToolsInput) tools.ToolOutput {
+	ctx, sessionKey = g.bindContext(ctx, sessionKey)
 	entries := g.collectEntries(ctx)
 	nsFilter := strings.TrimSpace(in.Namespace)
 	toolFilter := strings.TrimSpace(in.Tool)
@@ -437,6 +458,12 @@ func resolveSingleTool(entries []GatewayToolEntry, defaultNS, spec string) (Gate
 // CallTool executes vv_call_tool with fail-closed schema disclosure, required-field
 // pre-validation, 32KB output truncation, and Teach-via-Error schema hints.
 func (g *Gateway) CallTool(ctx context.Context, sessionKey string, in CallToolInput, tctx *tools.ToolContext) tools.ToolOutput {
+	ctx, sessionKey = g.bindContext(ctx, sessionKey)
+	if tctx != nil && sessionKey != "" {
+		cp := *tctx
+		cp.ConversationID = sessionKey
+		tctx = &cp
+	}
 	ns := strings.TrimSpace(in.Namespace)
 	name := strings.TrimSpace(in.Tool)
 	if ns == "" || name == "" {

@@ -45,37 +45,56 @@ type InboxFromSession struct {
 	Agent string    `json:"agent"`
 }
 
-type InboxFromOrchestrator struct{}
+type InboxFromUser struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type InboxFromBot struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type InboxFromRuntime struct{}
 
 type InboxFromKind string
 
 const (
-	InboxFromKindSession      InboxFromKind = "session"
-	InboxFromKindOrchestrator InboxFromKind = "orchestrator"
-	InboxFromKindRuntime      InboxFromKind = "runtime"
+	InboxFromKindSession InboxFromKind = "session"
+	InboxFromKindUser    InboxFromKind = "user"
+	InboxFromKindBot     InboxFromKind = "bot"
+	InboxFromKindRuntime InboxFromKind = "runtime"
 )
 
 type InboxFrom struct {
-	Kind         InboxFromKind          `json:"kind"`
-	Session      *InboxFromSession      `json:"-"`
-	Orchestrator *InboxFromOrchestrator `json:"-"`
-	Runtime      *InboxFromRuntime      `json:"-"`
+	Kind    InboxFromKind     `json:"kind"`
+	Session *InboxFromSession `json:"-"`
+	User    *InboxFromUser    `json:"-"`
+	Bot     *InboxFromBot     `json:"-"`
+	Runtime *InboxFromRuntime `json:"-"`
 }
 
 func NewInboxFromSession(s InboxFromSession) InboxFrom {
 	return InboxFrom{Kind: InboxFromKindSession, Session: &s}
 }
 
-func NewInboxFromOrchestrator() InboxFrom {
-	return InboxFrom{Kind: InboxFromKindOrchestrator, Orchestrator: &InboxFromOrchestrator{}}
+func NewInboxFromUser(u InboxFromUser) InboxFrom {
+	return InboxFrom{Kind: InboxFromKindUser, User: &u}
+}
+
+func NewInboxFromBot(b InboxFromBot) InboxFrom {
+	return InboxFrom{Kind: InboxFromKindBot, Bot: &b}
 }
 
 func (f InboxFrom) MarshalJSON() ([]byte, error) {
 	switch f.Kind {
 	case InboxFromKindSession:
 		return MarshalTagged("InboxFrom", "kind", f.Kind, f.Session)
-	case InboxFromKindOrchestrator, InboxFromKindRuntime:
+	case InboxFromKindUser:
+		return MarshalTagged("InboxFrom", "kind", f.Kind, f.User)
+	case InboxFromKindBot:
+		return MarshalTagged("InboxFrom", "kind", f.Kind, f.Bot)
+	case InboxFromKindRuntime:
 		return MarshalTagOnly("kind", f.Kind)
 	default:
 		return nil, fmt.Errorf("InboxFrom: unknown kind %q", f.Kind)
@@ -91,8 +110,10 @@ func (f *InboxFrom) UnmarshalJSON(data []byte) error {
 	switch t {
 	case InboxFromKindSession:
 		return UnmarshalTagged(data, &f.Session)
-	case InboxFromKindOrchestrator:
-		f.Orchestrator = &InboxFromOrchestrator{}
+	case InboxFromKindUser:
+		return UnmarshalTagged(data, &f.User)
+	case InboxFromKindBot:
+		return UnmarshalTagged(data, &f.Bot)
 	case InboxFromKindRuntime:
 		f.Runtime = &InboxFromRuntime{}
 	default:

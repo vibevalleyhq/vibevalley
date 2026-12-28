@@ -335,7 +335,7 @@ func UnifiedMentionOptions(agents []UnifiedMentionAgent) []UnifiedMentionOption 
 		}
 		out = append(out, UnifiedMentionOption{
 			Key: "agent:" + a.ID, Token: "@agent:" + a.ID, Shown: "@" + name, Name: name, Note: note,
-			ActorKind: protocol.ActorRefKindAgent, ActorID: a.ID,
+			ActorKind: protocol.ActorRefKindBot, ActorID: a.ID,
 		})
 	}
 	return append(out, UnifiedMentionOption{
@@ -381,7 +381,7 @@ func UnifiedFilterMentions(options []UnifiedMentionOption, query string) []Unifi
 	for _, o := range options {
 		if q == "" ||
 			strings.HasPrefix(strings.ToLower(strings.TrimPrefix(o.Token, "@")), q) ||
-			(o.ActorKind == protocol.ActorRefKindAgent && strings.HasPrefix(strings.ToLower(o.ActorID), q)) ||
+			(o.ActorKind == protocol.ActorRefKindBot && strings.HasPrefix(strings.ToLower(o.ActorID), q)) ||
 			pinyin.Match(o.Name, q) ||
 			strings.Contains(strings.ToLower(o.Note), q) {
 			out = append(out, o)

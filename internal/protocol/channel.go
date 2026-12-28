@@ -306,10 +306,9 @@ type ChannelRequest struct {
 }
 
 type MessageEdit struct {
-	Id          MessageId      `json:"id"`
-	Text        string         `json:"text"`
-	From        *ParticipantId `json:"from,omitempty"`
-	Attachments *[]string      `json:"attachments,omitempty"`
+	Id          MessageId `json:"id"`
+	Text        string    `json:"text"`
+	Attachments *[]string `json:"attachments,omitempty"`
 }
 
 type NotifyRequest struct {
@@ -318,10 +317,9 @@ type NotifyRequest struct {
 }
 
 type ReactionSet struct {
-	Id    MessageId      `json:"id"`
-	Emoji string         `json:"emoji"`
-	On    bool           `json:"on"`
-	From  *ParticipantId `json:"from,omitempty"`
+	Id    MessageId `json:"id"`
+	Emoji string    `json:"emoji"`
+	On    bool      `json:"on"`
 }
 
 type OnSet struct {
@@ -394,9 +392,8 @@ type ChannelMessageListInput struct {
 }
 
 type ChannelMarkReadInput struct {
-	Id     string         `json:"id"`
-	Number int64          `json:"number"`
-	From   *ParticipantId `json:"from,omitempty"`
+	Id     string `json:"id"`
+	Number int64  `json:"number"`
 }
 
 type ChannelMessageDeleteInput struct {
@@ -412,21 +409,23 @@ type ChannelPinListInput struct {
 	Id string `json:"id"`
 }
 
+type ChannelDeleteInput struct {
+	Id string `json:"id"`
+}
+
 type ChannelThreadCreateInput struct {
 	Id         MessageId `json:"id"`
 	RequestKey *string   `json:"requestKey,omitempty"`
 }
 
 type ChannelDirectCreateInput struct {
-	Agent string         `json:"agent,omitempty"`
-	Peer  *string        `json:"peer,omitempty"`
-	From  *ParticipantId `json:"from,omitempty"`
+	Agent string  `json:"agent,omitempty"`
+	Peer  *string `json:"peer,omitempty"`
 }
 
 type ChannelMarkUnreadInput struct {
-	Id     string         `json:"id"`
-	Number int64          `json:"number"`
-	From   *ParticipantId `json:"from,omitempty"`
+	Id     string `json:"id"`
+	Number int64  `json:"number"`
 }
 
 type ChannelSummary struct {

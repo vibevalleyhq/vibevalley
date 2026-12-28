@@ -298,7 +298,7 @@ func (s *ChannelRepo) DeleteChannelInTx(ctx context.Context, tx *Tx, id string) 
 // --- Participants, mentions, and read cursors ---
 
 func decodeParticipantRow(r sqlitegen.ChannelParticipant) (ParticipantRow, error) {
-	kind, err := parseEnum("channel_participant.kind", r.Kind, protocol.ParseActorKind)
+	kind, err := wireActorKind("channel_participant.kind", r.Kind)
 	if err != nil {
 		return ParticipantRow{}, err
 	}
@@ -327,12 +327,12 @@ func inferParticipantIdentity(participantID string, dir *ParticipantRow, at int6
 	}
 	if after, ok := strings.CutPrefix(participantID, "agent:"); ok {
 		agent := after
-		return protocol.ActorKindAgent, agent, &agent, at
+		return protocol.ActorKindBot, agent, &agent, at
 	}
-	if participantID == "system" {
+	if participantID == "system" || strings.HasPrefix(participantID, "system:") {
 		return protocol.ActorKindSystem, "System", nil, at
 	}
-	return protocol.ActorKindAgent, participantID, nil, at
+	return protocol.ActorKindBot, participantID, nil, at
 }
 
 func directoryParticipantRow(ctx context.Context, exec db.Executor, participantID string) (*ParticipantRow, error) {
@@ -354,7 +354,7 @@ func upsertDirectoryAndOptionalRoomOn(ctx context.Context, exec db.Executor, p P
 	q := sqliteQ(exec)
 	if err := q.ChannelUpsertDirectoryParticipant(ctx, sqlitegen.ChannelUpsertDirectoryParticipantParams{
 		ParticipantID: p.ID,
-		Kind:          string(p.Kind),
+		Kind:          sqlActorKind(p.Kind),
 		Name:          p.Name,
 		AgentID:       nullString(p.AgentID),
 		JoinedAt:      p.JoinedAt,
@@ -366,7 +366,7 @@ func upsertDirectoryAndOptionalRoomOn(ctx context.Context, exec db.Executor, p P
 		if err := q.ChannelUpsertRoomParticipant(ctx, sqlitegen.ChannelUpsertRoomParticipantParams{
 			ChannelID:     p.ChannelID,
 			ParticipantID: p.ID,
-			Kind:          string(p.Kind),
+			Kind:          sqlActorKind(p.Kind),
 			Name:          p.Name,
 			AgentID:       nullString(p.AgentID),
 			IsHome:        p.IsHome,
@@ -391,7 +391,7 @@ func setReadCursorOn(ctx context.Context, exec db.Executor, participant, channel
 	err = sqliteQ(exec).ChannelSetReadCursor(ctx, sqlitegen.ChannelSetReadCursorParams{
 		ChannelID:     channelID,
 		ParticipantID: participant,
-		Kind:          string(kind),
+		Kind:          sqlActorKind(kind),
 		Name:          name,
 		AgentID:       nullString(agentID),
 		ReadNumber:    upto,
@@ -417,7 +417,7 @@ func (s *ChannelRepo) AddParticipant(ctx context.Context, id string, kind protoc
 	return s.db.WriteTx(ctx, 0, nil, func(tx *Tx) error {
 		err := sqliteQ(tx.raw).ChannelAddParticipant(ctx, sqlitegen.ChannelAddParticipantParams{
 			ParticipantID: id,
-			Kind:          string(kind),
+			Kind:          sqlActorKind(kind),
 			Name:          name,
 			JoinedAt:      at,
 		})
@@ -432,7 +432,7 @@ func (s *ChannelRepo) SeedRoomParticipantIfAbsent(ctx context.Context, channelID
 		q := sqliteQ(tx.raw)
 		if err := q.ChannelAddParticipant(ctx, sqlitegen.ChannelAddParticipantParams{
 			ParticipantID: participantID,
-			Kind:          string(kind),
+			Kind:          sqlActorKind(kind),
 			Name:          name,
 			JoinedAt:      at,
 		}); err != nil {
@@ -441,7 +441,7 @@ func (s *ChannelRepo) SeedRoomParticipantIfAbsent(ctx context.Context, channelID
 		if err := q.ChannelSeedRoomParticipantIfAbsent(ctx, sqlitegen.ChannelSeedRoomParticipantIfAbsentParams{
 			ChannelID:     channelID,
 			ParticipantID: participantID,
-			Kind:          string(kind),
+			Kind:          sqlActorKind(kind),
 			Name:          name,
 			AgentID:       nullString(agentID),
 			JoinedAt:      at,
@@ -498,7 +498,7 @@ func (s *ChannelRepo) MarkUnreadInTx(ctx context.Context, tx *Tx, participant, c
 	err = sqliteQ(tx.raw).ChannelMarkUnread(ctx, sqlitegen.ChannelMarkUnreadParams{
 		ChannelID:     channelID,
 		ParticipantID: participant,
-		Kind:          string(kind),
+		Kind:          sqlActorKind(kind),
 		Name:          name,
 		AgentID:       nullString(agentID),
 		ReadNumber:    upto,

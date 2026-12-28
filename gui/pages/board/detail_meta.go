@@ -36,7 +36,7 @@ func (pg *Page) collectOwnerOptions(s *state.App, board *protocol.BoardSlice) []
 		}
 		seen[key] = struct{}{}
 		opts = append(opts, bizboard.OwnerOption{
-			Ref:          protocol.ActorRef{Kind: protocol.ActorRefKindAgent, Id: id},
+			Ref:          protocol.ActorRef{Kind: protocol.ActorRefKindBot, Id: id},
 			Name:         id,
 			RuntimeLabel: rt,
 			Ready:        ready,
@@ -45,7 +45,7 @@ func (pg *Page) collectOwnerOptions(s *state.App, board *protocol.BoardSlice) []
 
 	if board != nil {
 		for _, iss := range board.Issues {
-			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindAgent {
+			if iss.Owner != nil && iss.Owner.Kind == protocol.ActorRefKindBot {
 				addAgent(iss.Owner.Id, true, "agent")
 			}
 		}

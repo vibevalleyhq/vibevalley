@@ -44,7 +44,7 @@ func TestBoardStampsDriveRepoReloadWithoutCatalog(t *testing.T) {
 		case protocol.OpIssueTriageList.Op():
 			triageCalls.Add(1)
 			raw, _ := json.Marshal([]protocol.BacklogTriageSuggestion{
-				{Id: "tri-1", IssueId: "iss-1", IssueNumber: 101, IssueTitle: "Implement native Kanban", Summary: "Ready for todo", Source: protocol.ActorKindAgent},
+				{Id: "tri-1", IssueId: "iss-1", IssueNumber: 101, IssueTitle: "Implement native Kanban", Summary: "Ready for todo", Source: protocol.ActorKindBot},
 			})
 			return bridge.CallReply{Payload: raw}, nil
 		}
@@ -114,7 +114,7 @@ func TestBoardAsyncErrorBannerAndRetry(t *testing.T) {
 				return bridge.CallReply{}, errors.New("triage backend unavailable")
 			}
 			raw, _ := json.Marshal([]protocol.BacklogTriageSuggestion{
-				{Id: "tri-retry", IssueId: "iss-1", IssueNumber: 101, IssueTitle: "Recovered", Summary: "OK", Source: protocol.ActorKindAgent},
+				{Id: "tri-retry", IssueId: "iss-1", IssueNumber: 101, IssueTitle: "Recovered", Summary: "OK", Source: protocol.ActorKindBot},
 			})
 			return bridge.CallReply{Payload: raw}, nil
 		}

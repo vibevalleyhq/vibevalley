@@ -19,10 +19,11 @@ const (
 	ParticipantKindUser    ParticipantKind = "user"
 	ParticipantKindAgent   ParticipantKind = "agent"
 	ParticipantKindSession ParticipantKind = "session"
+	ParticipantKindSystem  ParticipantKind = "system"
 )
 
 // ParticipantId is the unified collaboration participant identity:
-// canonical wire format: "user:<id>", "agent:<profile>", "session:<id>".
+// canonical wire format: "user:<id>", "agent:<profile>", "session:<id>", "system:<id>".
 type ParticipantId struct {
 	Kind ParticipantKind
 	ID   string
@@ -34,13 +35,16 @@ func ParticipantUser(id string) ParticipantId {
 func ParticipantAgent(p string) ParticipantId {
 	return ParticipantId{Kind: ParticipantKindAgent, ID: p}
 }
+func ParticipantSystem(id string) ParticipantId {
+	return ParticipantId{Kind: ParticipantKindSystem, ID: id}
+}
 
 func ParticipantFromParts(kind, id string) (ParticipantId, bool) {
 	if id == "" {
 		return ParticipantId{}, false
 	}
 	switch ParticipantKind(kind) {
-	case ParticipantKindUser, ParticipantKindAgent, ParticipantKindSession:
+	case ParticipantKindUser, ParticipantKindAgent, ParticipantKindSession, ParticipantKindSystem:
 		return ParticipantId{Kind: ParticipantKind(kind), ID: id}, true
 	default:
 		return ParticipantId{}, false
@@ -62,7 +66,7 @@ func (p ParticipantId) IsAgent() bool {
 func (p ParticipantId) String() string { return string(p.Kind) + ":" + p.ID }
 
 func (p ParticipantId) MarshalJSON() ([]byte, error) {
-	if p.ID == "" || (p.Kind != ParticipantKindUser && p.Kind != ParticipantKindAgent && p.Kind != ParticipantKindSession) {
+	if p.ID == "" || (p.Kind != ParticipantKindUser && p.Kind != ParticipantKindAgent && p.Kind != ParticipantKindSession && p.Kind != ParticipantKindSystem) {
 		return nil, fmt.Errorf("invalid ParticipantId: %+v", p)
 	}
 	return json.Marshal(p.String())
@@ -75,7 +79,7 @@ func (p *ParticipantId) UnmarshalJSON(data []byte) error {
 	}
 	parsed, ok := ParseParticipantId(s)
 	if !ok {
-		return fmt.Errorf("invalid ParticipantId %q; expected user:<id>, agent:<profile>, or session:<id>", s)
+		return fmt.Errorf("invalid ParticipantId %q; expected user:<id>, agent:<profile>, session:<id>, or system:<id>", s)
 	}
 	*p = parsed
 	return nil
@@ -89,11 +93,11 @@ type ActorKind string
 
 const (
 	ActorKindUser   ActorKind = "user"
-	ActorKindAgent  ActorKind = "agent"
+	ActorKindBot    ActorKind = "bot"
 	ActorKindSystem ActorKind = "system"
 )
 
-var AllActorKinds = []ActorKind{ActorKindUser, ActorKindAgent, ActorKindSystem}
+var AllActorKinds = []ActorKind{ActorKindUser, ActorKindBot, ActorKindSystem}
 
 func ParseActorKind(s string) (ActorKind, bool) {
 	return ParseWireEnum(s, AllActorKinds)
@@ -120,7 +124,7 @@ func (r *AgentRole) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "AgentRole", ParseAgentRole, r)
 }
 
-// Actor is internally tagged by "kind": user | agent | system.
+// Actor is internally tagged by "kind": user | bot | system.
 type Actor struct {
 	Kind    ActorKind  `json:"kind"`
 	ID      string     `json:"id"`
@@ -134,7 +138,7 @@ func ActorUser(id string, name *string) Actor {
 }
 
 func ActorAgent(id string, role AgentRole, name *string, forUser *bool) Actor {
-	return Actor{Kind: ActorKindAgent, ID: id, Role: &role, Name: name, ForUser: forUser}
+	return Actor{Kind: ActorKindBot, ID: id, Role: &role, Name: name, ForUser: forUser}
 }
 
 func ActorSystem(id string, name *string) Actor {
@@ -146,9 +150,9 @@ func (a Actor) MarshalJSON() ([]byte, error) {
 	switch a.Kind {
 	case ActorKindUser, ActorKindSystem:
 		return json.Marshal(alias{Kind: a.Kind, ID: a.ID, Name: a.Name})
-	case ActorKindAgent:
+	case ActorKindBot:
 		if a.Role == nil {
-			return nil, fmt.Errorf("Actor(agent): missing role")
+			return nil, fmt.Errorf("Actor(bot): missing role")
 		}
 		return json.Marshal(alias(a))
 	default:
@@ -165,9 +169,9 @@ func (a *Actor) UnmarshalJSON(data []byte) error {
 	switch raw.Kind {
 	case ActorKindUser, ActorKindSystem:
 		*a = Actor{Kind: raw.Kind, ID: raw.ID, Name: raw.Name}
-	case ActorKindAgent:
+	case ActorKindBot:
 		if raw.Role == nil {
-			return fmt.Errorf("Actor(agent): missing role")
+			return fmt.Errorf("Actor(bot): missing role")
 		}
 		*a = Actor(raw)
 	default:

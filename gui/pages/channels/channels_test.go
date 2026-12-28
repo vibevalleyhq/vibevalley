@@ -129,7 +129,7 @@ func newSeededChannelsHarness(t *testing.T) (*Page, *state.App, *stubTransport) 
 								Id:      "msg-1",
 								Channel: "general",
 								Number:  1,
-								Actor:   protocol.Actor{Kind: protocol.ActorKindAgent, ID: "sess-1"},
+								Actor:   protocol.Actor{Kind: protocol.ActorKindBot, ID: "sess-1"},
 								Kind:    protocol.MessageKindChat,
 								Name:    "沈括",
 								Text:    "请核对 #1 的 429 退避策略",

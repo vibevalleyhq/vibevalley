@@ -55,9 +55,11 @@ type Options struct {
 	// GatewayExtension onto the in-process Vivian Harness.
 	Gateway *plugin.GatewayExtension
 	// MCPServerProvider optionally returns the VibeValley Streamable HTTP MCP server
-	// spec (with 2-tool gateway headers and session/caller identity) injected into
-	// external OAR agent sessions (Claude Code, Codex, Pi, Antigravity, etc.).
+	// spec (with per-session bearer token) injected into external OAR agent sessions
+	// (Claude Code, Codex, Pi, Antigravity, etc.).
 	MCPServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
+	// OnSessionClosed is optionally invoked whenever a live session is evicted, closed, or ends.
+	OnSessionClosed func(sessionID string)
 }
 
 // Bridge integrates OAR runtimes, the built-in durable Vivian agent runtime,
@@ -84,9 +86,12 @@ type Bridge struct {
 
 	mcpProvMu         sync.RWMutex
 	mcpServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
+	onSessionClosed   func(sessionID string)
 
-	liveMu           sync.Mutex
-	liveSessions     map[string]*managedLiveSession
+	liveMu                 sync.Mutex
+	liveSessions           map[string]*managedLiveSession
+	runtimeConvMu          sync.RWMutex
+	runtimeConvToSessionID map[string]string
 	crewMu           sync.Mutex
 	sessionCrews     map[string]*oar.MCPHandler
 	onCrewChange     func(sessionID string)
@@ -240,6 +245,7 @@ type Deps struct {
 	NotifySessionEvent func(sessionID string)
 	Runtime            RuntimePort
 	MCPURL             func() string
+	ActorKindOf        func(context.Context) protocol.ActorKind
 }
 
 // Service owns agent profiles, templates, skills, runtimes, host MCP config,
@@ -263,6 +269,7 @@ type Service struct {
 	notifySessionEvFn func(sessionID string)
 	runtime           RuntimePort
 	mcpURL            func() string
+	actorKindOf       func(context.Context) protocol.ActorKind
 	startedAt         int64
 
 	runtimeSettings map[string]protocol.RuntimeSettings

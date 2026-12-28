@@ -32,8 +32,10 @@ func (a *Service) templateListLocked() []protocol.AgentTemplate {
 	agents := a.listAgentsLocked()
 	installedByTpl := make(map[string][]string)
 	for _, ag := range agents {
-		if ag.From != nil && ag.From.Template != "" {
-			installedByTpl[ag.From.Template] = append(installedByTpl[ag.From.Template], ag.Id)
+		if ag.Code != "" {
+			installedByTpl[ag.Code] = append(installedByTpl[ag.Code], ag.Id)
+		} else {
+			installedByTpl[ag.Id] = append(installedByTpl[ag.Id], ag.Id)
 		}
 	}
 	builtIn := a.builtInTemplates()
@@ -101,7 +103,6 @@ func (a *Service) TemplateInstall(ctx context.Context, req protocol.AgentTemplat
 		Toolsets:    protocol.ToolsetDefaultsFor(tpl.Role),
 		Tags:        append([]string(nil), tpl.Tags...),
 		Look:        tpl.Look,
-		From:        &protocol.AgentFrom{Template: tpl.Id, Version: tpl.Version},
 	}
 	normalizeAgentDefaults(&ag)
 	if err := a.saveAgentLocked(ag); err != nil {
@@ -485,6 +486,12 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 	}
 	now := a.nowMS()
 	id := xid.Prefixed("mem")
+	author := protocol.ActorKindUser
+	if a.actorKindOf != nil {
+		if k := a.actorKindOf(ctx); k != "" {
+			author = k
+		}
+	}
 	entry := store.NewMemory{
 		ID:         id,
 		Agent:      strings.TrimSpace(req.Agent),
@@ -493,7 +500,7 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 		Title:      req.Title,
 		Body:       text,
 		Repo:       req.Repo,
-		Author:     protocol.ActorKindUser,
+		Author:     author,
 		Importance: importance,
 		CreatedAt:  now,
 	}

@@ -131,7 +131,7 @@ func TestBatchChunkingExceedsSQLBindParamLimit(t *testing.T) {
 	for i := range agentNotes {
 		agentNotes[i] = NewMemory{
 			ID: fmt.Sprintf("mem-a-%03d", i), Agent: "coder", Kind: protocol.MemoryKindNote, Scope: "agent",
-			Body: fmt.Sprintf("note body %d", i), Author: protocol.ActorKindAgent, Importance: 1, CreatedAt: int64(200 + i),
+			Body: fmt.Sprintf("note body %d", i), Author: protocol.ActorKindBot, Importance: 1, CreatedAt: int64(200 + i),
 		}
 	}
 	written, err := svc.Memory.RewriteAgentNotes(ctx, "coder", agentNotes)
@@ -337,7 +337,7 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 	// Comments CRUD + idempotency + pagination + cascade.
 	c1, ins1, err := svc.Issue.CreateComment(ctx, NewIssueComment{
 		ID: "ic_1", IssueID: "i1", Author: protocol.ActorRefSelfUser(),
-		Body: "first comment", Mentions: []protocol.ActorRef{protocol.ActorRefAgent("coder")},
+		Body: "first comment", Mentions: []protocol.ActorRef{protocol.ActorRefBot("coder")},
 		SendKey: strPtr("k1"), CreatedAt: 100,
 	})
 	if err != nil || !ins1 || c1.Id != "ic_1" {
@@ -351,7 +351,7 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 		t.Fatalf("CreateComment idempotent replay: (%+v, %v, %v)", dup, insDup, err)
 	}
 	_, _, _ = svc.Issue.CreateComment(ctx, NewIssueComment{
-		ID: "ic_2", IssueID: "i1", Author: protocol.ActorRefAgent("coder"),
+		ID: "ic_2", IssueID: "i1", Author: protocol.ActorRefBot("coder"),
 		Body: "second", Attachments: []protocol.Attachment{{Id: "att_1", Name: "log.txt", Type: "text/plain", Size: 12}}, CreatedAt: 200,
 	})
 	_, _, _ = svc.Issue.CreateComment(ctx, NewIssueComment{

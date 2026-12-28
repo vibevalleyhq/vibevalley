@@ -50,10 +50,10 @@ func uaFixture() ([]protocol.Milestone, []protocol.IssueComment, []protocol.Run)
 	comments := []protocol.IssueComment{
 		{
 			Id: "c1", Author: protocol.ActorRefSelfUser(), Body: "hello @agent:coder-1 please look", CreatedAt: uaNow - 20*uaMin,
-			Mentions:    []protocol.ActorRef{protocol.ActorRefAgent("coder-1")},
+			Mentions:    []protocol.ActorRef{protocol.ActorRefBot("coder-1")},
 			Attachments: []protocol.Attachment{{Id: "att-1", Name: "shot.png", Type: "image/png", Size: 2048}},
 		},
-		{Id: "c2", Author: protocol.ActorRefAgent("coder-1"), Body: "on it", CreatedAt: uaNow - 10*uaMin},
+		{Id: "c2", Author: protocol.ActorRefBot("coder-1"), Body: "on it", CreatedAt: uaNow - 10*uaMin},
 	}
 	return ms, comments, runs
 }

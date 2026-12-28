@@ -425,7 +425,7 @@ func (st *Page) installedAgentForTemplate(tplID string) (agentID string, install
 		if ag.Id == tplID {
 			return ag.Id, st.installingTemplates[tplID]
 		}
-		if fallback == "" && ag.From != nil && ag.From.Template == tplID {
+		if fallback == "" && ag.Code == tplID {
 			fallback = ag.Id
 		}
 	}

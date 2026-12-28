@@ -111,7 +111,7 @@ func TestAgentsStampsDriveSelectiveReloadWithoutMutexes(t *testing.T) {
 		Agent:  "worker-claude",
 		Kind:   protocol.MemoryKindNote,
 		Text:   "External memory from CLI",
-		Author: protocol.ActorKindAgent,
+		Author: protocol.ActorKindBot,
 		At:     time.Now().UnixMilli(),
 	})
 	mu.Unlock()

@@ -44,11 +44,22 @@ func TestVivianBot_CronSelfScheduleExecuteAndMemoryGateway(t *testing.T) {
 	})
 
 	mcp := app.Ports().MCP.(*McpService)
-	hdrs := map[string]string{
-		HeaderMCPCaller:    "orchestrator",
-		HeaderMCPSessionID: "vivian-bot-sess-1",
-		HeaderMCPAgentID:   vivianBot.Id,
+	ctx = mcp.BindBotSessionContext(ctx, "vivian-bot-sess-1", "vivian")
+	// Attach a real bot session profile so BindBotSessionContext resolves Profile=vivianBot.Id.
+	if err := app.store.SQL.Session.Put(ctx, &protocol.Session{
+		Id:         "vivian-bot-sess-1",
+		Controller: protocol.SessionControllerChannel,
+		Name:       "Vivian Chat",
+		Runtime:    "vivian",
+		Profile:    &vivianBot.Id,
+		Policy:     protocol.ExecutionPolicy{Kind: protocol.ExecutionPolicyKindSandboxDir},
+		Phase:      protocol.NewPhaseResting(),
+		HiredAt:    clk.Now().UnixMilli(),
+	}, false); err != nil {
+		t.Fatalf("save vivian session: %v", err)
 	}
+	ctx = mcp.BindBotSessionContext(ctx, "vivian-bot-sess-1", "vivian")
+	hdrs := map[string]string{}
 
 	// 1. Progressive disclosure: inspect cron_create, cron_list, memory_save, memory_list.
 	batchArgs := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"tools":["cron/cron_create","cron/cron_list","memory/memory_save","memory/memory_list"]}}}`

@@ -39,6 +39,7 @@ type McpDeps struct {
 	Plugins     *plugin.Manager
 	Browser     *browser.Engine
 	Computer    *computer.Engine
+	Tokens      *MCPTokenRegistry
 	ArtifactDir string
 }
 
@@ -56,6 +57,7 @@ type McpService struct {
 	setting     *setting.Service
 	browser     *browser.Engine
 	computer    *computer.Engine
+	tokens      *MCPTokenRegistry
 	artifactDir string
 	pluginsMu   sync.RWMutex
 	plugins     *plugin.Manager
@@ -68,6 +70,10 @@ func NewMcpService(deps McpDeps) *McpService {
 	if ver == "" {
 		ver = "1.0.0"
 	}
+	tokens := deps.Tokens
+	if tokens == nil {
+		tokens = NewMCPTokenRegistry()
+	}
 	svc := &McpService{
 		router:      deps.Router,
 		issues:      deps.Issues,
@@ -78,6 +84,7 @@ func NewMcpService(deps McpDeps) *McpService {
 		setting:     deps.Setting,
 		browser:     deps.Browser,
 		computer:    deps.Computer,
+		tokens:      tokens,
 		artifactDir: deps.ArtifactDir,
 		plugins:     deps.Plugins,
 	}
@@ -118,13 +125,15 @@ func (m *McpService) HandleHTTP(ctx context.Context, headers map[string]string, 
 	for k, v := range headers {
 		pairs = append(pairs, [2]string{k, v})
 	}
-	ctx = withMcpRequestMeta(ctx, headers)
-	if meta := mcpMetaFromContext(ctx); meta.actor.SessionID != "" && meta.actor.AgentID == "" {
-		if label := m.resolveSessionActorName(ctx, meta.actor.SessionID); label != "" {
-			meta.actor.AgentID = label
-			ctx = WithActor(ctx, meta.actor)
+	meta, ok := m.resolveMetaFromRequest(ctx, headers, bearerToken)
+	if !ok {
+		return gateway.McpReply{
+			Status:       http.StatusUnauthorized,
+			CacheControl: "no-store",
+			Body:         `{"error":"unauthorized"}`,
 		}
 	}
+	ctx = withMcpMeta(ctx, meta)
 	reply := oarmcp.DispatchHTTP(ctx, m, oarmcp.ParseHttpHeaderPairs(pairs), bearerToken, body)
 	return gateway.McpReply{
 		Status:          reply.Status,
@@ -172,135 +181,10 @@ func (m *McpService) executeEndpoint(ctx context.Context, epID protocol.Endpoint
 	return m.router.ExecuteForCaller(ctx, meta.caller, epID, payload)
 }
 
-func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestContext, name string, arguments json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-	if name == "resource_read" {
-		return callTypedTool[mcpResourceReadArgs](arguments, func(in mcpResourceReadArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
-			uri := strings.TrimSpace(in.URI)
-			if uri == "" {
-				return oarmcp.ToolCallResult{}, oarmcp.InvalidParams("uri is required")
-			}
-			content, rpcErr := m.ReadResource(ctx, reqCtx, uri)
-			if rpcErr != nil {
-				return oarmcp.ToolCallResult{}, rpcErr
-			}
-			return oarmcp.JSONToolResult(content), nil
-		})
-	}
-
-	pol, ok := mcpToolPolicies[name]
-	if !ok || !pol.hasEp {
-		return oarmcp.ToolCallResult{}, oarmcp.MethodNotFound("unknown tool: " + name)
-	}
-
-	payload, okResult, earlyErr, rpcErr := m.prepareMcpEndpointCall(ctx, name, arguments)
-	if rpcErr != nil {
-		return oarmcp.ToolCallResult{}, rpcErr
-	}
-	if earlyErr != nil {
-		return *earlyErr, nil
-	}
-
-	raw, apiErr := m.executeEndpoint(ctx, pol.epID, payload)
-	if apiErr != nil {
-		return oarmcp.ErrorToolResult(apiErr.Message), nil
-	}
-	if okResult != nil {
-		return *okResult, nil
-	}
-	return rawJSONToolResult(raw), nil
-}
-
 type mcpChannelSendResult struct {
 	Ok      bool   `json:"ok"`
 	Channel string `json:"channel"`
 	Text    string `json:"text"`
-}
-
-func (m *McpService) prepareMcpEndpointCall(
-	ctx context.Context,
-	name string,
-	arguments json.RawMessage,
-) (payload json.RawMessage, okResult *oarmcp.ToolCallResult, earlyErr *oarmcp.ToolCallResult, rpcErr *oarmcp.RpcError) {
-	switch name {
-	case "issue_delete":
-		in, err := decodeMcpArgs[protocol.IssueDeleteInput](arguments)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		res := oarmcp.TextToolResult("deleted " + in.Id)
-		return arguments, &res, nil, nil
-	case "issue_triage_dismiss":
-		in, err := decodeMcpArgs[protocol.BacklogTriageDismissInput](arguments)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		res := oarmcp.TextToolResult("dismissed " + in.Id)
-		return arguments, &res, nil, nil
-	case "note_create":
-		in, err := decodeMcpArgs[protocol.NoteRequest](arguments)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if in.NoteType == "" {
-			in.NoteType = protocol.NoteTypeDoc
-		}
-		return marshalMcpPayload(in), nil, nil, nil
-	case "note_delete":
-		in, err := decodeMcpArgs[protocol.NoteDeleteInput](arguments)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		res := oarmcp.TextToolResult("deleted " + string(in.ID))
-		return arguments, &res, nil, nil
-	case "note_doc_append_block":
-		in, err := decodeMcpArgs[mcpNoteAppendBlockArgs](arguments)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		blk, bErr := buildMcpDocBlock(in)
-		if bErr != nil {
-			res := oarmcp.ErrorToolResult(bErr.Error())
-			return nil, nil, &res, nil
-		}
-		return marshalMcpPayload(protocol.NoteDocAppendBlockRequest{
-			ID:           in.ID,
-			Block:        blk,
-			AfterBlockId: in.AfterBlockId,
-		}), nil, nil, nil
-	case "note_file_write":
-		in, err := decodeMcpArgs[mcpNoteFileWriteArgs](arguments)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if strings.TrimSpace(string(in.ID)) == "" || strings.TrimSpace(in.Path) == "" {
-			res := oarmcp.ErrorToolResult("id and path are required")
-			return nil, nil, &res, nil
-		}
-		return marshalMcpPayload(protocol.NoteFileWriteRequest{
-			ID: in.ID,
-			Files: []protocol.NoteFileWriteItem{{
-				Path:    in.Path,
-				Content: in.Content,
-			}},
-		}), nil, nil, nil
-	case "channel_send":
-		in, err := decodeMcpArgs[protocol.SayRequest](arguments)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		in = m.stampMcpChannelSender(ctx, in)
-		res := oarmcp.JSONToolResult(mcpChannelSendResult{
-			Ok:      true,
-			Channel: in.Id,
-			Text:    in.Text,
-		})
-		return marshalMcpPayload(in), &res, nil, nil
-	default:
-		if p, okRes, handled, err := m.prepareMcpBotToolCall(ctx, name, arguments); handled {
-			return p, okRes, nil, err
-		}
-		return arguments, nil, nil, nil
-	}
 }
 
 func decodeMcpArgs[T any](arguments json.RawMessage) (T, *oarmcp.RpcError) {
@@ -422,8 +306,8 @@ func (m *McpService) ListResources(ctx context.Context, _ *oarmcp.RequestContext
 		{URI: "vv://agents", Name: "Agents", Description: "Configured AI agents", MimeType: "application/json"},
 		{URI: "vv://digest", Name: "Morning Digest", Description: "Issue progress, repo health, and triage suggestions", MimeType: "application/json"},
 	}
-	if m.issues != nil {
-		for _, iss := range m.issues.List(ctx, protocol.IssueFilter{Closed: new(true)}) {
+	if m.issues != nil && m.authorizeResourceEndpoint(ctx, protocol.OpIssueList.ID()) == nil {
+		for _, iss := range m.issues.List(ctx, protocol.IssueFilter{}) {
 			resources = append(resources, oarmcp.ResourceDef{
 				URI:         "vv://issue/" + iss.Id,
 				Name:        fmt.Sprintf("#%d %s", iss.Number, iss.Title),
@@ -432,7 +316,7 @@ func (m *McpService) ListResources(ctx context.Context, _ *oarmcp.RequestContext
 			})
 		}
 	}
-	if m.notes != nil {
+	if m.notes != nil && m.authorizeResourceEndpoint(ctx, protocol.OpNoteList.ID()) == nil {
 		if notes, apiErr := m.notes.List(ctx, protocol.NoteListRequest{}); apiErr == nil {
 			for _, n := range notes {
 				resources = append(resources, oarmcp.ResourceDef{
@@ -488,72 +372,20 @@ func (m *McpService) readResourceRaw(ctx context.Context, reqCtx *oarmcp.Request
 		}
 		return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound("skill not found: " + uri)
 	}
-
-	switch uri {
-	case "vv://issues":
-		return jsonResource(uri, m.issues.List(ctx, protocol.IssueFilter{}))
-	case "vv://notes":
-		items, apiErr := m.notes.List(ctx, protocol.NoteListRequest{})
-		if apiErr != nil {
-			return oarmcp.ResourceContent{}, oarmcp.InternalError(apiErr.Message)
-		}
-		return jsonResource(uri, items)
-	case "vv://channels":
-		return jsonResource(uri, m.channels.List(ctx))
-	case "vv://agents":
-		return jsonResource(uri, m.agents.List(ctx))
-	case "vv://digest":
-		return jsonResource(uri, m.issues.Digest(ctx))
+	if content, rpcErr, handled := m.readCollectionResource(ctx, uri); handled {
+		return content, rpcErr
 	}
-
 	if rest, ok := strings.CutPrefix(uri, "vv://issue/"); ok {
-		if id, ok := strings.CutSuffix(rest, "/timeline"); ok {
-			tl, apiErr := m.issues.Timeline(ctx, id)
-			if apiErr != nil {
-				return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
-			}
-			return jsonResource(uri, tl)
-		}
-		if id, ok := strings.CutSuffix(rest, "/diff"); ok {
-			ch, apiErr := m.issues.Diff(ctx, id)
-			if apiErr != nil {
-				return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
-			}
-			return jsonResource(uri, ch)
-		}
-		iss, apiErr := m.issues.Get(ctx, rest)
-		if apiErr != nil {
-			return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
-		}
-		return jsonResource(uri, iss)
+		return m.readIssueResource(ctx, uri, rest)
 	}
-
-	var noteIDRaw string
-	if id, ok := strings.CutPrefix(uri, "vv://note/"); ok {
-		noteIDRaw = id
-	} else if id, ok := strings.CutPrefix(uri, "vibevalley://note/"); ok {
-		noteIDRaw = id
+	if content, rpcErr, handled := m.readNoteResource(ctx, uri); handled {
+		return content, rpcErr
 	}
-	if noteIDRaw != "" {
-		nid := protocol.NoteId(noteIDRaw)
-		meta, apiErr := m.notes.Get(ctx, nid)
-		if apiErr != nil {
-			return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
-		}
-		if meta.NoteType == protocol.NoteTypeDoc {
-			if dv, dErr := m.notes.DocView(ctx, protocol.NoteDocViewRequest{ID: nid}); dErr == nil {
-				return jsonResource(uri, dv)
-			}
-		}
-		cnt, cErr := m.notes.ContentGet(ctx, protocol.NoteReadRequest{ID: nid})
-		if cErr != nil {
-			return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(cErr.Message)
-		}
-		return jsonResource(uri, cnt)
-	}
-
 	if rest, ok := strings.CutPrefix(uri, "vv://channel/"); ok {
 		if chID, ok := strings.CutSuffix(rest, "/messages"); ok {
+			if rpcErr := m.authorizeResourceEndpoint(ctx, protocol.OpChannelMessageList.ID()); rpcErr != nil {
+				return oarmcp.ResourceContent{}, rpcErr
+			}
 			msgs, apiErr := m.channels.MessageList(ctx, protocol.ChannelMessageListInput{Id: chID})
 			if apiErr != nil {
 				return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
@@ -561,8 +393,110 @@ func (m *McpService) readResourceRaw(ctx context.Context, reqCtx *oarmcp.Request
 			return jsonResource(uri, msgs)
 		}
 	}
-
 	return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound("unknown resource URI: " + uri)
+}
+
+func (m *McpService) readCollectionResource(ctx context.Context, uri string) (oarmcp.ResourceContent, *oarmcp.RpcError, bool) {
+	var epID protocol.EndpointId
+	switch uri {
+	case "vv://issues":
+		epID = protocol.OpIssueList.ID()
+	case "vv://notes":
+		epID = protocol.OpNoteList.ID()
+	case "vv://channels":
+		epID = protocol.OpChannelList.ID()
+	case "vv://agents":
+		epID = protocol.OpAgentList.ID()
+	case "vv://digest":
+		epID = protocol.OpIssueDigestGet.ID()
+	default:
+		return oarmcp.ResourceContent{}, nil, false
+	}
+	if rpcErr := m.authorizeResourceEndpoint(ctx, epID); rpcErr != nil {
+		return oarmcp.ResourceContent{}, rpcErr, true
+	}
+	var val any
+	switch uri {
+	case "vv://issues":
+		val = m.issues.List(ctx, protocol.IssueFilter{})
+	case "vv://notes":
+		items, apiErr := m.notes.List(ctx, protocol.NoteListRequest{})
+		if apiErr != nil {
+			return oarmcp.ResourceContent{}, oarmcp.InternalError(apiErr.Message), true
+		}
+		val = items
+	case "vv://channels":
+		val = m.channels.List(ctx)
+	case "vv://agents":
+		val = m.agents.List(ctx)
+	case "vv://digest":
+		val = m.issues.Digest(ctx)
+	}
+	c, rpcErr := jsonResource(uri, val)
+	return c, rpcErr, true
+}
+
+func (m *McpService) readIssueResource(ctx context.Context, uri, rest string) (oarmcp.ResourceContent, *oarmcp.RpcError) {
+	if id, ok := strings.CutSuffix(rest, "/timeline"); ok {
+		if rpcErr := m.authorizeResourceEndpoint(ctx, protocol.OpIssueTimelineGet.ID()); rpcErr != nil {
+			return oarmcp.ResourceContent{}, rpcErr
+		}
+		tl, apiErr := m.issues.Timeline(ctx, id)
+		if apiErr != nil {
+			return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
+		}
+		return jsonResource(uri, tl)
+	}
+	if id, ok := strings.CutSuffix(rest, "/diff"); ok {
+		if rpcErr := m.authorizeResourceEndpoint(ctx, protocol.OpIssueDiffGet.ID()); rpcErr != nil {
+			return oarmcp.ResourceContent{}, rpcErr
+		}
+		ch, apiErr := m.issues.Diff(ctx, id)
+		if apiErr != nil {
+			return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
+		}
+		return jsonResource(uri, ch)
+	}
+	if rpcErr := m.authorizeResourceEndpoint(ctx, protocol.OpIssueGet.ID()); rpcErr != nil {
+		return oarmcp.ResourceContent{}, rpcErr
+	}
+	iss, apiErr := m.issues.Get(ctx, rest)
+	if apiErr != nil {
+		return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
+	}
+	return jsonResource(uri, iss)
+}
+
+func (m *McpService) readNoteResource(ctx context.Context, uri string) (oarmcp.ResourceContent, *oarmcp.RpcError, bool) {
+	var noteIDRaw string
+	if id, ok := strings.CutPrefix(uri, "vv://note/"); ok {
+		noteIDRaw = id
+	} else if id, ok := strings.CutPrefix(uri, "vibevalley://note/"); ok {
+		noteIDRaw = id
+	}
+	if noteIDRaw == "" {
+		return oarmcp.ResourceContent{}, nil, false
+	}
+	if rpcErr := m.authorizeResourceEndpoint(ctx, protocol.OpNoteGet.ID()); rpcErr != nil {
+		return oarmcp.ResourceContent{}, rpcErr, true
+	}
+	nid := protocol.NoteId(noteIDRaw)
+	meta, apiErr := m.notes.Get(ctx, nid)
+	if apiErr != nil {
+		return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message), true
+	}
+	if meta.NoteType == protocol.NoteTypeDoc {
+		if dv, dErr := m.notes.DocView(ctx, protocol.NoteDocViewRequest{ID: nid}); dErr == nil {
+			c, rpcErr := jsonResource(uri, dv)
+			return c, rpcErr, true
+		}
+	}
+	cnt, cErr := m.notes.ContentGet(ctx, protocol.NoteReadRequest{ID: nid})
+	if cErr != nil {
+		return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(cErr.Message), true
+	}
+	c, rpcErr := jsonResource(uri, cnt)
+	return c, rpcErr, true
 }
 
 func jsonResource(uri string, val any) (oarmcp.ResourceContent, *oarmcp.RpcError) {
@@ -571,172 +505,4 @@ func jsonResource(uri string, val any) (oarmcp.ResourceContent, *oarmcp.RpcError
 		return oarmcp.ResourceContent{}, oarmcp.InternalError(err.Error())
 	}
 	return oarmcp.TextResourceContent(uri, "application/json", string(b)), nil
-}
-
-var mcpToolDefs = []oarmcp.ToolDef{
-	{
-		Name:        "issue_list",
-		Description: "List board issues matching optional filters (status, assignee, repo, closed).",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"status":{"type":"string"},"assignee":{"type":"string"},"repo":{"type":"string"},"closed":{"type":"boolean"}}}`),
-	},
-	{
-		Name:        "issue_get",
-		Description: "Fetch a single board issue by ID.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_create",
-		Description: "Create a new VibeValley board issue.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"description":{"type":"string"},"repo":{"type":"string"},"priority":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_update",
-		Description: "Update title, description, priority, repo, agent, or tags on an existing issue.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"title":{"type":"string"},"description":{"type":"string"},"priority":{"type":"string"},"repo":{"type":"string"},"agent":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}}}`),
-	},
-	{
-		Name:        "issue_status",
-		Description: "Transition an issue between board lanes (backlog, todo, in_progress, in_review, done, canceled).",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id","status"],"properties":{"id":{"type":"string"},"status":{"type":"string"},"agent":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_delete",
-		Description: "Delete an issue by ID.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_comment",
-		Description: "Add a comment to an open board issue.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id","text"],"properties":{"id":{"type":"string"},"text":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_comments_list",
-		Description: "List comments attached to an issue.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_review",
-		Description: "Record a review decision (pass=true moves to done, pass=false returns to in_progress with findings).",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"pass":{"type":"boolean"},"findings":{"type":"array","items":{"type":"string"}}}}`),
-	},
-	{
-		Name:        "issue_timeline",
-		Description: "Get chronological timeline milestones and token spend for an issue.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_diff",
-		Description: "Inspect local git commits, changed files, and uncommitted edits for an issue's repo.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_digest",
-		Description: "Get the morning digest covering active progress, repo health, and pending backlog triage.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
-	},
-	{
-		Name:        "issue_triage_list",
-		Description: "List pending backlog triage suggestions.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
-	},
-	{
-		Name:        "issue_triage_suggest",
-		Description: "Create a non-destructive triage suggestion patch for a backlog issue.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["issueId","reason","patch"],"properties":{"issueId":{"type":"string"},"reason":{"type":"string"},"summary":{"type":"string"},"patch":{"type":"object"}}}`),
-	},
-	{
-		Name:        "issue_triage_confirm",
-		Description: "Apply a pending backlog triage suggestion by ID.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "issue_triage_dismiss",
-		Description: "Dismiss a pending backlog triage suggestion by ID.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_list",
-		Description: "List notes by optional channel, issue, or noteType.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string"},"issue":{"type":"string"},"noteType":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_get",
-		Description: "Fetch metadata for a single note.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_create",
-		Description: "Create a new VibeValley note (default type: doc).",
-		InputSchema: json.RawMessage(`{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"noteType":{"type":"string"},"markdown":{"type":"string"},"content":{"type":"string"},"issue":{"type":"string"},"channel":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_update",
-		Description: "Update note metadata (title, parentId, sortOrder, inTree, linked issue).",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"title":{"type":"string"},"parentId":{"type":"string"},"sortOrder":{"type":"integer"},"inTree":{"type":"boolean"},"issue":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_delete",
-		Description: "Delete a note by ID.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_read",
-		Description: "Read primary entry content of a note by ID.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"version":{"type":"integer"}}}`),
-	},
-	{
-		Name:        "note_doc_view",
-		Description: "Read structured block tree of a doc note.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_doc_append_block",
-		Description: "Append a block (prose, heading, bulleted, numbered, todo, quote, code) to a doc note.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id","kind","text"],"properties":{"id":{"type":"string"},"kind":{"type":"string"},"text":{"type":"string"},"level":{"type":"integer"},"checked":{"type":"boolean"},"language":{"type":"string"},"afterBlockId":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_file_list",
-		Description: "List files inside a note directory.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_file_read",
-		Description: "Read a file inside a note directory.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id","path"],"properties":{"id":{"type":"string"},"path":{"type":"string"}}}`),
-	},
-	{
-		Name:        "note_file_write",
-		Description: "Write or update a file inside a note directory.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id","path","content"],"properties":{"id":{"type":"string"},"path":{"type":"string"},"content":{"type":"string"}}}`),
-	},
-	{
-		Name:        "channel_list",
-		Description: "List VibeValley channels.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
-	},
-	{
-		Name:        "channel_messages",
-		Description: "List messages in a collaboration channel.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"before":{"type":"integer"},"limit":{"type":"integer"}}}`),
-	},
-	{
-		Name:        "channel_send",
-		Description: "Post a message to a collaboration channel.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["id","text"],"properties":{"id":{"type":"string"},"text":{"type":"string"},"replyTo":{"type":"integer"}}}`),
-	},
-	{
-		Name:        "agent_list",
-		Description: "List configured VibeValley AI agents.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
-	},
-	{
-		Name:        "session_list",
-		Description: "List active and recent agent execution sessions.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"profile":{"type":"string"},"controller":{"type":"string"},"limit":{"type":"integer"}}}`),
-	},
-	{
-		Name:        "resource_read",
-		Description: "Read any vv://, vibevalley://, or skill:// MCP resource URI.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["uri"],"properties":{"uri":{"type":"string"}}}`),
-	},
 }

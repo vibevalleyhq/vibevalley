@@ -315,10 +315,10 @@ func (r *Router) registerEndpoints() {
 	})
 	Bind(r, protocol.OpChannelThreadCreate, r.d.channel.ThreadCreate)
 	BindVoid(r, protocol.OpChannelArchiveSet, r.d.channel.ArchiveSet)
-	BindVoid(r, protocol.OpChannelDelete, func(ctx context.Context, req protocol.ChannelPinListInput) *protocol.ApiError {
+	BindVoid(r, protocol.OpChannelDelete, func(ctx context.Context, req protocol.ChannelDeleteInput) *protocol.ApiError {
 		return r.d.channel.Delete(ctx, req.Id)
 	})
-	Bind(r, protocol.OpChannelPreviewDelete, func(ctx context.Context, req protocol.ChannelPinListInput) (protocol.Preview, *protocol.ApiError) {
+	Bind(r, protocol.OpChannelPreviewDelete, func(ctx context.Context, req protocol.ChannelDeleteInput) (protocol.Preview, *protocol.ApiError) {
 		return r.d.channel.PreviewDelete(ctx, req.Id)
 	})
 	Bind(r, protocol.OpChannelDirectCreate, r.d.channel.DirectCreate)

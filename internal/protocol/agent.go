@@ -179,60 +179,6 @@ func (m *MCPServer) UnmarshalJSON(data []byte) error {
 	}
 }
 
-type Species string
-
-const (
-	SpeciesBear     Species = "bear"
-	SpeciesRabbit   Species = "rabbit"
-	SpeciesFox      Species = "fox"
-	SpeciesCat      Species = "cat"
-	SpeciesOwl      Species = "owl"
-	SpeciesHedgehog Species = "hedgehog"
-	SpeciesRaccoon  Species = "raccoon"
-)
-
-var AllSpecies = []Species{
-	SpeciesBear,
-	SpeciesRabbit,
-	SpeciesFox,
-	SpeciesCat,
-	SpeciesOwl,
-	SpeciesHedgehog,
-	SpeciesRaccoon,
-}
-
-func ParseSpecies(s string) (Species, bool) {
-	return ParseWireEnum(s, AllSpecies)
-}
-
-func (s *Species) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "Species", ParseSpecies, s)
-}
-
-type Outfit string
-
-const (
-	OutfitFarmer   Outfit = "farmer"
-	OutfitGardener Outfit = "gardener"
-	OutfitRain     Outfit = "rain"
-	OutfitWinter   Outfit = "winter"
-)
-
-var AllOutfits = []Outfit{
-	OutfitFarmer,
-	OutfitGardener,
-	OutfitRain,
-	OutfitWinter,
-}
-
-func ParseOutfit(s string) (Outfit, bool) {
-	return ParseWireEnum(s, AllOutfits)
-}
-
-func (o *Outfit) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "Outfit", ParseOutfit, o)
-}
-
 type Build string
 
 const (
@@ -285,45 +231,14 @@ func (h *Head) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "Head", ParseHead, h)
 }
 
-type OrchestratorLook string
-
-const (
-	OrchestratorLookFarmer   OrchestratorLook = "farmer"
-	OrchestratorLookForeman  OrchestratorLook = "foreman"
-	OrchestratorLookAuntie   OrchestratorLook = "auntie"
-	OrchestratorLookGrandpa  OrchestratorLook = "grandpa"
-	OrchestratorLookGardener OrchestratorLook = "gardener"
-	OrchestratorLookRobot    OrchestratorLook = "robot"
-)
-
-var AllOrchestratorLooks = []OrchestratorLook{
-	OrchestratorLookFarmer,
-	OrchestratorLookForeman,
-	OrchestratorLookAuntie,
-	OrchestratorLookGrandpa,
-	OrchestratorLookGardener,
-	OrchestratorLookRobot,
-}
-
-func ParseOrchestratorLook(s string) (OrchestratorLook, bool) {
-	return ParseWireEnum(s, AllOrchestratorLooks)
-}
-
-func (l *OrchestratorLook) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "OrchestratorLook", ParseOrchestratorLook, l)
-}
-
 type Look struct {
-	Species      *Species          `json:"species"`
-	Outfit       *Outfit           `json:"outfit"`
-	Orchestrator *OrchestratorLook `json:"orchestrator"`
-	Build        Build             `json:"build"`
-	Head         Head              `json:"head"`
-	Body         string            `json:"body"`
-	Trim         string            `json:"trim"`
-	Hat          string            `json:"hat"`
-	Eye          string            `json:"eye"`
-	Avatar       *string           `json:"avatar,omitempty"`
+	Build  Build   `json:"build"`
+	Head   Head    `json:"head"`
+	Body   string  `json:"body"`
+	Trim   string  `json:"trim"`
+	Hat    string  `json:"hat"`
+	Eye    string  `json:"eye"`
+	Avatar *string `json:"avatar,omitempty"`
 }
 
 type TemplateCategory string
@@ -348,12 +263,6 @@ func ParseTemplateCategory(s string) (TemplateCategory, bool) {
 
 func (c *TemplateCategory) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "TemplateCategory", ParseTemplateCategory, c)
-}
-
-// AgentFrom records where a profile came from: a template's id and the version it had then.
-type AgentFrom struct {
-	Template string `json:"template"`
-	Version  int64  `json:"version"`
 }
 
 // AgentExecutionMode controls how a teammate executes work: managed vs external.
@@ -400,7 +309,6 @@ type Agent struct {
 	Tags            []string           `json:"tags"`
 	Look            Look               `json:"look"`
 	Voice           *string            `json:"voice,omitempty"`
-	From            *AgentFrom         `json:"from,omitempty"`
 	DefaultRuntime  *string            `json:"defaultRuntime,omitempty"`
 }
 

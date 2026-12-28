@@ -387,6 +387,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 				UserID:      act.UserID,
 				Handle:      act.Handle,
 				DisplayName: act.DisplayName,
+				Kind:        act.ActorKind(),
+				BotID:       act.AgentID,
+				SessionID:   act.SessionID,
 			}
 		},
 		IssueBodyNoteID:   orch.IssueBodyNoteID,
@@ -486,6 +489,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		plugin.NewComputerGatewaySource(computerEng, artifactDir),
 	)
 
+	mcpTokens := NewMCPTokenRegistry()
 	rtBridge, err := agent.OpenBridge(ctx, agent.Options{
 		Home:             cfg.Home,
 		Store:            sqlSvc,
@@ -497,21 +501,22 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SearchResolver:   providerSvc.EffectiveWebSearch,
 		AttachmentReader: mediaSvc.AttachmentReadBytes,
 		Gateway:          gatewayExt,
-		MCPServerProvider: func(sessionID, _ string) *oarcore.McpServer {
+		MCPServerProvider: func(sessionID, runtimeID string) *oarcore.McpServer {
 			ep := mcpEP.Load()
 			if ep == nil || ep.url == "" {
 				return nil
 			}
+			tok := mcpTokens.MintSession(sessionID, runtimeID)
+			if tok == "" {
+				return nil
+			}
 			mcfg := oarmcp.NewStreamableHTTPConfig("vibevalley", ep.url, true).
-				WithHeader("X-VibeValley-Caller", "session")
-			if sessionID != "" {
-				mcfg = mcfg.WithHeader("X-VibeValley-Session-Id", sessionID)
-			}
-			if ep.token != "" {
-				mcfg = mcfg.WithHeader("Authorization", "Bearer "+ep.token)
-			}
+				WithHeader("Authorization", "Bearer "+tok)
 			srv := oarcore.McpServerFromConfig(&mcfg)
 			return &srv
+		},
+		OnSessionClosed: func(sessionID string) {
+			mcpTokens.RevokeSession(sessionID)
 		},
 		OnMachineChange: func(_ protocol.Machine, _ bool) {
 			store.Feed.MarkDirty(protocol.SliceMaskSessions)
@@ -559,6 +564,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 				return ep.url
 			}
 			return ""
+		},
+		ActorKindOf: func(ctx context.Context) protocol.ActorKind {
+			return ActorFrom(ctx).ActorKind()
 		},
 	})
 
@@ -641,14 +649,24 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Plugins:     pluginMgr,
 		Browser:     browserEng,
 		Computer:    computerEng,
+		Tokens:      mcpTokens,
 		ArtifactDir: artifactDir,
+	})
+	gatewayExt.Gateway().SetContextBinder(func(ctx context.Context, sessionKey string) (context.Context, string) {
+		sqlSessID := rtBridge.ResolveSQLiteSessionID(sessionKey)
+		bound := mcpSvc.BindBotSessionContext(ctx, sqlSessID, "vivian")
+		if sqlSessID != "" {
+			return bound, sqlSessID
+		}
+		return bound, sessionKey
 	})
 	gatewayExt.Gateway().AddSource(mcpSvc.NativeGatewaySource())
 	gatewayExt.Gateway().AddSource(mcpSvc.CrewGatewaySource())
 
 	ports := gateway.GatewayPorts{
-		MCP:        mcpSvc,
-		RemoteAuth: remoteMgr,
+		MCP:                  mcpSvc,
+		AuthenticateMCPToken: mcpSvc.AuthenticateMCPToken,
+		RemoteAuth:           remoteMgr,
 		UserAuth:   userAuthAdapter{svc: svcs.user},
 		Media:      mediaPortAdapter{media: svcs.media, note: svcs.note},
 		Storage:    backend,

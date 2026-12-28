@@ -106,7 +106,7 @@ func uaToneColor(p design.Palette, tone string) style.Color {
 }
 
 func uaActorName(actor protocol.ActorRef, names map[string]string) string {
-	if actor.Kind == protocol.ActorRefKindAgent {
+	if actor.Kind == protocol.ActorRefKindBot {
 		if n := strings.TrimSpace(names[actor.Id]); n != "" {
 			return n
 		}
@@ -399,7 +399,7 @@ func uaMilestoneRow(p design.Palette, props UnifiedActivityProps, item UnifiedAc
 }
 
 func uaSaid(p design.Palette, props UnifiedActivityProps, m protocol.Milestone) {
-	nameOf := func(id string) string { return uaActorName(protocol.ActorRefAgent(id), props.ActorNames) }
+	nameOf := func(id string) string { return uaActorName(protocol.ActorRefBot(id), props.ActorNames) }
 	myui.Column().
 		Label("milestone-said").
 		Style(
@@ -438,7 +438,7 @@ func uaSaid(p design.Palette, props UnifiedActivityProps, m protocol.Milestone) 
 
 func uaCommentRow(p design.Palette, props UnifiedActivityProps, c protocol.IssueComment, hasNext bool) {
 	author := uaActorName(c.Author, props.ActorNames)
-	nameOf := func(id string) string { return uaActorName(protocol.ActorRefAgent(id), props.ActorNames) }
+	nameOf := func(id string) string { return uaActorName(protocol.ActorRefBot(id), props.ActorNames) }
 	canDelete := c.Author.Kind == protocol.ActorRefKindUser && !props.Closed && props.OnDeleteComment != nil
 
 	myui.Row().
@@ -480,7 +480,7 @@ func uaCommentRow(p design.Palette, props UnifiedActivityProps, c protocol.Issue
 						myui.Row().Label("issue-comment-mentions").Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 							for _, m := range c.Mentions {
 								label := locales.CommonYou()
-								if m.Kind == protocol.ActorRefKindAgent {
+								if m.Kind == protocol.ActorRefKindBot {
 									label = nameOf(m.Id)
 								}
 								myui.Row().

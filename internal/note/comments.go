@@ -33,7 +33,7 @@ func parseCommentMentionsImpl(body string) []protocol.ActorRef {
 			continue
 		}
 		seen[low] = struct{}{}
-		kind := protocol.ActorRefKindAgent
+		kind := protocol.ActorRefKindBot
 		if low == "self" || low == "you" || low == "user" || strings.HasPrefix(low, "user:") {
 			kind = protocol.ActorRefKindUser
 			handle = strings.TrimPrefix(handle, "user:")

@@ -57,7 +57,7 @@ func (r memoryRow) toProtocol() (protocol.Memory, error) {
 	if err != nil {
 		return protocol.Memory{}, err
 	}
-	author, err := parseEnum("memory.author", r.author, protocol.ParseActorKind)
+	author, err := wireActorKind("memory.author", r.author)
 	if err != nil {
 		return protocol.Memory{}, err
 	}
@@ -112,7 +112,7 @@ func memoryInsertImpl(ctx context.Context, exec db.Executor, entry NewMemory, ki
 		Body:       entry.Body,
 		Repo:       nullString(entry.Repo),
 		Session:    nullString(entry.Session),
-		Author:     string(entry.Author),
+		Author:     sqlActorKind(entry.Author),
 		Importance: entry.Importance,
 		CreatedAt:  entry.CreatedAt,
 		UpdatedAt:  entry.CreatedAt,

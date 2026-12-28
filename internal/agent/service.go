@@ -147,6 +147,7 @@ func openImpl(ctx context.Context, deps Deps) *Service {
 		notifySessionEvFn: deps.NotifySessionEvent,
 		runtime:           deps.Runtime,
 		mcpURL:            deps.MCPURL,
+		actorKindOf:       deps.ActorKindOf,
 		startedAt:         clk.Now().UnixMilli(),
 		runtimeSettings:   make(map[string]protocol.RuntimeSettings),
 		addedTemplates:    make(map[string]protocol.AgentTemplate),

@@ -480,7 +480,7 @@ func BoardSummaryOf(issues []protocol.Issue, sessions []protocol.Session, channe
 	}
 	boardSchedule, scheduleSpans := ComputeBoardScheduleWithSpans(issues, evalMs)
 
-	onDutyAgents := map[string]bool{protocol.DefaultOrchestrator: true}
+	onDutyAgents := make(map[string]bool)
 	for _, s := range sessions {
 		if isOnDuty(s) && s.Profile != nil && *s.Profile != "" {
 			onDutyAgents[*s.Profile] = true

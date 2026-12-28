@@ -144,7 +144,7 @@ func (pg *Page) PreviewDeleteChannel(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	prev, err := s.Bridge.Call(context.Background(), protocol.OpChannelPreviewDelete, protocol.ChannelPinListInput{Id: channelID})
+	prev, err := s.Bridge.Call(context.Background(), protocol.OpChannelPreviewDelete, protocol.ChannelDeleteInput{Id: channelID})
 	ex := pg.getExtra()
 	if err != nil {
 		ex.previewDeleteInfo = locales.ChannelsPreviewDeleteFailed(err.Error())
@@ -162,7 +162,7 @@ func (pg *Page) DeleteChannel(s *state.App, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelDelete, protocol.ChannelPinListInput{Id: channelID})
+	err := s.Bridge.CallVoid(context.Background(), protocol.OpChannelDelete, protocol.ChannelDeleteInput{Id: channelID})
 	ex := pg.getExtra()
 	ex.previewDeleteInfo = ""
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeDeleted()+channelID)

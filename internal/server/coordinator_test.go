@@ -59,7 +59,7 @@ func TestOrchestrationIssueNoteAndChannelAgent(t *testing.T) {
 	if got := orch.ResolveChannelAgent(ctx, chID); got != coder.Id {
 		t.Fatalf("ResolveChannelAgent(%q) = %q, want %q", chID, got, coder.Id)
 	}
-	if got := orch.ResolveChannelAgent(ctx, "nonexistent"); got != protocol.DefaultOrchestrator {
-		t.Fatalf("ResolveChannelAgent(nonexistent) = %q, want %q", got, protocol.DefaultOrchestrator)
+	if got := orch.ResolveChannelAgent(ctx, "nonexistent"); got != "" {
+		t.Fatalf("ResolveChannelAgent(nonexistent) = %q, want empty", got)
 	}
 }
