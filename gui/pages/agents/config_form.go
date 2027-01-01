@@ -299,6 +299,9 @@ func renderAgentConfigForm(
 				})
 			})
 
+			// Row 5b: Attached Skills (injected into specialist Crew runs)
+			renderAgentSkillsRow(s, p, st, cur.Skills)
+
 			// Row 6: Save button
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End), style.Gap(8)).Children(func() {
 				design.ActionButtonWithIcon("check", locales.CommonSave2(), design.ButtonPrimary, p).
@@ -326,6 +329,7 @@ func renderAgentConfigForm(
 						}
 						updated.Enabled = draft.Enabled
 						updated.Toolsets = slices.Clone(draft.Toolsets)
+						updated.Skills = slices.Clone(draft.Skills)
 						st.lastActionNotice = locales.AgentsAgentConfigurationSaved()
 						st.lastActionIsErr = false
 
@@ -334,4 +338,60 @@ func renderAgentConfigForm(
 					})
 			})
 		})
+}
+
+func renderAgentSkillsRow(s *state.App, p design.Palette, st *Page, selected []string) {
+	if len(st.skills) == 0 {
+		return
+	}
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
+		design.Text(locales.ChatSkills(), design.RoleCaption, p, style.TextColor(p.Muted), style.FontWeight(design.FontWeightMedium))
+		myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
+			for _, sk := range st.skills {
+				curID := sk.Id
+				label := strings.TrimSpace(sk.Name)
+				if label == "" {
+					label = curID
+				}
+				on := slices.ContainsFunc(selected, func(sID string) bool {
+					return strings.EqualFold(strings.TrimSpace(sID), curID)
+				})
+				bg, fg, border := p.Page, p.Muted, p.Line
+				if on {
+					bg, fg, border = p.Selected, p.Accent, p.Accent
+				}
+				myui.ButtonBase().
+					Label("agent-edit-skill-"+curID).
+					Style(
+						style.Direction(style.Horizontal),
+						style.Height(24),
+						style.PaddingX(8),
+						style.Gap(4),
+						style.Align(style.Center),
+						style.Radius(99),
+						style.Background(bg),
+						style.BorderWidth(1),
+						style.BorderColor(border),
+						style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() {
+						st.editDraft.Update(func(d *agentEditDraft) {
+							if slices.ContainsFunc(d.Skills, func(sID string) bool { return strings.EqualFold(strings.TrimSpace(sID), curID) }) {
+								d.Skills = slices.DeleteFunc(slices.Clone(d.Skills), func(sID string) bool { return strings.EqualFold(strings.TrimSpace(sID), curID) })
+							} else {
+								d.Skills = append(slices.Clone(d.Skills), curID)
+							}
+						})
+						st.bump(s)
+					}).
+					Children(func() {
+						if on {
+							design.Icon("check", 10, p.Accent)
+						}
+						design.Text(label, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
+					})
+			}
+		})
+	})
 }

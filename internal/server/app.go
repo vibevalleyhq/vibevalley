@@ -323,6 +323,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		ListRepos:         repoSvc.List,
 		OnDone:            orch.OnIssueDone,
 		OnIssueAssigned:   orch.WakeIssueOutbox,
+		OnIssueComment:    orch.HandleIssueComment,
 		SyncBodyNote:      orch.SyncIssueBodyNote,
 		NextSeq:           store.NextSeq,
 	})
@@ -504,21 +505,16 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		AttachmentReader: mediaSvc.AttachmentReadBytes,
 		Gateway:          gatewayExt,
 		MCPServerProvider: func(sessionID, runtimeID string) *oarcore.McpServer {
-			ep := mcpEP.Load()
-			if ep == nil || ep.url == "" {
-				return nil
-			}
-			tok := mcpTokens.MintSession(sessionID, runtimeID)
-			if tok == "" {
-				return nil
-			}
-			mcfg := oarmcp.NewStreamableHTTPConfig("vibevalley", ep.url, true).
-				WithHeader("Authorization", "Bearer "+tok)
-			srv := oarcore.McpServerFromConfig(&mcfg)
-			return &srv
+			return mintMCPServerSpec(mcpEP, mcpTokens, sessionID, runtimeID, "")
+		},
+		MCPServerForBot: func(tokenKey, runtimeID, botID string) *oarcore.McpServer {
+			return mintMCPServerSpec(mcpEP, mcpTokens, tokenKey, runtimeID, botID)
 		},
 		OnSessionClosed: func(sessionID string) {
 			mcpTokens.RevokeSession(sessionID)
+		},
+		OnSessionPrefixClosed: func(prefix string) {
+			mcpTokens.RevokeSessionPrefix(prefix)
 		},
 		OnMachineChange: func(_ protocol.Machine, _ bool) {
 			store.Feed.MarkDirty(protocol.SliceMaskSessions)
@@ -702,4 +698,19 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		ports:         ports,
 		mcpEP:         mcpEP,
 	}, nil
+}
+
+func mintMCPServerSpec(mcpEP *atomic.Pointer[mcpEndpoint], mcpTokens *MCPTokenRegistry, tokenKey, runtimeID, botID string) *oarcore.McpServer {
+	ep := mcpEP.Load()
+	if ep == nil || ep.url == "" {
+		return nil
+	}
+	tok := mcpTokens.MintBotSession(tokenKey, runtimeID, botID)
+	if tok == "" {
+		return nil
+	}
+	mcfg := oarmcp.NewStreamableHTTPConfig("vibevalley", ep.url, true).
+		WithHeader("Authorization", "Bearer "+tok)
+	srv := oarcore.McpServerFromConfig(&mcfg)
+	return &srv
 }

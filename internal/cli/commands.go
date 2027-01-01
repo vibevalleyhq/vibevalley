@@ -412,9 +412,10 @@ type AgentCreateCmd struct {
 	Runtime string `name:"runtime" help:"Coding runtime id."`
 	Model   string `name:"model" help:"Default model id."`
 	Effort  string `name:"effort" help:"Reasoning effort level."`
-	Prompt  string `name:"prompt" help:"System prompt / persona instructions."`
-	Avatar  string `name:"avatar" help:"Avatar identifier or URL."`
-	Enabled *bool  `name:"enabled" help:"Whether the bot is enabled (default true)."`
+	Prompt  string   `name:"prompt" help:"System prompt / persona instructions."`
+	Skills  []string `name:"skill" sep:"," help:"Skill ids attached to this bot."`
+	Avatar  string   `name:"avatar" help:"Avatar identifier or URL."`
+	Enabled *bool    `name:"enabled" help:"Whether the bot is enabled (default true)."`
 }
 type AgentUpdateCmd struct {
 	ID      string  `arg:"" help:"Bot id or handle."`
@@ -423,6 +424,7 @@ type AgentUpdateCmd struct {
 	Model   *string `name:"model" help:"New default model id."`
 	Effort  *string `name:"effort" help:"New reasoning effort level."`
 	Prompt  *string `name:"prompt" help:"New system prompt / persona instructions."`
+	Skills  *string `name:"skill" help:"Comma-separated skill ids attached to this bot (empty string clears)."`
 	Avatar  *string `name:"avatar" help:"New avatar identifier or URL."`
 	Enabled *bool   `name:"enabled" help:"Enable or disable the bot."`
 }

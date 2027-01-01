@@ -47,6 +47,7 @@ type CallerPrincipal struct {
 	Role        protocol.UserRole
 	TokenID     string
 	SessionID   string
+	BotID       string
 	DeviceID    string
 	Scope       string
 	App         string
@@ -56,6 +57,7 @@ type CallerPrincipal struct {
 type MCPTokenIdentity struct {
 	SessionID string
 	Runtime   string
+	BotID     string
 }
 
 type callerContextKey struct{}
@@ -76,11 +78,17 @@ func CallerContextFrom(ctx context.Context) (CallerContext, bool) {
 
 // BotSessionContext constructs a CallerContext for an authenticated bot/coding session token (vv_mcp_*).
 func BotSessionContext(sessionID, runtime string) CallerContext {
+	return BotSessionContextWithBot(sessionID, runtime, "")
+}
+
+// BotSessionContextWithBot constructs a CallerContext for a session token bound to an explicit specialist botID.
+func BotSessionContextWithBot(sessionID, runtime, botID string) CallerContext {
 	return CallerContext{
 		Caller: protocol.CallerBot,
 		Principal: CallerPrincipal{
 			Kind:      PrincipalBotSession,
 			SessionID: sessionID,
+			BotID:     strings.TrimSpace(botID),
 			Scope:     runtime,
 		},
 		Client: "mcp-bot",

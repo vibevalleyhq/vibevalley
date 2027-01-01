@@ -22,6 +22,7 @@ type ComposerSnapshot struct {
 	ActiveRuntime               string
 	ActiveModel                 string
 	ActiveEffort                string
+	PickerAgentID               string
 	PickerRuntime               string
 	PickerIsActive              bool
 	ActiveMachineID             string
@@ -613,6 +614,7 @@ func renderComposerToolbar(p design.Palette, props PromptInputProps, readSnap fu
 									ActiveRuntime:   cur.ActiveRuntime,
 									ActiveModel:     cur.ActiveModel,
 									ActiveEffort:    cur.ActiveEffort,
+									PickerAgentID:   cur.PickerAgentID,
 									PickerRuntime:   cur.PickerRuntime,
 									PickerIsActive:  cur.PickerIsActive,
 									SearchSig:       props.ModelSearchSig,

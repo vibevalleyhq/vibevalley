@@ -80,7 +80,8 @@ func (h *MCPHandler) ListTools(context.Context, *mcp.RequestContext) ([]mcp.Tool
 					"serviceTier":{"type":"string","description":"Optional service tier (e.g. priority, flex, fast)."},
 					"resume":{"type":"string","description":"Optional native session id from an earlier report to resume."},
 					"fork":{"type":"string","description":"Optional native session id to fork from."},
-					"ephemeral":{"type":"boolean","description":"When true, do not persist native session files."}
+					"ephemeral":{"type":"boolean","description":"When true, do not persist native session files."},
+					"permissionMode":{"type":"string","enum":["plan","ask","acceptEdits","bypass"],"description":"Optional permission policy override for the subagent."}
 				},
 				"required":["runtime","task"]
 			}`),
@@ -102,7 +103,8 @@ func (h *MCPHandler) ListTools(context.Context, *mcp.RequestContext) ([]mcp.Tool
 					"serviceTier":{"type":"string"},
 					"resume":{"type":"string"},
 					"fork":{"type":"string"},
-					"ephemeral":{"type":"boolean"}
+					"ephemeral":{"type":"boolean"},
+					"permissionMode":{"type":"string","enum":["plan","ask","acceptEdits","bypass"]}
 				},
 				"required":["runtime","task"]
 			}`),
@@ -165,37 +167,67 @@ func (h *MCPHandler) ListTools(context.Context, *mcp.RequestContext) ([]mcp.Tool
 }
 
 type mcpSpawnArgs struct {
-	Runtime     string   `json:"runtime"`
-	Task        string   `json:"task"`
-	Images      []string `json:"images"`
-	Name        string   `json:"name"`
-	Cwd         string   `json:"cwd"`
-	Model       *string  `json:"model"`
-	Effort      *string  `json:"effort"`
-	ServiceTier *string  `json:"serviceTier"`
-	Resume      *string  `json:"resume"`
-	Fork        *string  `json:"fork"`
-	Ephemeral   bool     `json:"ephemeral"`
+	Runtime        string   `json:"runtime"`
+	Task           string   `json:"task"`
+	Images         []string `json:"images"`
+	Name           string   `json:"name"`
+	Cwd            string   `json:"cwd"`
+	Model          *string  `json:"model"`
+	Effort         *string  `json:"effort"`
+	ServiceTier    *string  `json:"serviceTier"`
+	Resume         *string  `json:"resume"`
+	Fork           *string  `json:"fork"`
+	Ephemeral      bool     `json:"ephemeral"`
+	PermissionMode *string  `json:"permissionMode"`
 }
 
-func (a mcpSpawnArgs) toSpawnOptions() SpawnOptions {
+func parseCrewPermissionMode(raw *string) (*core.PermissionMode, *mcp.RpcError) {
+	if raw == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var mode core.PermissionMode
+	switch strings.ToLower(trimmed) {
+	case "plan":
+		mode = core.PermissionPlan
+	case "ask":
+		mode = core.PermissionAsk
+	case "acceptedits", "accept_edits", "edits":
+		mode = core.PermissionAcceptEdits
+	case "bypass":
+		mode = core.PermissionBypass
+	default:
+		return nil, mcp.InvalidParams(fmt.Sprintf("invalid permissionMode %q: expected plan, ask, acceptEdits, or bypass", trimmed))
+	}
+	return &mode, nil
+}
+
+func (a mcpSpawnArgs) toSpawnOptions() (SpawnOptions, *mcp.RpcError) {
+	perm, rpcErr := parseCrewPermissionMode(a.PermissionMode)
+	if rpcErr != nil {
+		return SpawnOptions{}, rpcErr
+	}
 	var fork *core.SessionFork
 	if a.Fork != nil && strings.TrimSpace(*a.Fork) != "" {
 		fork = &core.SessionFork{SessionID: strings.TrimSpace(*a.Fork)}
 	}
 	return SpawnOptions{
-		Runtime:     strings.TrimSpace(a.Runtime),
-		Task:        a.Task,
-		Images:      a.Images,
-		Name:        strings.TrimSpace(a.Name),
-		Cwd:         strings.TrimSpace(a.Cwd),
-		Model:       a.Model,
-		Effort:      a.Effort,
-		ServiceTier: a.ServiceTier,
-		Resume:      a.Resume,
-		Fork:        fork,
-		Ephemeral:   a.Ephemeral,
-	}
+		Runtime:        strings.TrimSpace(a.Runtime),
+		Task:           a.Task,
+		Images:         a.Images,
+		Name:           strings.TrimSpace(a.Name),
+		Cwd:            strings.TrimSpace(a.Cwd),
+		Model:          a.Model,
+		Effort:         a.Effort,
+		ServiceTier:    a.ServiceTier,
+		Resume:         a.Resume,
+		Fork:           fork,
+		Ephemeral:      a.Ephemeral,
+		PermissionMode: perm,
+	}, nil
 }
 
 // CallTool executes one of the 8 `oar mcp` subagent orchestration tools.
@@ -246,7 +278,11 @@ func (h *MCPHandler) CallTool(ctx context.Context, _ *mcp.RequestContext, name s
 		if rpcErr := decodeArgs(&args); rpcErr != nil {
 			return mcp.ToolCallResult{}, rpcErr
 		}
-		res := h.crew.Spawn(ctx, args.toSpawnOptions())
+		opts, rpcErr := args.toSpawnOptions()
+		if rpcErr != nil {
+			return mcp.ToolCallResult{}, rpcErr
+		}
+		res := h.crew.Spawn(ctx, opts)
 		if res.Refused != nil {
 			return mcp.StructuredToolResult(struct {
 				Kind   string           `json:"kind"`
@@ -269,7 +305,11 @@ func (h *MCPHandler) CallTool(ctx context.Context, _ *mcp.RequestContext, name s
 		if rpcErr := decodeArgs(&args); rpcErr != nil {
 			return mcp.ToolCallResult{}, rpcErr
 		}
-		res := h.crew.Spawn(ctx, args.toSpawnOptions())
+		opts, rpcErr := args.toSpawnOptions()
+		if rpcErr != nil {
+			return mcp.ToolCallResult{}, rpcErr
+		}
+		res := h.crew.Spawn(ctx, opts)
 		if res.Refused != nil {
 			return mcp.StructuredToolResult(struct {
 				Kind   string           `json:"kind"`

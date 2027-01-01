@@ -74,30 +74,39 @@ func (m *McpService) AuthenticateMCPToken(token string) (gateway.MCPTokenIdentit
 	return gateway.MCPTokenIdentity{
 		SessionID: entry.SessionID,
 		Runtime:   entry.Runtime,
+		BotID:     entry.BotID,
 	}, true
 }
 
-func (m *McpService) resolveBotSessionMeta(ctx context.Context, sessionID, runtime string) mcpRequestMeta {
+func (m *McpService) resolveBotSessionMeta(ctx context.Context, sessionID, runtime, explicitBotID string) mcpRequestMeta {
 	sid := strings.TrimSpace(sessionID)
 	rt := strings.TrimSpace(runtime)
+	bid := strings.TrimSpace(explicitBotID)
 	act := SoloOwnerActor()
 	act.SessionID = sid
 
 	meta := mcpRequestMeta{
 		sessionKey: cmp.Or(sid, "bot:"+cmp.Or(rt, "runtime")),
-		caller:     gateway.BotSessionContext(sid, rt),
+		caller:     gateway.BotSessionContextWithBot(sid, rt, bid),
 		actor:      act,
 		unprofiled: true,
 	}
 
+	if bid != "" {
+		meta.actor.AgentID = bid
+		meta.unprofiled = false
+	}
+
 	if sid != "" && m != nil && m.agents != nil {
 		if sess, apiErr := m.agents.SessionGet(ctx, sid); apiErr == nil {
-			if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
-				meta.actor.AgentID = strings.TrimSpace(*sess.Profile)
-				meta.unprofiled = false
-			} else {
-				meta.actor.AgentID = cmp.Or(rt, strings.TrimSpace(sess.Runtime), "bot")
-				meta.unprofiled = true
+			if bid == "" {
+				if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
+					meta.actor.AgentID = strings.TrimSpace(*sess.Profile)
+					meta.unprofiled = false
+				} else {
+					meta.actor.AgentID = cmp.Or(rt, strings.TrimSpace(sess.Runtime), "bot")
+					meta.unprofiled = true
+				}
 			}
 			if sess.Subject != nil && sess.Subject.Kind == protocol.SessionSubjectKindChannel {
 				meta.sessionChannelID = strings.TrimSpace(sess.Subject.Id)
@@ -116,7 +125,7 @@ func (m *McpService) resolveBotSessionMeta(ctx context.Context, sessionID, runti
 // runtime session (e.g. Vivian's GatewayExtension) so in-process tool calls match
 // external /mcp token-bound sessions identically.
 func (m *McpService) BindBotSessionContext(ctx context.Context, sessionID, runtime string) context.Context {
-	meta := m.resolveBotSessionMeta(ctx, sessionID, runtime)
+	meta := m.resolveBotSessionMeta(ctx, sessionID, runtime, "")
 	return withMcpMeta(ctx, meta)
 }
 
@@ -132,7 +141,7 @@ func (m *McpService) resolveMetaFromRequest(ctx context.Context, headers map[str
 	if caller, ok := gateway.CallerContextFrom(ctx); ok {
 		switch caller.Principal.Kind {
 		case gateway.PrincipalBotSession:
-			return m.resolveBotSessionMeta(ctx, caller.Principal.SessionID, caller.Principal.Scope), true
+			return m.resolveBotSessionMeta(ctx, caller.Principal.SessionID, caller.Principal.Scope, caller.Principal.BotID), true
 		case gateway.PrincipalTeamUser:
 			var act ActorContext
 			if m.router != nil {
@@ -166,7 +175,7 @@ func (m *McpService) resolveMetaFromRequest(ctx context.Context, headers map[str
 		if !ok {
 			return mcpRequestMeta{}, false
 		}
-		return m.resolveBotSessionMeta(ctx, entry.SessionID, entry.Runtime), true
+		return m.resolveBotSessionMeta(ctx, entry.SessionID, entry.Runtime, entry.BotID), true
 	}
 
 	// Direct in-process unit test calls without HTTP gateway: preserve any pre-bound
@@ -334,8 +343,8 @@ func (m *McpService) ResolveInstructions(ctx context.Context, _ *oarmcp.RequestC
 		fmt.Fprintf(&b, "- `%s`: %s\n", ns, strings.Join(names, ", "))
 	}
 	if meta.caller.Caller != protocol.CallerRemote {
-		if m.agents != nil && len(m.agents.CrewMcpToolDefs()) > 0 {
-			b.WriteString("- `crew`: runtimes, run, spawn, send, wait, list, interrupt, close (delegate tasks across heterogeneous local coding agents)\n")
+		if m.agents != nil && len(m.agents.CrewMcpToolDefs()) > 0 && !strings.HasPrefix(meta.actor.SessionID, "crew:") {
+			b.WriteString("- `crew`: bots, runtimes, run, spawn, send, wait, list, interrupt, close (delegate tasks across specialist VibeValley bots or local coding runtimes)\n")
 		}
 		if m.browser != nil {
 			b.WriteString("- `browser`: browser_navigate, browser_snapshot, browser_click, browser_type, browser_select, browser_scroll, browser_press, browser_wait, browser_screenshot, browser_tabs, browser_tab_open, browser_tab_switch, browser_tab_close, browser_console, browser_network\n")
@@ -452,6 +461,9 @@ func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.Req
 
 	case plugin.GatewayToolCallName:
 		if ns, targetTool, _, ok := plugin.ResolveCallIdentity(arguments); ok {
+			if ns == "crew" && strings.HasPrefix(meta.actor.SessionID, "crew:") {
+				return oarmcp.ErrorToolResult("forbidden: nested crew delegation is disabled (maxDepth=1)"), nil
+			}
 			if (ns == "browser" || ns == "computer" || ns == "crew") && meta.caller.Caller == protocol.CallerRemote {
 				return oarmcp.ErrorToolResult("forbidden: local browser, computer, and crew execution is not available to remote callers"), nil
 			}

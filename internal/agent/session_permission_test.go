@@ -305,3 +305,63 @@ func TestSessionSendLoadsProfileAndSetConfigSyncsPolicy(t *testing.T) {
 		t.Fatalf("expected Session.Policy.PermissionMode=%q after SessionSetConfig, got %+v (err=%v)", planMode, updated, err)
 	}
 }
+
+func TestChannelTurnDisablesUserQuestionsAndDefaultsRemoteRepoAcceptEdits(t *testing.T) {
+	ctx := t.Context()
+	svc, db, _, _, _ := openTestAgentService(t)
+
+	bot, apiErr := svc.Create(ctx, protocol.Agent{
+		Name:    "RemoteBot",
+		Runtime: "claude",
+		Enabled: true,
+	})
+	if apiErr != nil {
+		t.Fatalf("Create: %v", apiErr)
+	}
+
+	sessID, apiErr := svc.EnsureChannelResidentSession(ctx, ChannelResidentSessionSpec{
+		ChannelID:    "ch-remote",
+		ChannelTitle: "remote",
+		RepoName:     "my-repo",
+		Cwd:          "",
+		MachineID:    "mac-mini",
+		Agent:        bot,
+	})
+	if apiErr != nil {
+		t.Fatalf("EnsureChannelResidentSession: %v", apiErr)
+	}
+	if got := svc.ChannelSessionPermissionMode(ctx, sessID, "my-repo", ""); got != protocol.SessionPermissionModeAcceptEdits {
+		t.Fatalf("expected remote repo channel default acceptEdits, got %q", got)
+	}
+	if got := svc.ChannelSessionPermissionMode(ctx, "", "my-repo", ""); got != protocol.SessionPermissionModeAcceptEdits {
+		t.Fatalf("expected unsaved remote repo default acceptEdits, got %q", got)
+	}
+	if got := svc.ChannelSessionPermissionMode(ctx, "", "", ""); got != protocol.SessionPermissionModePlan {
+		t.Fatalf("expected unbound channel default plan, got %q", got)
+	}
+
+	rt := &ssotCaptureRuntime{sendCh: make(chan LiveTurnRequest, 1)}
+	svc.mu.Lock()
+	svc.runtime = rt
+	svc.mu.Unlock()
+
+	if _, apiErr := svc.RunChannelTurnSync(ctx, sessID, bot, "ping", "", nil, nil); apiErr != nil {
+		t.Fatalf("RunChannelTurnSync: %v", apiErr)
+	}
+	select {
+	case turn := <-rt.sendCh:
+		if turn.Open.UserQuestions == nil || *turn.Open.UserQuestions {
+			t.Fatalf("expected UserQuestions=false for unattended channel turn, got %v", turn.Open.UserQuestions)
+		}
+		if turn.Open.PermissionMode != protocol.SessionPermissionModeAcceptEdits {
+			t.Fatalf("expected acceptEdits for remote repo channel turn, got %q", turn.Open.PermissionMode)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for channel SendTurn")
+	}
+
+	sess, err := db.Session.Get(ctx, sessID)
+	if err != nil || sess == nil || sess.Policy.PermissionMode != protocol.SessionPermissionModeAcceptEdits {
+		t.Fatalf("expected persisted acceptEdits policy, got %+v err=%v", sess, err)
+	}
+}

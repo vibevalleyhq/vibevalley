@@ -14,10 +14,11 @@ import (
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
-// MCPTokenEntry binds a per-session bearer token (vv_mcp_*) to its owning SQLite session and runtime.
+// MCPTokenEntry binds a per-session bearer token (vv_mcp_*) to its owning SQLite session, runtime, and optional bot ID.
 type MCPTokenEntry struct {
 	SessionID string
 	Runtime   string
+	BotID     string
 }
 
 // MCPTokenRegistry manages in-memory bearer tokens issued exclusively to live bot/coding sessions
@@ -38,8 +39,14 @@ func NewMCPTokenRegistry() *MCPTokenRegistry {
 
 // MintSession mints a fresh vv_mcp_* token for sessionID/runtime, revoking any prior token for sessionID.
 func (r *MCPTokenRegistry) MintSession(sessionID, runtime string) string {
+	return r.MintBotSession(sessionID, runtime, "")
+}
+
+// MintBotSession mints a fresh vv_mcp_* token bound to sessionID, runtime, and optional explicit botID.
+func (r *MCPTokenRegistry) MintBotSession(sessionID, runtime, botID string) string {
 	sid := strings.TrimSpace(sessionID)
 	rt := strings.TrimSpace(runtime)
+	bid := strings.TrimSpace(botID)
 	if r == nil || sid == "" {
 		return ""
 	}
@@ -54,7 +61,7 @@ func (r *MCPTokenRegistry) MintSession(sessionID, runtime string) string {
 		delete(r.byToken, prev)
 	}
 	r.bySession[sid] = tok
-	r.byToken[tok] = MCPTokenEntry{SessionID: sid, Runtime: rt}
+	r.byToken[tok] = MCPTokenEntry{SessionID: sid, Runtime: rt, BotID: bid}
 	r.mu.Unlock()
 	return tok
 }
@@ -69,6 +76,21 @@ func (r *MCPTokenRegistry) RevokeSession(sessionID string) {
 	if prev, ok := r.bySession[sid]; ok {
 		delete(r.byToken, prev)
 		delete(r.bySession, sid)
+	}
+	r.mu.Unlock()
+}
+
+// RevokeSessionPrefix invalidates all active vv_mcp_* tokens whose session key starts with prefix.
+func (r *MCPTokenRegistry) RevokeSessionPrefix(prefix string) {
+	if r == nil || prefix == "" {
+		return
+	}
+	r.mu.Lock()
+	for sid, tok := range r.bySession {
+		if strings.HasPrefix(sid, prefix) {
+			delete(r.byToken, tok)
+			delete(r.bySession, sid)
+		}
 	}
 	r.mu.Unlock()
 }
@@ -218,6 +240,10 @@ func issueMCPToolSpecs() []mcpToolSpec {
 			"Record a review decision (pass=true moves to done, pass=false returns to in_progress with findings).",
 			`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"pass":{"type":"boolean"},"findings":{"type":"array","items":{"type":"string"}}}}`,
 			protocol.OpIssueReview.ID(), false, false, nil),
+		epTool("issue", "issue_acceptance_record",
+			"Record a structured finding, pass/fail check verdict, or before/after screenshot pair on an issue's Acceptance Base table (creating one automatically when absent).",
+			`{"type":"object","required":["id","action"],"properties":{"id":{"type":"string"},"action":{"type":"string","enum":["add_finding","check_row","attach_compare"]},"rowId":{"type":"string"},"standard":{"type":"string"},"result":{"type":"string","enum":["pending","pass","fail","skipped"]},"proof":{"type":"string"},"side":{"type":"string","enum":["before","after"]},"compareLabel":{"type":"string"},"asset":{"type":"string"}}}`,
+			protocol.OpIssueAcceptanceRecord.ID(), false, false, nil),
 		epTool("issue", "issue_timeline",
 			"Get chronological timeline milestones and token spend for an issue.",
 			`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`,

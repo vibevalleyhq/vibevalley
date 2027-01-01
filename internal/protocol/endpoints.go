@@ -293,6 +293,8 @@ var (
 	OpNativeMediaInputFile       = Define[MediaInputFileInput, AttachmentFile](Endpoint{Op: "media.input.file", Module: "media", Can: []Caller{CallerUser}, Input: "MediaInputFileInput", Result: "AttachmentFile", LocalOnly: true})
 	OpNativeMediaInputUploadFile = Define[MediaInputUploadFileInput, MediaInput](Endpoint{Op: "media.input.uploadFile", Module: "media", Can: []Caller{CallerUser}, Input: "MediaInputUploadFileInput", Result: "MediaInput", LocalOnly: true})
 	OpNativeAttachmentFile       = Define[AttachmentFileInput, AttachmentFile](Endpoint{Op: "attachment.file", Doc: "A kept attachment's file: its absolute path and media type.", Module: "attachment", Can: []Caller{CallerUser, CallerRemote}, Input: "AttachmentFileInput", Result: "AttachmentFile", LocalOnly: true})
+
+	OpIssueAcceptanceRecord = Define[IssueAcceptanceRecordInput, IssueAcceptanceRecordResult](Endpoint{Op: "issue.acceptance.record", Doc: "Adds a finding row, records a pass/fail check, or attaches before/after compare evidence on an issue's Acceptance Base table.", Module: "issue", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerBot}, Input: "IssueAcceptanceRecordInput", Result: "IssueAcceptanceRecordResult"})
 )
 
 func EndpointIdFromOp(op string) (EndpointId, bool) {

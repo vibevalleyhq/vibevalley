@@ -446,9 +446,26 @@ func runBotCreate(ctx context.Context, client *Client, botCmd, agentCmd AgentCmd
 		Model:       strings.TrimSpace(c.Model),
 		Effort:      strings.TrimSpace(c.Effort),
 		Persona:     c.Prompt,
+		Skills:      normalizeSkillList(c.Skills),
 		Enabled:     enabled,
 	}
 	return mutateRawPrint(ctx, client, "bot create", "agent.create", "", req)
+}
+
+func normalizeSkillList(raw []string) []string {
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		for part := range strings.SplitSeq(item, ",") {
+			id := strings.TrimSpace(part)
+			if id == "" || seen[strings.ToLower(id)] {
+				continue
+			}
+			seen[strings.ToLower(id)] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func runBotUpdate(ctx context.Context, client *Client, botCmd, agentCmd AgentCmd, cmdPath string) *Failure {
@@ -490,6 +507,9 @@ func runBotUpdate(ctx context.Context, client *Client, botCmd, agentCmd AgentCmd
 	}
 	if u.Prompt != nil {
 		merged.Persona = *u.Prompt
+	}
+	if u.Skills != nil {
+		merged.Skills = normalizeSkillList([]string{*u.Skills})
 	}
 	if u.Avatar != nil {
 		merged.Avatar = strings.TrimSpace(*u.Avatar)

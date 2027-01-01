@@ -49,17 +49,17 @@ func (o *Orchestration) RunDueCrons(ctx context.Context) int {
 	}
 	dispatched := 0
 	for _, c := range due {
-		missed := core.IsCronMissed(c, now)
-		updated, ran, err := o.cron.MarkRan(ctx, c.Id, now)
-		if err != nil || !ran {
-			continue
-		}
-		targetChannel := strings.TrimSpace(updated.Channel)
+		targetChannel := strings.TrimSpace(c.Channel)
 		if targetChannel == "" {
 			targetChannel = o.channel.DefaultChannelID(ctx)
 		}
-		ag, ok := o.resolveBotForChannel(ctx, targetChannel, updated.Agent)
+		ag, ok := o.resolveBotForChannel(ctx, targetChannel, c.Agent)
 		if !ok {
+			continue
+		}
+		missed := core.IsCronMissed(c, now)
+		updated, ran, err := o.cron.MarkRan(ctx, c.Id, now)
+		if err != nil || !ran {
 			continue
 		}
 		cronCopy := updated
@@ -77,11 +77,10 @@ func (o *Orchestration) RunDueCrons(ctx context.Context) int {
 
 func (o *Orchestration) resolveBotForChannel(ctx context.Context, channelID string, explicitAgent *string) (protocol.Agent, bool) {
 	if explicitAgent != nil && strings.TrimSpace(*explicitAgent) != "" {
-		if ag, ok := o.agent.ResolveChannelAgent(ctx, strings.TrimSpace(*explicitAgent)); ok {
-			return ag, true
-		}
+		return o.agent.ResolveChannelAgent(ctx, strings.TrimSpace(*explicitAgent))
 	}
-	if chRow, err := o.channel.GetChannelRow(ctx, channelID); err == nil && chRow != nil {
+	chRow, err := o.channel.GetChannelRow(ctx, channelID)
+	if err == nil && chRow != nil {
 		switch chRow.Type {
 		case protocol.ChannelTypeDirect:
 			if ag, ok := o.resolveDirectChannelAgent(ctx, channelID); ok {
@@ -92,9 +91,15 @@ func (o *Orchestration) resolveBotForChannel(ctx context.Context, channelID stri
 				return followed[0], true
 			}
 		default:
+			if auto := o.autoPolicyBots(ctx, channelID); len(auto) > 0 {
+				return auto[0], true
+			}
 			if members := o.activeEnabledChannelAgents(ctx, channelID); len(members) > 0 {
 				return members[0], true
 			}
+		}
+		if !chRow.IsDefault {
+			return protocol.Agent{}, false
 		}
 	}
 	return o.agent.FirstEnabledAgent(ctx)

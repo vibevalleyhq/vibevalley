@@ -28,7 +28,7 @@ flowchart LR
   IM["Weixin iLink"] <-->|"inbound cursor + chunked outbox"| Conn["internal/connector"]
   Conn <-->|"Orchestration ConnectorHost"| Write["domain_channel (say / speak / post / notice)"]
   Write --> Tx["SQL Tx: message + mentions + participant routing"]
-  Tx -->|"maxBotHandoffDepth=3"| Inbox["inbox (recipient_kind='bot', serial lane)"]
+  Tx -->|"maxAgentHandoffHops=2"| Inbox["inbox (recipient_kind='bot', serial lane)"]
   Tx --> Stream["collab slice summary + UserMentions"]
 ```
 
@@ -42,7 +42,7 @@ flowchart LR
 - **摘要入切片、正文按需拉取**：`collab` 切片只带活跃频道摘要与未读数，打开频道或讨论串时经 `channel.message.list` 按需拉取并由 `internal/core` 纯函数合并去重（已下线 `channel.follow` / `channel.reports` 假流）。
 - 发送或编辑消息时按活跃用户的 `@handle` 去重解析提及，随正文同事务写入 `channel_mention`。团队成员不能冒用他人身份发送消息或改写他人的消息。编辑按作者 ID 校验，用户改名后仍可编辑自己的消息。编辑、删除和预览删除均校验当前频道访问权。投影器从当前访问者仍可见、未归档的频道筛出未读且尚未回复的提及，供 `collab.chat.userMentions` 和 `inbox.items` 共用。已读游标推进、撤回、移出私有频道会同步更新两处并取消该成员的活跃 `inbox` 投递。
 - **统一 `ParticipantId` 与四门幂等写入**：参与者编码为 `user:<id>`、`bot:<id>`（兼容解析旧 `agent:<id>` 前缀）。`say` 按 `sendKey` 幂等（兼顾 UI 重试与 IM 入站去重）；`speak` 做 60 秒同文去重，遇未读新消息则拦抢话（除非传 `anyway: true`）；`notice` 合并系统提醒。
-- **多 Bot 席位与交接刹车**：不再存在 `channel_agent_binding` 或默认驻场 `orchestrator`。每个频道通过 `channel_participant` 自由加入任意数量 Bot，各自持有 `reply_policy`（`auto` 响应人类消息 / `mention` 仅 `@` 响应 / `mute` 静默）。`@mention` 解析前剥离 Markdown 代码块/行内代码；Bot 间互 `@` 协作受 `maxBotHandoffDepth = 3` 限制（人类发言清零），同频道单 Bot 由 `inbox` 局部唯一索引 `inbox_one_working_bot_lane` 串行消费。支持 `/status`、`/mode`、`/stop`、`/reset`、`/approve`、`/deny`、`/machine [id|name]`、`/bash <cmd>` 与 `!<cmd>` 零 Token 指令，回复经 `OfferChannelMessage` 同步回微信 iLink。
+- **多 Bot 席位与交接刹车**：不再存在 `channel_agent_binding` 或默认驻场 `orchestrator`。每个频道通过 `channel_participant` 自由加入任意数量 Bot，各自持有 `reply_policy`（`auto` 响应人类消息 / `mention` 仅 `@` 响应 / `mute` 静默）。`@mention` 解析前剥离 Markdown 代码块/行内代码；Bot 间互 `@` 协作受 `maxAgentHandoffHops = 2` 限制（人类发言清零），同频道单 Bot 由 `inbox` 局部唯一索引 `inbox_one_working_bot_lane` 串行消费。无人值守频道/Cron/微信轮次显式置 `UserQuestions = false` 防提问挂起，默认权限按 `repoName` 或本机 `cwd` 判定。支持 `/status`、`/mode`、`/stop`、`/reset`、`/approve`、`/deny`、`/machine [id|name]`、`/bash <cmd>` 与 `!<cmd>` 零 Token 指令，回复经 `OfferChannelMessage` 同步回微信 iLink。
 - **同事务撤回与删除守卫**：撤回或删消息同事务撤销 `inbox` 未消费投递项；删频道前校验未结工单、活跃会话与已绑连接器，命中任一即拒删。
 - **连接器解耦与断点续发**：`internal/connector` 不导入 `internal/server`，仅经 `ConnectorHost` 交互。微信 iLink 持久化入站游标防重放，静默 60 分钟休眠。外部 IM 回复写入统一 `outbox`（topic `connector.weixin`），指数退避（30 秒起、上限 30 分钟）投递，重启续发 `pending` 分片。
 

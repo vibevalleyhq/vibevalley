@@ -41,16 +41,22 @@ func (s *issueService) CommentCreate(ctx context.Context, req protocol.IssueComm
 	if strings.TrimSpace(req.Text) == "" {
 		return protocol.Applied{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "comment text is required")
 	}
-	_, _, err := s.issueRepo.CreateComment(ctx, store.NewIssueComment{
-		ID:        xid.Prefixed("icm"),
+	commentID := xid.Prefixed("icm")
+	author := ActorFrom(ctx).ActorRef()
+	body := strings.TrimSpace(req.Text)
+	_, inserted, err := s.issueRepo.CreateComment(ctx, store.NewIssueComment{
+		ID:        commentID,
 		IssueID:   iss.Id,
-		Author:    ActorFrom(ctx).ActorRef(),
-		Body:      strings.TrimSpace(req.Text),
+		Author:    author,
+		Body:      body,
 		SendKey:   req.SendKey,
 		CreatedAt: s.nowMS(),
 	})
 	if err != nil {
 		return protocol.Applied{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if inserted && s.onIssueComment != nil {
+		s.onIssueComment(ctx, iss, author, commentID, body)
 	}
 	seq := s.nextSeq(ctx)
 	return protocol.Applied{Seq: seq}, nil

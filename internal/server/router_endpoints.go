@@ -240,6 +240,7 @@ func (r *Router) registerEndpoints() {
 	BindOut(r, protocol.OpIssueHistoryList, infallible(r.d.issue.HistoryList))
 	Bind(r, protocol.OpIssueList, infallibleIn(r.d.issue.List))
 	Bind(r, protocol.OpIssueReview, r.d.issue.Review)
+	Bind(r, protocol.OpIssueAcceptanceRecord, r.d.orch.RecordIssueAcceptance)
 	Bind(r, protocol.OpIssueGet, func(ctx context.Context, req protocol.IssueGetInput) (protocol.Issue, *protocol.ApiError) {
 		return r.d.issue.Get(ctx, req.Id)
 	})

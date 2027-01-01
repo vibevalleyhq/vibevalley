@@ -21,6 +21,7 @@ type Page struct {
 	lastSessionsSeq      int64
 	agents               []protocol.Agent
 	runtimes             []protocol.RuntimeInfo
+	skills               []protocol.Skill
 	refreshingRuntimes   map[string]bool
 	roleFilter           string // "all" | "bot"
 	Search               *myui.Signal[string]

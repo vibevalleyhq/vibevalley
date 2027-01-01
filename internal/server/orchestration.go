@@ -14,7 +14,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/connector"
 	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/media/storage"
+	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 const (
@@ -215,6 +217,139 @@ func (o *Orchestration) CreateWrapUpIssue(ctx context.Context, title string, rep
 func (o *Orchestration) SetIssueBodyNote(ctx context.Context, issueID, noteID string) {
 	if o.issue != nil {
 		_, _ = o.issue.SetBodyNote(ctx, issueID, noteID)
+	}
+}
+
+// RecordIssueAcceptance mutates an issue's linked Acceptance Base table (creating one lazily when absent).
+func (o *Orchestration) RecordIssueAcceptance(ctx context.Context, req protocol.IssueAcceptanceRecordInput) (protocol.IssueAcceptanceRecordResult, *protocol.ApiError) {
+	if o == nil || o.issue == nil || o.note == nil {
+		return protocol.IssueAcceptanceRecordResult{}, protocol.NewApiError(protocol.BizCodeInternalError, "issue or note service unavailable")
+	}
+	iss, apiErr := o.issue.Get(ctx, req.Id)
+	if apiErr != nil {
+		return protocol.IssueAcceptanceRecordResult{}, apiErr
+	}
+	now := o.store.NowMS()
+	accID := ""
+	if iss.AcceptanceNoteId != nil {
+		accID = strings.TrimSpace(*iss.AcceptanceNoteId)
+	}
+	if accID == "" {
+		seedDoc := note.AcceptanceBaseDocument(protocol.AcceptancePresetGeneral, nil, iss.Repo, now)
+		rawSeed, err := note.SerializeBaseDocument(&seedDoc)
+		if err != nil {
+			return protocol.IssueAcceptanceRecordResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+		inTree := false
+		mime := "application/json"
+		items := []protocol.NoteFileWriteItem{{
+			Path:    note.BaseFilePath,
+			Content: rawSeed,
+			Mime:    &mime,
+		}}
+		created, cErr := o.note.Create(ctx, protocol.NoteRequest{
+			Title:    fmt.Sprintf("Acceptance · #%d %s", iss.Number, iss.Title),
+			NoteType: protocol.NoteTypeBase,
+			InTree:   &inTree,
+			Files:    &items,
+		})
+		if cErr != nil {
+			return protocol.IssueAcceptanceRecordResult{}, cErr
+		}
+		accID = string(created.ID)
+		prog := note.AcceptanceProgress(&seedDoc)
+		if _, sErr := o.issue.SetAcceptanceNote(ctx, iss.Id, accID, &prog); sErr != nil {
+			return protocol.IssueAcceptanceRecordResult{}, sErr
+		}
+	}
+
+	file, fErr := o.note.FileGet(ctx, protocol.NoteFileGetRequest{
+		ID:   protocol.NoteId(accID),
+		Path: note.BaseFilePath,
+	})
+	if fErr != nil {
+		return protocol.IssueAcceptanceRecordResult{}, fErr
+	}
+	doc, pErr := note.ParseBaseDocument(file.Content)
+	if pErr != nil {
+		return protocol.IssueAcceptanceRecordResult{}, protocol.NewApiError(protocol.BizCodeInternalError, pErr.Error())
+	}
+	rowID, mErr := note.ApplyAcceptanceMutation(&doc, req, now)
+	if mErr != nil {
+		return protocol.IssueAcceptanceRecordResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, mErr.Error())
+	}
+	encoded, sErr := note.SerializeBaseDocument(&doc)
+	if sErr != nil {
+		return protocol.IssueAcceptanceRecordResult{}, protocol.NewApiError(protocol.BizCodeInternalError, sErr.Error())
+	}
+	mime := "application/json"
+	origin := "issue.acceptance.record"
+	if _, wErr := o.note.FileWrite(ctx, protocol.NoteFileWriteRequest{
+		ID:     protocol.NoteId(accID),
+		Origin: &origin,
+		Files: []protocol.NoteFileWriteItem{{
+			Path:    note.BaseFilePath,
+			Content: encoded,
+			Mime:    &mime,
+		}},
+	}); wErr != nil {
+		return protocol.IssueAcceptanceRecordResult{}, wErr
+	}
+	prog := note.AcceptanceProgress(&doc)
+	if _, uErr := o.issue.SetAcceptanceNote(ctx, iss.Id, accID, &prog); uErr != nil {
+		return protocol.IssueAcceptanceRecordResult{}, uErr
+	}
+	return protocol.IssueAcceptanceRecordResult{
+		IssueId:          iss.Id,
+		AcceptanceNoteId: accID,
+		RowId:            rowID,
+		Progress:         prog,
+	}, nil
+}
+
+// HandleIssueComment wakes explicitly @mentioned Bots when a human comments on an issue.
+// Bot-authored comments never trigger another Bot to prevent self-excitation loops.
+func (o *Orchestration) HandleIssueComment(ctx context.Context, iss protocol.Issue, author protocol.ActorRef, commentID, body string) {
+	if o == nil || o.agent == nil || o.store == nil || o.store.SQL == nil || o.store.SQL.Inbox == nil {
+		return
+	}
+	if author.Kind != protocol.ActorRefKindUser {
+		return
+	}
+	if iss.Status.IsClosed() {
+		return
+	}
+	targets := o.agent.ExtractExplicitAgentMentions(ctx, body)
+	if len(targets) == 0 {
+		return
+	}
+	now := o.store.NowMS()
+	for _, ag := range targets {
+		raw, _ := json.Marshal(botInboxPayload{
+			IssueID:      iss.Id,
+			CommentText:  body,
+			SkipDebounce: true,
+		})
+		trig := commentID
+		_, inserted, err := o.store.SQL.Inbox.Enqueue(ctx, store.NewInboxItem{
+			IdempotencyKey: fmt.Sprintf("issue.comment:%s:%s", commentID, ag.Id),
+			RecipientKind:  store.InboxRecipientBot,
+			RecipientID:    ag.Id,
+			Kind:           store.InboxEntryMention,
+			SubjectKind:    store.InboxSubjectIssue,
+			SubjectID:      iss.Id,
+			TriggerID:      &trig,
+			SenderKind:     protocol.ActorKindUser,
+			SenderID:       author.Id,
+			SenderName:     author.Id,
+			Body:           body,
+			PayloadJSON:    string(raw),
+			AvailableAt:    now,
+			CreatedAt:      now,
+		})
+		if err == nil && inserted {
+			o.wakeBotLane(ag.Id, store.InboxSubjectIssue, iss.Id, true)
+		}
 	}
 }
 

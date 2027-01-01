@@ -27,6 +27,7 @@ type agentEditDraft struct {
 	PersonaMode protocol.PersonaMode
 	Enabled     bool
 	Toolsets    []protocol.Toolset
+	Skills      []string
 }
 
 func agentEditDraftEqual(a, b agentEditDraft) bool {
@@ -41,7 +42,8 @@ func agentEditDraftEqual(a, b agentEditDraft) bool {
 		a.Effort == b.Effort &&
 		a.PersonaMode == b.PersonaMode &&
 		a.Enabled == b.Enabled &&
-		slices.Equal(a.Toolsets, b.Toolsets)
+		slices.Equal(a.Toolsets, b.Toolsets) &&
+		slices.Equal(a.Skills, b.Skills)
 }
 
 func agentEditDraftFrom(ag protocol.Agent) agentEditDraft {
@@ -72,6 +74,7 @@ func agentEditDraftFrom(ag protocol.Agent) agentEditDraft {
 		PersonaMode: pm,
 		Enabled:     ag.Enabled,
 		Toolsets:    toolsets,
+		Skills:      slices.Clone(ag.Skills),
 	}
 }
 
@@ -215,39 +218,41 @@ func ensureAgentsLoaded(s *state.App, st *Page, force bool) {
 	}
 	st.lastSessionsSeq = sessSeq
 
-	applyLoaded := func(loadedAgents []protocol.Agent, loadedRuntimes []protocol.RuntimeInfo) {
+	applyLoaded := func(loadedAgents []protocol.Agent, loadedRuntimes []protocol.RuntimeInfo, loadedSkills []protocol.Skill) {
 		st.agents = loadedAgents
 		st.runtimes = loadedRuntimes
+		st.skills = loadedSkills
 		st.loadStatus.Succeed("")
 		st.hasProbedModels = state.RuntimesHaveLiveModels(loadedRuntimes)
 	}
 
 	if s == nil || s.Bridge == nil {
-		applyLoaded(nil, nil)
+		applyLoaded(nil, nil, nil)
 		return
 	}
 
-	loadAll := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RuntimeInfo) {
+	loadAll := func(parentCtx context.Context) ([]protocol.Agent, []protocol.RuntimeInfo, []protocol.Skill) {
 		ctx, cancel := context.WithTimeout(parentCtx, 30*time.Second)
 		defer cancel()
 		loadedAgents, _ := s.Bridge.Call(ctx, protocol.OpAgentList, protocol.NoInput{})     //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
 		loadedRuntimes, _ := s.Bridge.Call(ctx, protocol.OpRuntimeList, protocol.NoInput{}) //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
-		return loadedAgents, loadedRuntimes
+		loadedSkills, _ := s.Bridge.Call(ctx, protocol.OpSkillList, protocol.NoInput{})     //cse:allow sync-ui-rpc executed on background TaskGroup goroutine in live mode
+		return loadedAgents, loadedRuntimes, loadedSkills
 	}
 
 	if s.IsLiveUI() {
 		s.Tasks().Go("agents-load", func(ctx context.Context) {
-			ag, rt := loadAll(ctx)
+			ag, rt, sk := loadAll(ctx)
 			s.UpdateOnMain(func() {
-				applyLoaded(ag, rt)
+				applyLoaded(ag, rt, sk)
 				st.bump(s)
 			})
 		})
 		return
 	}
 
-	ag, rt := loadAll(context.Background())
-	applyLoaded(ag, rt)
+	ag, rt, sk := loadAll(context.Background())
+	applyLoaded(ag, rt, sk)
 	st.bump(s)
 }
 
