@@ -126,6 +126,7 @@
 | `issue.triage.suggest` | Proposes a non-destructive triage suggestion for a backlog issue without overwriting its fields. | `/api/v1/issue/triage/suggest` | ✓ | ✓ | ✓ |
 | `issue.triage.confirm` | Applies a pending backlog triage suggestion after explicit user click/confirmation. | `/api/v1/issue/triage/confirm` | ✓ | ✓ |   |
 | `issue.triage.dismiss` | Dismisses a pending backlog triage suggestion without modifying the issue. | `/api/v1/issue/triage/dismiss` | ✓ | ✓ |   |
+| `issue.acceptance.record` | Adds a finding row, records a pass/fail check, or attaches before/after compare evidence on an issue's Acceptance Base table. | `/api/v1/issue/acceptance/record` | ✓ | ✓ | ✓ |
 
 ## cron
 

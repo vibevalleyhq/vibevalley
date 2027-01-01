@@ -335,6 +335,7 @@ type ModelPopoverProps struct {
 	ActiveRuntime               string
 	ActiveModel                 string
 	ActiveEffort                string
+	PickerAgentID               string
 	PickerRuntime               string
 	PickerIsActive              bool
 	SearchSig                   *myui.Signal[string]
@@ -545,10 +546,18 @@ func renderModelPopoverAgentsRail(p design.Palette, props ModelPopoverProps, pic
 					OnClick(props.OnRefreshAgents)
 			}
 		})
+		activeAgent := strings.TrimSpace(props.ActiveAgentID)
+		if activeAgent == "" {
+			activeAgent = strings.TrimSpace(props.ActiveRuntime)
+		}
+		pickerAgent := strings.TrimSpace(props.PickerAgentID)
+		if pickerAgent == "" {
+			pickerAgent = activeAgent
+		}
 		for _, ag := range props.Agents {
 			cur := ag
-			active := strings.EqualFold(props.ActiveRuntime, cur.Runtime) && (props.ActiveAgentID == "" || cur.ID == cur.Runtime || props.ActiveAgentID == cur.ID)
-			browsing := strings.EqualFold(pickerRuntime, cur.Runtime)
+			active := strings.EqualFold(activeAgent, cur.ID)
+			browsing := strings.EqualFold(pickerAgent, cur.ID)
 			locked := props.Working && !strings.EqualFold(props.ActiveRuntime, cur.Runtime)
 			bg := style.Transparent
 			if browsing {

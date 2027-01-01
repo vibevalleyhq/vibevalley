@@ -39,7 +39,7 @@ func (m *McpService) crewGatewayTools(ctx context.Context) []plugin.GatewayToolE
 		return nil
 	}
 	meta := mcpMetaFromContext(ctx)
-	if meta.caller.Caller == protocol.CallerRemote {
+	if meta.caller.Caller == protocol.CallerRemote || strings.HasPrefix(meta.actor.SessionID, "crew:") {
 		return nil
 	}
 	defs := m.agents.CrewMcpToolDefs()
@@ -49,7 +49,7 @@ func (m *McpService) crewGatewayTools(ctx context.Context) []plugin.GatewayToolE
 	out := make([]plugin.GatewayToolEntry, 0, len(defs))
 	for _, def := range defs {
 		toolName := def.Name
-		readOnly := toolName == "runtimes" || toolName == "list"
+		readOnly := toolName == "bots" || toolName == "runtimes" || toolName == "list"
 		destructive := toolName == "close"
 		out = append(out, plugin.GatewayToolEntry{
 			Namespace:   "crew",

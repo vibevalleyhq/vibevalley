@@ -255,6 +255,21 @@ func (c *Crew) Spawn(ctx context.Context, opts SpawnOptions) SpawnResult {
 	if opts.PermissionMode != nil && *opts.PermissionMode != "" {
 		perm = *opts.PermissionMode
 	}
+	cleanTask := opts.Task
+	promptText := opts.Task
+	var appendSys *string
+	if opts.AppendSystemPrompt != nil && strings.TrimSpace(*opts.AppendSystemPrompt) != "" {
+		trimmed := strings.TrimSpace(*opts.AppendSystemPrompt)
+		if slices.Contains(rt.RefusedOptions(), core.OptAppendSystemPrompt) {
+			promptText = trimmed + "\n\n" + promptText
+		} else {
+			appendSys = &trimmed
+		}
+	}
+	effort := opts.Effort
+	if effort != nil && strings.TrimSpace(*effort) != "" && slices.Contains(rt.RefusedOptions(), core.OptEffort) {
+		effort = nil
+	}
 
 	var logPath string
 	if c.logDir != "" {
@@ -268,16 +283,18 @@ func (c *Crew) Spawn(ctx context.Context, opts SpawnOptions) SpawnResult {
 	}
 
 	sessOpts := core.SessionOptions{
-		Cwd:            cwd,
-		Model:          opts.Model,
-		Effort:         opts.Effort,
-		ServiceTier:    opts.ServiceTier,
-		Resume:         opts.Resume,
-		Fork:           opts.Fork,
-		Ephemeral:      opts.Ephemeral,
-		Env:            mergedEnv,
-		RecordTo:       logPath,
-		PermissionMode: perm,
+		Cwd:                cwd,
+		Model:              opts.Model,
+		Effort:             effort,
+		ServiceTier:        opts.ServiceTier,
+		Resume:             opts.Resume,
+		Fork:               opts.Fork,
+		Ephemeral:          opts.Ephemeral,
+		Env:                mergedEnv,
+		RecordTo:           logPath,
+		PermissionMode:     perm,
+		AppendSystemPrompt: appendSys,
+		McpServers:         slices.Clone(opts.McpServers),
 	}
 	sess, err := rt.Open(ctx, sessOpts)
 	if err != nil {
@@ -306,12 +323,12 @@ func (c *Crew) Spawn(ctx context.Context, opts SpawnOptions) SpawnResult {
 	}
 	agent.obs = subagentObserveState{
 		model:       modelID,
-		task:        strings.TrimSpace(opts.Task),
+		task:        strings.TrimSpace(cleanTask),
 		attribution: rt.Capabilities().Attribution,
 		depth:       depth + 1,
 		startedAtMs: core.NowMs(),
 	}
-	agent.recordPrompt(opts.Task)
+	agent.recordPrompt(cleanTask)
 	c.agents[id] = agent
 	c.order = append(c.order, id)
 	c.starting--
@@ -322,7 +339,7 @@ func (c *Crew) Spawn(ctx context.Context, opts SpawnOptions) SpawnResult {
 		agent.watchEvents(eventsRx)
 	})
 
-	blocks := buildSubagentBlocks(opts.Task, opts.Images)
+	blocks := buildSubagentBlocks(promptText, opts.Images)
 	origin := core.InputOrigin{Kind: core.OriginSystem, Source: "crew_spawn"}
 	if err := sess.PromptWith(ctx, blocks, core.TurnOptions{Origin: &origin}); err != nil {
 		_ = agent.Close(ctx)

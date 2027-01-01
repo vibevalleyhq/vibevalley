@@ -47,6 +47,7 @@ type botInboxPayload struct {
 	ProactiveText  string                `json:"proactiveText,omitempty"`
 	ProactiveTitle string                `json:"proactiveTitle,omitempty"`
 	IssueID        string                `json:"issueId,omitempty"`
+	CommentText    string                `json:"commentText,omitempty"`
 }
 
 type issueAssignedPayload struct {
@@ -704,7 +705,7 @@ func (o *Orchestration) runChannelBatchTurn(ctx context.Context, laneKey string,
 	}()
 
 	prompt, firstBatchNum, attachmentIDs := buildChannelBatchPrompt(batch)
-	permMode := o.agent.ChannelSessionPermissionMode(ctx, sessID, cwd)
+	permMode := o.agent.ChannelSessionPermissionMode(ctx, sessID, repoName, cwd)
 	if chRow.PermissionMode != nil && *chRow.PermissionMode != "" {
 		permMode = *chRow.PermissionMode
 	}
@@ -861,14 +862,51 @@ func (o *Orchestration) executeIssueBotBatch(ctx context.Context, laneKey, botID
 		}
 		disp.mu.Unlock()
 	}()
-	prompt := fmt.Sprintf("You have been assigned Issue #%d: %s\n\n%s", iss.Number, iss.Title, strings.TrimSpace(iss.Description))
-	sysCtx := fmt.Sprintf("Issue context: id=%s number=%d title=%q status=%s.", iss.Id, iss.Number, iss.Title, iss.Status)
+	prompt := o.buildIssueBotPrompt(iss, rows)
+	sysCtx := o.buildIssueBotSystemContext(ctx, iss)
 	_, runErr := o.agent.RunChannelTurnSync(ctx, sessID, ag, prompt, sysCtx, nil, nil)
 	if runErr != nil {
 		o.settleOrRetryBotBatch(ctx, ids, rows[0].Attempts, runErr.Message)
 		return
 	}
 	_ = o.store.SQL.Inbox.SettleBatch(ctx, ids, store.InboxStatusDone, nil, o.store.NowMS())
+}
+
+func (o *Orchestration) buildIssueBotPrompt(iss protocol.Issue, rows []store.InboxRow) string {
+	var comments []string
+	for _, r := range rows {
+		var p botInboxPayload
+		if json.Unmarshal([]byte(r.PayloadJSON), &p) == nil && strings.TrimSpace(p.CommentText) != "" {
+			comments = append(comments, strings.TrimSpace(p.CommentText))
+		}
+	}
+	if len(comments) > 0 {
+		return fmt.Sprintf("New comment instruction(s) on Issue #%d (%s):\n\n%s", iss.Number, iss.Title, strings.Join(comments, "\n\n"))
+	}
+	return fmt.Sprintf("You have been assigned Issue #%d: %s\n\n%s", iss.Number, iss.Title, strings.TrimSpace(iss.Description))
+}
+
+func (o *Orchestration) buildIssueBotSystemContext(ctx context.Context, iss protocol.Issue) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Issue context: id=%s number=%d title=%q status=%s.", iss.Id, iss.Number, iss.Title, iss.Status)
+	if iss.Repo != nil && strings.TrimSpace(*iss.Repo) != "" {
+		fmt.Fprintf(&sb, " Repo: %s.", strings.TrimSpace(*iss.Repo))
+	}
+	if iss.BodyNoteId != "" {
+		fmt.Fprintf(&sb, " BodyNoteId: %s.", iss.BodyNoteId)
+	}
+	if iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "" {
+		fmt.Fprintf(&sb, " AcceptanceNoteId: %s.", *iss.AcceptanceNoteId)
+	}
+	sb.WriteString(" Collaborate via `issue_acceptance_record` (`add_finding`/`check_row`/`attach_compare`), `issue_comment`, and `crew/bots` + `crew/spawn` (permissionMode `bypass` or `plan`; `crew/send` reuses the specialist session).")
+	if comments, err := o.issue.CommentList(ctx, iss.Id); err == nil && len(comments) > 0 {
+		start := max(0, len(comments)-6)
+		sb.WriteString("\nRecent issue comments:\n")
+		for _, c := range comments[start:] {
+			fmt.Fprintf(&sb, "- [%s:%s]: %s\n", c.Author.Kind, c.Author.Id, truncateRunes(strings.TrimSpace(c.Body), recentChannelMsgMaxRune))
+		}
+	}
+	return sb.String()
 }
 
 func (o *Orchestration) ensureIssueBotSession(ctx context.Context, iss protocol.Issue, ag protocol.Agent) string {

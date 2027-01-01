@@ -18,6 +18,68 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+func (pg *Page) issueCollaboratorSessions(s *state.App, issueID protocol.IssueId) []protocol.SessionView {
+	sessSlice := sessionsSlicePeek(s)
+	if sessSlice == nil {
+		return nil
+	}
+	var out []protocol.SessionView
+	for _, sess := range sessSlice.Sessions {
+		if sess.Phase.Tag == protocol.PhaseKindClosed {
+			continue
+		}
+		matched := sess.Issue != nil && *sess.Issue == issueID
+		if !matched {
+			if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == issueID {
+				matched = true
+			}
+		}
+		if matched {
+			out = append(out, sess)
+		}
+	}
+	return out
+}
+
+func (pg *Page) renderIssueCollaboratorStrip(s *state.App, p design.Palette, issueID protocol.IssueId) {
+	collabs := pg.issueCollaboratorSessions(s, issueID)
+	if len(collabs) <= 1 {
+		return
+	}
+	myui.Row().
+		Label("issue-collaborator-sessions").
+		Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).
+		Children(func() {
+			for _, sv := range collabs {
+				cur := sv
+				dot := p.Faint
+				if cur.Phase.Tag == protocol.PhaseKindWorking || cur.Phase.Tag == "starting" {
+					dot = p.Leaf
+				}
+				lbl := strings.TrimSpace(cur.Name)
+				if lbl == "" {
+					lbl = cur.Runtime
+				}
+				myui.ButtonBase().
+					Label("issue-collab-sess-"+string(cur.Id)).
+					Style(
+						style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8), style.Gap(5),
+						style.Align(style.Center), style.Radius(99), style.Background(p.Side),
+						style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() { pg.openSession(s, string(cur.Id)) }).
+					Children(func() {
+						design.StatusDot(6, dot)
+						design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
+						if cur.Runtime != "" {
+							design.Text(cur.Runtime, design.RoleCaption, p, style.TextColor(p.Faint), style.SingleLine(true))
+						}
+					})
+			}
+		})
+}
+
 func (pg *Page) activeSessionForIssue(s *state.App, issueID protocol.IssueId) *protocol.SessionView {
 	sessSlice := sessionsSlicePeek(s)
 	if sessSlice == nil {
@@ -244,6 +306,7 @@ func (pg *Page) renderActiveLiveAndStage(
 			},
 		})
 	}
+	pg.renderIssueCollaboratorStrip(s, p, iss.Id)
 }
 
 func (pg *Page) renderActiveMadeAndActivity(

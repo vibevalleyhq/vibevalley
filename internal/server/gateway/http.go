@@ -640,7 +640,7 @@ func (h *gatewayHandler) handleMCP(w http.ResponseWriter, r *http.Request) {
 			h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
 			return
 		}
-		caller = BotSessionContext(ident.SessionID, ident.Runtime)
+		caller = BotSessionContextWithBot(ident.SessionID, ident.Runtime, ident.BotID)
 	case h.matchesLocalToken(rawToken):
 		caller = LocalOwnerContext()
 	case isUserBearerToken(rawToken):

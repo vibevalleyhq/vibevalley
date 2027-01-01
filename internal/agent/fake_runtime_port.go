@@ -9,6 +9,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/agent/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/oar"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
 )
@@ -161,6 +162,13 @@ func (f *ScriptedRuntimePort) CrewMcpToolDefs() []oarmcp.ToolDef {
 func (f *ScriptedRuntimePort) CallCrewMcpTool(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 	if f.bridge != nil {
 		return f.bridge.CallCrewMcpTool(ctx, sessionID, fallbackCwd, toolName, args)
+	}
+	return oarmcp.ErrorToolResult("live runtime bridge unavailable"), nil
+}
+
+func (f *ScriptedRuntimePort) CrewSpawnResolved(ctx context.Context, sessionID, fallbackCwd string, opts oar.SpawnOptions, botID string, waitForFirst bool) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+	if f.bridge != nil {
+		return f.bridge.CrewSpawnResolved(ctx, sessionID, fallbackCwd, opts, botID, waitForFirst)
 	}
 	return oarmcp.ErrorToolResult("live runtime bridge unavailable"), nil
 }

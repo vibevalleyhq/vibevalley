@@ -174,8 +174,10 @@ func openBridgeImpl(ctx context.Context, opts Options) (*Bridge, error) {
 		vivian:            vivian,
 		chatRouting:       opts.ChatRouting,
 		gateway:           opts.Gateway,
-		mcpServerProvider:      opts.MCPServerProvider,
-		onSessionClosed:        opts.OnSessionClosed,
+		mcpServerProvider:     opts.MCPServerProvider,
+		mcpServerForBot:       opts.MCPServerForBot,
+		onSessionClosed:       opts.OnSessionClosed,
+		onSessionPrefixClosed: opts.OnSessionPrefixClosed,
 		clock:                  clock,
 		tasks:                  tasks,
 		ownsTasks:              ownsTasks,
@@ -262,6 +264,38 @@ func (b *Bridge) mcpServerForSession(sessionID, runtimeID string) *oarcore.McpSe
 		return nil
 	}
 	return fn(sessionID, runtimeID)
+}
+
+func (b *Bridge) mcpServerForBotSession(tokenKey, runtimeID, botID string) *oarcore.McpServer {
+	b.mcpProvMu.RLock()
+	botFn := b.mcpServerForBot
+	baseFn := b.mcpServerProvider
+	b.mcpProvMu.RUnlock()
+	if botFn != nil {
+		return botFn(tokenKey, runtimeID, botID)
+	}
+	if baseFn != nil {
+		return baseFn(tokenKey, runtimeID)
+	}
+	return nil
+}
+
+func (b *Bridge) revokeSessionToken(tokenKey string) {
+	b.mcpProvMu.RLock()
+	fn := b.onSessionClosed
+	b.mcpProvMu.RUnlock()
+	if fn != nil {
+		fn(tokenKey)
+	}
+}
+
+func (b *Bridge) revokeSessionPrefix(prefix string) {
+	b.mcpProvMu.RLock()
+	fn := b.onSessionPrefixClosed
+	b.mcpProvMu.RUnlock()
+	if fn != nil {
+		fn(prefix)
+	}
 }
 
 func convertRuntimeInstallation(inst oarcore.Installation, runtimeID string) protocol.Installation {

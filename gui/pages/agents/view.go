@@ -103,7 +103,7 @@ func (st *Page) mountStampWatchers(s *state.App) {
 	skillsStamp := s.Store.Stamps.Select(func(d *protocol.DomainStamps) int64 { return d.Skills })
 	myui.Watch(skillsStamp.Get, func(cur, prev int64) {
 		if cur > 0 && cur != prev {
-			st.bump(s)
+			ensureAgentsLoaded(s, st, true)
 		}
 	})
 }

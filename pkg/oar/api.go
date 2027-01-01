@@ -67,8 +67,10 @@ type SpawnOptions struct {
 	Resume         *string
 	Fork           *core.SessionFork
 	Ephemeral      bool
-	Env            []core.EnvVar
-	PermissionMode *core.PermissionMode
+	Env                []core.EnvVar
+	PermissionMode     *core.PermissionMode
+	AppendSystemPrompt *string
+	McpServers         []core.McpServer
 }
 
 // SendMode controls how Subagent.Send lands a message on a child session.

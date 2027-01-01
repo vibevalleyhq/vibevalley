@@ -155,6 +155,10 @@ func (pg *Page) selectChatAgent(s *state.App, agentID, runtimeID string) {
 // provider/runtime is only a filter; when the chosen model lives in a different
 // runtime this is the single point that switches runtime + model atomically.
 func (pg *Page) selectChatModelRPC(s *state.App, sessionID, runtimeID, modelID string) {
+	pg.selectChatModelRPCWithAgent(s, sessionID, "", runtimeID, modelID)
+}
+
+func (pg *Page) selectChatModelRPCWithAgent(s *state.App, sessionID, agentID, runtimeID, modelID string) {
 	ui := pg.sessionUIOrActiveLocked(sessionID)
 	prevRuntime, prevAgentID := ui.ActiveRuntime, ui.ActiveAgentID
 	prevUserPicked := ui.UserPickedRuntime
@@ -168,6 +172,7 @@ func (pg *Page) selectChatModelRPC(s *state.App, sessionID, runtimeID, modelID s
 	if pg.ModelMenuSig != nil {
 		pg.ModelMenuSig.Set(false)
 	}
+	pg.ModelPickerAgentID = ""
 	pg.ModelPickerRuntime = ""
 
 	var prevTabRuntime string
@@ -177,6 +182,11 @@ func (pg *Page) selectChatModelRPC(s *state.App, sessionID, runtimeID, modelID s
 	targetRuntime := runtimeID
 	if targetRuntime == "" {
 		targetRuntime = ui.ActiveRuntime
+	}
+	if trimmedAgent := strings.TrimSpace(agentID); trimmedAgent != "" {
+		ui.ActiveAgentID = trimmedAgent
+	} else if runtimeChanged || strings.TrimSpace(ui.ActiveAgentID) == "" {
+		ui.ActiveAgentID = targetRuntime
 	}
 	currentEffort := prevEffort
 	if runtimeChanged {

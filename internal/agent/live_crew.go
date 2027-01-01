@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	pkgagent "vibevalley.dev/vibevalley/pkg/agent"
 	"vibevalley.dev/vibevalley/pkg/oar"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 	"vibevalley.dev/vibevalley/pkg/sessionmodel"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
 var (
@@ -200,6 +202,60 @@ func (b *Bridge) CallCrewMcpTool(
 	return h.CallTool(ctx, nil, name, args)
 }
 
+// CrewSpawnResolved spawns a resolved Crew subagent with optional bot-bound child MCP token injection.
+func (b *Bridge) CrewSpawnResolved(
+	ctx context.Context,
+	sessionID string,
+	fallbackCwd string,
+	opts oar.SpawnOptions,
+	botID string,
+	waitForFirst bool,
+) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+	sid := strings.TrimSpace(sessionID)
+	h := b.getOrCreateCrewHandler(sid, fallbackCwd)
+	normRT := b.NormalizeRuntimeID(opts.Runtime)
+	var childTokenKey string
+	if normRT != pkgagent.ID && len(opts.McpServers) == 0 {
+		key := "crew:" + sid + ":" + xid.Prefixed("sub")
+		if srv := b.mcpServerForBotSession(key, normRT, botID); srv != nil {
+			opts.McpServers = append(opts.McpServers, *srv)
+			childTokenKey = key
+		}
+	}
+	res := h.Crew().Spawn(ctx, opts)
+	if res.Refused != nil {
+		if childTokenKey != "" {
+			b.revokeSessionToken(childTokenKey)
+		}
+		return oarmcp.StructuredToolResult(struct {
+			Kind   string               `json:"kind"`
+			Code   oar.SpawnRefusalCode `json:"code"`
+			Reason string               `json:"reason"`
+		}{Kind: "refused", Code: res.Refused.Code, Reason: res.Refused.Reason}, true), nil
+	}
+	if waitForFirst {
+		rep, err := h.Crew().Next(ctx, res.Agent.ID())
+		if err != nil {
+			return oarmcp.ErrorToolResult(err.Error()), nil
+		}
+		if rep == nil {
+			return oarmcp.StructuredToolResult(res.Agent.Info(), false), nil
+		}
+		return oarmcp.StructuredToolResult(rep, false), nil
+	}
+	info := res.Agent.Info()
+	if unread := h.Crew().UnreadRefs(); len(unread) > 0 {
+		return oarmcp.StructuredToolResult(struct {
+			oar.SubagentInfo
+			Unread []oar.UnreadReportRef `json:"unread"`
+		}{
+			SubagentInfo: info,
+			Unread:       unread,
+		}, false), nil
+	}
+	return oarmcp.StructuredToolResult(info, false), nil
+}
+
 // CrewSnapshot returns the active heterogeneous Crew roster for sessionID, or nil if no Crew members exist.
 func (b *Bridge) CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot {
 	h := b.peekCrewHandler(sessionID)
@@ -316,6 +372,7 @@ func (b *Bridge) closeCrewForSession(ctx context.Context, sessionID string) {
 	if h != nil {
 		h.Close(ctx)
 	}
+	b.revokeSessionPrefix("crew:" + sid + ":")
 }
 
 func (b *Bridge) closeAllSessionCrews(ctx context.Context) {
@@ -333,4 +390,5 @@ func (b *Bridge) closeAllSessionCrews(ctx context.Context) {
 		h.Close(closeCtx)
 		cancel()
 	}
+	b.revokeSessionPrefix("crew:")
 }

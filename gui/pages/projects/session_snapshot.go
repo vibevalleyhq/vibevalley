@@ -200,6 +200,7 @@ func (pg *Page) snapshotSessionPane(s *state.App) projectSessionPaneSnapshot {
 		ActiveAgentID:    activeAgentID,
 		ActiveModel:      activeModel,
 		ActiveEffort:     activeEffort,
+		PickerAgentID:    pg.ModelPickerAgentID,
 		PickerRuntime:    pg.ModelPickerRuntime,
 		PermissionMode:   permMode,
 		UserQuestionsOff: userQuestionsOff,

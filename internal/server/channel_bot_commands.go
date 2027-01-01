@@ -220,7 +220,7 @@ func handleChannelBotStatusCmd(ctx context.Context, o *Orchestration, cc *channe
 	}
 	laneKey := botLaneKey(cc.ag.Id, store.InboxSubjectChannel, cc.channelID)
 	existingSessID := o.agent.FindChannelSession(ctx, cc.channelID, cc.ag.Id, cc.repoName, cc.machineID)
-	mode := o.agent.ChannelSessionPermissionMode(ctx, existingSessID, cc.cwd)
+	mode := o.agent.ChannelSessionPermissionMode(ctx, existingSessID, cc.repoName, cc.cwd)
 	state := "idle"
 	cc.disp.mu.Lock()
 	if cc.disp.running[laneKey] {
@@ -288,7 +288,7 @@ func handleChannelBotModeCmd(ctx context.Context, o *Orchestration, cc *channelB
 	}
 	existingSessID := o.agent.FindChannelSession(ctx, cc.channelID, cc.ag.Id, cc.repoName, cc.machineID)
 	if len(args) == 0 {
-		cur := o.agent.ChannelSessionPermissionMode(ctx, existingSessID, cc.cwd)
+		cur := o.agent.ChannelSessionPermissionMode(ctx, existingSessID, cc.repoName, cc.cwd)
 		o.sendChannelAgentMessage(ctx, cc.channelID, cc.ag, fmt.Sprintf("当前权限模式：%s。用法：`/mode plan|edits|ask|bypass`", cur), nil, cc.sendKey)
 		return
 	}

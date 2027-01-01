@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ type chatComposerOptions struct {
 	ActiveAgentID               string
 	ActiveModel                 string
 	ActiveEffort                string
+	PickerAgentID               string
 	PickerRuntime               string
 	PermissionMode              protocol.SessionPermissionMode
 	UserQuestionsOff            bool
@@ -300,7 +302,9 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) cha
 	if pickerRuntime == "" {
 		pickerRuntime = opts.ActiveRuntime
 	}
-	pickerIsActive := sameRuntimeID(pickerRuntime, opts.ActiveRuntime)
+	activeAgent := cmp.Or(strings.TrimSpace(opts.ActiveAgentID), strings.TrimSpace(opts.ActiveRuntime))
+	pickerAgent := cmp.Or(strings.TrimSpace(opts.PickerAgentID), strings.TrimSpace(pickerRuntime))
+	pickerIsActive := sameRuntimeID(pickerRuntime, opts.ActiveRuntime) && strings.EqualFold(pickerAgent, activeAgent)
 	pickerModel := ""
 	if pickerIsActive {
 		pickerModel = opts.ActiveModel
@@ -354,6 +358,7 @@ func buildComposerSnapshot(s *state.App, pg *Page, opts chatComposerOptions) cha
 		ActiveRuntime:      opts.ActiveRuntime,
 		ActiveModel:        opts.ActiveModel,
 		ActiveEffort:       modelEffort(opts.Runtimes, opts.ActiveRuntime, opts.ActiveModel, opts.ActiveEffort, activeEfforts),
+		PickerAgentID:      pickerAgent,
 		PickerRuntime:      pickerRuntime,
 		PickerIsActive:     pickerIsActive,
 		ActiveMachineID:    activeMachineID,
@@ -415,22 +420,24 @@ func (pg *Page) refreshPickedRuntimeMarket(s *state.App) {
 	pg.refreshModelPicker(s, runtimeID, true)
 }
 
-// watchModelMenuToggle clears the browsed runtime once the model popover closes.
+// watchModelMenuToggle clears the browsed agent/runtime once the model popover closes.
 func (pg *Page) watchModelMenuToggle(s *state.App, open bool) {
 	if !open {
+		pg.ModelPickerAgentID = ""
 		pg.ModelPickerRuntime = ""
 	}
 	pg.bumpDomains(s, DomainComposer)
 }
 
-// selectPickedModelRPC commits the clicked model against the runtime the picker is browsing.
+// selectPickedModelRPC commits the clicked model against the agent/runtime the picker is browsing.
 func (pg *Page) selectPickedModelRPC(s *state.App, modelID string) {
 	opts := pg.snapshotComposerOptions(s)
+	agentID := pg.ModelPickerAgentID
 	runtimeID := pg.ModelPickerRuntime
 	if runtimeID == "" {
 		runtimeID = opts.ActiveRuntime
 	}
-	pg.selectChatModelRPC(s, opts.SessionID, runtimeID, modelID)
+	pg.selectChatModelRPCWithAgent(s, opts.SessionID, agentID, runtimeID, modelID)
 }
 
 func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
@@ -596,10 +603,12 @@ func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
 				if pg.ModelSearch != nil {
 					pg.ModelSearch.Set("")
 				}
-				activeRuntime := pg.snapshotComposerOptions(s).ActiveRuntime
-				pg.ModelPickerRuntime = activeRuntime
-				pg.refreshModelPicker(s, activeRuntime, false)
+				snap := pg.snapshotComposerOptions(s)
+				pg.ModelPickerRuntime = snap.ActiveRuntime
+				pg.ModelPickerAgentID = cmp.Or(strings.TrimSpace(snap.ActiveAgentID), strings.TrimSpace(snap.ActiveRuntime))
+				pg.refreshModelPicker(s, snap.ActiveRuntime, false)
 			} else {
+				pg.ModelPickerAgentID = ""
 				pg.ModelPickerRuntime = ""
 			}
 			pg.bumpDomains(s, DomainComposer)
@@ -631,8 +640,8 @@ func chatComposerImpl(p design.Palette, s *state.App, pg *Page) {
 		OnRefreshAgents: func() {
 			pg.refreshPickedRuntimeMarket(s)
 		},
-		OnBrowseAgent: func(_, runtimeID string) {
-			pg.browseModelPickerRuntime(s, runtimeID)
+		OnBrowseAgent: func(agentID, runtimeID string) {
+			pg.browseModelPickerAgent(s, agentID, runtimeID)
 		},
 		OnSelectModel: func(modelID string) {
 			pg.selectPickedModelRPC(s, modelID)

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -106,5 +108,66 @@ func TestBrowsingRuntimeDoesNotSwitchUntilModelChosen(t *testing.T) {
 	}
 	if pg.ModelPickerRuntime != "" || pg.ModelMenuSig.Peek() {
 		t.Fatalf("picker did not close after commit")
+	}
+}
+
+func TestModelPickerHighlightsOnlyExactAgentSharingRuntime(t *testing.T) {
+	pg := New()
+	pg.Runtimes = []protocol.RuntimeInfo{
+		{
+			Id:           "antigravity",
+			Preset:       protocol.RuntimePreset{Label: "Antigravity"},
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{}),
+			Settings:     protocol.RuntimeSettings{Enabled: true},
+			Models:       &[]protocol.ModelEntry{{Id: "gemini-3-pro", Name: "Gemini 3 Pro", IsDefault: true}},
+		},
+	}
+	pg.Agents = []protocol.Agent{
+		{Id: "agy-fixer", Name: "AGY Fixer", Runtime: "antigravity", Enabled: true},
+		{Id: "agy-qa", Name: "AGY QA", Runtime: "antigravity", Enabled: true},
+	}
+	ui := pg.activeUI()
+	ui.ActiveRuntime = "antigravity"
+	ui.ActiveAgentID = ""
+	ui.ActiveModel = "gemini-3-pro"
+	pg.ModelMenuSig = myui.NewSignal(true)
+	pg.ModelPickerRuntime = "antigravity"
+	pg.ModelPickerAgentID = "antigravity"
+
+	snap := buildComposerSnapshot(nil, pg, pg.snapshotComposerOptions(nil))
+	if snap.PickerAgentID != "antigravity" || !snap.PickerIsActive {
+		t.Fatalf("expected PickerAgentID=antigravity and PickerIsActive=true, got id=%q active=%v", snap.PickerAgentID, snap.PickerIsActive)
+	}
+
+	p := design.LightPalette
+	tester := myui.NewTester(func() {
+		chat.ModelPopover(p, chat.ModelPopoverProps{
+			Agents:         snap.Agents,
+			Models:         snap.Models,
+			ActiveAgentID:  snap.ActiveAgentID,
+			ActiveRuntime:  snap.ActiveRuntime,
+			ActiveModel:    snap.ActiveModel,
+			PickerAgentID:  snap.PickerAgentID,
+			PickerRuntime:  snap.PickerRuntime,
+			PickerIsActive: snap.PickerIsActive,
+		})
+	}, 640, 480)
+	defer tester.Close()
+	tester.Frame()
+
+	// Browsing agy-fixer switches PickerAgentID without marking agy-qa or raw antigravity active.
+	pg.browseModelPickerAgent(nil, "agy-fixer", "antigravity")
+	if pg.ModelPickerAgentID != "agy-fixer" || pg.ModelPickerRuntime != "antigravity" {
+		t.Fatalf("unexpected browsed agent/runtime: %q / %q", pg.ModelPickerAgentID, pg.ModelPickerRuntime)
+	}
+	snap2 := buildComposerSnapshot(nil, pg, pg.snapshotComposerOptions(nil))
+	if snap2.PickerAgentID != "agy-fixer" || snap2.PickerIsActive {
+		t.Fatalf("expected PickerAgentID=agy-fixer and PickerIsActive=false while active is raw antigravity, got id=%q active=%v", snap2.PickerAgentID, snap2.PickerIsActive)
+	}
+
+	// Clicking a model commits exact ActiveAgentID="agy-fixer" even though runtime did not change.
+	pg.selectPickedModelRPC(nil, "gemini-3-pro")
+	if ui.ActiveAgentID != "agy-fixer" || ui.ActiveRuntime != "antigravity" || pg.ModelPickerAgentID != "" {
+		t.Fatalf("expected committed ActiveAgentID=agy-fixer, got agent=%q runtime=%q picker=%q", ui.ActiveAgentID, ui.ActiveRuntime, pg.ModelPickerAgentID)
 	}
 }

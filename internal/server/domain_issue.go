@@ -27,6 +27,7 @@ type issueDeps struct {
 	ListRepos         func(ctx context.Context) []protocol.RepoSummary
 	OnDone            func(ctx context.Context, issueID string)
 	OnIssueAssigned   func()
+	OnIssueComment    func(ctx context.Context, iss protocol.Issue, author protocol.ActorRef, commentID, body string)
 	SyncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	NextSeq           func(ctx context.Context) int64
 }
@@ -45,6 +46,7 @@ type issueService struct {
 	listRepos         func(ctx context.Context) []protocol.RepoSummary
 	onDone            func(ctx context.Context, issueID string)
 	onIssueAssigned   func()
+	onIssueComment    func(ctx context.Context, iss protocol.Issue, author protocol.ActorRef, commentID, body string)
 	syncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	nextSeqFn         func(ctx context.Context) int64
 	nextNum           atomic.Int64
@@ -69,6 +71,7 @@ func openIssueService(ctx context.Context, deps issueDeps) *issueService {
 		listRepos:         deps.ListRepos,
 		onDone:            deps.OnDone,
 		onIssueAssigned:   deps.OnIssueAssigned,
+		onIssueComment:    deps.OnIssueComment,
 		syncBodyNote:      deps.SyncBodyNote,
 		nextSeqFn:         deps.NextSeq,
 		triage:            make(map[string]protocol.BacklogTriageSuggestion),
@@ -645,6 +648,26 @@ func (s *issueService) SetBodyNote(ctx context.Context, id, noteID string) (prot
 		return protocol.Issue{}, apiErr
 	}
 	iss.BodyNoteId = strings.TrimSpace(noteID)
+	if err := s.issueRepo.Put(ctx, &iss); err != nil {
+		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	return iss, nil
+}
+
+// SetAcceptanceNote links an Acceptance Base note ID and refreshes cached progress on the issue.
+func (s *issueService) SetAcceptanceNote(ctx context.Context, id, noteID string, progress *protocol.AcceptanceProgress) (protocol.Issue, *protocol.ApiError) {
+	iss, apiErr := s.Get(ctx, id)
+	if apiErr != nil {
+		return protocol.Issue{}, apiErr
+	}
+	trimmed := strings.TrimSpace(noteID)
+	if trimmed != "" {
+		iss.AcceptanceNoteId = &trimmed
+	}
+	if progress != nil {
+		p := *progress
+		iss.Acceptance = &p
+	}
 	if err := s.issueRepo.Put(ctx, &iss); err != nil {
 		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}

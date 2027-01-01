@@ -420,7 +420,7 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 	if sessID == "" {
 		t.Fatalf("expected /mode to initialize channel session for (%s, %s)", chID, coder.Id)
 	}
-	if got := app.router.d.agent.ChannelSessionPermissionMode(context.Background(), sessID, repoDir); got != protocol.SessionPermissionModeBypass {
+	if got := app.router.d.agent.ChannelSessionPermissionMode(context.Background(), sessID, "", repoDir); got != protocol.SessionPermissionModeBypass {
 		t.Fatalf("expected persisted permission mode bypass, got %q", got)
 	}
 

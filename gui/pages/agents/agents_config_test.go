@@ -104,3 +104,75 @@ func TestAgentConfigFormUpdatesFullProfile(t *testing.T) {
 		t.Fatalf("expected repo + channel toolsets enabled, got %+v", saved.Toolsets)
 	}
 }
+
+func TestAgentConfigFormTogglesAndSavesSkills(t *testing.T) {
+	var saved protocol.Agent
+	var saveCount int
+
+	pg, sh, _ := newAgentMemoryHarness(t, func(op string, payload json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.OpAgentList.Op():
+			return bridge.CallReply{Payload: mustJSON(t, []protocol.Agent{{
+				Id:          "qa-bot",
+				Code:        "qa-bot",
+				Name:        "QA Verifier",
+				Role:        protocol.AgentRoleWorker,
+				Mode:        protocol.AgentExecutionModeManaged,
+				Enabled:     true,
+				Runtime:     "claude",
+				PersonaMode: protocol.PersonaModeAppend,
+				Toolsets:    []protocol.Toolset{protocol.ToolsetChannel},
+				Skills:      []string{"reviewer"},
+			}})}, nil
+		case protocol.OpRuntimeList.Op():
+			return bridge.CallReply{Payload: mustJSON(t, []protocol.RuntimeInfo{
+				{Id: "claude", Preset: protocol.RuntimePreset{Label: "Claude Code"}, Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{})},
+			})}, nil
+		case protocol.OpSkillList.Op():
+			return bridge.CallReply{Payload: mustJSON(t, []protocol.Skill{
+				{Id: "reviewer", Name: "Code Review"},
+				{Id: "e2e-verifier", Name: "E2E Verification"},
+			})}, nil
+		case protocol.OpAgentUpdate.Op():
+			if err := json.Unmarshal(payload, &saved); err != nil {
+				t.Fatalf("unmarshal AgentUpdate: %v", err)
+			}
+			saveCount++
+			return bridge.CallReply{Payload: mustJSON(t, saved)}, nil
+		default:
+			return bridge.CallReply{}, nil
+		}
+	})
+
+	tester := myui.NewTester(sh.View, 1440, 960)
+	defer tester.Close()
+	tester.Frame()
+
+	if len(pg.skills) != 2 {
+		t.Fatalf("expected 2 skills loaded from OpSkillList, got %+v", pg.skills)
+	}
+	if !pg.LocateAgent(sh, "qa-bot") {
+		t.Fatalf("LocateAgent returned false")
+	}
+	tester.Frame()
+
+	if err := tester.Click("agent-edit-skill-e2e-verifier"); err != nil {
+		t.Fatalf("click agent-edit-skill-e2e-verifier: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("agent-edit-skill-reviewer"); err != nil {
+		t.Fatalf("click agent-edit-skill-reviewer: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("agent-edit-save"); err != nil {
+		t.Fatalf("click agent-edit-save: %v", err)
+	}
+	tester.Frame()
+
+	if saveCount != 1 {
+		t.Fatalf("expected 1 agent.update call, got %d", saveCount)
+	}
+	if !slices.Equal(saved.Skills, []string{"e2e-verifier"}) {
+		t.Fatalf("expected saved skills [e2e-verifier], got %+v", saved.Skills)
+	}
+}

@@ -327,6 +327,7 @@ type Page struct {
 	RPCBootstrapped                                                                             bool
 	Agents                                                                                      []protocol.Agent
 	Runtimes                                                                                    []protocol.RuntimeInfo
+	ModelPickerAgentID                                                                          string
 	ModelPickerRuntime                                                                          string
 	modelProbes                                                                                 map[string]modelProbe
 	refreshingRuntimes                                                                          map[string]bool

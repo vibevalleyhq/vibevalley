@@ -495,6 +495,11 @@ func AcceptanceProgress(doc *BaseDocument) protocol.AcceptanceProgress {
 	return acceptanceProgressImpl(doc)
 }
 
+// ApplyAcceptanceMutation applies one add_finding, check_row, or attach_compare mutation onto doc.
+func ApplyAcceptanceMutation(doc *BaseDocument, req protocol.IssueAcceptanceRecordInput, now int64) (string, error) {
+	return applyAcceptanceMutationImpl(doc, req, now)
+}
+
 // ParseBaseDocument parses structure/base.json into a BaseDocument.
 func ParseBaseDocument(raw string) (BaseDocument, error) {
 	return parseBaseDocumentImpl(raw)

@@ -509,3 +509,123 @@ func TestInventoriesAndBoundedOrient(t *testing.T) {
 		t.Fatalf("unexpected codex mcp inventory: %+v", codexMcp)
 	}
 }
+
+type crewCaptureRuntime struct {
+	*ScriptedRuntime
+	refused  []core.RefusableOption
+	lastOpts core.SessionOptions
+	mu       sync.Mutex
+}
+
+func (r *crewCaptureRuntime) RefusedOptions() []core.RefusableOption {
+	return r.refused
+}
+
+func (r *crewCaptureRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Session, error) {
+	r.mu.Lock()
+	r.lastOpts = opts
+	r.mu.Unlock()
+	return r.ScriptedRuntime.Open(ctx, opts)
+}
+
+func TestCrewSpawnAppendSystemPromptMcpServersAndPermissionMode(t *testing.T) {
+	ctx := context.Background()
+	var gotPrompt, gotSys string
+	var gotMcp int
+
+	makeRT := func(id string, refused []core.RefusableOption) *crewCaptureRuntime {
+		return &crewCaptureRuntime{
+			ScriptedRuntime: NewScriptedRuntime(id, ComputedScript(func(ask *TurnAsk) ([]Step, error) {
+				gotPrompt = ask.Prompt
+				if ask.AppendSystemPrompt != nil {
+					gotSys = *ask.AppendSystemPrompt
+				} else {
+					gotSys = ""
+				}
+				gotMcp = len(ask.McpServers)
+				return []Step{StepText("ok:" + id)}, nil
+			})),
+			refused: refused,
+		}
+	}
+
+	directRT := makeRT("direct-rt", nil)
+	fallbackRT := makeRT("fallback-rt", []core.RefusableOption{core.OptAppendSystemPrompt, core.OptEffort})
+
+	reg := NewRegistry()
+	reg.Register(directRT)
+	reg.Register(fallbackRT)
+
+	handler := NewMCPHandler(MCPOptions{
+		Crew: CrewOptions{
+			Runtimes: reg,
+			Cwd:      t.TempDir(),
+		},
+	})
+	defer handler.Close(ctx)
+
+	// 1. Direct Spawn passes AppendSystemPrompt, McpServers, and keeps clean task in MembersSnapshot.
+	sys := "You are a strict reviewer."
+	effort := "high"
+	mcpCfg := mcp.NewStreamableHTTPConfig("vv", "http://127.0.0.1:9999/mcp", true)
+	res := handler.Crew().Spawn(ctx, SpawnOptions{
+		Runtime:            "direct-rt",
+		Name:               "Reviewer",
+		Task:               "Review diff",
+		Effort:             &effort,
+		AppendSystemPrompt: &sys,
+		McpServers:         []core.McpServer{core.McpServerFromConfig(&mcpCfg)},
+	})
+	if res.Refused != nil {
+		t.Fatalf("unexpected refusal: %+v", res.Refused)
+	}
+	if _, err := handler.Crew().Next(ctx, res.Agent.ID()); err != nil {
+		t.Fatalf("Next direct-rt: %v", err)
+	}
+	if gotSys != sys || gotPrompt != "Review diff" || gotMcp != 1 {
+		t.Fatalf("direct-rt gotSys=%q gotPrompt=%q gotMcp=%d", gotSys, gotPrompt, gotMcp)
+	}
+
+	// 2. Runtime refusing OptAppendSystemPrompt & OptEffort inlines system prompt into opening turn
+	// while keeping MembersSnapshot().Role uncluttered with the original task.
+	res2 := handler.Crew().Spawn(ctx, SpawnOptions{
+		Runtime:            "fallback-rt",
+		Name:               "Fallback",
+		Task:               "Check UI",
+		Effort:             &effort,
+		AppendSystemPrompt: &sys,
+	})
+	if res2.Refused != nil {
+		t.Fatalf("unexpected fallback refusal: %+v", res2.Refused)
+	}
+	if _, err := handler.Crew().Next(ctx, res2.Agent.ID()); err != nil {
+		t.Fatalf("Next fallback-rt: %v", err)
+	}
+	if gotSys != "" || !strings.Contains(gotPrompt, sys) || !strings.Contains(gotPrompt, "Check UI") {
+		t.Fatalf("fallback-rt inline failed: gotSys=%q gotPrompt=%q", gotSys, gotPrompt)
+	}
+	if fallbackRT.lastOpts.Effort != nil {
+		t.Fatalf("expected refused OptEffort cleared, got %v", fallbackRT.lastOpts.Effort)
+	}
+	for _, m := range handler.Crew().MembersSnapshot() {
+		if m.Name == "Fallback" && m.Role != "Check UI" {
+			t.Fatalf("expected clean task in MembersSnapshot.Role, got %q", m.Role)
+		}
+	}
+
+	// 3. MCP `run` honors permissionMode override and rejects invalid values.
+	badRes, rpcErr := handler.CallTool(ctx, nil, "run", json.RawMessage(`{"runtime":"direct-rt","task":"nope","permissionMode":"invalid"}`))
+	if rpcErr == nil {
+		t.Fatalf("expected invalidParams for bad permissionMode, got %+v", badRes)
+	}
+	okRes, rpcErr := handler.CallTool(ctx, nil, "run", json.RawMessage(`{"runtime":"direct-rt","task":"plan check","permissionMode":"plan"}`))
+	if rpcErr != nil || okRes.IsError {
+		t.Fatalf("run with permissionMode=plan failed: err=%v res=%+v", rpcErr, okRes)
+	}
+	directRT.mu.Lock()
+	gotPerm := directRT.lastOpts.PermissionMode
+	directRT.mu.Unlock()
+	if gotPerm != core.PermissionPlan {
+		t.Fatalf("expected PermissionPlan, got %q", gotPerm)
+	}
+}

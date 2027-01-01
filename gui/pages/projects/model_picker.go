@@ -115,9 +115,16 @@ func (pg *Page) finishModelProbeLocked(id string, list []protocol.RuntimeInfo, i
 // browseModelPickerRuntime previews another runtime's catalog without touching
 // the active runtime/model or persisting any session configuration.
 func (pg *Page) browseModelPickerRuntime(s *state.App, runtimeID string) {
+	pg.browseModelPickerAgent(s, runtimeID, runtimeID)
+}
+
+// browseModelPickerAgent previews one specific agent/bot entry's runtime catalog
+// without conflating sibling bots that share the same underlying runtime.
+func (pg *Page) browseModelPickerAgent(s *state.App, agentID, runtimeID string) {
 	if runtimeID == "" || pg.ModelMenuSig == nil || !pg.ModelMenuSig.Peek() {
 		return
 	}
+	pg.ModelPickerAgentID = agentID
 	pg.ModelPickerRuntime = runtimeID
 	if pg.ModelSearch != nil {
 		pg.ModelSearch.Set("")

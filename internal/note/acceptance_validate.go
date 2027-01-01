@@ -480,3 +480,97 @@ func dropAcceptanceEmbed(blocks *[]protocol.DocBlock, noteID protocol.NoteId) {
 	}
 	*blocks = out
 }
+
+func applyAcceptanceMutationImpl(doc *BaseDocument, req protocol.IssueAcceptanceRecordInput, now int64) (string, error) {
+	if doc == nil {
+		return "", fmt.Errorf("acceptance document is nil")
+	}
+	if !isAcceptanceTableImpl(doc) {
+		return "", fmt.Errorf("note is not an acceptance base table")
+	}
+	switch strings.TrimSpace(req.Action) {
+	case "add_finding":
+		std := ""
+		if req.Standard != nil {
+			std = strings.TrimSpace(*req.Standard)
+		}
+		if std == "" {
+			return "", fmt.Errorf("standard is required for add_finding")
+		}
+		rowID, ok := addFindingRow(doc, std, now)
+		if !ok {
+			return "", fmt.Errorf("acceptance sheet missing")
+		}
+		if req.Proof != nil && strings.TrimSpace(*req.Proof) != "" {
+			if row, err := acceptanceRowMut(doc, rowID); err == nil {
+				if row.Cells == nil {
+					row.Cells = map[string]protocol.BaseCellValue{}
+				}
+				row.Cells[accColProof] = TextCell(strings.TrimSpace(*req.Proof))
+				row.UpdatedAt = now
+			}
+		}
+		if req.Asset != nil && strings.TrimSpace(*req.Asset) != "" {
+			side := protocol.EvidenceSideBefore
+			if req.Side != nil && *req.Side != "" {
+				side = *req.Side
+			}
+			ensureCompareColumn(doc)
+			if _, err := attachCompareEvidence(doc, rowID, side, req.CompareLabel, strings.TrimSpace(*req.Asset), now); err != nil {
+				return "", err
+			}
+		}
+		return rowID, nil
+
+	case "check_row":
+		rowID := ""
+		if req.RowId != nil {
+			rowID = strings.TrimSpace(*req.RowId)
+		}
+		if rowID == "" || req.Result == nil || *req.Result == "" {
+			return "", fmt.Errorf("rowId and result are required for check_row")
+		}
+		proof := ""
+		if req.Proof != nil {
+			proof = strings.TrimSpace(*req.Proof)
+		}
+		if err := applyAcceptanceCheck(doc, acceptanceCheck{Row: rowID, Result: *req.Result, Proof: proof}, now); err != nil {
+			return "", err
+		}
+		if req.Asset != nil && strings.TrimSpace(*req.Asset) != "" {
+			side := protocol.EvidenceSideBefore
+			if *req.Result == protocol.AcceptanceResultPass {
+				side = protocol.EvidenceSideAfter
+			}
+			if req.Side != nil && *req.Side != "" {
+				side = *req.Side
+			}
+			ensureCompareColumn(doc)
+			if _, err := attachCompareEvidence(doc, rowID, side, req.CompareLabel, strings.TrimSpace(*req.Asset), now); err != nil {
+				return "", err
+			}
+		}
+		return rowID, nil
+
+	case "attach_compare":
+		rowID := ""
+		if req.RowId != nil {
+			rowID = strings.TrimSpace(*req.RowId)
+		}
+		asset := ""
+		if req.Asset != nil {
+			asset = strings.TrimSpace(*req.Asset)
+		}
+		if rowID == "" || req.Side == nil || *req.Side == "" || asset == "" {
+			return "", fmt.Errorf("rowId, side, and asset are required for attach_compare")
+		}
+		ensureCompareColumn(doc)
+		if _, err := attachCompareEvidence(doc, rowID, *req.Side, req.CompareLabel, asset, now); err != nil {
+			return "", err
+		}
+		return rowID, nil
+
+	default:
+		return "", fmt.Errorf("invalid acceptance action %q: expected add_finding, check_row, or attach_compare", req.Action)
+	}
+}

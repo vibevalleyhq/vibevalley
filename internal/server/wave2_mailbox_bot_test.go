@@ -414,3 +414,77 @@ func TestWave2InboxSliceProjectsDurableApprovalAndQuestion(t *testing.T) {
 		}
 	}
 }
+
+func TestRunDueCronsSkipsMissingExplicitBotWithoutConsumingOnce(t *testing.T) {
+	app, _ := bootTestApp(t, false)
+	ctx := context.Background()
+
+	botID := "cron-specialist"
+	dueAt := app.store.NowMS() - 1000
+	created := protocol.Cron{
+		Id:      "cron_once_missing_bot",
+		Name:    "Once check",
+		Text:    "Run once when bot is enabled",
+		Channel: app.router.d.channel.DefaultChannelID(ctx),
+		Agent:   &botID,
+		When:    protocol.CronWhen{Kind: protocol.CronWhenKindOnce, Once: &protocol.CronWhenOnce{At: dueAt}},
+		Tz:      "Local",
+		Enabled: true,
+		Created: app.store.NowMS(),
+		By:      protocol.ActorKindUser,
+	}
+	if err := app.store.SQL.Cron.Upsert(ctx, &created, nil); err != nil {
+		t.Fatalf("cron.Upsert: %v", err)
+	}
+
+	// Bot does not exist yet: RunDueCrons must NOT consume the one-shot cron.
+	if n := app.router.d.orch.RunDueCrons(ctx); n != 0 {
+		t.Fatalf("expected 0 dispatched with missing explicit bot, got %d", n)
+	}
+	stillEnabled, _, err := app.store.SQL.Cron.GetWithRevision(ctx, created.Id)
+	if err != nil || stillEnabled == nil || !stillEnabled.Enabled || stillEnabled.LastRun != nil {
+		t.Fatalf("expected one-shot cron untouched while explicit bot missing, got %+v err=%v", stillEnabled, err)
+	}
+
+	// Also verify a non-default channel with 0 bots does NOT pull in FirstEnabledAgent.
+	_, apiErr := app.router.d.agent.Create(ctx, protocol.Agent{
+		Id:      botID,
+		Name:    "Cron Specialist",
+		Runtime: "claude",
+		Enabled: true,
+	})
+	if apiErr != nil {
+		t.Fatalf("agent.Create: %v", apiErr)
+	}
+	emptyChID, apiErr := app.router.d.channel.Create(ctx, protocol.ChannelRequest{Name: "humans-only"})
+	if apiErr != nil {
+		t.Fatalf("channel.Create: %v", apiErr)
+	}
+	unassignedCron := protocol.Cron{
+		Id:      "cron_once_humans_only",
+		Name:    "No bot in humans-only",
+		Text:    "Should not intrude",
+		Channel: emptyChID,
+		When:    protocol.CronWhen{Kind: protocol.CronWhenKindOnce, Once: &protocol.CronWhenOnce{At: dueAt}},
+		Tz:      "Local",
+		Enabled: true,
+		Created: app.store.NowMS(),
+		By:      protocol.ActorKindUser,
+	}
+	if err := app.store.SQL.Cron.Upsert(ctx, &unassignedCron, nil); err != nil {
+		t.Fatalf("cron.Upsert unassigned: %v", err)
+	}
+
+	// Now explicit bot cron dispatches cleanly, while unassigned cron on empty non-default channel stays untouched.
+	if n := app.router.d.orch.RunDueCrons(ctx); n != 1 {
+		t.Fatalf("expected exactly 1 dispatched cron, got %d", n)
+	}
+	ranCron, _, err := app.store.SQL.Cron.GetWithRevision(ctx, created.Id)
+	if err != nil || ranCron == nil || ranCron.LastRun == nil {
+		t.Fatalf("expected explicit bot cron marked ran after dispatch, got %+v err=%v", ranCron, err)
+	}
+	untouched, _, err := app.store.SQL.Cron.GetWithRevision(ctx, unassignedCron.Id)
+	if err != nil || untouched == nil || !untouched.Enabled || untouched.LastRun != nil {
+		t.Fatalf("expected non-default empty channel cron untouched, got %+v err=%v", untouched, err)
+	}
+}

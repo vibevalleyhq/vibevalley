@@ -13,8 +13,15 @@ import (
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
-func defaultChannelPermissionMode(cwd string) protocol.SessionPermissionMode {
-	if strings.TrimSpace(cwd) != "" {
+func sessionPolicyRepo(s *protocol.Session) string {
+	if s == nil || s.Policy.Repo == nil {
+		return ""
+	}
+	return strings.TrimSpace(*s.Policy.Repo)
+}
+
+func defaultChannelPermissionMode(repoName, cwd string) protocol.SessionPermissionMode {
+	if strings.TrimSpace(repoName) != "" || strings.TrimSpace(cwd) != "" {
 		return protocol.SessionPermissionModeAcceptEdits
 	}
 	return protocol.SessionPermissionModePlan
@@ -348,7 +355,7 @@ func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec Channel
 		cCopy := cwd
 		cwdPtr = &cCopy
 	}
-	permMode := defaultChannelPermissionMode(cwd)
+	permMode := defaultChannelPermissionMode(spec.RepoName, cwd)
 	title := spec.Agent.Name
 	if strings.TrimSpace(spec.ChannelTitle) != "" {
 		title = spec.Agent.Name + " · #" + strings.TrimSpace(spec.ChannelTitle)
@@ -489,12 +496,14 @@ func (a *Service) RunChannelTurnSync(
 	if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
 		machineID = strings.TrimSpace(*s.Machine)
 	}
+	noQuestions := false
 	openReq := LiveSessionOpen{
 		SessionID:          sessionID,
 		MachineID:          machineID,
 		RuntimeID:          rtID,
 		Cwd:                cwd,
-		PermissionMode:     defaultChannelPermissionMode(cwd),
+		PermissionMode:     defaultChannelPermissionMode(sessionPolicyRepo(s), cwd),
+		UserQuestions:      &noQuestions,
 		BinPath:            binPath,
 		Env:                envMap,
 		Resume:             resumeID,
@@ -628,13 +637,13 @@ func (a *Service) ResetChannelSession(ctx context.Context, sessionID string) err
 }
 
 // ChannelSessionPermissionMode returns the persisted or default permission mode for sessionID.
-func (a *Service) ChannelSessionPermissionMode(ctx context.Context, sessionID, cwd string) protocol.SessionPermissionMode {
+func (a *Service) ChannelSessionPermissionMode(ctx context.Context, sessionID, repoName, cwd string) protocol.SessionPermissionMode {
 	if strings.TrimSpace(sessionID) != "" {
 		if cfg, err := a.sessionRepo.Config(ctx, sessionID); err == nil && cfg != nil && cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
 			return *cfg.PermissionMode
 		}
 	}
-	return defaultChannelPermissionMode(cwd)
+	return defaultChannelPermissionMode(repoName, cwd)
 }
 
 // SetChannelSessionPermissionMode updates a channel resident session's permission mode

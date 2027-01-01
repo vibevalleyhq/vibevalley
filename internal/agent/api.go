@@ -58,8 +58,13 @@ type Options struct {
 	// spec (with per-session bearer token) injected into external OAR agent sessions
 	// (Claude Code, Codex, Pi, Antigravity, etc.).
 	MCPServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
+	// MCPServerForBot optionally returns a VibeValley MCP server spec bound to an explicit botID
+	// (used for specialist Crew child sessions).
+	MCPServerForBot func(tokenKey, runtimeID, botID string) *oarcore.McpServer
 	// OnSessionClosed is optionally invoked whenever a live session is evicted, closed, or ends.
 	OnSessionClosed func(sessionID string)
+	// OnSessionPrefixClosed is optionally invoked to revoke all child tokens matching a key prefix.
+	OnSessionPrefixClosed func(prefix string)
 }
 
 // Bridge integrates OAR runtimes, the built-in durable Vivian agent runtime,
@@ -84,9 +89,11 @@ type Bridge struct {
 	locale      string
 	closeOnce   sync.Once
 
-	mcpProvMu         sync.RWMutex
-	mcpServerProvider func(sessionID, runtimeID string) *oarcore.McpServer
-	onSessionClosed   func(sessionID string)
+	mcpProvMu             sync.RWMutex
+	mcpServerProvider     func(sessionID, runtimeID string) *oarcore.McpServer
+	mcpServerForBot       func(tokenKey, runtimeID, botID string) *oarcore.McpServer
+	onSessionClosed       func(sessionID string)
+	onSessionPrefixClosed func(prefix string)
 
 	liveMu                 sync.Mutex
 	liveSessions           map[string]*managedLiveSession
@@ -219,6 +226,7 @@ type RuntimePort interface {
 	SetCrewHooks(onCrewChange func(sessionID string), onIdleReport func(sessionID string, reports []sessionmodel.SubagentReport))
 	CrewMcpToolDefs() []oarmcp.ToolDef
 	CallCrewMcpTool(ctx context.Context, sessionID, fallbackCwd, toolName string, args json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError)
+	CrewSpawnResolved(ctx context.Context, sessionID, fallbackCwd string, opts oar.SpawnOptions, botID string, waitForFirst bool) (oarmcp.ToolCallResult, *oarmcp.RpcError)
 	CrewSnapshot(sessionID string) *protocol.SessionCrewSnapshot
 	CrewSend(ctx context.Context, sessionID, memberID, message string, mode *sessionmodel.CrewDeliveryMode) (protocol.SessionCrewSendResult, error)
 	CrewStop(ctx context.Context, sessionID, memberID string, closeMember bool) (protocol.SessionCrewStopResult, error)

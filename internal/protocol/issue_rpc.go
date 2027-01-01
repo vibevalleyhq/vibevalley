@@ -640,3 +640,22 @@ type BacklogTriageConfirmInput struct {
 type BacklogTriageDismissInput struct {
 	Id string `json:"id"`
 }
+
+type IssueAcceptanceRecordInput struct {
+	Id           string            `json:"id"`
+	Action       string            `json:"action"`
+	RowId        *string           `json:"rowId,omitempty"`
+	Standard     *string           `json:"standard,omitempty"`
+	Result       *AcceptanceResult `json:"result,omitempty"`
+	Proof        *string           `json:"proof,omitempty"`
+	Side         *EvidenceSide     `json:"side,omitempty"`
+	CompareLabel *string           `json:"compareLabel,omitempty"`
+	Asset        *string           `json:"asset,omitempty"`
+}
+
+type IssueAcceptanceRecordResult struct {
+	IssueId          string             `json:"issueId"`
+	AcceptanceNoteId string             `json:"acceptanceNoteId"`
+	RowId            string             `json:"rowId"`
+	Progress         AcceptanceProgress `json:"progress"`
+}
