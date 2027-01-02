@@ -19,6 +19,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -42,6 +43,8 @@ func newIslandControllerImpl(host *platform.Host, onOpenIssue func(issueID strin
 		host:        host,
 		backend:     IslandBackendMyGoFlyout,
 		settings:    DefaultIslandSettings(),
+		agents:      make(map[string]protocol.Agent),
+		assets:      newAssetStore(""),
 		targets:     make(map[string]ClickTarget),
 		onOpenIssue: onOpenIssue,
 		onChange:    onChange,
@@ -288,15 +291,135 @@ func (c *Controller) UpdateSettings(patch *hostproto.HostIslandPayload) hostprot
 	return c.Settings()
 }
 
+func islandAgentKey(id string) string {
+	return strings.ToLower(strings.TrimSpace(id))
+}
+
+func sameIslandAgentMeta(a, b protocol.Agent) bool {
+	return a.Id == b.Id &&
+		a.Name == b.Name &&
+		a.Code == b.Code &&
+		a.Avatar == b.Avatar &&
+		a.Runtime == b.Runtime &&
+		a.Role == b.Role
+}
+
+// SetAgents replaces the Bot catalog used to enrich Dynamic Island rows with
+// canonical display names, preset Papertrails avatars, and runtime badges.
+// Returns true if any agent metadata changed.
+func (c *Controller) SetAgents(agents []protocol.Agent) bool {
+	if c == nil {
+		return false
+	}
+	next := make(map[string]protocol.Agent, len(agents)*2)
+	for _, ag := range agents {
+		if k := islandAgentKey(ag.Id); k != "" {
+			next[k] = ag
+		}
+	}
+	for _, ag := range agents {
+		if k := islandAgentKey(ag.Code); k != "" {
+			if _, exists := next[k]; !exists {
+				next[k] = ag
+			}
+		}
+	}
+	c.mu.Lock()
+	unchanged := len(c.agents) == len(next)
+	if unchanged {
+		for k, ag := range next {
+			prev, ok := c.agents[k]
+			if !ok || !sameIslandAgentMeta(prev, ag) {
+				unchanged = false
+				break
+			}
+		}
+	}
+	if !unchanged {
+		c.agents = next
+	}
+	c.mu.Unlock()
+	return !unchanged
+}
+
+// SetAssetCacheDir overrides the directory where embedded avatar and engine PNGs
+// are materialized for the native Swift island helper (used by tests).
+func (c *Controller) SetAssetCacheDir(dir string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.assets = newAssetStore(dir)
+	c.mu.Unlock()
+}
+
+// SyncFromSlices projects live slices using the controller's cached Bot catalog
+// and materialized asset store, updates click targets, and pushes any changed glance.
+func (c *Controller) SyncFromSlices(
+	board *protocol.BoardSlice,
+	sessions *protocol.SessionsSlice,
+	inbox *protocol.InboxSlice,
+	voiceActive bool,
+	locale string,
+	feedback ComputerFeedback,
+) GlancePulse {
+	if c == nil {
+		return GlancePulse{Kind: PulseNone}
+	}
+	c.mu.RLock()
+	settings := c.settings
+	if len(c.settings.IslandAgentPolicies) > 0 {
+		settings.IslandAgentPolicies = make(map[string]hostproto.HostIslandAgentPolicy, len(c.settings.IslandAgentPolicies))
+		maps.Copy(settings.IslandAgentPolicies, c.settings.IslandAgentPolicies)
+	}
+	agents := maps.Clone(c.agents)
+	store := c.assets
+	c.mu.RUnlock()
+	if store == nil {
+		store = newAssetStore("")
+	}
+	glance, targets := buildGlanceWithAssets(board, sessions, inbox, voiceActive, settings, locale, feedback, agents, store)
+	c.RecordTargets(targets)
+	return c.ApplyGlance(glance)
+}
+
+func ptrEqual[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func rowsEqual(a, b hostproto.HostIslandGlanceRow) bool {
+	return a.Issue == b.Issue &&
+		a.Number == b.Number &&
+		a.Title == b.Title &&
+		a.Doing == b.Doing &&
+		a.Tone == b.Tone &&
+		ptrEqual(a.AgentId, b.AgentId) &&
+		ptrEqual(a.AgentName, b.AgentName) &&
+		ptrEqual(a.AgentCode, b.AgentCode) &&
+		ptrEqual(a.AvatarPath, b.AvatarPath) &&
+		ptrEqual(a.RuntimeIconPath, b.RuntimeIconPath) &&
+		a.ActivityKind == b.ActivityKind &&
+		a.ActivityDetail == b.ActivityDetail &&
+		ptrEqual(a.SinceMs, b.SinceMs) &&
+		a.NeedsHuman == b.NeedsHuman &&
+		ptrEqual(a.RingTone, b.RingTone) &&
+		a.ShowRuntimeBadge == b.ShowRuntimeBadge &&
+		ptrEqual(a.CtaLabel, b.CtaLabel)
+}
+
 func glancesEqual(a, b hostproto.HostIslandGlance) bool {
 	if a.Working != b.Working || a.Waiting != b.Waiting ||
 		a.Strip != b.Strip ||
 		a.CompactStyle != b.CompactStyle || a.TriggerMode != b.TriggerMode ||
+		a.Locale != b.Locale ||
 		len(a.Rows) != len(b.Rows) {
 		return false
 	}
 	for i := range a.Rows {
-		if a.Rows[i] != b.Rows[i] {
+		if !rowsEqual(a.Rows[i], b.Rows[i]) {
 			return false
 		}
 	}

@@ -94,30 +94,13 @@ func renderAgentModeLabel(s *state.App, mode protocol.AgentExecutionMode, p desi
 }
 
 func agentAvatarHint(ag protocol.Agent) string {
-	if ag.Avatar != "" {
-		return ag.Avatar
+	if avatar := strings.TrimSpace(ag.Avatar); avatar != "" {
+		return avatar
 	}
 	if ag.Role == protocol.AgentRoleOrchestrator {
 		return "avatar-orchestrator"
 	}
-	switch strings.ToLower(ag.Runtime) {
-	case "claude":
-		return "avatar-architect"
-	case "codex":
-		return "avatar-reviewer"
-	case "opencode":
-		return "avatar-fullstack"
-	case "vivian":
-		return "avatar-designer"
-	case "grok", "dsh":
-		return "avatar-backend"
-	case "kimi":
-		return "avatar-frontend"
-	case "antigravity":
-		return "avatar-scout"
-	default:
-		return ag.Code
-	}
+	return strings.TrimSpace(strings.Join([]string{ag.Id, ag.Code, ag.Runtime}, " "))
 }
 
 // --- #011 Natural-Language Teammate Capability Labels ---

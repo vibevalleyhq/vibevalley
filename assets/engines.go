@@ -21,26 +21,39 @@ func EngineFS() fs.FS {
 	return sub
 }
 
-// EngineLogoPNG returns raw PNG bytes for an embedded Papertrails engine/runtime icon
-// (e.g. "claude", "codex", "opencode", "antigravity", "cursor", "kimi", "grok", "vivian").
-// Returns nil if no matching engine icon exists.
-func EngineLogoPNG(runtime string) []byte {
+// ResolveEngineStem normalizes a runtime/engine identifier and returns the verified
+// embedded stem under `assets/engines/` (without ".png"), or "" if none exists.
+func ResolveEngineStem(runtime string) string {
 	id := strings.ToLower(strings.TrimSpace(runtime))
 	id = strings.TrimPrefix(path.Clean("/"+id), "/")
 	id = strings.TrimPrefix(id, "engines/")
 	id = strings.TrimSuffix(id, ".png")
 	if id == "" {
-		return nil
+		return ""
 	}
 
 	stem := normalizeEngineStem(id)
-	if b, err := fs.ReadFile(EngineFS(), stem+".png"); err == nil && len(b) > 0 {
-		return b
+	if _, err := fs.Stat(EngineFS(), stem+".png"); err == nil {
+		return stem
 	}
 	if stem != id {
-		if b, err := fs.ReadFile(EngineFS(), id+".png"); err == nil && len(b) > 0 {
-			return b
+		if _, err := fs.Stat(EngineFS(), id+".png"); err == nil {
+			return id
 		}
+	}
+	return ""
+}
+
+// EngineLogoPNG returns raw PNG bytes for an embedded Papertrails engine/runtime icon
+// (e.g. "claude", "codex", "opencode", "antigravity", "cursor", "kimi", "grok", "vivian").
+// Returns nil if no matching engine icon exists.
+func EngineLogoPNG(runtime string) []byte {
+	stem := ResolveEngineStem(runtime)
+	if stem == "" {
+		return nil
+	}
+	if b, err := fs.ReadFile(EngineFS(), stem+".png"); err == nil && len(b) > 0 {
+		return b
 	}
 	return nil
 }

@@ -70,3 +70,52 @@ func TestAvatarsEmbedded(t *testing.T) {
 		t.Fatalf("ReadRailAvatar legacy rail path failed: len=%d err=%v", len(b), err)
 	}
 }
+
+func TestResolveAvatarStemAndEngineStem(t *testing.T) {
+	avatarCases := []struct {
+		name string
+		role string
+		want string
+	}{
+		{name: "全栈工程师", role: "fullstack antigravity", want: "avatar-fullstack"},
+		{name: "后端工程师", role: "backend antigravity", want: "avatar-backend"},
+		{name: "系统架构师", role: "architect antigravity", want: "avatar-architect"},
+		{name: "演示汇报师", role: "slides antigravity", want: "avatar-slides"},
+		{name: "技术调研员", role: "scout antigravity", want: "avatar-scout"},
+		{name: "Vivian", role: "vivian", want: "avatar-designer"},
+		{name: "Custom", role: "species-fox", want: "species-fox"},
+		{name: "Auntie", role: "manager-auntie", want: "manager-auntie"},
+		{name: "Deck", role: "slides", want: "avatar-slides"},
+		{name: "Self", role: "user", want: "owner"},
+		{name: "全栈工程师", role: "antigravity", want: "avatar-fullstack"},
+	}
+	for _, tc := range avatarCases {
+		if got := ResolveAvatarStem(tc.name, tc.role); got != tc.want {
+			t.Fatalf("ResolveAvatarStem(%q, %q) = %q, want %q", tc.name, tc.role, got, tc.want)
+		}
+	}
+
+	// Custom bot hashes deterministically on name across surfaces with different generic roles.
+	piFromBot := ResolveAvatarStem("pi", "bot")
+	piFromRuntime := ResolveAvatarStem("pi", "pi")
+	if piFromBot == "" || piFromBot != piFromRuntime {
+		t.Fatalf("expected cross-surface stable avatar for custom bot 'pi', got %q vs %q", piFromBot, piFromRuntime)
+	}
+
+	engineCases := []struct {
+		runtime string
+		want    string
+	}{
+		{runtime: "antigravity", want: "antigravity"},
+		{runtime: "agy", want: "antigravity"},
+		{runtime: "claude", want: "claude"},
+		{runtime: "codex", want: "codex"},
+		{runtime: "vivian", want: "vivian"},
+		{runtime: "unknown-runtime-xyz", want: ""},
+	}
+	for _, tc := range engineCases {
+		if got := ResolveEngineStem(tc.runtime); got != tc.want {
+			t.Fatalf("ResolveEngineStem(%q) = %q, want %q", tc.runtime, got, tc.want)
+		}
+	}
+}

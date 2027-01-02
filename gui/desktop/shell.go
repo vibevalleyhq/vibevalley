@@ -94,6 +94,9 @@ type Shell struct {
 	openingStep         func() string
 	pendingWakeMask     atomic.Uint32
 	pendingWakeFull     atomic.Bool
+	islandAgentsStamp   int64
+	islandAgentsLoaded  bool
+	islandAgentsLoading bool
 	computer            computerPanel
 	DebugEnabled        bool
 	PaletteState        *design.CommandPaletteState
