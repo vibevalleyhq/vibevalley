@@ -607,6 +607,9 @@ func (a *Service) buildLiveSessionOpen(
 	if cfg != nil && forceQuestions == nil {
 		openReq.UserQuestions = cfg.UserQuestions
 	}
+	if prof != nil && len(prof.McpServers) > 0 {
+		openReq.McpServers = slices.Clone(prof.McpServers)
+	}
 	applyLiveModelAndEffortDefaults(&openReq, cfg, prof, rtSettings)
 	return openReq
 }

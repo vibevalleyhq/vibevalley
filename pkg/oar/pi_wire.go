@@ -472,6 +472,7 @@ func (d *piDriver) handleExtensionUIRequest(req piExtensionUIRequest) {
 }
 
 func (d *piDriver) handleExit(code *int, stderr string) {
+	d.cleanupSecrets()
 	d.mu.Lock()
 	for id, ch := range d.pendingRPC {
 		ch <- piRPCResp{success: false, errMsg: "pi process exited"}

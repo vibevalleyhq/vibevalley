@@ -395,16 +395,21 @@ func DispatchRequest(ctx context.Context, handler McpHandler, baseCtx *RequestCo
 		if supported == nil {
 			supported = []string{}
 		}
+		info := handler.ServerInfo()
+		infoRaw, _ := json.Marshal(info)
 		resp = OkTypedResponse(id, ServerDiscoverResult{
+			SupportedVersions:         supported,
 			SupportedProtocolVersions: supported,
 			Capabilities:              handler.Capabilities(),
-			ServerInfo:                handler.ServerInfo(),
+			ServerInfo:                info,
+			Instructions:              strings.TrimSpace(handler.ResolveInstructions(ctx, &reqCtx)),
 			Stateless:                 true,
+			Meta:                      map[string]json.RawMessage{MetaServerInfo: infoRaw},
 		})
 
 	case "initialize":
 		resp = OkTypedResponse(id, InitializeResult{
-			ProtocolVersion: ProtocolStateless,
+			ProtocolVersion: NegotiateInitializeProtocol(req.InitializeProtocolVersion()),
 			Capabilities:    handler.Capabilities(),
 			ServerInfo:      handler.ServerInfo(),
 			Instructions:    strings.TrimSpace(handler.ResolveInstructions(ctx, &reqCtx)),

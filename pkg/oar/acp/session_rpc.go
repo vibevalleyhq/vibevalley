@@ -177,18 +177,16 @@ func encodeOneAcpMcpServer(flavor AcpFlavor, srv core.McpServer) (json.RawMessag
 		return nil, core.ProtocolError("ACP HTTP MCP server requires non-empty name and url")
 	}
 	headerEntries := make([]acpKVWire, 0, len(srv.Headers))
-	isStateless := false
+	isStateless := srv.Stateless
 	for _, kv := range srv.Headers {
 		if strings.EqualFold(kv.Key, mcp.HeaderProtocolVersion) {
 			if strings.TrimSpace(kv.Value) == mcp.ProtocolStateless {
 				isStateless = true
 			}
-			// Standard ACP v1 MCP clients (e.g. @modelcontextprotocol/sdk in dsh) manage
-			// MCP-Protocol-Version dynamically per request; injecting a static header causes
-			// initialize version mismatches and duplicate comma-joined headers.
-			if flavor != FlavorAntigravity {
-				continue
-			}
+			// Never emit a static MCP-Protocol-Version header into ACP client configs;
+			// MCP clients manage the header per request and a static 2026-07-28 value
+			// breaks standard initialize negotiation with -32020 HeaderMismatch.
+			continue
 		}
 		headerEntries = append(headerEntries, acpKVWire{Name: kv.Key, Value: kv.Value})
 	}

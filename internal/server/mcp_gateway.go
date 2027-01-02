@@ -221,6 +221,10 @@ var mcpGatewayToolDefs = []oarmcp.ToolDef{
 		Name:        plugin.GatewayToolListName,
 		Description: "Discover available VibeValley and Vivian plugin tools. Call with {} or {namespace} to browse names without schemas; call with {namespace, tool} to inspect one tool's full inputSchema before invoking vv_call_tool.",
 		InputSchema: plugin.GatewayListToolsSchema,
+		Annotations: &oarmcp.ToolAnnotations{
+			ReadOnlyHint:   new(true),
+			IdempotentHint: new(true),
+		},
 	},
 	{
 		Name:        plugin.GatewayToolCallName,

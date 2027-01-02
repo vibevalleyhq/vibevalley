@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -82,6 +83,7 @@ type managedLiveSession struct {
 	appliedPerm         protocol.SessionPermissionMode
 	appliedQuestions    bool
 	appliedAppendSys    *string
+	appliedMcpJSON      string
 	lastTitle           string
 	lastResumeID        *string
 	resumeSynced        bool
@@ -212,6 +214,61 @@ func toOAREnv(envMap map[string]string) []oarcore.EnvVar {
 }
 
 // OpenSession opens or reuses a persistent live OAR session for req.SessionID.
+func (b *Bridge) resolveSessionMcpServers(sessionID, normRT string, extras []protocol.MCPServer) []oarcore.McpServer {
+	if normRT == agent.ID {
+		return nil
+	}
+	var out []oarcore.McpServer
+	if srv := b.mcpServerForSession(sessionID, normRT); srv != nil {
+		out = append(out, *srv)
+	}
+	for _, extra := range extras {
+		if srv, ok := protocolMcpToOAR(extra); ok && !strings.EqualFold(srv.Name, "vibevalley") {
+			out = append(out, srv)
+		}
+	}
+	return out
+}
+
+func canonicalMcpServersJSON(servers []protocol.MCPServer) string {
+	if len(servers) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(servers)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func protocolMcpToOAR(m protocol.MCPServer) (oarcore.McpServer, bool) {
+	switch m.Type {
+	case protocol.MCPServerTypeHttp:
+		if m.Http == nil || strings.TrimSpace(m.Http.Name) == "" || strings.TrimSpace(m.Http.Url) == "" {
+			return oarcore.McpServer{}, false
+		}
+		hdrs := make([]oarcore.EnvVar, 0, len(m.Http.Headers))
+		for k, v := range m.Http.Headers {
+			if strings.EqualFold(k, "MCP-Protocol-Version") {
+				continue
+			}
+			hdrs = append(hdrs, oarcore.EnvVar{Key: k, Value: v})
+		}
+		return oarcore.NewHttpMcpServer(strings.TrimSpace(m.Http.Name), strings.TrimSpace(m.Http.Url), hdrs), true
+	case protocol.MCPServerTypeStdio:
+		if m.Stdio == nil || strings.TrimSpace(m.Stdio.Name) == "" || strings.TrimSpace(m.Stdio.Command) == "" {
+			return oarcore.McpServer{}, false
+		}
+		env := make([]oarcore.EnvVar, 0, len(m.Stdio.Env))
+		for k, v := range m.Stdio.Env {
+			env = append(env, oarcore.EnvVar{Key: k, Value: v})
+		}
+		return oarcore.NewStdioMcpServer(strings.TrimSpace(m.Stdio.Name), strings.TrimSpace(m.Stdio.Command), slices.Clone(m.Stdio.Args), env, nil), true
+	default:
+		return oarcore.McpServer{}, false
+	}
+}
+
 func (b *Bridge) OpenSession(ctx context.Context, req LiveSessionOpen) error {
 	_, err := b.getOrOpenManagedSession(ctx, req)
 	return err
@@ -301,11 +358,7 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req LiveSessionOpe
 	if req.BinPath != nil && strings.TrimSpace(*req.BinPath) != "" {
 		opts.BinPath = strings.TrimSpace(*req.BinPath)
 	}
-	if normRT != agent.ID {
-		if srv := b.mcpServerForSession(req.SessionID, normRT); srv != nil {
-			opts.McpServers = append(opts.McpServers, *srv)
-		}
-	}
+	opts.McpServers = b.resolveSessionMcpServers(req.SessionID, normRT, req.McpServers)
 
 	openCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -341,6 +394,7 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req LiveSessionOpe
 		appliedPerm:         req.PermissionMode,
 		appliedQuestions:    hostQuestions,
 		appliedAppendSys:    copyOptString(req.AppendSystemPrompt),
+		appliedMcpJSON:      canonicalMcpServersJSON(req.McpServers),
 		pendingSystemPrefix: inlineSysPrefix,
 		pendingHandoff:      pendingHandoff,
 	}
