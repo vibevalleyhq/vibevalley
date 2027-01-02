@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -324,6 +325,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		OnDone:            orch.OnIssueDone,
 		OnIssueAssigned:   orch.WakeIssueOutbox,
 		OnIssueComment:    orch.HandleIssueComment,
+		CreateBodyNote:    orch.CreateIssueBodyNote,
+		AttachBodyNote:    orch.AttachIssueBodyNote,
+		DeleteBodyNote:    orch.DeleteIssueBodyNote,
 		SyncBodyNote:      orch.SyncIssueBodyNote,
 		NextSeq:           store.NextSeq,
 	})
@@ -400,6 +404,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		SetIssueBodyNote:  orch.SetIssueBodyNote,
 	})
 	svcs.note = noteSvc
+	if _, repairErr := repairSyntheticBodyNotes(ctx, sqlSvc, noteSvc, issueSvc); repairErr != nil {
+		slog.Warn("synthetic body note repair failed during startup", "err", repairErr)
+	}
 	svcs.channel = channelSvc
 	svcs.game = gameSvc
 	mediaHTTP := overrides.MediaHTTP

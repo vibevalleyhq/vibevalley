@@ -30,6 +30,7 @@ func BenchmarkReaderPoolConcurrentBurst(b *testing.B) {
 	issues := make([]protocol.Issue, 200)
 	for i := range issues {
 		issues[i] = makeTestIssue(fmt.Sprintf("iss-pool-%03d", i+1), int64(i+1), fmt.Sprintf("Pool issue %d", i+1), int64(1_700_000_000_000+i*100))
+		seedTestIssue(b, svc, &issues[i])
 	}
 	if err := svc.Issue.PutBatch(ctx, issues); err != nil {
 		b.Fatalf("Issue.PutBatch: %v", err)
@@ -89,12 +90,14 @@ func BenchmarkIssueAllVsBoardWindow1500Closed(b *testing.B) {
 		iss.Status = protocol.IssueStatusDone
 		closedAt := int64(1_700_100_000_000 + i*100)
 		iss.ClosedAt = &closedAt
+		seedTestIssue(b, svc, &iss)
 		issues = append(issues, iss)
 	}
 	for i := 1; i <= 40; i++ {
 		num := int64(1500 + i)
 		iss := makeTestIssue(fmt.Sprintf("iss-open-%04d", i), num, fmt.Sprintf("Open issue %d", i), int64(1_700_200_000_000+i*100))
 		iss.Status = protocol.IssueStatusInProgress
+		seedTestIssue(b, svc, &iss)
 		issues = append(issues, iss)
 	}
 	if err := svc.Issue.PutBatch(ctx, issues); err != nil {

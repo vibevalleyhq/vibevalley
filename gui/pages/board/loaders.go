@@ -521,7 +521,7 @@ type bodyDocFetchResult struct {
 func fetchIssueBodyDocData(ctx context.Context, s *state.App, iss protocol.Issue) bodyDocFetchResult {
 	var res bodyDocFetchResult
 	bodyID := iss.BodyNoteId
-	if !isSyntheticBodyNoteID(iss.Id, bodyID) {
+	if bodyID != "" {
 		res.hasBody = true
 		fc, err := s.Bridge.Call(ctx, protocol.OpNoteFileGet, protocol.NoteFileGetRequest{ID: bodyID, Path: note.DocFilePath})
 		doc, parseErr := note.ParseDocDocument(fc.Content)
@@ -599,7 +599,7 @@ func (pg *Page) loadIssueBodyDoc(s *state.App, iss protocol.Issue) {
 	}
 	ex := pg.ensureExtra()
 	bodyID := iss.BodyNoteId
-	hasBody := !isSyntheticBodyNoteID(iss.Id, bodyID)
+	hasBody := bodyID != ""
 	if !s.IsLiveUI() {
 		res := fetchIssueBodyDocData(context.Background(), s, iss)
 		applyIssueBodyDocResult(ex, iss, res)
@@ -639,7 +639,7 @@ func (pg *Page) ensureIssueBodyDocLoaded(s *state.App, iss protocol.Issue) {
 		return
 	}
 	bodyID := iss.BodyNoteId
-	hasBody := !isSyntheticBodyNoteID(iss.Id, bodyID)
+	hasBody := bodyID != ""
 	hasAcc := iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != ""
 	if !hasBody && !hasAcc {
 		return

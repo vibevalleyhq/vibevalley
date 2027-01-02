@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -38,7 +39,7 @@ type Deps struct {
 	ActorOf           func(context.Context) Actor
 	IssueBodyNoteID   func(ctx context.Context, issueRef string) (canonicalIssueID string, bodyNoteID string, ok bool)
 	CreateWrapUpIssue func(ctx context.Context, title string, repo *string) (id string, number int64, ok bool)
-	SetIssueBodyNote  func(ctx context.Context, issueID, noteID string)
+	SetIssueBodyNote  func(ctx context.Context, issueID, noteID string) error
 }
 
 // Service owns directory-backed collaborative notes, CRDT history, Doc/Base/Canvas ops, links, and exports.
@@ -51,7 +52,7 @@ type Service struct {
 	actorOf           func(context.Context) Actor
 	issueBodyNoteID   func(ctx context.Context, issueRef string) (string, string, bool)
 	createWrapUpIssue func(ctx context.Context, title string, repo *string) (string, int64, bool)
-	setIssueBodyNote  func(ctx context.Context, issueID, noteID string)
+	setIssueBodyNote  func(ctx context.Context, issueID, noteID string) error
 	subs              map[chan string]struct{}
 }
 
@@ -158,7 +159,7 @@ func (n *Service) Create(ctx context.Context, req protocol.NoteRequest) (protoco
 	if req.Issue != nil && strings.TrimSpace(*req.Issue) != "" && res.NoteType == protocol.NoteTypeDoc && n.issueBodyNoteID != nil && n.setIssueBodyNote != nil {
 		issueRef := strings.TrimSpace(*req.Issue)
 		if canonicalID, bodyNoteID, ok := n.issueBodyNoteID(ctx, issueRef); ok {
-			replace := bodyNoteID == "" || bodyNoteID == "issue-"+canonicalID || bodyNoteID == "note_iss_"+canonicalID
+			replace := bodyNoteID == ""
 			if !replace && (req.InTree == nil || *req.InTree) {
 				if existing, gErr := n.mgr.Get(ctx, protocol.NoteId(bodyNoteID)); gErr == nil {
 					if existing.InTree != nil && !*existing.InTree && existing.Seq <= 1 && isEmptyNotePreview(existing.Preview) {
@@ -167,7 +168,14 @@ func (n *Service) Create(ctx context.Context, req protocol.NoteRequest) (protoco
 				}
 			}
 			if replace {
-				n.setIssueBodyNote(ctx, canonicalID, string(res.ID))
+				if err := n.setIssueBodyNote(ctx, canonicalID, string(res.ID)); err != nil {
+					return protocol.Note{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+				}
+				if bodyNoteID != "" && bodyNoteID != string(res.ID) {
+					if delErr := n.mgr.Delete(ctx, protocol.NoteId(bodyNoteID)); delErr != nil {
+						slog.Warn("failed to delete replaced empty issue body note", "noteId", bodyNoteID, "issueId", canonicalID, "err", delErr)
+					}
+				}
 			}
 		}
 	}
@@ -181,32 +189,45 @@ func isEmptyNotePreview(p *protocol.NotePreview) bool {
 	return strings.TrimSpace(p.Doc.Excerpt) == "" && (p.Doc.Heading == nil || strings.TrimSpace(*p.Doc.Heading) == "")
 }
 
-// SyncIssueBodyNote creates or updates the real Doc note backing an issue's body
+// CreateIssueBodyNote creates a real directory-backed hidden Doc note to serve as an issue's body
+// before the issue row is inserted (so Issue is nil and no circular lookup occurs).
+func (n *Service) CreateIssueBodyNote(ctx context.Context, title, markdown string) (string, error) {
+	inTree := false
+	created, apiErr := n.Create(ctx, protocol.NoteRequest{
+		Title:    title,
+		NoteType: protocol.NoteTypeDoc,
+		Markdown: &markdown,
+		InTree:   &inTree,
+	})
+	if apiErr != nil {
+		return "", errors.New(apiErr.Message)
+	}
+	return string(created.ID), nil
+}
+
+// AttachNoteToIssue persists the explicit issue -> note link once the issue row exists.
+func (n *Service) AttachNoteToIssue(ctx context.Context, noteID, issueID string) error {
+	if _, apiErr := n.Update(ctx, protocol.NoteUpdateRequest{
+		ID:    protocol.NoteId(noteID),
+		Issue: &issueID,
+	}); apiErr != nil {
+		return errors.New(apiErr.Message)
+	}
+	return nil
+}
+
+// SyncIssueBodyNote updates the real Doc note backing an issue's body
 // so issue markdown is never truncated to a 140-char preview stub.
-func (n *Service) SyncIssueBodyNote(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error) {
-	isSynthetic := existingBodyNoteID == "" ||
-		existingBodyNoteID == "issue-"+issueID ||
-		existingBodyNoteID == "note_iss_"+issueID
-	if isSynthetic {
-		inTree := false
-		issRef := issueID
-		created, apiErr := n.Create(ctx, protocol.NoteRequest{
-			Title:    title,
-			NoteType: protocol.NoteTypeDoc,
-			Issue:    &issRef,
-			Markdown: &markdown,
-			InTree:   &inTree,
-		})
-		if apiErr != nil {
-			return "", errors.New(apiErr.Message)
-		}
-		return string(created.ID), nil
+func (n *Service) SyncIssueBodyNote(ctx context.Context, _, title, existingBodyNoteID, markdown string) (string, error) {
+	targetID := strings.TrimSpace(existingBodyNoteID)
+	if targetID == "" {
+		return "", errors.New("issue has no backing body note")
 	}
 	content := note.MarkdownEntryContent(protocol.NoteTypeDoc, title, markdown)
 	enc := protocol.NoteFileEncodingUtf8
 	summary := "Sync issue body"
 	if _, apiErr := n.FileWrite(ctx, protocol.NoteFileWriteRequest{
-		ID:      protocol.NoteId(existingBodyNoteID),
+		ID:      protocol.NoteId(targetID),
 		Summary: &summary,
 		Files: []protocol.NoteFileWriteItem{{
 			Path:     note.DocFilePath,
@@ -214,9 +235,9 @@ func (n *Service) SyncIssueBodyNote(ctx context.Context, issueID, title, existin
 			Encoding: &enc,
 		}},
 	}); apiErr != nil {
-		return existingBodyNoteID, errors.New(apiErr.Message)
+		return targetID, errors.New(apiErr.Message)
 	}
-	return existingBodyNoteID, nil
+	return targetID, nil
 }
 
 // VersionCreate cuts a new immutable directory snapshot version.

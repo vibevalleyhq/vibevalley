@@ -176,11 +176,15 @@ func TestDomainStampsSingleIncrement(t *testing.T) {
 	assertDelta("project.delete", s2.Projects, s3.Projects, 1)
 
 	// Issue CRUD: store.IssueRepo emits StampIssues once per commit; no double-bump.
-	bodyNote := "existing-body-note"
+	bodyNote := callServerTyped[protocol.Note](t, app, protocol.OpNoteCreate.ID(), protocol.NoteRequest{
+		Title:    "Existing Body Note",
+		NoteType: protocol.NoteTypeDoc,
+	})
+	bodyNoteID := string(bodyNote.ID)
 	i0 := app.Feed().Stamps()
 	created := callServerTyped[protocol.AppliedIssue](t, app, protocol.OpIssueCreate.ID(), protocol.IssueRequest{
 		Title:      "Single Bump Issue",
-		BodyNoteId: &bodyNote,
+		BodyNoteId: &bodyNoteID,
 	})
 	i1 := app.Feed().Stamps()
 	assertDelta("issue.create", i0.Issues, i1.Issues, 1)

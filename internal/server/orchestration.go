@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -200,9 +201,33 @@ func (o *Orchestration) OnIssueDone(ctx context.Context, _ string) {
 	}
 }
 
+func (o *Orchestration) CreateIssueBodyNote(ctx context.Context, title, markdown string) (string, error) {
+	if o.note == nil {
+		return "", errors.New("note service unavailable")
+	}
+	return o.note.CreateIssueBodyNote(ctx, title, markdown)
+}
+
+func (o *Orchestration) AttachIssueBodyNote(ctx context.Context, noteID, issueID string) error {
+	if o.note == nil {
+		return errors.New("note service unavailable")
+	}
+	return o.note.AttachNoteToIssue(ctx, noteID, issueID)
+}
+
+func (o *Orchestration) DeleteIssueBodyNote(ctx context.Context, noteID string) error {
+	if o.note == nil {
+		return errors.New("note service unavailable")
+	}
+	if apiErr := o.note.Delete(ctx, protocol.NoteId(noteID)); apiErr != nil {
+		return errors.New(apiErr.Message)
+	}
+	return nil
+}
+
 func (o *Orchestration) SyncIssueBodyNote(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error) {
 	if o.note == nil {
-		return existingBodyNoteID, nil
+		return "", errors.New("note service unavailable")
 	}
 	return o.note.SyncIssueBodyNote(ctx, issueID, title, existingBodyNoteID, markdown)
 }
@@ -229,10 +254,14 @@ func (o *Orchestration) CreateWrapUpIssue(ctx context.Context, title string, rep
 	return applied.Issue.Id, applied.Issue.Number, true
 }
 
-func (o *Orchestration) SetIssueBodyNote(ctx context.Context, issueID, noteID string) {
-	if o.issue != nil {
-		_, _ = o.issue.SetBodyNote(ctx, issueID, noteID)
+func (o *Orchestration) SetIssueBodyNote(ctx context.Context, issueID, noteID string) error {
+	if o.issue == nil {
+		return errors.New("issue service unavailable")
 	}
+	if _, apiErr := o.issue.SetBodyNote(ctx, issueID, noteID); apiErr != nil {
+		return errors.New(apiErr.Message)
+	}
+	return nil
 }
 
 // RecordIssueAcceptance mutates an issue's linked Acceptance Base table (creating one lazily when absent).

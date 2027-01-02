@@ -411,6 +411,41 @@ func (s *NoteRepo) List(ctx context.Context, noteType *protocol.NoteType, limit 
 	return noteRowsFromSQLite(rows)
 }
 
+// ListSyntheticStubs returns legacy version=0/seq=0 synthetic body-note stub rows
+// (including hidden in_tree=FALSE rows excluded by List).
+func (s *NoteRepo) ListSyntheticStubs(ctx context.Context) ([]NoteRow, error) {
+	rows, err := s.db.reader().QueryVal(ctx, `
+		SELECT id, title, note_type, parent_id, sort_order, in_tree, preview_json,
+		       by_id, by_name, version, seq, human_touched_paths, created_at, updated_at
+		FROM note
+		WHERE version = 0 AND seq = 0
+		  AND (id LIKE 'issue-%' OR id LIKE 'note_iss_%')
+		ORDER BY id ASC`)
+	if err != nil {
+		return nil, wrapErr("note.list_synthetic_stubs", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []NoteRow
+	for rows.Next() {
+		var r sqlitegen.Note
+		if err := rows.Scan(
+			&r.ID, &r.Title, &r.NoteType, &r.ParentID, &r.SortOrder, &r.InTree, &r.PreviewJson,
+			&r.ByID, &r.ByName, &r.Version, &r.Seq, &r.HumanTouchedPaths, &r.CreatedAt, &r.UpdatedAt,
+		); err != nil {
+			return nil, wrapErr("note.list_synthetic_stubs.scan", err)
+		}
+		nr, err := noteRowFromSQLite(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, nr)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, wrapErr("note.list_synthetic_stubs.iter", err)
+	}
+	return out, nil
+}
+
 func (s *NoteRepo) SetPreviewInTx(ctx context.Context, tx *Tx, id string, preview *protocol.NotePreview, at int64) error {
 	if err := setNotePreviewExec(ctx, tx.raw, id, preview, at); err != nil {
 		return err

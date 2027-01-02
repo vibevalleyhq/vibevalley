@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestIssueCreateValidationAndSequentialNumbers(t *testing.T) {
@@ -632,5 +633,109 @@ func TestIssueBodyNoteOwnerRelationsDoneListAndChannelResidentPreserved(t *testi
 	members := env.channel.ActiveAgentMemberIDs(env.ctx, chID)
 	if len(members) != 1 || members[0] != "coder-1" {
 		t.Fatalf("expected agent member coder-1 preserved on description edit, got %v", members)
+	}
+}
+
+func TestIssueCreateZeroZombieNotesAndCompensation(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+
+	pool, err := db.OpenSQLiteFile(env.ctx, env.store.SQL.Path())
+	if err != nil {
+		t.Fatalf("OpenSQLiteFile: %v", err)
+	}
+	defer func() { _ = pool.Close() }()
+	countNotes := func() int {
+		t.Helper()
+		var n int
+		if err := pool.Reader().QueryRowVal(env.ctx, `SELECT COUNT(*) FROM note`).Scan(&n); err != nil {
+			t.Fatalf("count note rows: %v", err)
+		}
+		return n
+	}
+
+	// 1. issue.Create produces exactly 1 real note_* (version=1, seq=1, disk + CRDT) and 0 issue-* zombie rows.
+	created, apiErr := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Real note only"})
+	if apiErr != nil {
+		t.Fatalf("issue.Create: %v", apiErr)
+	}
+	if total := countNotes(); total != 1 {
+		t.Fatalf("expected 1 total note row (including hidden), got %d", total)
+	}
+	bodyNote, err := env.store.SQL.Note.Get(env.ctx, created.Issue.BodyNoteId)
+	if err != nil || bodyNote == nil {
+		t.Fatalf("Note.Get(%q): %+v err=%v", created.Issue.BodyNoteId, bodyNote, err)
+	}
+	if strings.HasPrefix(bodyNote.ID, "issue-") {
+		t.Fatalf("expected real non-synthetic BodyNoteId, got %q", bodyNote.ID)
+	}
+	if bodyNote.Version != 1 || bodyNote.Seq != 1 {
+		t.Fatalf("expected version=1 seq=1, got version=%d seq=%d", bodyNote.Version, bodyNote.Seq)
+	}
+	if exists, err := env.note.Manager().Storage.HasDirectory(bodyNote.ID); err != nil || !exists {
+		t.Fatalf("expected live note directory on disk for %q, exists=%v err=%v", bodyNote.ID, exists, err)
+	}
+	if snap, err := env.store.SQL.Note.CollabSnapshot(env.ctx, bodyNote.ID); err != nil || len(snap) == 0 {
+		t.Fatalf("expected non-empty collab snapshot for %q, len=%d err=%v", bodyNote.ID, len(snap), err)
+	}
+
+	// 2. When CreateBodyNote fails, issue.Create fails loudly and inserts 0 issue rows.
+	origCreate := env.issue.createBodyNote
+	env.issue.createBodyNote = func(context.Context, string, string) (string, error) {
+		return "", os.ErrPermission
+	}
+	if _, failErr := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Should fail note"}); failErr == nil {
+		t.Fatal("expected error when CreateBodyNote fails")
+	}
+	env.issue.createBodyNote = origCreate
+	issuesAfterFail, err := env.store.SQL.Issue.All(env.ctx)
+	if err != nil || len(issuesAfterFail) != 1 {
+		t.Fatalf("expected only 1 issue after CreateBodyNote error, got len=%d err=%v", len(issuesAfterFail), err)
+	}
+
+	// 3. When issueRepo.Put fails, the newly created body note is compensated/deleted from SQL and disk.
+	writer := pool.Writer()
+	if _, err := writer.ExecContext(env.ctx, `
+		CREATE TRIGGER test_abort_issue_insert
+		BEFORE INSERT ON issue
+		WHEN NEW.title = 'trigger-abort'
+		BEGIN
+			SELECT RAISE(ABORT, 'injected insert failure');
+		END;
+	`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+	if _, failErr := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "trigger-abort"}); failErr == nil {
+		t.Fatal("expected error when issueRepo.Put aborts")
+	}
+	if total := countNotes(); total != 1 {
+		t.Fatalf("expected compensated note deleted (1 total note left), got %d", total)
+	}
+	entries, err := os.ReadDir(filepath.Join(env.store.Home, "note"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected 1 note directory on disk after compensation, got %d err=%v", len(entries), err)
+	}
+	if _, err := writer.ExecContext(env.ctx, `DROP TRIGGER test_abort_issue_insert`); err != nil {
+		t.Fatalf("drop trigger: %v", err)
+	}
+
+	// 4. Creating a visible Doc note linked to an issue with an empty hidden body note rebinds BodyNoteId and deletes the old stub.
+	oldStubID := created.Issue.BodyNoteId
+	md := "# Detailed spec\n\nFull content here."
+	visible, nErr := env.note.Create(env.ctx, protocol.NoteRequest{
+		Title:    "Full Spec Note",
+		NoteType: protocol.NoteTypeDoc,
+		Issue:    &created.Issue.Id,
+		Markdown: &md,
+	})
+	if nErr != nil {
+		t.Fatalf("create visible doc note: %v", nErr)
+	}
+	reloaded, gErr := env.issue.Get(env.ctx, created.Issue.Id)
+	if gErr != nil || reloaded.BodyNoteId != visible.ID {
+		t.Fatalf("expected BodyNoteId rebound to %q, got %q err=%v", visible.ID, reloaded.BodyNoteId, gErr)
+	}
+	if _, getErr := env.note.Get(env.ctx, oldStubID); getErr == nil {
+		t.Fatalf("expected old empty hidden body note %q to be deleted", oldStubID)
 	}
 }

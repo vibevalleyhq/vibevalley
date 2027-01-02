@@ -97,23 +97,59 @@ func (pg *Page) HandleBoardKeyInput(s *state.App, key string) KeyResult {
 	return res
 }
 
-// ToggleIssueChecklistItem flips the idx-th markdown checkbox in the selected issue's description and persists via issue.update.
+// ToggleIssueChecklistItem flips the idx-th Todo block in the issue's backing BodyNote doc
+// and persists via note.file.write with optimistic acceptance progress update.
 func (pg *Page) ToggleIssueChecklistItem(s *state.App, iss protocol.Issue, idx int) bool {
-	if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
+	if s == nil || s.Bridge == nil || iss.BodyNoteId == "" || idx < 0 {
 		return false
 	}
 	ex := pg.ensureExtra()
-	curBody := ex.editDesc.Peek()
-	if ex.editIssueID != iss.Id || curBody == "" {
-		curBody = iss.Description
+	ext := ensureBoardExt(ex)
+	if !ext.bodyDocLoaded[iss.BodyNoteId] && !s.IsLiveUI() {
+		pg.loadIssueBodyDoc(s, iss)
 	}
-	updated, ok := ToggleMarkdownChecklistLine(curBody, idx)
-	if !ok {
+	if !ext.bodyDocLoaded[iss.BodyNoteId] {
 		return false
 	}
-	ex.editIssueID = iss.Id
-	ex.editDesc.Set(updated)
-	return pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Description: &updated}) == nil
+	blocks := ext.bodyDocBlocks[iss.BodyNoteId]
+	nextBlocks := make([]protocol.DocBlock, len(blocks))
+	todoIdx := 0
+	toggled := false
+	var passed, total int64
+	for i, blk := range blocks {
+		cp := blk
+		if blk.Kind.Type == protocol.BlockKindTypeTodo && blk.Kind.Todo != nil {
+			todo := *blk.Kind.Todo
+			if todoIdx == idx {
+				todo.Checked = !todo.Checked
+				toggled = true
+			}
+			cp.Kind.Todo = &todo
+			total++
+			if todo.Checked {
+				passed++
+			}
+			todoIdx++
+		}
+		nextBlocks[i] = cp
+	}
+	if !toggled {
+		return false
+	}
+	if err := pg.SaveIssueBodyBlocks(s, iss.BodyNoteId, nextBlocks); err != nil {
+		return false
+	}
+	var baseSeq int64
+	if board := boardSlicePeek(s); board != nil {
+		baseSeq = board.Seq
+	}
+	ux := ensureBoardUX(ex)
+	patch := ux.optimisticEdits[iss.Id]
+	patch.BaseSeq = baseSeq
+	patch.Acceptance = &protocol.AcceptanceProgress{Passed: passed, Pending: total - passed, Total: total}
+	ux.optimisticEdits[iss.Id] = patch
+	ex.bumpAll(s)
+	return true
 }
 
 // DispatchIssueToAgent moves a backlog/todo issue into in_progress with an agent assignment hint.
@@ -152,10 +188,8 @@ func (pg *Page) SelectIssue(s *state.App, issID protocol.IssueId) {
 				if cand.Id == issID {
 					if ex.editIssueID != cand.Id || prevID != issID {
 						ex.editIssueID = cand.Id
-						ex.bodyPreviewMode = false
 						ex.confirmDeleteID = ""
 						ex.editTitle.Set(cand.Title)
-						ex.editDesc.Set(cand.Description)
 					}
 					pg.ensureIssueBodyDocLoaded(s, cand)
 					break
@@ -228,32 +262,23 @@ func (pg *Page) CommentOnBoardIssue(s *state.App, id protocol.IssueId, text stri
 	return err
 }
 
-// AppendIssueContext adds a clarification without replacing the original description.
+// AppendIssueContext adds a clarification prose block to the issue's backing BodyNote doc.
 func (pg *Page) AppendIssueContext(s *state.App, iss protocol.Issue, words string) error {
 	words = strings.TrimSpace(words)
 	if words == "" {
 		return nil
 	}
+	if iss.BodyNoteId == "" {
+		return fmt.Errorf("description unavailable")
+	}
 	ex := pg.ensureExtra()
-	if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-		pg.flushBody(s, ex, true)
-		if !ensureBoardExt(ex).bodyDocLoaded[iss.BodyNoteId] {
-			return fmt.Errorf("description unavailable")
-		}
-		blocks := pg.bodyBlocks(ex, iss.BodyNoteId)
-		b := note.WithPrimaryText(newBodyBlock(protocol.BlockKindTypeProse, 0), words)
-		return pg.SaveIssueBodyBlocks(s, iss.BodyNoteId, note.InsertBlockAfter(blocks, nil, b))
+	pg.flushBody(s, ex, true)
+	if !ensureBoardExt(ex).bodyDocLoaded[iss.BodyNoteId] {
+		return fmt.Errorf("description unavailable")
 	}
-	desc := strings.TrimSpace(ex.editDesc.Peek())
-	if desc != "" {
-		desc += "\n\n"
-	}
-	desc += words
-	if err := pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Description: &desc}); err != nil {
-		return err
-	}
-	ex.editDesc.Set(desc)
-	return nil
+	blocks := pg.bodyBlocks(ex, iss.BodyNoteId)
+	b := note.WithPrimaryText(newBodyBlock(protocol.BlockKindTypeProse, 0), words)
+	return pg.SaveIssueBodyBlocks(s, iss.BodyNoteId, note.InsertBlockAfter(blocks, nil, b))
 }
 
 // AttachIssueFile uploads an attachment via attachment.create and appends it to the issue via issue.update.
@@ -407,40 +432,12 @@ func (pg *Page) SplitBoardIssue(s *state.App, parentID protocol.IssueId, rawTask
 	return err
 }
 
-// OpenOrCreateIssueBodyNote opens the issue's linked BodyNote doc or creates and links a new Doc note.
+// OpenOrCreateIssueBodyNote opens the issue's linked BodyNote doc in Notes.
 func (pg *Page) OpenOrCreateIssueBodyNote(s *state.App, iss protocol.Issue) error {
-	if s == nil || iss.Id == "" {
+	if s == nil || iss.Id == "" || iss.BodyNoteId == "" {
 		return nil
 	}
-	ex := pg.ensureExtra()
-	targetID := string(iss.BodyNoteId)
-	if isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-		if s.Bridge == nil {
-			return nil
-		}
-		docType := protocol.NoteTypeDoc
-		issStr := string(iss.Id)
-		req := protocol.NoteRequest{
-			Title:    iss.Title,
-			NoteType: docType,
-			Issue:    &issStr,
-		}
-		if d := strings.TrimSpace(iss.Description); d != "" {
-			req.Markdown = &d
-		}
-		created, err := s.Bridge.Call(context.Background(), protocol.OpNoteCreate, req)
-		if err != nil {
-			ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
-			ex.bumpModalMeta(s)
-			return err
-		}
-		if created.ID != "" {
-			targetID = string(created.ID)
-		}
-	}
-	if targetID != "" {
-		s.OpenTarget(state.RouteNotes, targetID)
-	}
+	s.OpenTarget(state.RouteNotes, string(iss.BodyNoteId))
 	return nil
 }
 
@@ -559,38 +556,6 @@ func (pg *Page) removeCachedSuggestion(noteID protocol.NoteId, sugID protocol.Su
 		}
 	}
 	ext.bodySuggestions[noteID] = next
-}
-
-// MaterializeIssueBodyNote creates a Doc note linked to iss without navigating away from the modal.
-func (pg *Page) MaterializeIssueBodyNote(s *state.App, iss protocol.Issue) (protocol.NoteId, error) {
-	if s == nil || s.Bridge == nil || iss.Id == "" {
-		return "", nil
-	}
-	issStr := string(iss.Id)
-	req := protocol.NoteRequest{
-		Title:    iss.Title,
-		NoteType: protocol.NoteTypeDoc,
-		Issue:    &issStr,
-	}
-	if d := strings.TrimSpace(iss.Description); d != "" {
-		req.Markdown = &d
-	}
-	created, err := s.Bridge.Call(context.Background(), protocol.OpNoteCreate, req)
-	ex := pg.ensureExtra()
-	if err != nil {
-		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
-		ex.bumpModalMeta(s)
-		return "", err
-	}
-	if created.ID != "" {
-		issCopy := iss
-		issCopy.BodyNoteId = created.ID
-		pg.LoadIssueBodyDoc(s, issCopy)
-		ex.bumpAll(s)
-		return created.ID, nil
-	}
-	ex.bumpModalMeta(s)
-	return "", nil
 }
 
 // UpdateAcceptanceRowResult updates a row's acceptance result and persists structure/base.json if linked.

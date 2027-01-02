@@ -2,13 +2,17 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"vibevalley.dev/vibevalley/internal/core"
+	"vibevalley.dev/vibevalley/internal/media/storage"
+	noteengine "vibevalley.dev/vibevalley/internal/note/engine"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -25,18 +29,60 @@ func openTestIssueService(t *testing.T, onDone func(context.Context, string)) (*
 	}
 	t.Cleanup(func() { _ = sqlSvc.Close() })
 
+	clk := kitcore.NewManualClock(1_735_000_000_000)
+	tasks := kitcore.NewTaskGroup(ctx)
+	t.Cleanup(func() { _ = tasks.Shutdown(time.Second) })
+
+	var svc *issueService
+	noteSvc := noteengine.Open(ctx, noteengine.Deps{
+		SQL:     sqlSvc,
+		Storage: storage.NewMemoryBackend(clk),
+		Clock:   clk,
+		Home:    home,
+		Tasks:   tasks,
+		IssueBodyNoteID: func(ctx context.Context, ref string) (string, string, bool) {
+			if svc == nil {
+				return "", "", false
+			}
+			iss, apiErr := svc.Get(ctx, ref)
+			if apiErr != nil {
+				return "", "", false
+			}
+			return iss.Id, iss.BodyNoteId, true
+		},
+		SetIssueBodyNote: func(ctx context.Context, issueID, noteID string) error {
+			if svc == nil {
+				return errors.New("issue service unavailable")
+			}
+			_, apiErr := svc.SetBodyNote(ctx, issueID, noteID)
+			if apiErr != nil {
+				return errors.New(apiErr.Message)
+			}
+			return nil
+		},
+	})
+
 	var synced protocol.SliceMask
 	sqlSvc.SetOnDomainDirty(func(mask protocol.SliceMask, _ []protocol.DomainStampKind) {
 		synced |= mask
 	})
 	var seq int64
-	svc := openIssueService(ctx, issueDeps{
+	svc = openIssueService(ctx, issueDeps{
 		IssueRepo:         sqlSvc.Issue,
 		SessionRepo:       sqlSvc.Session,
 		SessionsForIssues: sqlSvc.SessionsForIssues,
-		Clock:             kitcore.NewManualClock(1_735_000_000_000),
+		Clock:             clk,
 		WorkRoot:          workRoot,
 		OnDone:            onDone,
+		CreateBodyNote:    noteSvc.CreateIssueBodyNote,
+		AttachBodyNote:    noteSvc.AttachNoteToIssue,
+		DeleteBodyNote: func(ctx context.Context, noteID string) error {
+			if apiErr := noteSvc.Delete(ctx, protocol.NoteId(noteID)); apiErr != nil {
+				return errors.New(apiErr.Message)
+			}
+			return nil
+		},
+		SyncBodyNote: noteSvc.SyncIssueBodyNote,
 		NextSeq: func(_ context.Context) int64 {
 			seq++
 			return seq
