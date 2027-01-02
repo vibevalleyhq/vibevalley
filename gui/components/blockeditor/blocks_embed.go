@@ -230,7 +230,7 @@ func renderEmbedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 
 			myui.ButtonBase().
 				Label("embed-open-"+blk.ID).
-				Style(style.Direction(style.Vertical), style.Gap(3), style.Cursor(style.CursorPointer)).
+				Style(style.Direction(style.Vertical), style.Align(style.Start), style.Gap(3), style.Cursor(style.CursorPointer)).
 				OnClick(func() {
 					if ctx != nil && ctx.OnOpenURL != nil && em.Url != "" {
 						ctx.OnOpenURL(em.Url)
@@ -325,6 +325,7 @@ func renderMediaBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 					Label("media-preview-"+blk.ID).
 					Style(
 						style.Direction(style.Vertical),
+						style.Align(style.Start),
 						style.Width(style.Percent(100)),
 						style.Radius(6),
 						style.Overflow(style.Clip),
@@ -484,6 +485,7 @@ func renderIssueCardBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 		Style(
 			style.Width(style.Percent(100)),
 			style.Direction(style.Vertical),
+			style.Align(style.Start),
 			style.Padding(10),
 			style.Gap(6),
 			style.Radius(8),

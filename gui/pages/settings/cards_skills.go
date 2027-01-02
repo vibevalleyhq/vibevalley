@@ -53,6 +53,7 @@ func vmsSkillRow(p design.Palette, s SkillItem, selected bool, onSelect func(str
 		Label("skill-row-"+s.ID).
 		Style(
 			style.Direction(style.Vertical),
+			style.Align(style.Start),
 			style.Width(style.Percent(100)),
 			style.Padding(7, 10, 7, 10),
 			style.Gap(1),

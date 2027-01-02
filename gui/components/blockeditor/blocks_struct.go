@@ -430,6 +430,7 @@ func renderBookmarkBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 		Style(
 			style.Width(style.Percent(100)),
 			style.Direction(style.Vertical),
+			style.Align(style.Start),
 			style.Padding(10),
 			style.Gap(4),
 			style.Radius(8),

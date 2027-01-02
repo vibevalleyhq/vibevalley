@@ -436,7 +436,7 @@ func (pg *Page) RenderChannelPanels(
 							cur := hit
 							myui.ButtonBase().
 								Label("search-jump-"+string(cur.Id)).
-								Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
+								Style(style.Direction(style.Vertical), style.Align(style.Start), style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
 								OnClick(func() {
 									ex.activeMsgID = cur.Id
 									ex.editMsgDraft.Set(cur.Text)

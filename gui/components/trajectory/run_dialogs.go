@@ -274,7 +274,7 @@ func rerunOption(p design.Palette, o RerunOption, target *myui.Signal[string]) {
 	selected := func() bool { return target.Get() == o.Value }
 	myui.ButtonBase().Label("run-rerun-option-"+o.Value).Style(
 		style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.PaddingX(8),
-		style.Align(style.Center), style.Gap(8), style.Radius(design.DefaultRadii.SM), style.Cursor(style.CursorPointer),
+		style.Align(style.Center), style.Justify(style.Start), style.Gap(8), style.Radius(design.DefaultRadii.SM), style.Cursor(style.CursorPointer),
 		style.Background(func() style.Color {
 			if selected() {
 				return p.Selected

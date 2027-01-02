@@ -428,7 +428,7 @@ func (pg *Page) renderChannelBotsMenu(
 					Label("channel-bind-agent-"+cur.Id).
 					Style(
 						style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28),
-						style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM),
+						style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Justify(style.Start), style.Radius(design.DefaultRadii.SM),
 						style.Background(bg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {

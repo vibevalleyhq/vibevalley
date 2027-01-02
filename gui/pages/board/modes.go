@@ -263,6 +263,7 @@ func (pg *Page) renderBoardListPersistent(s *state.App, p design.Palette, ex *bo
 						style.PaddingX(12),
 						style.Gap(10),
 						style.Align(style.Center),
+						style.Justify(style.Start),
 						style.Radius(design.DefaultRadii.MD),
 						style.Background(bg),
 						style.BorderWidth(1),

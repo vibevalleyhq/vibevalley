@@ -151,7 +151,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 			})
 		}
 		if len(blocks) == 0 {
-			myui.ButtonBase().Label("issue-body-add-first-block").Style(style.Width(style.Percent(100)), style.MinHeight(58), style.Align(style.Start), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).OnClick(func() {
+			myui.ButtonBase().Label("issue-body-add-first-block").Style(style.Width(style.Percent(100)), style.MinHeight(58), style.Align(style.Start), style.Justify(style.Start), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).OnClick(func() {
 				b := newBodyBlock(protocol.BlockKindTypeProse, 0)
 				pg.editBodyResult(s, ex, bodyID, []protocol.DocBlock{b}, b.ID, 0)
 			}).Children(func() {

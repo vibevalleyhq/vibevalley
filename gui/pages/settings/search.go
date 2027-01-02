@@ -197,7 +197,7 @@ func (pg *Page) renderSettingsSearchResults(s *state.App, p design.Palette, rawQ
 				bg, border = p.Selected, p.Accent
 			}
 			myui.ButtonBase().Label("settings-search-result-"+entry.ID).
-				Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.Padding(7, 10, 7, 10),
+				Style(style.Direction(style.Vertical), style.Align(style.Start), style.Width(style.Percent(100)), style.Padding(7, 10, 7, 10),
 					style.Gap(2), style.Radius(design.DefaultRadii.MD), style.Background(bg),
 					style.BorderWidth(1), style.BorderColor(border), style.Hover(style.Background(p.Hover)),
 					style.Cursor(style.CursorPointer)).

@@ -96,6 +96,7 @@ func BranchesPane(p design.Palette, props BranchesPaneProps) {
 								style.PaddingX(8),
 								style.Gap(6),
 								style.Align(style.Center),
+								style.Justify(style.Start),
 								style.Radius(6),
 								style.Background(bg),
 								style.Cursor(style.CursorPointer),

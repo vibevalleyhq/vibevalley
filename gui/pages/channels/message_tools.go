@@ -412,15 +412,17 @@ func (pg *Page) RenderFloatingMessageToolbar(s *state.App, p design.Palette, msg
 					}
 					myui.ButtonBase().Label(cur.label).Style(
 						style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28),
-						style.PaddingX(8), style.Gap(8), style.Align(style.Center), style.Radius(5),
+						style.PaddingX(8), style.Gap(8), style.Align(style.Center), style.Justify(style.Start), style.Radius(5),
 						style.Hover(style.Background(hoverBg)), style.Cursor(style.CursorPointer),
 					).OnClick(func() {
 						ex.moreMenuMsgID = ""
 						cur.fn()
 						bumpChannelUI(s, ex)
 					}).Children(func() {
-						design.Icon(cur.icon, 13.5, ic)
-						design.Text(cur.text, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
+						myui.Box().Style(style.Width(16), style.Height(16), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+							design.Icon(cur.icon, 13.5, ic)
+						})
+						design.Text(cur.text, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					})
 				}
 			})

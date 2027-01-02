@@ -661,6 +661,7 @@ func renderSidebarArchivedSection(p design.Palette, props SidebarProps) {
 					style.Padding(0, 8, 0, 8),
 					style.Gap(6),
 					style.Align(style.Center),
+					style.Justify(style.Start),
 					style.Radius(6),
 					style.Cursor(style.CursorPointer),
 					style.Hover(style.Background(p.Hover)),

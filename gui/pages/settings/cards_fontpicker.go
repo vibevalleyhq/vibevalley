@@ -188,6 +188,7 @@ func monoFontOptionRow(p design.Palette, props AppearancePanelProps, o MonoFontO
 			style.PaddingX(10),
 			style.Gap(8),
 			style.Align(style.Center),
+			style.Justify(style.Start),
 			style.Background(bg),
 			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),

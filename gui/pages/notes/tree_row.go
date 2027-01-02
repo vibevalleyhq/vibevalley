@@ -116,7 +116,7 @@ func renderNoteTreeRow(p design.Palette, s *state.App, st *Page, entry noteEntry
 				if entry.ParentID != "" {
 					design.MenuRow("moveUp", rootLbl, "", false, p).Label("note-tree-move-target-root").OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, "") })
 				}
-				design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() { st.uxLocked().MovingNoteID = ""; st.bumpChrome(s) })
+				design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Style(style.Width(style.Percent(100)), style.Justify(style.Start)).OnClick(func() { st.uxLocked().MovingNoteID = ""; st.bumpChrome(s) })
 				for _, cand := range entriesCopy {
 					c := cand
 					if c.ID == entry.ID || c.ID == entry.ParentID || c.ParentID != "" {
