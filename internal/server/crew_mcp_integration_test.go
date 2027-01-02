@@ -425,10 +425,14 @@ func TestMcpCrewBotSpecialistCollaboration(t *testing.T) {
 		t.Fatalf("crew/spawn e2e-verifier failed: isErr=%v text=%s", isErr, sp2)
 	}
 
-	// 5. Wait for both reports.
-	waitText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"wait","args":{"ids":["Code Reviewer","E2E Verifier"],"timeoutMs":3000}}}}`).Body)
-	if isErr || !strings.Contains(waitText, "review-pass: Check PR diff") || !strings.Contains(waitText, "e2e-pass: Verify live flow") {
-		t.Fatalf("crew/wait missing specialist reports: isErr=%v text=%s", isErr, waitText)
+	// 5. Wait for both reports separately (crew/wait returns as soon as any matching report is ready).
+	waitRev, isErr := decodeToolCallReply(t, mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"wait","args":{"ids":["Code Reviewer"],"timeoutMs":3000}}}}`).Body)
+	if isErr || !strings.Contains(waitRev, "review-pass: Check PR diff") {
+		t.Fatalf("crew/wait missing Code Reviewer report: isErr=%v text=%s", isErr, waitRev)
+	}
+	waitE2E, isErr := decodeToolCallReply(t, mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"wait","args":{"ids":["E2E Verifier"],"timeoutMs":3000}}}}`).Body)
+	if isErr || !strings.Contains(waitE2E, "e2e-pass: Verify live flow") {
+		t.Fatalf("crew/wait missing E2E Verifier report: isErr=%v text=%s", isErr, waitE2E)
 	}
 
 	// Wait a moment if needed and inspect captured options: persona, skill body, memory, permissionMode, child token.
@@ -467,7 +471,7 @@ func TestMcpCrewBotSpecialistCollaboration(t *testing.T) {
 	}
 
 	// 7. Follow-up re-verification via crew/send.
-	sendText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"send","args":{"id":"Code Reviewer","message":"Re-check after fix","mode":"followup"}}}}`).Body)
+	sendText, isErr := decodeToolCallReply(t, mcp.HandleHTTP(botCtx, hdrs, "", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"crew","tool":"send","args":{"id":"Code Reviewer","message":"Re-check after fix","mode":"followup"}}}}`).Body)
 	if isErr || !strings.Contains(sendText, `"accepted":true`) {
 		t.Fatalf("crew/send follow-up failed: isErr=%v text=%s", isErr, sendText)
 	}
