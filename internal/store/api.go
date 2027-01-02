@@ -454,10 +454,8 @@ type SessionExtra struct {
 	AgentSession *string `json:"agentSession,omitempty"`
 }
 
-// RemoteRepo provides dual-backend persistence for paired remote device tokens (`remote_device`).
-type RemoteRepo struct {
-	db *Database
-}
+// RemoteRepo persists paired remote device tokens (`remote_device`).
+type RemoteRepo struct{ db *Database }
 
 // SessionOwnerRef identifies a session's canonical (OwnerType, OwnerID) spine anchor.
 type SessionOwnerRef struct {
@@ -465,10 +463,8 @@ type SessionOwnerRef struct {
 	OwnerID   string
 }
 
-// SessionRepo provides SQLite persistence for sessions and event trajectories.
-type SessionRepo struct {
-	db *Database
-}
+// SessionRepo persists sessions and event trajectories.
+type SessionRepo struct{ db *Database }
 
 // SessionEventBatch pairs a session ID with events to batch-upsert atomically.
 type SessionEventBatch struct {
@@ -476,11 +472,14 @@ type SessionEventBatch struct {
 	Events    []protocol.SessionEvent
 }
 
-// StorageRepo provides dual-backend persistence for content-addressed attachments (`attachment`),
-// staged media inputs (`media_input`), and job input pins (`media_input_pin`).
-type StorageRepo struct {
-	db *Database
+// StreamEventWrite writes a single event inside CommitStreamEvents (pure INSERT when AllocateSeq is true).
+type StreamEventWrite struct {
+	Event       protocol.SessionEvent
+	AllocateSeq bool
 }
+
+// StorageRepo persists content-addressed attachments, media inputs, and job input pins.
+type StorageRepo struct{ db *Database }
 
 // Store is the single pure-persistence root bundling Database and all domain repos.
 // The 6 durable_* execution tables on the shared SQLite pool are owned exclusively by pkg/agent/durable.

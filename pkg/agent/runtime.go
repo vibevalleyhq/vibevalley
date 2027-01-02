@@ -403,5 +403,5 @@ func (r *VibeValleyRuntime) Open(ctx context.Context, opts oarcore.SessionOption
 		SessionID: sessionID,
 		Model:     &modelCopy,
 	})
-	return openWorkerDriver(ctx, shared, sessionID, brain, sc, opts.Cwd, permMode, r.Capabilities())
+	return openWorkerDriver(ctx, shared, sessionID, brain, sc, &opts, permMode, r.Capabilities())
 }

@@ -62,6 +62,22 @@ func (a *Service) notifySessionEvent(sessionID string) {
 	a.notifySessionEvFn(sessionID)
 }
 
+func mergeLiveStreamEntry(out []protocol.SessionEvent, ev protocol.SessionEvent) ([]protocol.SessionEvent, bool) {
+	for j := len(out) - 1; j >= 0; j-- {
+		if out[j].Seq == ev.Seq {
+			if out[j].Type == ev.Type && ev.Revision >= out[j].Revision {
+				out[j] = ev
+				return out, true
+			}
+			return out, false
+		}
+		if out[j].Seq < ev.Seq {
+			break
+		}
+	}
+	return append(out, ev), true
+}
+
 func (a *Service) overlayLiveStreamEvents(req protocol.SessionEventListInput, persisted []protocol.SessionEvent, limit int) []protocol.SessionEvent {
 	if a == nil || req.BeforeSeq != nil {
 		return persisted
@@ -88,45 +104,30 @@ func (a *Service) overlayLiveStreamEvents(req protocol.SessionEventListInput, pe
 	if req.Run != nil {
 		runFilter = *req.Run
 	}
-
-	out := persisted
-	cloned := false
-	ensureCloned := func() {
-		if !cloned {
-			out = append([]protocol.SessionEvent(nil), persisted...)
-			cloned = true
-		}
+	provisionalSeq := int64(0)
+	if len(persisted) > 0 && persisted[len(persisted)-1].Seq >= 0 {
+		provisionalSeq = persisted[len(persisted)-1].Seq
 	}
 
+	out := append([]protocol.SessionEvent(nil), persisted...)
+	changed := false
 	for i := range n {
 		ev := live[i]
 		if runFilter != "" && (ev.Run == nil || *ev.Run != runFilter) {
 			continue
 		}
+		if ev.Seq < 0 {
+			provisionalSeq++
+			ev.Seq = provisionalSeq
+		}
 		if req.AfterSeq != nil && ev.Seq <= *req.AfterSeq {
 			continue
 		}
-		replaced := false
-		for j := len(out) - 1; j >= 0; j-- {
-			if out[j].Seq == ev.Seq {
-				if ev.Revision >= out[j].Revision {
-					ensureCloned()
-					out[j] = ev
-				}
-				replaced = true
-				break
-			}
-			if out[j].Seq < ev.Seq {
-				break
-			}
-		}
-		if !replaced {
-			ensureCloned()
-			out = append(out, ev)
-		}
+		var updated bool
+		out, updated = mergeLiveStreamEntry(out, ev)
+		changed = changed || updated
 	}
-
-	if !cloned {
+	if !changed {
 		return persisted
 	}
 	slices.SortFunc(out, func(a, b protocol.SessionEvent) int {

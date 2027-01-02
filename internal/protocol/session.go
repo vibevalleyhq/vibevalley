@@ -371,10 +371,20 @@ const (
 	ExecutionPolicyKindSandboxDir ExecutionPolicyKind = "sandboxDir"
 )
 
+const DefaultSessionPermissionMode = SessionPermissionModeBypass
+
 type ExecutionPolicy struct {
 	Kind           ExecutionPolicyKind   `json:"kind"`
 	Repo           *string               `json:"repo,omitempty"`
 	PermissionMode SessionPermissionMode `json:"permissionMode,omitempty"`
+	AllowedRules   []string              `json:"allowedRules,omitempty"`
+}
+
+func (p ExecutionPolicy) EffectivePermissionMode() SessionPermissionMode {
+	if p.PermissionMode != "" {
+		return p.PermissionMode
+	}
+	return DefaultSessionPermissionMode
 }
 
 func ExecutionPolicyDirectCwd(repo *string, mode SessionPermissionMode) ExecutionPolicy {
@@ -391,7 +401,8 @@ func (p ExecutionPolicy) MarshalJSON() ([]byte, error) {
 		return MarshalTaggedValue("kind", p.Kind, struct {
 			Repo           *string               `json:"repo,omitempty"`
 			PermissionMode SessionPermissionMode `json:"permissionMode"`
-		}{p.Repo, p.PermissionMode})
+			AllowedRules   []string              `json:"allowedRules,omitempty"`
+		}{p.Repo, p.PermissionMode, p.AllowedRules})
 	case ExecutionPolicyKindSandboxDir:
 		return MarshalTagOnly("kind", p.Kind)
 	default:

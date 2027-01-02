@@ -284,6 +284,8 @@ type SessionOptions struct {
 	PermissionMode          PermissionMode
 	NativePermissions       NativePermissionsPolicy
 	UserQuestions           UserQuestionsPolicy
+	AllowedRules            []string
+	OnAllowRule             func(ruleKey string)
 	AppendSystemPrompt      *string
 	Env                     []EnvVar
 	RecordTo                string

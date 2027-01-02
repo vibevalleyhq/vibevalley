@@ -389,7 +389,7 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 		return "收到"
 	}
 
-	// 1. Repo-bound channel defaults to acceptEdits; /status consumes 0 LLM turns.
+	// 1. Repo-bound channel defaults to bypass; /status consumes 0 LLM turns.
 	chID := callServerTyped[string](t, app, protocol.OpChannelCreate.ID(), protocol.ChannelRequest{
 		Name:    "repo-bot",
 		Repo:    &repoName,
@@ -400,25 +400,36 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 		Text: "/status",
 	})
 	msgs := waitForChannelMessages(t, app, chID, 2)
-	if !strings.Contains(msgs[1].Text, "acceptEdits") || !strings.Contains(msgs[1].Text, "bot-repo") {
-		t.Fatalf("expected /status to report default acceptEdits + repo, got %q", msgs[1].Text)
+	if !strings.Contains(msgs[1].Text, "bypass") || !strings.Contains(msgs[1].Text, "bot-repo") {
+		t.Fatalf("expected /status to report default bypass + repo, got %q", msgs[1].Text)
 	}
 	if turns.Load() != 0 {
 		t.Fatalf("expected /status to use 0 LLM turns, got %d", turns.Load())
 	}
 
-	// 2. /mode bypass persists session permission mode on the channel session.
+	// 2. /mode edits persists session permission mode on the channel session, then /mode bypass restores bypass.
 	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
 		Id:   chID,
-		Text: "/mode bypass",
+		Text: "/mode edits",
 	})
 	msgs = waitForChannelMessages(t, app, chID, 4)
-	if !strings.Contains(msgs[3].Text, "bypass") {
-		t.Fatalf("expected /mode bypass ack, got %q", msgs[3].Text)
+	if !strings.Contains(msgs[3].Text, "acceptEdits") {
+		t.Fatalf("expected /mode edits ack, got %q", msgs[3].Text)
 	}
 	sessID := app.router.d.agent.FindChannelSession(context.Background(), chID, coder.Id, repoName, protocol.LocalMachineId)
 	if sessID == "" {
 		t.Fatalf("expected /mode to initialize channel session for (%s, %s)", chID, coder.Id)
+	}
+	if got := app.router.d.agent.ChannelSessionPermissionMode(context.Background(), sessID, "", repoDir); got != protocol.SessionPermissionModeAcceptEdits {
+		t.Fatalf("expected persisted permission mode acceptEdits, got %q", got)
+	}
+	_ = callServerTyped[protocol.ChatMessage](t, app, protocol.OpChannelMessageSend.ID(), protocol.SayRequest{
+		Id:   chID,
+		Text: "/mode bypass",
+	})
+	msgs = waitForChannelMessages(t, app, chID, 6)
+	if !strings.Contains(msgs[5].Text, "bypass") {
+		t.Fatalf("expected /mode bypass ack, got %q", msgs[5].Text)
 	}
 	if got := app.router.d.agent.ChannelSessionPermissionMode(context.Background(), sessID, "", repoDir); got != protocol.SessionPermissionModeBypass {
 		t.Fatalf("expected persisted permission mode bypass, got %q", got)
@@ -429,9 +440,9 @@ func TestChannelBotSlashCommandsAndPermissionMode(t *testing.T) {
 		Id:   chID,
 		Text: "/reset",
 	})
-	msgs = waitForChannelMessages(t, app, chID, 6)
-	if !strings.Contains(msgs[5].Text, "已重置") {
-		t.Fatalf("expected /reset ack, got %q", msgs[5].Text)
+	msgs = waitForChannelMessages(t, app, chID, 8)
+	if !strings.Contains(msgs[7].Text, "已重置") {
+		t.Fatalf("expected /reset ack, got %q", msgs[7].Text)
 	}
 	if afterID := app.router.d.agent.FindChannelSession(context.Background(), chID, coder.Id, repoName, protocol.LocalMachineId); afterID != "" {
 		t.Fatalf("expected /reset to close channel session, still found %q", afterID)

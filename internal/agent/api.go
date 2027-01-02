@@ -97,6 +97,8 @@ type Bridge struct {
 
 	liveMu                 sync.Mutex
 	liveSessions           map[string]*managedLiveSession
+	alwaysAllowedMu        sync.Mutex
+	sessionAllowAlways     map[string]map[string]bool
 	runtimeConvMu          sync.RWMutex
 	runtimeConvToSessionID map[string]string
 	crewMu           sync.Mutex
@@ -171,6 +173,7 @@ type LiveSessionOpen struct {
 	HandoffContext        func() string
 	AdditionalDirectories []string
 	McpServers            []protocol.MCPServer
+	AllowedRules          []string
 }
 
 // LiveTurnRequest executes one user prompt turn on a persistent live OAR session.
@@ -189,9 +192,11 @@ type LiveTurnSink struct {
 	OnTextDelta          func(delta string)
 	OnToolCallStart      func(callID, name string, input json.RawMessage)
 	OnToolCallEnd        func(callID, name string, ok bool, output string)
-	OnPermissionRequest  func(req protocol.SessionPermissionRequest)
-	OnInteractionRequest func(req protocol.SessionInteractionRequest)
-	OnPlanProposed       func(requestID, plan string)
+	OnPermissionRequest   func(req protocol.SessionPermissionRequest)
+	OnPermissionResolved  func(requestID string, decision protocol.SessionPermissionDecision, message *string)
+	OnInteractionRequest  func(req protocol.SessionInteractionRequest)
+	OnInteractionResolved func(requestID string, accepted bool, choice *string)
+	OnPlanProposed        func(requestID, plan string)
 	OnContextCompacted   func(summary string)
 	OnSubagentActivity   func(act sessionmodel.SubagentActivity)
 	OnUsage              func(tokens protocol.EventTokens)
@@ -291,6 +296,7 @@ type Service struct {
 	probedAll       bool
 	probingAll      bool
 	liveStreams     liveStreamRegistry
+	resolveMu       sync.Mutex
 }
 
 // OpenBridge constructs and wires a live runtime Bridge backed by store.Store.

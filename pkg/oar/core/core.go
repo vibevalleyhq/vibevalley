@@ -45,9 +45,11 @@ type SessionCore struct {
 	sessionID      string
 	mu             sync.Mutex
 	state          CoreState
-	afterTurnMu    sync.Mutex
-	afterTurn      func(StopReason)
-	nextFrameToken atomic.Uint64
+	afterTurnMu     sync.Mutex
+	afterTurn       func(StopReason)
+	permInterceptMu sync.Mutex
+	permIntercept   func(agentPath []string, kind EventKind) bool
+	nextFrameToken  atomic.Uint64
 	tasks          *kitcore.TaskGroup
 }
 
@@ -618,6 +620,14 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 }
 
 func (c *SessionCore) emitWithToken(token uint64, agentPath []string, kind EventKind) {
+	if kind.Type == EventPermissionRequested {
+		c.permInterceptMu.Lock()
+		intercept := c.permIntercept
+		c.permInterceptMu.Unlock()
+		if intercept != nil && intercept(agentPath, kind) {
+			return
+		}
+	}
 	finishedRootTurn := len(agentPath) == 0 && kind.Type == EventTurnFinished
 	c.mu.Lock()
 	sid, observed := c.emitLocked(token, agentPath, kind)

@@ -206,6 +206,17 @@ func (m *managedLiveSession) recordAppliedConfig(model, effort *string, mode *pr
 	m.mu.Unlock()
 }
 
+func needsBypassSpawnRecycle(runtimeID string, prev, next protocol.SessionPermissionMode) bool {
+	normRT := NormalizeRuntimeAlias(runtimeID)
+	if normRT != "antigravity" && normRT != "dsh" {
+		return false
+	}
+	if prev == "" || next == "" {
+		return false
+	}
+	return (prev == protocol.SessionPermissionModeBypass) != (next == protocol.SessionPermissionModeBypass)
+}
+
 // reconcileConfig ensures a reused live session matches req's model, effort, and permissionMode.
 // Returns false when the session is idle and must be reopened to apply launch-only configuration.
 func (m *managedLiveSession) reconcileConfig(ctx context.Context, req LiveSessionOpen, wantQuestions bool) bool {
@@ -225,9 +236,13 @@ func (m *managedLiveSession) reconcileConfig(ctx context.Context, req LiveSessio
 	needAppendSys := !sameOptString(m.appliedAppendSys, wantAppendSys)
 	needMcp := m.appliedMcpJSON != canonicalMcpServersJSON(req.McpServers)
 	busy := m.active != nil
+	prevPerm := m.appliedPerm
 	m.mu.Unlock()
 
 	if (needQuestions || needAppendSys || needMcp) && !busy {
+		return false
+	}
+	if needPerm && !busy && needsBypassSpawnRecycle(m.runtimeID, prevPerm, wantPerm) {
 		return false
 	}
 	if !needModel && !needEffort && !needPerm {
@@ -317,6 +332,7 @@ func (b *Bridge) SetConfig(ctx context.Context, sessionID string, model, effort 
 	}
 	ms.mu.Lock()
 	curQuestions := ms.appliedQuestions
+	curPerm := ms.appliedPerm
 	ms.mu.Unlock()
 
 	questionsChanged := userQuestions != nil && *userQuestions != curQuestions
@@ -326,6 +342,10 @@ func (b *Bridge) SetConfig(ctx context.Context, sessionID string, model, effort 
 		if !ms.hasActiveTurn() {
 			b.evictIdleSession(ms)
 		}
+		return nil
+	}
+	if mode != nil && !ms.hasActiveTurn() && needsBypassSpawnRecycle(ms.runtimeID, curPerm, *mode) {
+		b.evictIdleSession(ms)
 		return nil
 	}
 	var pm *oarcore.PermissionMode
@@ -403,11 +423,18 @@ func (b *Bridge) RespondPermission(ctx context.Context, sessionID, requestID str
 	if ms == nil || ms.sess == nil {
 		return nil
 	}
-	err := ms.sess.RespondPermission(ctx, requestID, toOARPermissionDecision(decision, message))
-	if err != nil && decision == protocol.SessionPermissionDecisionAllowAlways && isUnsupportedAgentError(err) {
-		return ms.sess.RespondPermission(ctx, requestID, oarcore.AllowOnce())
+	ruleKey := ms.getPendingPermRule(requestID)
+	if err := oarcore.RespondPermissionWithFallback(ctx, ms.sess.RespondPermission, requestID, toOARPermissionDecision(decision, message)); err != nil {
+		return err
 	}
-	return err
+	ms.deletePendingPermRule(requestID)
+	if decision == protocol.SessionPermissionDecisionAllowAlways && ruleKey != "" {
+		b.persistSessionAllowedRule(sessionID, ruleKey)
+		for _, otherID := range ms.takeMatchingPendingPermReqs(ruleKey, requestID) {
+			_ = oarcore.RespondPermissionWithFallback(ctx, ms.sess.RespondPermission, otherID, oarcore.AllowAlways())
+		}
+	}
+	return nil
 }
 
 // RespondInteraction forwards structured user question answers to the live OAR session via AnswerQuestion.

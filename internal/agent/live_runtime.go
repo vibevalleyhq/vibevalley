@@ -42,16 +42,17 @@ type sessionStreamWriter struct {
 	runID     string
 
 	flushMu        sync.Mutex // serializes SQLite upserts so coalesced flushes never reorder events
-	onBatchWritten func()     // optional test hook counting UpsertEventsBatch writes
+	onBatchWritten func()     // optional test hook counting CommitStreamEvents/AppendEvents writes
 	onPermNotify   func(protocol.SessionPermissionRequest)
 
 	mu                sync.Mutex
-	nextSeq           int64
 	thinkingSeq       int64
+	thinkingAlloc     bool
 	thinkingRev       int64
 	thinkingBuf       strings.Builder
 	thinkingDirty     bool
 	textSeq           int64
+	textAlloc         bool
 	textRev           int64
 	textBuf           strings.Builder
 	textDirty         bool
@@ -63,32 +64,35 @@ type sessionStreamWriter struct {
 	lastError         string
 }
 
-func newSessionStreamWriter(a *Service, sessionID, runID string, startSeq int64) *sessionStreamWriter {
+func newSessionStreamWriter(a *Service, sessionID, runID string) *sessionStreamWriter {
 	return &sessionStreamWriter{
 		agent:         a,
 		sessionID:     sessionID,
 		runID:         runID,
-		nextSeq:       startSeq,
+		thinkingSeq:   -1,
+		textSeq:       -1,
 		toolSeqByCall: make(map[string]int64),
 	}
 }
 
 func (w *sessionStreamWriter) sink() LiveTurnSink {
 	return LiveTurnSink{
-		OnResumeID:           w.onResumeID,
-		OnSessionTitle:       w.onSessionTitle,
-		OnThinkingDelta:      w.onThinkingDelta,
-		OnTextDelta:          w.onTextDelta,
-		OnToolCallStart:      w.onToolCallStart,
-		OnToolCallEnd:        w.onToolCallEnd,
-		OnPermissionRequest:  w.onPermissionRequest,
-		OnInteractionRequest: w.onInteractionRequest,
-		OnPlanProposed:       w.onPlanProposed,
-		OnContextCompacted:   w.onContextCompacted,
-		OnSubagentActivity:   w.onSubagentActivity,
-		OnUsage:              w.onUsage,
-		OnError:              w.onError,
-		OnTurnFinished:       w.onTurnFinished,
+		OnResumeID:            w.onResumeID,
+		OnSessionTitle:        w.onSessionTitle,
+		OnThinkingDelta:       w.onThinkingDelta,
+		OnTextDelta:           w.onTextDelta,
+		OnToolCallStart:       w.onToolCallStart,
+		OnToolCallEnd:         w.onToolCallEnd,
+		OnPermissionRequest:   w.onPermissionRequest,
+		OnPermissionResolved:  w.onPermissionResolved,
+		OnInteractionRequest:  w.onInteractionRequest,
+		OnInteractionResolved: w.onInteractionResolved,
+		OnPlanProposed:        w.onPlanProposed,
+		OnContextCompacted:    w.onContextCompacted,
+		OnSubagentActivity:    w.onSubagentActivity,
+		OnUsage:               w.onUsage,
+		OnError:               w.onError,
+		OnTurnFinished:        w.onTurnFinished,
 	}
 }
 
@@ -133,43 +137,73 @@ func optStringEqual(a, b *string) bool {
 	return *a == *b
 }
 
-func (w *sessionStreamWriter) upsert(ev protocol.SessionEvent) {
-	w.upsertBatch([]protocol.SessionEvent{ev})
-}
-
-func (w *sessionStreamWriter) upsertBatch(events []protocol.SessionEvent) {
-	if len(events) == 0 {
-		return
+func (w *sessionStreamWriter) commitStreamWrites(writes []store.StreamEventWrite, thinkIdx, textIdx int) []protocol.SessionEvent {
+	if len(writes) == 0 {
+		return nil
 	}
-	ctx := context.Background()
-	if err := w.agent.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-		SessionID: w.sessionID,
-		Events:    events,
-	}}); err != nil {
-		slog.Warn("agent.session.upsert_event_failed", "session_id", w.sessionID, "count", len(events), "err", err)
-	} else if w.onBatchWritten != nil {
+	committed, err := w.agent.sessionRepo.CommitStreamEvents(context.Background(), w.sessionID, writes)
+	if err != nil {
+		slog.Warn("agent.session.commit_stream_failed", "session_id", w.sessionID, "count", len(writes), "err", err)
+		return nil
+	}
+	if w.onBatchWritten != nil {
 		w.onBatchWritten()
 	}
+	if thinkIdx >= 0 || textIdx >= 0 {
+		w.mu.Lock()
+		if thinkIdx >= 0 && thinkIdx < len(committed) && w.thinkingRev > 0 && !w.thinkingAlloc {
+			w.thinkingSeq = committed[thinkIdx].Seq
+			w.thinkingAlloc = true
+		}
+		if textIdx >= 0 && textIdx < len(committed) && w.textRev > 0 && !w.textAlloc {
+			w.textSeq = committed[textIdx].Seq
+			w.textAlloc = true
+		}
+		w.mu.Unlock()
+	}
+	return committed
 }
 
-func (w *sessionStreamWriter) takeDirtyStreamEventsLocked() []protocol.SessionEvent {
-	var events []protocol.SessionEvent
+func (w *sessionStreamWriter) appendDiscrete(ev protocol.SessionEvent) []protocol.SessionEvent {
+	run := w.runID
+	ev.Run = &run
+	committed, err := w.agent.sessionRepo.AppendEvents(context.Background(), w.sessionID, []protocol.SessionEvent{ev})
+	if err != nil {
+		slog.Warn("agent.session.append_event_failed", "session_id", w.sessionID, "type", ev.Type, "err", err)
+		return nil
+	}
+	if w.onBatchWritten != nil {
+		w.onBatchWritten()
+	}
+	return committed
+}
+
+func (w *sessionStreamWriter) takeDirtyStreamWritesLocked() (writes []store.StreamEventWrite, thinkIdx, textIdx int) {
+	thinkIdx, textIdx = -1, -1
 	now := w.agent.nowMS()
-	if w.thinkingDirty && w.thinkingSeq > 0 {
+	if w.thinkingDirty && w.thinkingRev > 0 {
 		ev := protocol.NewSessionEvent(w.thinkingSeq, w.thinkingRev, now, protocol.SessionEventTypeAssistantThinking, w.thinkingBuf.String())
 		run := w.runID
 		ev.Run = &run
-		events = append(events, ev)
+		if !w.thinkingAlloc {
+			ev.Seq = 0
+		}
+		thinkIdx = len(writes)
+		writes = append(writes, store.StreamEventWrite{Event: ev, AllocateSeq: !w.thinkingAlloc})
 		w.thinkingDirty = false
 	}
-	if w.textDirty && w.textSeq > 0 {
+	if w.textDirty && w.textRev > 0 {
 		ev := protocol.NewSessionEvent(w.textSeq, w.textRev, now, protocol.SessionEventTypeAssistantMessage, w.textBuf.String())
 		run := w.runID
 		ev.Run = &run
-		events = append(events, ev)
+		if !w.textAlloc {
+			ev.Seq = 0
+		}
+		textIdx = len(writes)
+		writes = append(writes, store.StreamEventWrite{Event: ev, AllocateSeq: !w.textAlloc})
 		w.textDirty = false
 	}
-	return events
+	return writes, thinkIdx, textIdx
 }
 
 func (w *sessionStreamWriter) scheduleFlushLocked() {
@@ -192,13 +226,13 @@ func (w *sessionStreamWriter) flushPending(markDirty bool) {
 		w.flushTimer.Stop()
 		w.flushTimer = nil
 	}
-	events := w.takeDirtyStreamEventsLocked()
+	writes, thinkIdx, textIdx := w.takeDirtyStreamWritesLocked()
 	w.mu.Unlock()
 
-	if len(events) == 0 {
+	if len(writes) == 0 {
 		return
 	}
-	w.upsertBatch(events)
+	w.commitStreamWrites(writes, thinkIdx, textIdx)
 	_ = markDirty
 }
 
@@ -228,9 +262,9 @@ func (w *sessionStreamWriter) onThinkingDelta(delta string) {
 		w.mu.Unlock()
 		return
 	}
-	if w.thinkingSeq == 0 {
-		w.nextSeq++
-		w.thinkingSeq = w.nextSeq
+	if w.thinkingRev == 0 {
+		w.thinkingSeq = -1
+		w.thinkingAlloc = false
 		w.thinkingRev = 1
 	} else {
 		w.thinkingRev++
@@ -259,9 +293,9 @@ func (w *sessionStreamWriter) onTextDelta(delta string) {
 		w.mu.Unlock()
 		return
 	}
-	if w.textSeq == 0 {
-		w.nextSeq++
-		w.textSeq = w.nextSeq
+	if w.textRev == 0 {
+		w.textSeq = -1
+		w.textAlloc = false
 		w.textRev = 1
 	} else {
 		w.textRev++
@@ -317,21 +351,18 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 	action := liveToolAction(name, input)
 	w.flushMu.Lock()
 	w.mu.Lock()
-	pending := w.takeDirtyStreamEventsLocked()
+	writes, _, _ := w.takeDirtyStreamWritesLocked()
 	// Reset text/thinking streams so subsequent prose after a tool call opens a new block.
-	w.thinkingSeq = 0
+	w.thinkingSeq = -1
+	w.thinkingAlloc = false
 	w.thinkingRev = 0
 	w.thinkingBuf.Reset()
-	w.textSeq = 0
+	w.textSeq = -1
+	w.textAlloc = false
 	w.textRev = 0
 	w.textBuf.Reset()
 
-	w.nextSeq++
-	seq := w.nextSeq
-	if callID != "" {
-		w.toolSeqByCall[callID] = seq
-	}
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeToolCall, name)
+	ev := protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypeToolCall, name)
 	ev.Action = &action
 	run := w.runID
 	ev.Run = &run
@@ -343,9 +374,15 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 		ev.Input = &inStr
 	}
 	ev.ToolMeta = sessionmodel.ExtractToolMeta(name, string(action), "", inStr, "", nil)
+	writes = append(writes, store.StreamEventWrite{Event: ev, AllocateSeq: true})
 	w.mu.Unlock()
 
-	w.upsertBatch(append(pending, ev))
+	committed := w.commitStreamWrites(writes, -1, -1)
+	if callID != "" && len(committed) > 0 {
+		w.mu.Lock()
+		w.toolSeqByCall[callID] = committed[len(committed)-1].Seq
+		w.mu.Unlock()
+	}
 	w.agent.clearLiveStream(w.sessionID)
 	w.flushMu.Unlock()
 	w.agent.notifySessionEvent(w.sessionID)
@@ -354,12 +391,9 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 
 func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output string) {
 	w.mu.Lock()
-	w.nextSeq++
-	seq := w.nextSeq
 	callSeq, hasCall := w.toolSeqByCall[callID]
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeToolResult, name)
-	run := w.runID
-	ev.Run = &run
+	w.mu.Unlock()
+	ev := protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypeToolResult, name)
 	if hasCall {
 		c := callSeq
 		ev.Call = &c
@@ -374,43 +408,28 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 		out := output
 		ev.Output = &out
 	}
-	w.mu.Unlock()
-
-	w.upsert(ev)
+	w.appendDiscrete(ev)
 	w.agent.notifySessionEvent(w.sessionID)
 }
 
 func (w *sessionStreamWriter) onSubagentActivity(act sessionmodel.SubagentActivity) {
 	cp := act
 	summary := cp.Summary()
-	w.mu.Lock()
-	w.nextSeq++
-	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeSubagentActivity, summary)
-	run := w.runID
-	ev.Run = &run
+	ev := protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypeSubagentActivity, summary)
 	ev.SubagentActivity = &cp
 	if cp.ThreadID != "" {
 		tid := cp.ThreadID
 		ev.ThreadId = &tid
 	}
-	w.mu.Unlock()
-	w.upsert(ev)
+	w.appendDiscrete(ev)
 	w.agent.notifySessionEvent(w.sessionID)
 }
 
 func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermissionRequest) {
-	w.mu.Lock()
-	w.nextSeq++
-	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypePermissionRequest, req.Summary)
-	run := w.runID
-	ev.Run = &run
+	ev := protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypePermissionRequest, req.Summary)
 	cp := req
 	ev.Permission = &cp
-	w.mu.Unlock()
-
-	w.upsert(ev)
+	w.appendDiscrete(ev)
 	w.agent.notifySessionEvent(w.sessionID)
 	w.setWorkingAction(protocol.SessionActionWait, req.Summary)
 	if w.agent.sessionRepo != nil && req.RequestId != "" {
@@ -440,22 +459,19 @@ func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermission
 	}
 }
 
+func (w *sessionStreamWriter) onPermissionResolved(requestID string, decision protocol.SessionPermissionDecision, message *string) {
+	_ = w.agent.settlePermissionResolution(context.Background(), w.sessionID, requestID, decision, message, w.runID)
+}
+
 func (w *sessionStreamWriter) onInteractionRequest(req protocol.SessionInteractionRequest) {
 	summary := "awaiting user input"
 	if len(req.Questions) > 0 && strings.TrimSpace(req.Questions[0].Question) != "" {
 		summary = strings.TrimSpace(req.Questions[0].Question)
 	}
-	w.mu.Lock()
-	w.nextSeq++
-	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeInteractionRequest, summary)
-	run := w.runID
-	ev.Run = &run
+	ev := protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypeInteractionRequest, summary)
 	cp := req
 	ev.Interaction = &cp
-	w.mu.Unlock()
-
-	w.upsert(ev)
+	w.appendDiscrete(ev)
 	w.agent.notifySessionEvent(w.sessionID)
 	w.setWorkingAction(protocol.SessionActionWait, summary)
 	if w.agent.sessionRepo != nil && req.RequestId != "" {
@@ -482,6 +498,10 @@ func (w *sessionStreamWriter) onInteractionRequest(req protocol.SessionInteracti
 	}
 }
 
+func (w *sessionStreamWriter) onInteractionResolved(requestID string, accepted bool, choice *string) {
+	_ = w.agent.settleInteractionResolution(context.Background(), w.sessionID, requestID, accepted, choice, w.runID)
+}
+
 func (w *sessionStreamWriter) onPlanProposed(requestID, plan string) {
 	p := plan
 	w.onPermissionRequest(protocol.SessionPermissionRequest{
@@ -496,30 +516,15 @@ func (w *sessionStreamWriter) onContextCompacted(summary string) {
 	if strings.TrimSpace(summary) == "" {
 		summary = "compacted session history"
 	}
-	w.mu.Lock()
-	w.nextSeq++
-	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeContextCompacted, summary)
-	run := w.runID
-	ev.Run = &run
-	w.mu.Unlock()
-
-	w.upsert(ev)
+	w.appendDiscrete(protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypeContextCompacted, summary))
 	w.agent.notifySessionEvent(w.sessionID)
 }
 
 func (w *sessionStreamWriter) onUsage(tokens protocol.EventTokens) {
-	w.mu.Lock()
-	w.nextSeq++
-	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeLlmUsage, "")
-	run := w.runID
-	ev.Run = &run
+	ev := protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypeLlmUsage, "")
 	tokCopy := tokens
 	ev.Tokens = &tokCopy
-	w.mu.Unlock()
-
-	w.upsert(ev)
+	w.appendDiscrete(ev)
 }
 
 func (w *sessionStreamWriter) onError(message string) {
@@ -529,14 +534,8 @@ func (w *sessionStreamWriter) onError(message string) {
 	}
 	w.mu.Lock()
 	w.lastError = msg
-	w.nextSeq++
-	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeRunError, msg)
-	run := w.runID
-	ev.Run = &run
 	w.mu.Unlock()
-
-	w.upsert(ev)
+	w.appendDiscrete(protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypeRunError, msg))
 	w.agent.notifySessionEvent(w.sessionID)
 }
 
@@ -554,9 +553,7 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 		w.flushTimer.Stop()
 		w.flushTimer = nil
 	}
-	pending := w.takeDirtyStreamEventsLocked()
-	w.nextSeq++
-	seq := w.nextSeq
+	writes, _, _ := w.takeDirtyStreamWritesLocked()
 	summary := strings.TrimSpace(w.textBuf.String())
 	if summary == "" && w.lastError != "" {
 		summary = w.lastError
@@ -564,14 +561,15 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 	if summary == "" {
 		summary = reason
 	}
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeRunEnd, string(outcome))
+	ev := protocol.NewSessionEvent(0, 1, w.agent.nowMS(), protocol.SessionEventTypeRunEnd, string(outcome))
 	run := w.runID
 	ev.Run = &run
 	outVal := outcome
 	ev.Outcome = &outVal
+	writes = append(writes, store.StreamEventWrite{Event: ev, AllocateSeq: true})
 	w.mu.Unlock()
 
-	w.upsertBatch(append(pending, ev))
+	w.commitStreamWrites(writes, -1, -1)
 	w.agent.clearLiveStream(w.sessionID)
 	w.flushMu.Unlock()
 	w.agent.notifySessionEvent(w.sessionID)

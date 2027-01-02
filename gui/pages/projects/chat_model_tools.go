@@ -382,7 +382,7 @@ func runtimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
 // defaultPermissionModeForRuntime returns the default ChatUI permission mode for a runtime.
 // Aligned with OAR: all runtimes run YOLO (bypass) by default; interactive questions use userQuestions: "host".
 func defaultPermissionModeForRuntime(_ string) protocol.SessionPermissionMode {
-	return protocol.SessionPermissionModeBypass
+	return protocol.DefaultSessionPermissionMode
 }
 
 func defaultModelForRuntimeInfo(rt protocol.RuntimeInfo) string {

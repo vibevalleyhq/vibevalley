@@ -684,6 +684,10 @@ func (o *Orchestration) runChannelBatchTurn(ctx context.Context, laneKey string,
 	if strings.TrimSpace(chTitle) != "" {
 		title = ag.Name + " · #" + strings.TrimSpace(chTitle)
 	}
+	var initialPerm protocol.SessionPermissionMode
+	if chRow.PermissionMode != nil && *chRow.PermissionMode != "" {
+		initialPerm = *chRow.PermissionMode
+	}
 	sessID, apiErr := o.agent.EnsureBotSession(ctx, agent.BotSessionSpec{
 		ExistingSessionID: existingSessID,
 		Subject:           protocol.SessionSubjectChannel(channelID),
@@ -692,6 +696,7 @@ func (o *Orchestration) runChannelBatchTurn(ctx context.Context, laneKey string,
 		Cwd:               cwd,
 		MachineID:         effectiveMachine,
 		Agent:             ag,
+		PermissionMode:    initialPerm,
 	})
 	if apiErr != nil || sessID == "" {
 		return "", apiErr
@@ -710,9 +715,6 @@ func (o *Orchestration) runChannelBatchTurn(ctx context.Context, laneKey string,
 
 	prompt, firstBatchNum, attachmentIDs := buildChannelBatchPrompt(batch)
 	permMode := o.agent.ChannelSessionPermissionMode(ctx, sessID, repoName, cwd)
-	if chRow.PermissionMode != nil && *chRow.PermissionMode != "" {
-		permMode = *chRow.PermissionMode
-	}
 	sysCtx := o.buildChannelTurnSystemContext(ctx, chRow, chTitle, repoName, ag, permMode, firstBatchNum)
 
 	callbacks := &agent.ChannelTurnCallbacks{
@@ -939,7 +941,7 @@ func (o *Orchestration) ensureIssueBotSession(ctx context.Context, iss protocol.
 		Cwd:            cwd,
 		MachineID:      machineID,
 		Agent:          ag,
-		PermissionMode: protocol.SessionPermissionModeAcceptEdits,
+		PermissionMode: protocol.SessionPermissionModeBypass,
 	})
 	if apiErr != nil {
 		return ""

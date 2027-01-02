@@ -713,3 +713,59 @@ func TestVibeValleyRuntimeSupportsManualCompact(t *testing.T) {
 		t.Fatalf("texts = %q, want turn four", got)
 	}
 }
+
+func TestGovernanceAllowAlwaysPersistsForConversation(t *testing.T) {
+	ctx := context.Background()
+	work := t.TempDir()
+	firstCall := ai.ToolCall{ID: "perm-1", Name: "write", Arguments: `{"path":"first.txt","content":"one"}`}
+	secondCall := ai.ToolCall{ID: "perm-2", Name: "write", Arguments: `{"path":"second.txt","content":"two"}`}
+
+	rt := newTestRuntime(t, nil, newAnswers(
+		makeMsg(nil, firstCall),
+		makeMsg(new("wrote first")),
+		makeMsg(nil, secondCall),
+		makeMsg(new("wrote second")),
+	))
+
+	sess, err := rt.Open(ctx, oarcore.SessionOptions{
+		Cwd:            work,
+		PermissionMode: oarcore.PermissionAsk,
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sess.Dispose(ctx)
+
+	rx := sess.Events()
+	if err := sess.Prompt(ctx, textBlocks("create first")); err != nil {
+		t.Fatalf("prompt 1: %v", err)
+	}
+	first := collectUntil(t, rx, func(k oarcore.EventKind) bool { return k.Type == oarcore.EventPermissionRequested })
+	req1 := first[len(first)-1].Kind
+	if req1.RequestID != "perm-1" || req1.Tool != "write" {
+		t.Fatalf("unexpected perm 1: %+v", req1)
+	}
+	if err := sess.RespondPermission(ctx, "perm-1", oarcore.AllowAlways()); err != nil {
+		t.Fatalf("allow always perm-1: %v", err)
+	}
+	rest1 := collectUntil(t, rx, isTurnFinished)
+	if got := concatTexts(rest1); got != "wrote first" {
+		t.Fatalf("turn 1 texts = %q, want wrote first", got)
+	}
+
+	if err := sess.Prompt(ctx, textBlocks("create second")); err != nil {
+		t.Fatalf("prompt 2: %v", err)
+	}
+	rest2 := collectUntil(t, rx, isTurnFinished)
+	for _, ev := range rest2 {
+		if ev.Kind.Type == oarcore.EventPermissionRequested {
+			t.Fatalf("unexpected second permission request after AllowAlways: %+v", ev.Kind)
+		}
+	}
+	if got := concatTexts(rest2); got != "wrote second" {
+		t.Fatalf("turn 2 texts = %q, want wrote second", got)
+	}
+	if raw, err := os.ReadFile(filepath.Join(work, "second.txt")); err != nil || string(raw) != "two" {
+		t.Fatalf("second.txt = %q (err=%v), want two", string(raw), err)
+	}
+}

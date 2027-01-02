@@ -426,9 +426,10 @@ func recordEvaluation(tx *durable.Tx, conv, taskID, callID string, args json.Raw
 
 // Decision is a user's approval or rejection for a parked permission request.
 type intDecision struct {
-	ToolCallID string `json:"toolCallId"`
-	Approved   bool   `json:"approved"`
-	Reason     string `json:"reason"`
+	ToolCallID  string `json:"toolCallId"`
+	Approved    bool   `json:"approved"`
+	AllowAlways bool   `json:"allowAlways,omitempty"`
+	Reason      string `json:"reason"`
 }
 
 // Resolve idempotently records a permission Decision, signals the parked task,
@@ -480,6 +481,12 @@ func resolve(ctx context.Context, store *durable.Store, _ *durable.Scheduler, co
 
 		if _, _, err := tx.SendSignal(taskID, permissionSignal, key, signalBytes); err != nil {
 			return err
+		}
+		if decision.Approved && decision.AllowAlways && strings.TrimSpace(pending.ToolName) != "" {
+			if gov.AlwaysAllowedTools == nil {
+				gov.AlwaysAllowedTools = make(map[string]bool)
+			}
+			gov.AlwaysAllowedTools[pending.ToolName] = true
 		}
 		delete(gov.PendingPermissions, taskID)
 		_, err = writeDoc(tx, governanceDoc, intScope, conv, &gov)
@@ -563,17 +570,34 @@ func defaultGovernanceExtension() *governanceExtension {
 
 func (g *governanceExtension) effectivePermissions(ctx context.Context, store *durable.Store, conv string) (intPermissions, error) {
 	var mode string
+	var alwaysAllowed []string
 	if err := store.Read(ctx, func(r *durable.Read) error {
 		var err error
 		mode, err = sessionPermissionMode(r, conv)
-		return err
+		if err != nil {
+			return err
+		}
+		if gov, gErr := readDocOpt(r, governanceDoc, intScope, conv); gErr == nil && gov != nil {
+			for tool, allowed := range gov.AlwaysAllowedTools {
+				if allowed && strings.TrimSpace(tool) != "" {
+					alwaysAllowed = append(alwaysAllowed, tool)
+				}
+			}
+		}
+		return nil
 	}); err != nil {
 		return intPermissions{}, err
 	}
+	var perms intPermissions
 	if mode != "" {
-		return permissionsForMode(mode, g.Permissions), nil
+		perms = permissionsForMode(mode, g.Permissions)
+	} else {
+		perms = g.Permissions.clone()
 	}
-	return g.Permissions.clone(), nil
+	for _, tool := range alwaysAllowed {
+		perms.Overrides[tool] = policyAlwaysAllow
+	}
+	return perms, nil
 }
 
 func (*governanceExtension) Name() string {

@@ -59,10 +59,14 @@ func openWorkerDriver(
 	sessionID string,
 	brain *Brain,
 	sc *oarcore.SessionCore,
-	cwd string,
+	opts *oarcore.SessionOptions,
 	permMode oarcore.PermissionMode,
 	caps oarcore.Capabilities,
 ) (oarcore.Session, error) {
+	cwd := ""
+	if opts != nil {
+		cwd = opts.Cwd
+	}
 	conversation := WorkerConversation(sessionID)
 
 	var cmdMu sync.Mutex
@@ -220,12 +224,25 @@ func openWorkerDriver(
 		return nil, failedStoreErr(err)
 	}
 
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	driver := &workerDriver{
+		execution:    execution,
+		conversation: conversation,
+		brain:        brain,
+		core:         sc,
+		cancelCtx:    cancelCtx,
+		cancel:       cancel,
+	}
+	cs := oarcore.NewCoreSession(sc, driver, caps)
+	cs.ApplySessionOptions(opts)
+
 	// Register the resumed turn in SessionCore before AttachWorker wakes any sleeping task
 	// so resumed stream/permission events strictly follow TurnStarted.
 	if unfinished != nil {
 		var probe workerCheckpointProbe
 		_ = json.Unmarshal(unfinished.Checkpoint, &probe)
 		if err := sc.BeginTurn(probe.Prompt); err != nil {
+			cancel()
 			return nil, err
 		}
 		for _, pending := range pendingApprovals {
@@ -240,22 +257,14 @@ func openWorkerDriver(
 	}
 
 	if err := execution.Harness.AttachWorker(ctx, conversation, brain, observer); err != nil {
+		cancel()
 		return nil, failedStoreErr(err)
 	}
 
-	cancelCtx, cancel := context.WithCancel(context.Background())
-	driver := &workerDriver{
-		execution:    execution,
-		conversation: conversation,
-		brain:        brain,
-		core:         sc,
-		cancelCtx:    cancelCtx,
-		cancel:       cancel,
-	}
 	if unfinished != nil {
 		driver.follow(*unfinished)
 	}
-	return oarcore.NewCoreSession(sc, driver, caps), nil
+	return cs, nil
 }
 
 func (d *workerDriver) follow(task durable.Task) {
@@ -468,9 +477,10 @@ func (d *workerDriver) RespondPermission(ctx context.Context, requestID string, 
 		reason = *decision.Message
 	}
 	if err := resolve(ctx, d.execution.Store(), d.execution.Scheduler, d.conversation, taskID, intDecision{
-		ToolCallID: requestID,
-		Approved:   approved,
-		Reason:     reason,
+		ToolCallID:  requestID,
+		Approved:    approved,
+		AllowAlways: decision.Kind == oarcore.DecisionAllowAlways,
+		Reason:      reason,
 	}); err != nil {
 		return failedStoreErr(err)
 	}
