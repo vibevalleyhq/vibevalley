@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"uuid"
+
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
@@ -365,7 +367,10 @@ type claudeDriver struct {
 	shared *claudeShared
 }
 
-func (d *claudeDriver) sendUser(content []core.ContentBlock) error {
+func (d *claudeDriver) sendUser(content []core.ContentBlock, msgUUID string) error {
+	if msgUUID == "" {
+		msgUUID = uuid.New().String()
+	}
 	allText := true
 	for _, b := range content {
 		if b.Kind != core.ContentText {
@@ -403,7 +408,7 @@ func (d *claudeDriver) sendUser(content []core.ContentBlock) error {
 			Content any    `json:"content"`
 		}{Role: "user", Content: msgContent},
 		ParentToolUseID: nil,
-		UUID:            d.shared.core.SpanID(),
+		UUID:            msgUUID,
 		SessionID:       d.shared.core.SessionID(),
 	})
 }
@@ -423,14 +428,26 @@ func (d *claudeDriver) CheckContent(content []core.ContentBlock) error {
 }
 
 func (d *claudeDriver) StartTurn(_ context.Context, content []core.ContentBlock) error {
+	msgUUID := uuid.New().String()
 	d.shared.steersMu.Lock()
 	d.shared.steers = nil
 	d.shared.steersMu.Unlock()
-	return d.sendUser(content)
+	d.shared.projMu.Lock()
+	d.shared.projector.activeCommandUUID = msgUUID
+	d.shared.projMu.Unlock()
+	if err := d.sendUser(content, msgUUID); err != nil {
+		d.shared.projMu.Lock()
+		if d.shared.projector.activeCommandUUID == msgUUID {
+			d.shared.projector.activeCommandUUID = ""
+		}
+		d.shared.projMu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (d *claudeDriver) Steer(_ context.Context, content []core.ContentBlock) error {
-	if err := d.sendUser(content); err != nil {
+	if err := d.sendUser(content, uuid.New().String()); err != nil {
 		return err
 	}
 	d.shared.steersMu.Lock()

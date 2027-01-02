@@ -106,17 +106,14 @@ func (w *sessionStreamWriter) onResumeID(resumeID *string) {
 		return
 	}
 	var prev *string
-	var run *string
 	if extra != nil {
 		prev = extra.AgentSession
-		run = extra.Run
 	}
 	if optStringEqual(prev, normalized) {
 		return
 	}
 	if err := w.agent.sessionRepo.PutExtra(ctx, w.sessionID, store.SessionExtra{
 		AgentSession: normalized,
-		Run:          run,
 	}); err != nil {
 		slog.Warn("agent.session.put_extra_failed", "session_id", w.sessionID, "err", err)
 	}

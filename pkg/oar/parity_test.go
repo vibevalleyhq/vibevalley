@@ -629,3 +629,111 @@ func TestCrewSpawnAppendSystemPromptMcpServersAndPermissionMode(t *testing.T) {
 		t.Fatalf("expected PermissionPlan, got %q", gotPerm)
 	}
 }
+
+func TestClaudeSendUserUniqueUUIDsAndCommandLifecycleGuard(t *testing.T) {
+	// 1. Fresh UUIDs per outbound user frame across StartTurn and mid-turn Steer (never reusing SpanID).
+	dir := t.TempDir()
+	capture := filepath.Join(dir, "stdin.jsonl")
+	scriptPath := filepath.Join(dir, "fake-claude.sh")
+	script := "#!/bin/sh\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> " + capture + "; printf 'ok\\n'; done\n"
+	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake claude: %v", err)
+	}
+
+	opts := testOpts(t)
+	opts.Cwd = dir
+	sc, err := core.OpenSessionCore("claude", "sess-resume-1", &opts, nil)
+	if err != nil {
+		t.Fatalf("OpenSessionCore: %v", err)
+	}
+	ackCh := make(chan struct{}, 8)
+	child, err := core.SpawnLineChild(core.SpawnSpec{
+		Label:  "claude-uuid-test",
+		Binary: scriptPath,
+		Cwd:    dir,
+	}, func(line string) {
+		if strings.TrimSpace(line) == "ok" {
+			ackCh <- struct{}{}
+		}
+	}, func(*int, string) {})
+	if err != nil {
+		t.Fatalf("SpawnLineChild: %v", err)
+	}
+	shared := &claudeShared{
+		core:      sc,
+		proc:      core.NewChildProcess(),
+		projector: newClaudeProjector(),
+		control:   core.NewPendingRPCCalls[string, claudeControlResult](),
+		cwd:       dir,
+	}
+	shared.proc.Attach(child)
+	drv := &claudeDriver{shared: shared}
+
+	if err := drv.StartTurn(context.Background(), textContent("first")); err != nil {
+		t.Fatalf("StartTurn 1: %v", err)
+	}
+	firstCmdUUID := shared.projector.activeCommandUUID
+	if firstCmdUUID == "" {
+		t.Fatal("expected activeCommandUUID populated on StartTurn")
+	}
+	if err := drv.Steer(context.Background(), textContent("steer-in")); err != nil {
+		t.Fatalf("Steer: %v", err)
+	}
+	if shared.projector.activeCommandUUID != firstCmdUUID {
+		t.Fatalf("expected Steer not to overwrite activeCommandUUID %q, got %q", firstCmdUUID, shared.projector.activeCommandUUID)
+	}
+	if err := drv.StartTurn(context.Background(), textContent("second")); err != nil {
+		t.Fatalf("StartTurn 2: %v", err)
+	}
+	for range 3 {
+		select {
+		case <-ackCh:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for fake claude to capture 3 user frames")
+		}
+	}
+	child.Kill(context.Background())
+
+	raw, err := os.ReadFile(capture)
+	if err != nil {
+		t.Fatalf("read captured stdin: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected 3 captured user frames, got %d: %s", len(lines), string(raw))
+	}
+	seen := make(map[string]bool, 3)
+	for i, ln := range lines {
+		var frame struct {
+			UUID string `json:"uuid"`
+		}
+		if err := json.Unmarshal([]byte(ln), &frame); err != nil {
+			t.Fatalf("decode frame %d: %v", i, err)
+		}
+		if frame.UUID == "" || strings.HasPrefix(frame.UUID, "turn-") || seen[frame.UUID] {
+			t.Fatalf("frame %d expected unique non-turn-N UUID, got %q (seen=%v)", i, frame.UUID, seen)
+		}
+		seen[frame.UUID] = true
+	}
+
+	// 2. Orphan terminal command_lifecycle without result emits EventError + EventTurnFinished (StopError).
+	proj := newClaudeProjector()
+	proj.activeCommandUUID = "cmd-orphan"
+	outs := proj.Feed(json.RawMessage(`{"type":"command_lifecycle","command_uuid":"cmd-orphan","state":"completed"}`))
+	if len(outs) != 2 || outs[0].Event.Type != core.EventError || outs[1].Event.Type != core.EventTurnFinished || outs[1].Event.Reason != core.StopError {
+		t.Fatalf("expected EventError + StopError on orphan command_lifecycle, got %+v", outs)
+	}
+	if proj.activeCommandUUID != "" {
+		t.Fatalf("expected activeCommandUUID cleared, got %q", proj.activeCommandUUID)
+	}
+
+	// 3. Normal result followed by command_lifecycle emits only ONE EventTurnFinished.
+	proj.activeCommandUUID = "cmd-ok"
+	resOuts := proj.Feed(json.RawMessage(`{"type":"result","subtype":"success","is_error":false}`))
+	if len(resOuts) != 1 || resOuts[0].Event.Type != core.EventTurnFinished || resOuts[0].Event.Reason != core.StopCompleted {
+		t.Fatalf("expected StopCompleted from result, got %+v", resOuts)
+	}
+	if tailOuts := proj.Feed(json.RawMessage(`{"type":"command_lifecycle","command_uuid":"cmd-ok","state":"completed"}`)); len(tailOuts) != 0 {
+		t.Fatalf("expected trailing command_lifecycle ignored after result, got %+v", tailOuts)
+	}
+}

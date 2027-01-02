@@ -319,16 +319,16 @@ func TestChannelTurnDisablesUserQuestionsAndDefaultsRemoteRepoAcceptEdits(t *tes
 		t.Fatalf("Create: %v", apiErr)
 	}
 
-	sessID, apiErr := svc.EnsureChannelResidentSession(ctx, ChannelResidentSessionSpec{
-		ChannelID:    "ch-remote",
-		ChannelTitle: "remote",
-		RepoName:     "my-repo",
-		Cwd:          "",
-		MachineID:    "mac-mini",
-		Agent:        bot,
+	sessID, apiErr := svc.EnsureBotSession(ctx, BotSessionSpec{
+		Subject:   protocol.SessionSubjectChannel("ch-remote"),
+		Title:     bot.Name + " · #remote",
+		RepoName:  "my-repo",
+		Cwd:       "",
+		MachineID: "mac-mini",
+		Agent:     bot,
 	})
 	if apiErr != nil {
-		t.Fatalf("EnsureChannelResidentSession: %v", apiErr)
+		t.Fatalf("EnsureBotSession: %v", apiErr)
 	}
 	if got := svc.ChannelSessionPermissionMode(ctx, sessID, "my-repo", ""); got != protocol.SessionPermissionModeAcceptEdits {
 		t.Fatalf("expected remote repo channel default acceptEdits, got %q", got)

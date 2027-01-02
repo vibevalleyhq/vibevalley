@@ -120,15 +120,17 @@ type Bridge struct {
 	DetectEgressCountry func(ctx context.Context) string
 }
 
-// ChannelResidentSessionSpec configures opening or reusing a channel's resident agent session.
-type ChannelResidentSessionSpec struct {
+// BotSessionSpec configures opening, reusing, or in-place rebinding a canonical
+// Bot-bound session (`owner_type` = "channel" or "issue").
+type BotSessionSpec struct {
 	ExistingSessionID string
-	ChannelID         string
-	ChannelTitle      string
+	Subject           protocol.SessionSubject
+	Title             string
 	RepoName          string
 	Cwd               string
 	MachineID         string
 	Agent             protocol.Agent
+	PermissionMode    protocol.SessionPermissionMode
 }
 
 // ChannelTurnCallbacks optionally observes live events during a channel turn.

@@ -140,11 +140,7 @@ func (a *Service) updateCollaboratorState(ctx context.Context, sess protocol.Ses
 	if trimmed := strings.TrimSpace(childNativeID); trimmed != "" {
 		if extra, err := a.sessionRepo.Extra(ctx, sess.Id); err == nil {
 			if extra == nil || extra.AgentSession == nil || *extra.AgentSession != trimmed {
-				next := store.SessionExtra{AgentSession: &trimmed}
-				if extra != nil {
-					next.Run = extra.Run
-				}
-				_ = a.sessionRepo.PutExtra(ctx, sess.Id, next)
+				_ = a.sessionRepo.PutExtra(ctx, sess.Id, store.SessionExtra{AgentSession: &trimmed})
 			}
 		}
 	}
@@ -504,56 +500,34 @@ func (a *Service) prepareIssueCollaboratorSession(
 	if issueID == "" || botID == "" || a.sessionRepo == nil {
 		return nil
 	}
-	collabID := fmt.Sprintf("sess_iss_%s_%s", issueID, botID)
-	sess, err := a.sessionRepo.Get(ctx, collabID)
-	if err != nil {
+	ag, ok := a.ResolveChannelAgent(ctx, botID)
+	if !ok {
+		ag = protocol.Agent{Id: botID, Name: botID, Runtime: runtimeID}
+	} else if strings.TrimSpace(runtimeID) != "" {
+		ag.Runtime = runtimeID
+	}
+	collabID, apiErr := a.EnsureBotSession(ctx, BotSessionSpec{
+		Subject:  protocol.SessionSubjectIssue(issueID),
+		Title:    cmp.Or(strings.TrimSpace(ag.Name), botID),
+		RepoName: derefTrim(repo),
+		Cwd:      cwd,
+		Agent:    ag,
+	})
+	if apiErr != nil || collabID == "" {
 		return nil
 	}
-	now := a.nowMS()
-	if sess == nil {
-		role := protocol.AgentRoleWorker
-		mode := protocol.SessionModeExecute
-		subj := protocol.SessionSubjectIssue(issueID)
-		profileID := botID
-		name := botID
-		if ag, ok := a.ResolveChannelAgent(ctx, botID); ok && strings.TrimSpace(ag.Name) != "" {
-			name = ag.Name
-		}
-		var cwdPtr *string
-		if strings.TrimSpace(cwd) != "" {
-			c := strings.TrimSpace(cwd)
-			cwdPtr = &c
-		}
-		created := protocol.Session{
-			Id:         collabID,
-			Controller: protocol.SessionControllerIssueBoard,
-			Role:       &role,
-			Subject:    &subj,
-			Mode:       &mode,
-			Name:       name,
-			Profile:    &profileID,
-			Runtime:    runtimeID,
-			Cwd:        cwdPtr,
-			Policy:     protocol.ExecutionPolicyDirectCwd(repo, protocol.SessionPermissionModeAcceptEdits),
-			Bindings:   []protocol.ContextRef{},
-			HiredAt:    now,
-			Phase:      protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working"),
-		}
-		if err := a.sessionRepo.Put(ctx, &created, false); err != nil {
-			return nil
-		}
-		sess = &created
-	} else {
-		if opts.Resume == nil && NormalizeRuntimeAlias(sess.Runtime) == runtimeID {
-			if extra, eErr := a.sessionRepo.Extra(ctx, collabID); eErr == nil && extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
-				rid := strings.TrimSpace(*extra.AgentSession)
-				opts.Resume = &rid
-			}
-		}
-		sess.Runtime = runtimeID
-		sess.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
-		_ = a.sessionRepo.Put(ctx, sess, false)
+	sess, err := a.sessionRepo.Get(ctx, collabID)
+	if err != nil || sess == nil {
+		return nil
 	}
+	if opts.Resume == nil && strings.EqualFold(NormalizeRuntimeAlias(sess.Runtime), NormalizeRuntimeAlias(ag.Runtime)) {
+		if extra, eErr := a.sessionRepo.Extra(ctx, collabID); eErr == nil && extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
+			rid := strings.TrimSpace(*extra.AgentSession)
+			opts.Resume = &rid
+		}
+	}
+	sess.Phase = protocol.NewPhaseWorking(a.nowMS(), protocol.SessionActionThinking, "working")
+	_ = a.sessionRepo.Put(ctx, sess, false)
 	return sess
 }
 

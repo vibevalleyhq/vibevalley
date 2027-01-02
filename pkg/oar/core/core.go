@@ -3,13 +3,14 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"uuid"
 
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
@@ -499,7 +500,7 @@ func (c *SessionCore) emitLocked(frameToken uint64, agentPath []string, kind Eve
 	}
 	c.state.Fold.Apply(&ev)
 	if len(ev.AgentPath) == 0 && ev.Kind.Type == EventTurnStarted && c.state.Trace.SpanID == "" {
-		c.state.Trace.SpanID = fmt.Sprintf("turn-%d", ev.Seq)
+		c.state.Trace.SpanID = uuid.New().String()
 	}
 	sid := c.SessionID()
 	envelope := VoyageRecordFromEvent(sid, &ev)

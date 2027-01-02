@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"maps"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -219,8 +218,9 @@ func (a *Service) ExtractExplicitAgentMentions(ctx context.Context, text string)
 	return out
 }
 
-// FindChannelSession looks up the latest open SessionControllerChannel session for (channelID, agentID)
-// matching the current repository and target machine in SQLite.
+// FindChannelSession looks up the active non-archived SessionControllerChannel session for (channelID, agentID)
+// in SQLite, preferring an exact (repoName, machineID) match while falling back to the active lane row so
+// callers rebind runtime, repo, or machine in place without colliding with `session_one_active_channel_bot`.
 func (a *Service) FindChannelSession(ctx context.Context, channelID, agentID, repoName, machineID string) string {
 	chID := strings.TrimSpace(channelID)
 	agID := strings.TrimSpace(agentID)
@@ -236,30 +236,22 @@ func (a *Service) FindChannelSession(ctx context.Context, channelID, agentID, re
 	if err != nil {
 		return ""
 	}
+	fallbackID := ""
 	for _, s := range sessions {
-		if s.Controller != protocol.SessionControllerChannel || s.Phase.Tag == protocol.PhaseKindClosed {
+		if s.Controller != protocol.SessionControllerChannel || s.Phase.Tag == protocol.PhaseKindClosed || s.Archived != nil {
 			continue
 		}
 		if s.Profile == nil || !strings.EqualFold(strings.TrimSpace(*s.Profile), agID) {
 			continue
 		}
-		gotMachine := protocol.LocalMachineId
-		if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
-			gotMachine = strings.TrimSpace(*s.Machine)
+		if normalizeSessionMachine(s.Machine) == wantMachine && sessionPolicyRepo(&s) == wantRepo {
+			return s.Id
 		}
-		if gotMachine != wantMachine {
-			continue
+		if fallbackID == "" {
+			fallbackID = s.Id
 		}
-		gotRepo := ""
-		if s.Policy.Repo != nil {
-			gotRepo = strings.TrimSpace(*s.Policy.Repo)
-		}
-		if gotRepo != wantRepo {
-			continue
-		}
-		return s.Id
 	}
-	return ""
+	return fallbackID
 }
 
 // ResetChannelSessionsForChannel closes all open channel-owned sessions for channelID (optionally filtered to agentID).
@@ -282,119 +274,6 @@ func (a *Service) ResetChannelSessionsForChannel(ctx context.Context, channelID,
 		}
 		_ = a.ResetChannelSession(ctx, s.Id)
 	}
-}
-
-// EnsureChannelResidentSession reuses an existing open channel session for (ChannelID, Agent.Id)
-// from SQLite, or creates a persistent channel-owned session for multi-turn conversation.
-func (a *Service) EnsureChannelResidentSession(ctx context.Context, spec ChannelResidentSessionSpec) (string, *protocol.ApiError) {
-	rt := NormalizeRuntimeAlias(spec.Agent.Runtime)
-	if rt == "" {
-		rt = a.defaultChannelRuntime()
-	}
-	cwd := strings.TrimSpace(spec.Cwd)
-	if cwd == "" {
-		cwd = strings.TrimSpace(spec.Agent.Workdir)
-	}
-	machineID := strings.TrimSpace(spec.MachineID)
-	if machineID == "" && spec.Agent.MachineId != nil {
-		machineID = strings.TrimSpace(*spec.Agent.MachineId)
-	}
-	if machineID == "" {
-		machineID = protocol.LocalMachineId
-	}
-
-	existingID := strings.TrimSpace(spec.ExistingSessionID)
-	if existingID == "" {
-		existingID = a.FindChannelSession(ctx, spec.ChannelID, spec.Agent.Id, spec.RepoName, machineID)
-	}
-	if existingID != "" {
-		if existing, err := a.sessionRepo.Get(ctx, existingID); err == nil && existing != nil {
-			sameAgent := existing.Profile != nil && strings.EqualFold(*existing.Profile, spec.Agent.Id)
-			existingMachine := protocol.LocalMachineId
-			if existing.Machine != nil && strings.TrimSpace(*existing.Machine) != "" {
-				existingMachine = strings.TrimSpace(*existing.Machine)
-			}
-			sameMachine := existingMachine == machineID
-			existingRepo := ""
-			if existing.Policy.Repo != nil {
-				existingRepo = strings.TrimSpace(*existing.Policy.Repo)
-			}
-			sameRepo := existingRepo == strings.TrimSpace(spec.RepoName)
-			notClosed := existing.Phase.Tag != protocol.PhaseKindClosed
-			if sameAgent && sameMachine && sameRepo && notClosed {
-				changed := false
-				if cwd != "" && (existing.Cwd == nil || *existing.Cwd != cwd) {
-					cCopy := cwd
-					existing.Cwd = &cCopy
-					changed = true
-				}
-				if changed {
-					_ = a.sessionRepo.Put(ctx, existing, false)
-				}
-				return existing.Id, nil
-			}
-		}
-	}
-
-	id := xid.Prefixed("sess")
-	role := spec.Agent.Role
-	if role == "" {
-		role = protocol.AgentRoleWorker
-	}
-	mode := protocol.SessionModeInteractive
-	subj := protocol.SessionSubjectChannel(spec.ChannelID)
-	bindings := []protocol.ContextRef{protocol.ContextRefChannel(spec.ChannelID)}
-	var primaryRepo *string
-	if r := strings.TrimSpace(spec.RepoName); r != "" {
-		rCopy := r
-		primaryRepo = &rCopy
-		bindings = append(bindings, protocol.ContextRefRepository(rCopy))
-	}
-	var cwdPtr *string
-	if cwd != "" {
-		cCopy := cwd
-		cwdPtr = &cCopy
-	}
-	permMode := defaultChannelPermissionMode(spec.RepoName, cwd)
-	title := spec.Agent.Name
-	if strings.TrimSpace(spec.ChannelTitle) != "" {
-		title = spec.Agent.Name + " · #" + strings.TrimSpace(spec.ChannelTitle)
-	}
-	profileID := spec.Agent.Id
-	machine := machineID
-	sess := protocol.Session{
-		Id:         id,
-		Controller: protocol.SessionControllerChannel,
-		Role:       &role,
-		Subject:    &subj,
-		Mode:       &mode,
-		Name:       title,
-		Profile:    &profileID,
-		Runtime:    rt,
-		Cwd:        cwdPtr,
-		Policy:     protocol.ExecutionPolicyDirectCwd(primaryRepo, permMode),
-		Bindings:   bindings,
-		HiredAt:    a.nowMS(),
-		Machine:    &machine,
-		Phase:      protocol.NewPhaseResting(),
-	}
-	if err := a.sessionRepo.Put(ctx, &sess, false); err != nil {
-		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	var modelPtr, effortPtr *string
-	if m := strings.TrimSpace(spec.Agent.Model); m != "" {
-		modelPtr = &m
-	}
-	if e := strings.TrimSpace(spec.Agent.Effort); e != "" {
-		effortPtr = &e
-	}
-	_ = a.sessionRepo.PutConfig(ctx, id, store.SessionConfig{
-		Title:          &title,
-		Model:          modelPtr,
-		Effort:         effortPtr,
-		PermissionMode: &permMode,
-	})
-	return id, nil
 }
 
 // RunChannelTurnSync executes one serialized turn on a channel resident session and returns the assistant's reply text.
@@ -420,6 +299,15 @@ func (a *Service) RunChannelTurnSync(
 	if s == nil {
 		return "", protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
 	}
+	if agentProfile.Id != "" && s.Profile != nil && strings.EqualFold(strings.TrimSpace(*s.Profile), strings.TrimSpace(agentProfile.Id)) {
+		if targetRT := NormalizeRuntimeAlias(agentProfile.Runtime); targetRT != "" && !strings.EqualFold(NormalizeRuntimeAlias(s.Runtime), targetRT) {
+			if a.rebindBotSessionIdle(ctx, s, agentProfile, sessionPolicyRepo(s), derefTrim(s.Cwd), normalizeSessionMachine(s.Machine), false) {
+				if refreshed, rErr := a.sessionRepo.Get(ctx, sessionID); rErr == nil && refreshed != nil {
+					s = refreshed
+				}
+			}
+		}
+	}
 	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, sessionID)
 	if err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -431,13 +319,7 @@ func (a *Service) RunChannelTurnSync(
 	userEv.Run = &runID
 	batch := []protocol.SessionEvent{userEv}
 
-	a.mu.Lock()
-	rt := a.runtime
-	rtID := NormalizeRuntimeAlias(s.Runtime)
-	rtSettings := a.runtimeSettings[rtID]
-	mcpURLFn := a.mcpURL
-	a.mu.Unlock()
-
+	rt := a.runtimePort()
 	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: sessionID,
 		Events:    batch,
@@ -455,30 +337,6 @@ func (a *Service) RunChannelTurnSync(
 	}
 
 	cfg, _ := a.sessionRepo.Config(ctx, sessionID)
-	extra, _ := a.sessionRepo.Extra(ctx, sessionID)
-	var resumeID *string
-	if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
-		rid := strings.TrimSpace(*extra.AgentSession)
-		resumeID = &rid
-	}
-	cwd := ""
-	if s.Cwd != nil {
-		cwd = *s.Cwd
-	}
-	var binPath *string
-	if strings.TrimSpace(rtSettings.BinPath) != "" {
-		bp := strings.TrimSpace(rtSettings.BinPath)
-		binPath = &bp
-	}
-	envMap := make(map[string]string, len(rtSettings.Env)+len(agentProfile.Env)+1)
-	maps.Copy(envMap, rtSettings.Env)
-	maps.Copy(envMap, agentProfile.Env)
-	if mcpURLFn != nil {
-		if u := strings.TrimSpace(mcpURLFn()); u != "" {
-			envMap["VIBEVALLEY_MCP_URL"] = u
-		}
-	}
-
 	var sysParts []string
 	if p := strings.TrimSpace(agentProfile.Persona); p != "" {
 		sysParts = append(sysParts, p)
@@ -491,52 +349,12 @@ func (a *Service) RunChannelTurnSync(
 		joined := strings.Join(sysParts, "\n\n")
 		sysPromptPtr = &joined
 	}
-
-	machineID := protocol.LocalMachineId
-	if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
-		machineID = strings.TrimSpace(*s.Machine)
-	}
 	noQuestions := false
-	openReq := LiveSessionOpen{
-		SessionID:          sessionID,
-		MachineID:          machineID,
-		RuntimeID:          rtID,
-		Cwd:                cwd,
-		PermissionMode:     defaultChannelPermissionMode(sessionPolicyRepo(s), cwd),
-		UserQuestions:      &noQuestions,
-		BinPath:            binPath,
-		Env:                envMap,
-		Resume:             resumeID,
-		AppendSystemPrompt: sysPromptPtr,
-	}
-	if userEv.Seq > 1 {
-		openReq.HandoffContext = func() string {
-			return a.buildSessionHandoffForTurn(context.Background(), sessionID, rtID, userEv.Seq)
-		}
-	}
-	if cfg != nil {
-		openReq.Model = cfg.Model
-		openReq.Effort = cfg.Effort
-		if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
-			openReq.PermissionMode = *cfg.PermissionMode
-		}
-	}
-	if openReq.Model == nil && strings.TrimSpace(agentProfile.Model) != "" {
-		m := strings.TrimSpace(agentProfile.Model)
-		openReq.Model = &m
-	}
-	if openReq.Model == nil && strings.TrimSpace(rtSettings.DefaultModel) != "" {
-		dm := strings.TrimSpace(rtSettings.DefaultModel)
-		openReq.Model = &dm
-	}
-	if openReq.Effort == nil && strings.TrimSpace(agentProfile.Effort) != "" {
-		e := strings.TrimSpace(agentProfile.Effort)
-		openReq.Effort = &e
-	}
-	if openReq.Effort == nil && strings.TrimSpace(rtSettings.DefaultEffort) != "" {
-		de := strings.TrimSpace(rtSettings.DefaultEffort)
-		openReq.Effort = &de
-	}
+	openReq := a.buildLiveSessionOpen(
+		ctx, s, cfg, &agentProfile, userEv.Seq,
+		defaultChannelPermissionMode(sessionPolicyRepo(s), derefTrim(s.Cwd)),
+		&noQuestions, sysPromptPtr, true,
+	)
 
 	writer := newSessionStreamWriter(a, sessionID, runID, nextSeq)
 	if callbacks != nil && callbacks.OnPermissionRequest != nil {

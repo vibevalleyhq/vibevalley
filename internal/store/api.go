@@ -449,10 +449,9 @@ type SessionConfig struct {
 	PermissionMode *protocol.SessionPermissionMode `json:"permissionMode,omitempty"`
 }
 
-// SessionExtra holds runtime session resumption pointers (`agentSession`, active `run`).
+// SessionExtra holds the replaceable external runtime session lease (`agentSession`).
 type SessionExtra struct {
 	AgentSession *string `json:"agentSession,omitempty"`
-	Run          *string `json:"run,omitempty"`
 }
 
 // RemoteRepo provides dual-backend persistence for paired remote device tokens (`remote_device`).

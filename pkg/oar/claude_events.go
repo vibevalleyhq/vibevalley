@@ -78,10 +78,11 @@ type claudeToolInfo struct {
 type claudeProjector struct {
 	streamedMessages map[string]struct{}
 	streamTools      map[string]string
-	startedTools     map[string]struct{}
-	tools            map[string]claudeToolInfo
-	lastTotalCost    float64
-	AbortRequested   bool
+	startedTools      map[string]struct{}
+	tools             map[string]claudeToolInfo
+	lastTotalCost     float64
+	activeCommandUUID string
+	AbortRequested    bool
 }
 
 func newClaudeProjector() *claudeProjector {
@@ -269,10 +270,35 @@ func (p *claudeProjector) Feed(raw json.RawMessage) []claudeOut {
 		if json.Unmarshal(raw, &msg) == nil {
 			return []claudeOut{{Kind: claudeOutPermissionCancelled, RequestID: msg.RequestID}}
 		}
+	case "command_lifecycle":
+		return p.feedCommandLifecycle(raw)
 	case "system":
 		return p.feedSystem(raw)
 	}
 	return nil
+}
+
+func (p *claudeProjector) feedCommandLifecycle(raw json.RawMessage) []claudeOut {
+	var msg struct {
+		CommandUUID string `json:"command_uuid"`
+		State       string `json:"state"`
+	}
+	if json.Unmarshal(raw, &msg) != nil || p.activeCommandUUID == "" || msg.CommandUUID != p.activeCommandUUID {
+		return nil
+	}
+	if msg.State != "completed" && msg.State != "cancelled" && msg.State != "failed" {
+		return nil
+	}
+	p.activeCommandUUID = ""
+	aborted := p.AbortRequested
+	p.AbortRequested = false
+	if aborted {
+		return []claudeOut{{Kind: claudeOutEvent, Event: core.EventKind{Type: core.EventTurnFinished, Reason: core.StopAborted}}}
+	}
+	return []claudeOut{
+		{Kind: claudeOutEvent, Event: core.EventKind{Type: core.EventError, Message: fmt.Sprintf("claude ended command without a result (state=%s)", msg.State)}},
+		{Kind: claudeOutEvent, Event: core.EventKind{Type: core.EventTurnFinished, Reason: core.StopError}},
+	}
 }
 
 func (p *claudeProjector) feedStreamEvent(raw json.RawMessage) []claudeOut {
@@ -509,6 +535,7 @@ func (p *claudeProjector) feedResult(raw json.RawMessage) []claudeOut {
 	if json.Unmarshal(raw, &msg) != nil {
 		return nil
 	}
+	p.activeCommandUUID = ""
 	aborted := p.AbortRequested
 	p.AbortRequested = false
 	var reason core.StopReason
