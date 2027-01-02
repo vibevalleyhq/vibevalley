@@ -578,3 +578,175 @@ func TestDesktopControlSeparatesDetailsAndStop(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncFromSlicesEnrichesBotWorkspaceIssueAndVoiceAvatars(t *testing.T) {
+	cacheDir := t.TempDir()
+	ctrl := island.NewIslandController(platform.NewHost(), nil, nil)
+	defer ctrl.Close()
+	ctrl.SetAssetCacheDir(cacheDir)
+
+	agents := []protocol.Agent{
+		{Id: "fullstack", Code: "fullstack", Name: "全栈工程师", Role: protocol.AgentRoleWorker, Runtime: "antigravity"},
+		{Id: "foxbot", Code: "FX", Name: "阿狐", Avatar: "species-fox", Role: protocol.AgentRoleWorker, Runtime: "claude"},
+		{Id: "architect", Code: "architect", Name: "系统架构师", Role: protocol.AgentRoleWorker, Runtime: "antigravity"},
+	}
+	if !ctrl.SetAgents(agents) {
+		t.Fatal("expected initial SetAgents to report change")
+	}
+	if ctrl.SetAgents(agents) {
+		t.Fatal("expected identical SetAgents to report no change")
+	}
+
+	since := int64(1700000012345)
+	settings := island.DefaultIslandSettings()
+	settings.IslandAgentPolicies = map[string]hostproto.HostIslandAgentPolicy{
+		"architect": {RingTone: new("water"), ShowRuntimeBadge: new(false)},
+	}
+	_ = ctrl.UpdateSettings(&hostproto.HostIslandPayload{AgentPolicies: &settings.IslandAgentPolicies})
+
+	board := &protocol.BoardSlice{
+		Seq: 1,
+		Issues: []protocol.Issue{
+			{Id: "i-arch", Number: 501, Title: "Review arch", Owner: &protocol.ActorRef{Kind: protocol.ActorRefKindBot, Id: "architect"}, Stage: protocol.IssueStage{State: protocol.IssueStageKindAsking}},
+			{Id: "i-user", Number: 502, Title: "Owner check", Owner: &protocol.ActorRef{Kind: protocol.ActorRefKindUser, Id: "self"}, Stage: protocol.IssueStage{State: protocol.IssueStageKindWorking}},
+		},
+	}
+	sessions := &protocol.SessionsSlice{
+		Seq: 1,
+		Sessions: []protocol.SessionView{
+			{
+				Id:      "s-fs",
+				Name:    "全栈工程师 · #general",
+				Profile: new("fullstack"),
+				Runtime: "antigravity",
+				Phase: protocol.PhaseView{
+					Tag: protocol.PhaseKindWorking,
+					Working: &protocol.PhaseWorkingView{
+						Since: since,
+						Doing: protocol.DoingView{Action: protocol.SessionActionEditFile, Label: "Editing main.go"},
+					},
+				},
+				PhaseText: "working",
+			},
+			{
+				Id:       "s-fox",
+				Name:     "阿狐 · #design",
+				Profile:  new("foxbot"),
+				Runtime:  "claude",
+				Phase:    protocol.PhaseView{Tag: protocol.PhaseKindWorking},
+				PhaseText: "working",
+			},
+			{
+				Id:        "w7",
+				Name:      "UX Principles",
+				Runtime:   "antigravity",
+				FreeUser:  true,
+				Phase:     protocol.PhaseView{Tag: protocol.PhaseKindWorking},
+				PhaseText: "working",
+			},
+		},
+	}
+	inbox := &protocol.InboxSlice{
+		Seq:  1,
+		Call: protocol.CallStateLive,
+		VoiceCall: &protocol.VoiceCallStatus{
+			State:     protocol.CallStateLive,
+			TurnPhase: "speaking",
+		},
+	}
+
+	ctrl.SyncFromSlices(board, sessions, inbox, true, "zh-Hans", island.ComputerIdle)
+	glance, _ := ctrl.Glance()
+	byID := make(map[string]hostproto.HostIslandGlanceRow, len(glance.Rows))
+	for _, r := range glance.Rows {
+		byID[r.Issue] = r
+	}
+
+	assertDiskPNG := func(label string, p *string, wantSub string) {
+		t.Helper()
+		if p == nil || *p == "" {
+			t.Fatalf("%s: expected non-empty path containing %q", label, wantSub)
+		}
+		if !strings.Contains(filepath.Base(*p), wantSub) {
+			t.Fatalf("%s: got %q, want basename containing %q", label, *p, wantSub)
+		}
+		info, err := os.Stat(*p)
+		if err != nil || info.Size() == 0 {
+			t.Fatalf("%s: file %q missing or empty: err=%v", label, *p, err)
+		}
+	}
+
+	fsRow := byID["s-fs"]
+	if fsRow.AgentName == nil || *fsRow.AgentName != "全栈工程师" || fsRow.Title != "#general" || fsRow.AgentCode == nil || *fsRow.AgentCode != "fullstack" {
+		t.Fatalf("unexpected fullstack row: %+v", fsRow)
+	}
+	if fsRow.SinceMs == nil || *fsRow.SinceMs != since || fsRow.ActivityKind != hostproto.HostIslandActivityKindEditing {
+		t.Fatalf("expected SinceMs=%d and editing activity, got %+v", since, fsRow)
+	}
+	assertDiskPNG("s-fs avatar", fsRow.AvatarPath, "avatar-fullstack-")
+	assertDiskPNG("s-fs engine", fsRow.RuntimeIconPath, "engine-antigravity-")
+
+	foxRow := byID["s-fox"]
+	if foxRow.AgentCode == nil || *foxRow.AgentCode != "FX" {
+		t.Fatalf("expected fox code FX, got %+v", foxRow)
+	}
+	assertDiskPNG("s-fox avatar", foxRow.AvatarPath, "species-fox-")
+	assertDiskPNG("s-fox engine", foxRow.RuntimeIconPath, "engine-claude-")
+
+	w7Row := byID["w7"]
+	if w7Row.AgentName == nil || *w7Row.AgentName != "Antigravity" || w7Row.Title != "UX Principles" {
+		t.Fatalf("unexpected free-user workspace row: %+v", w7Row)
+	}
+	assertDiskPNG("w7 avatar", w7Row.AvatarPath, "avatar-scout-")
+	assertDiskPNG("w7 engine", w7Row.RuntimeIconPath, "engine-antigravity-")
+
+	archRow := byID["i-arch"]
+	if archRow.RingTone == nil || *archRow.RingTone != "water" || archRow.ShowRuntimeBadge {
+		t.Fatalf("expected issue policy applied to architect row: %+v", archRow)
+	}
+	assertDiskPNG("i-arch avatar", archRow.AvatarPath, "avatar-architect-")
+	assertDiskPNG("i-arch engine", archRow.RuntimeIconPath, "engine-antigravity-")
+
+	userRow := byID["i-user"]
+	assertDiskPNG("i-user avatar", userRow.AvatarPath, "owner-")
+
+	voiceRow := byID["voice:active"]
+	assertDiskPNG("voice avatar", voiceRow.AvatarPath, "avatar-orchestrator-")
+}
+
+func TestGlancesEqualComparesPointerValues(t *testing.T) {
+	ctrl := island.NewIslandController(platform.NewHost(), nil, nil)
+	defer ctrl.Close()
+
+	makeGlance := func(avatar string) hostproto.HostIslandGlance {
+		return hostproto.HostIslandGlance{
+			Working: 1,
+			Rows: []hostproto.HostIslandGlanceRow{
+				{
+					Issue:            "s1",
+					Title:            "Task",
+					Tone:             "working",
+					AgentId:          new("a1"),
+					AgentName:        new("Bot"),
+					AvatarPath:       new(avatar),
+					RuntimeIconPath:  new("/tmp/e.png"),
+					SinceMs:          new(int64(12345)),
+					ActivityKind:     hostproto.HostIslandActivityKindWorking,
+					ShowRuntimeBadge: true,
+				},
+			},
+		}
+	}
+
+	ctrl.ApplyGlance(makeGlance("/tmp/a.png"))
+	// Fresh pointers with identical values must NOT trigger a redundant update.
+	if p := ctrl.ApplyGlance(makeGlance("/tmp/a.png")); p.Kind != island.PulseNone {
+		t.Fatalf("expected PulseNone for identical values, got %+v", p)
+	}
+	// Changing only AvatarPath must be stored by ApplyGlance.
+	ctrl.ApplyGlance(makeGlance("/tmp/b.png"))
+	got, _ := ctrl.Glance()
+	if got.Rows[0].AvatarPath == nil || *got.Rows[0].AvatarPath != "/tmp/b.png" {
+		t.Fatalf("expected updated AvatarPath /tmp/b.png, got %+v", got.Rows[0].AvatarPath)
+	}
+}

@@ -380,8 +380,9 @@ struct AgentAvatarView: View {
             .fill(islandAvatarPaper)
           Image(nsImage: engineImage)
             .resizable()
-            .scaledToFit()
-            .frame(width: 8.5, height: 8.5)
+            .scaledToFill()
+            .frame(width: 11, height: 11)
+            .clipShape(Circle())
         }
         .frame(width: 12.5, height: 12.5)
         .overlay(Circle().stroke(Color.black, lineWidth: 1.3))

@@ -533,7 +533,10 @@ func renderIslandAvatar(row hostproto.HostIslandGlanceRow, size float32, showRun
 			if runtimeBmp != nil {
 				badgeR := myui.Rect{X: r.X + r.W - 11, Y: r.Y + r.H - 11, W: 11, H: 11}
 				painter.Fill(badgeR, islandAvatarPaper, 5.5)
-				painter.Image(runtimeBmp, myui.Rect{X: badgeR.X + 1.5, Y: badgeR.Y + 1.5, W: 8, H: 8}, myui.Contain)
+				badgeClip := (&myui.Path{}).Circle(badgeR.X+badgeR.W/2, badgeR.Y+badgeR.H/2, (badgeR.W-1.5)/2)
+				painter.ClipPath(badgeClip, func() {
+					painter.Image(runtimeBmp, myui.Rect{X: badgeR.X + 0.75, Y: badgeR.Y + 0.75, W: badgeR.W - 1.5, H: badgeR.H - 1.5}, myui.Cover)
+				})
 			}
 		}).
 		Children(func() {

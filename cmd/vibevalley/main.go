@@ -415,6 +415,9 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 			sh.SyncIsland()
 		}
 		sh.WakeSliceFromBackground(mask)
+		if mask == protocol.SliceMaskEmpty || mask.Contains(protocol.SliceKindOps) {
+			sh.UpdateOnMain(sh.SyncIslandAgentsIfStale)
+		}
 	})
 	sh = desktop.NewShellWithOptions(b, host, opts.Dark, desktop.Options{NativeLocale: opts.NativeApp})
 	sh.SetDictationAudioHost(dictation.VoiceIOHost(sharedVoice))

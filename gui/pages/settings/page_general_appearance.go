@@ -2,6 +2,7 @@ package settings
 
 import (
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -73,11 +74,18 @@ func islandAgentsFromProtocol(agents []protocol.Agent) []IslandAgent {
 	}
 	next := make([]IslandAgent, 0, len(agents))
 	for _, a := range agents {
+		role := strings.TrimSpace(a.Avatar)
+		if role == "" {
+			role = strings.TrimSpace(strings.Join([]string{a.Id, a.Code, a.Runtime}, " "))
+		}
+		if role == "" {
+			role = "bot"
+		}
 		next = append(next, IslandAgent{
 			ID:   a.Id,
 			Name: a.Name,
 			Code: a.Id,
-			Role: "bot",
+			Role: role,
 		})
 	}
 	return next

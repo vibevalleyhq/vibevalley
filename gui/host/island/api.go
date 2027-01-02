@@ -79,6 +79,8 @@ type Controller struct {
 	helperBin   string
 	backend     BackendKind
 	settings    hostproto.HostIslandSettings
+	agents      map[string]protocol.Agent
+	assets      *assetStore
 	glance      hostproto.HostIslandGlance
 	hasGlance   bool
 	targets     map[string]ClickTarget

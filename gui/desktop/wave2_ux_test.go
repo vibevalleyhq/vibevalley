@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
@@ -238,5 +239,79 @@ func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
 	}
 	if se := tester.StaticEffects(); len(se) > 0 {
 		t.Fatalf("unexpected static effects: %v", se)
+	}
+}
+
+func TestShellSyncIslandLoadsBotsAndRefreshesOnAgentsStamp(t *testing.T) {
+	_, sh, stub := newSeededWorkbench(t)
+	sh.Island.SetAssetCacheDir(t.TempDir())
+
+	agentName := "全栈工程师"
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.OpAgentList.Op() {
+			return setupReply(t, []protocol.Agent{
+				{
+					Id:          "fullstack",
+					Code:        "fullstack",
+					Name:        agentName,
+					Role:        protocol.AgentRoleWorker,
+					Mode:        protocol.AgentExecutionModeManaged,
+					PersonaMode: protocol.PersonaModeAppend,
+					Runtime:     "antigravity",
+					Enabled:     true,
+				},
+			})
+		}
+		return bridge.CallReply{}, nil
+	}
+
+	stub.mu.Lock()
+	stub.bundle.Ops.Stamps.Agents = 1
+	stub.bundle.Sessions = protocol.SessionsSlice{
+		Seq: 1,
+		Sessions: []protocol.SessionView{
+			{
+				Id:        "sess-fs",
+				Name:      "全栈工程师 · #general",
+				Profile:   new("fullstack"),
+				Runtime:   "antigravity",
+				Phase:     protocol.PhaseView{Tag: protocol.PhaseKindWorking},
+				PhaseText: "working",
+			},
+		},
+	}
+	stub.mu.Unlock()
+	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatalf("AttachEmbedded: %v", err)
+	}
+
+	sh.SyncIsland()
+	glance, _ := sh.Island.Glance()
+	if len(glance.Rows) != 1 {
+		t.Fatalf("expected 1 island row, got %+v", glance.Rows)
+	}
+	row := glance.Rows[0]
+	if row.AgentName == nil || *row.AgentName != "全栈工程师" || row.Title != "#general" {
+		t.Fatalf("unexpected synced row: %+v", row)
+	}
+	if row.AvatarPath == nil || !strings.Contains(*row.AvatarPath, "avatar-fullstack-") {
+		t.Fatalf("expected avatar-fullstack path, got %+v", row.AvatarPath)
+	}
+	if row.RuntimeIconPath == nil || !strings.Contains(*row.RuntimeIconPath, "engine-antigravity-") {
+		t.Fatalf("expected engine-antigravity path, got %+v", row.RuntimeIconPath)
+	}
+
+	// Bump OpsSlice.Stamps.Agents and rename bot -> SyncIslandAgentsIfStale must re-query and update glance.
+	agentName = "全栈大师"
+	stub.mu.Lock()
+	stub.bundle.Ops.Stamps.Agents = 2
+	stub.mu.Unlock()
+	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatalf("re-AttachEmbedded: %v", err)
+	}
+	sh.SyncIslandAgentsIfStale()
+	glance, _ = sh.Island.Glance()
+	if len(glance.Rows) != 1 || glance.Rows[0].AgentName == nil || *glance.Rows[0].AgentName != "全栈大师" {
+		t.Fatalf("expected renamed bot after Agents stamp bump, got %+v", glance.Rows)
 	}
 }

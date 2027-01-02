@@ -3,12 +3,14 @@ package desktop
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
@@ -103,11 +105,54 @@ func (s *Shell) resolveIslandClickTarget(id string) island.ClickTarget {
 	return island.ClickTarget{Kind: island.IslandTargetIssue, IssueID: id}
 }
 
+// SyncIslandAgentsIfStale refreshes the Dynamic Island's cached Bot catalog via
+// OpAgentList whenever OpsSlice.Stamps.Agents advances past the last synced stamp.
+func (s *Shell) SyncIslandAgentsIfStale() {
+	s.refreshIslandAgents(true)
+}
+
+func (s *Shell) refreshIslandAgents(resyncOnSync bool) {
+	if s == nil || s.Island == nil || s.Bridge == nil {
+		return
+	}
+	if status, _ := s.Bridge.Status(); status != bridge.ConnReady {
+		return
+	}
+	var stamp int64
+	if s.Store != nil && s.Store.Ops != nil {
+		stamp = s.Store.Ops.Peek().Stamps.Agents
+	}
+	var skip bool
+	s.WithLock(func() {
+		if (s.islandAgentsLoaded && s.islandAgentsStamp == stamp) || s.islandAgentsLoading {
+			skip = true
+			return
+		}
+		s.islandAgentsLoading = true
+	})
+	if skip {
+		return
+	}
+	inCall := true
+	defer func() { inCall = false }()
+	s.CallOp("island-agents-sync", 5*time.Second, protocol.OpAgentList, protocol.NoInput{}, func(agents []protocol.Agent, err error) {
+		s.WithLock(func() {
+			s.islandAgentsLoading = false
+			s.islandAgentsStamp = stamp
+			s.islandAgentsLoaded = true
+		})
+		if err == nil && s.Island.SetAgents(agents) && (!inCall || resyncOnSync) {
+			s.SyncIsland()
+		}
+	})
+}
+
 // SyncIsland projects the latest StateFeed slices and Voice state into the Dynamic Island controller.
 func (s *Shell) SyncIsland() island.GlancePulse {
 	if s == nil || s.Island == nil || s.Store == nil {
 		return island.GlancePulse{Kind: island.PulseNone}
 	}
+	s.refreshIslandAgents(false)
 	locale := i18n.Locale()
 	inbox, panel, connected := s.computerSnapshot()
 	var board *protocol.BoardSlice
@@ -120,16 +165,14 @@ func (s *Shell) SyncIsland() island.GlancePulse {
 		v := s.Store.Sessions.Peek()
 		sessions = &v
 	}
-	glance, targets := island.BuildGlanceAndTargetsFromSlices(
+	return s.Island.SyncFromSlices(
 		board,
 		sessions,
 		inbox,
 		s.Voice != nil && s.Voice.Snapshot().Active,
-		s.Island.Settings(),
-		locale, panel.presentation(inbox, connected),
+		locale,
+		panel.presentation(inbox, connected),
 	)
-	s.Island.RecordTargets(targets)
-	return s.Island.ApplyGlance(glance)
 }
 
 func (s *Shell) islandSettingsSnapshot() state.IslandSettings {
