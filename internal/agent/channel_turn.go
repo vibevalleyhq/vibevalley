@@ -19,10 +19,6 @@ func sessionPolicyRepo(s *protocol.Session) string {
 	return strings.TrimSpace(*s.Policy.Repo)
 }
 
-func defaultChannelPermissionMode(_, _ string) protocol.SessionPermissionMode {
-	return protocol.SessionPermissionModeBypass
-}
-
 func (a *Service) defaultChannelRuntime() string {
 	a.mu.Lock()
 	rt := a.runtime
@@ -305,27 +301,24 @@ func (a *Service) RunChannelTurnSync(
 			}
 		}
 	}
-	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, sessionID)
+	now := a.nowMS()
+	runID := xid.Prefixed("run")
+	var startSeq int64
+	rt := a.runtimePort()
+	s, err = a.sessionRepo.AppendTurn(ctx, sessionID, "", func(sess *protocol.Session, seq int64) ([]protocol.SessionEvent, error) {
+		startSeq = seq
+		userEv := protocol.NewSessionEvent(0, 1, now, protocol.SessionEventTypeUserMessage, prompt)
+		userEv.Run = &runID
+		sess.Runs++
+		sess.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
+		return []protocol.SessionEvent{userEv}, nil
+	})
 	if err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	now := a.nowMS()
-	runID := xid.Prefixed("run")
-	nextSeq := maxSeq + 1
-	userEv := protocol.NewSessionEvent(nextSeq, 1, now, protocol.SessionEventTypeUserMessage, prompt)
-	userEv.Run = &runID
-	batch := []protocol.SessionEvent{userEv}
-
-	rt := a.runtimePort()
-	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-		SessionID: sessionID,
-		Events:    batch,
-	}}); err != nil {
-		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	if s == nil {
+		return "", protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
 	}
-	s.Runs++
-	s.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
-	_ = a.sessionRepo.Put(ctx, s, false)
 
 	if rt == nil {
 		s.Phase = protocol.NewPhaseResting()
@@ -347,23 +340,11 @@ func (a *Service) RunChannelTurnSync(
 		sysPromptPtr = &joined
 	}
 	noQuestions := false
-	openReq := a.buildLiveSessionOpen(
-		ctx, s, cfg, &agentProfile, userEv.Seq,
-		defaultChannelPermissionMode(sessionPolicyRepo(s), derefTrim(s.Cwd)),
-		&noQuestions, sysPromptPtr, true,
-	)
-
-	writer := newSessionStreamWriter(a, sessionID, runID, nextSeq)
+	turnReq, writer := a.prepareTurnExecution(ctx, s, cfg, &agentProfile, runID, startSeq, prompt, attachmentIDs, &noQuestions, sysPromptPtr, true)
 	if callbacks != nil && callbacks.OnPermissionRequest != nil {
 		writer.onPermNotify = callbacks.OnPermissionRequest
 	}
-	liveAtts := a.resolveLiveAttachments(ctx, attachmentIDs)
-	turnErr := rt.SendTurn(ctx, LiveTurnRequest{
-		Open:        openReq,
-		RunID:       runID,
-		Prompt:      prompt,
-		Attachments: liveAtts,
-	}, writer.sink())
+	turnErr := rt.SendTurn(ctx, turnReq, writer.sink())
 
 	writer.mu.Lock()
 	wasFinished := writer.finished
@@ -403,12 +384,8 @@ func (a *Service) SteerChannelSession(ctx context.Context, sessionID, prompt str
 	if err != nil || !steered {
 		return false, err
 	}
-	if maxSeq, seqErr := a.sessionRepo.MaxEventSeq(ctx, sessionID); seqErr == nil {
-		ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypeUserMessage, trimmed)
-		_ = a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-			SessionID: sessionID,
-			Events:    []protocol.SessionEvent{ev},
-		}})
+	ev := protocol.NewSessionEvent(0, 1, a.nowMS(), protocol.SessionEventTypeUserMessage, trimmed)
+	if _, appErr := a.sessionRepo.AppendEvents(ctx, sessionID, []protocol.SessionEvent{ev}); appErr == nil {
 		a.notifySessionEvent(sessionID)
 	}
 	return true, nil
@@ -452,13 +429,16 @@ func (a *Service) ResetChannelSession(ctx context.Context, sessionID string) err
 }
 
 // ChannelSessionPermissionMode returns the persisted or default permission mode for sessionID.
-func (a *Service) ChannelSessionPermissionMode(ctx context.Context, sessionID, repoName, cwd string) protocol.SessionPermissionMode {
+func (a *Service) ChannelSessionPermissionMode(ctx context.Context, sessionID, _, _ string) protocol.SessionPermissionMode {
 	if strings.TrimSpace(sessionID) != "" {
 		if cfg, err := a.sessionRepo.Config(ctx, sessionID); err == nil && cfg != nil && cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
 			return *cfg.PermissionMode
 		}
+		if s, err := a.sessionRepo.Get(ctx, sessionID); err == nil && s != nil {
+			return s.Policy.EffectivePermissionMode()
+		}
 	}
-	return defaultChannelPermissionMode(repoName, cwd)
+	return protocol.DefaultSessionPermissionMode
 }
 
 // SetChannelSessionPermissionMode updates a channel resident session's permission mode
@@ -481,7 +461,7 @@ func (a *Service) SetChannelSessionPermissionMode(ctx context.Context, sessionID
 	if err := a.sessionRepo.PutConfig(ctx, sessionID, nextCfg); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	s.Policy = protocol.ExecutionPolicyDirectCwd(s.Policy.Repo, mode)
+	s.Policy.PermissionMode = mode
 	if err := a.sessionRepo.Put(ctx, s, false); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}

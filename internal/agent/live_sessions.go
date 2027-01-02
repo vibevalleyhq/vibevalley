@@ -343,11 +343,14 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req LiveSessionOpe
 		resumeOpt = &r
 	}
 	envVars, appendSys, inlineSysPrefix := b.resolveSessionEnvAndPromptFallback(normRT, rt, req, resumeOpt != nil, appendSysChanged)
+	b.seedSessionAllowedRules(req.SessionID, req.AllowedRules)
 	opts := oarcore.SessionOptions{
 		Cwd:                   cwd,
 		Model:                 req.Model,
 		Effort:                req.Effort,
 		PermissionMode:        toOARPermissionMode(req.PermissionMode),
+		AllowedRules:          slices.Clone(req.AllowedRules),
+		OnAllowRule:           func(rule string) { b.persistSessionAllowedRule(req.SessionID, rule) },
 		Env:                   envVars,
 		Resume:                resumeOpt,
 		AppendSystemPrompt:    appendSys,
@@ -464,10 +467,14 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			}
 		case oarcore.EventPermissionRequested:
 			b.handleLivePermissionRequested(ms, ms.sessionID, k, sink)
+		case oarcore.EventPermissionResolved:
+			dispatchLivePermissionResolved(k, sink)
 		case oarcore.EventPlanProposed:
 			if sink.OnPlanProposed != nil {
 				sink.OnPlanProposed(k.RequestID, k.Plan)
 			}
+		case oarcore.EventInteractionResolved:
+			dispatchLiveInteractionResolved(k, sink)
 		case oarcore.EventInteractionRequested:
 			if sink.OnInteractionRequest != nil {
 				var qItems []protocol.SessionQuestionItem

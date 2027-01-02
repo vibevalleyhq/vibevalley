@@ -42,8 +42,9 @@ type channelService struct {
 	storage             storage.Backend
 	clock               kitcore.Clock
 	resolveHandle       func(ctx context.Context, raw string) (*store.UserRow, error)
-	onNewMessage        func(ctx context.Context, msg protocol.ChatMessage)
-	onChannelEnvChanged func(ctx context.Context, channelID string)
+	onNewMessage         func(ctx context.Context, msg protocol.ChatMessage)
+	onChannelEnvChanged  func(ctx context.Context, channelID string)
+	onChannelPermChanged func(ctx context.Context, channelID string, mode protocol.SessionPermissionMode)
 }
 
 // openChannelService ensures the default "general" channel exists in store.ChannelRepo.
@@ -128,6 +129,22 @@ func (c *channelService) fireChannelEnvChanged(ctx context.Context, channelID st
 	c.mu.Unlock()
 	if fn != nil {
 		fn(ctx, channelID)
+	}
+}
+
+// SetOnChannelPermChanged registers an orchestration hook fired when a channel's permission mode changes.
+func (c *channelService) SetOnChannelPermChanged(fn func(ctx context.Context, channelID string, mode protocol.SessionPermissionMode)) {
+	c.mu.Lock()
+	c.onChannelPermChanged = fn
+	c.mu.Unlock()
+}
+
+func (c *channelService) fireChannelPermChanged(ctx context.Context, channelID string, mode protocol.SessionPermissionMode) {
+	c.mu.Lock()
+	fn := c.onChannelPermChanged
+	c.mu.Unlock()
+	if fn != nil {
+		fn(ctx, channelID, mode)
 	}
 }
 
@@ -475,6 +492,9 @@ func (c *channelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 	if req.PermissionMode != nil {
 		if err := c.chRepo.SetPermissionMode(ctx, req.Id, req.PermissionMode); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+		if *req.PermissionMode != "" {
+			c.fireChannelPermChanged(ctx, req.Id, *req.PermissionMode)
 		}
 	}
 	if repoChanged || machineChanged {

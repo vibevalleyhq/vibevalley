@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -54,21 +55,35 @@ func (BaseDriver) SetConfig(_ context.Context, _ *string, _ *string, _ *Permissi
 }
 func (BaseDriver) SignalDispose() {}
 
+type pendingPermRuleMeta struct {
+	ruleKey string
+	path    []string
+}
+
 // CoreSession wraps a Driver with shared lifecycle, queuing, control, and recording rules.
 type CoreSession struct {
-	core         *SessionCore
-	driver       Driver
-	capabilities Capabilities
-	turnProcs    *TurnProcessGuard
-	onDispose    []func()
+	core             *SessionCore
+	driver           Driver
+	capabilities     Capabilities
+	turnProcs        *TurnProcessGuard
+	onDispose        []func()
+	permRulesMu      sync.Mutex
+	allowedRules     map[string]bool
+	pendingPermRules map[string]pendingPermRuleMeta
+	onAllowRule      func(string)
 }
 
 func NewCoreSession(core *SessionCore, driver Driver, caps Capabilities) *CoreSession {
 	s := &CoreSession{
-		core:         core,
-		driver:       driver,
-		capabilities: caps,
+		core:             core,
+		driver:           driver,
+		capabilities:     caps,
+		allowedRules:     make(map[string]bool),
+		pendingPermRules: make(map[string]pendingPermRuleMeta),
 	}
+	core.permInterceptMu.Lock()
+	core.permIntercept = s.interceptPermissionRequested
+	core.permInterceptMu.Unlock()
 	core.afterTurnMu.Lock()
 	core.afterTurn = func(reason StopReason) {
 		if s.turnProcs.Enabled() {
@@ -80,7 +95,51 @@ func NewCoreSession(core *SessionCore, driver Driver, caps Capabilities) *CoreSe
 	return s
 }
 
-// ApplySessionOptions configures cross-runtime kernel options (RetainedBytes, EndTurnProcessesOnAbort).
+func (s *CoreSession) interceptPermissionRequested(agentPath []string, kind EventKind) bool {
+	ruleKey := PermissionRuleKey(kind.Tool, kind.Summary, kind.Input)
+	s.permRulesMu.Lock()
+	autoAllow := ruleKey != "" && (IsReadOnlyDiscoveryRule(ruleKey) || s.allowedRules[ruleKey])
+	if !autoAllow && kind.RequestID != "" {
+		pathCopy := append([]string(nil), agentPath...)
+		s.pendingPermRules[kind.RequestID] = pendingPermRuleMeta{ruleKey: ruleKey, path: pathCopy}
+	}
+	s.permRulesMu.Unlock()
+	if !autoAllow {
+		return false
+	}
+	reqID := kind.RequestID
+	s.core.Spawn(func() {
+		_ = RespondPermissionWithFallback(context.Background(), s.driver.RespondPermission, reqID, AllowAlways())
+	})
+	return true
+}
+
+func (s *CoreSession) takeMatchingPendingPermReqs(ruleKey, excludeReqID string) []struct {
+	id   string
+	path []string
+} {
+	if ruleKey == "" {
+		return nil
+	}
+	s.permRulesMu.Lock()
+	var matched []struct {
+		id   string
+		path []string
+	}
+	for id, meta := range s.pendingPermRules {
+		if id != excludeReqID && meta.ruleKey == ruleKey {
+			matched = append(matched, struct {
+				id   string
+				path []string
+			}{id: id, path: meta.path})
+			delete(s.pendingPermRules, id)
+		}
+	}
+	s.permRulesMu.Unlock()
+	return matched
+}
+
+// ApplySessionOptions configures cross-runtime kernel options (RetainedBytes, EndTurnProcessesOnAbort, AllowedRules, OnAllowRule).
 func (s *CoreSession) ApplySessionOptions(opts *SessionOptions) {
 	if s == nil || opts == nil {
 		return
@@ -91,6 +150,16 @@ func (s *CoreSession) ApplySessionOptions(opts *SessionOptions) {
 	if opts.EndTurnProcessesOnAbort {
 		s.turnProcs = NewTurnProcessGuard(true)
 	}
+	s.permRulesMu.Lock()
+	for _, r := range opts.AllowedRules {
+		if trimmed := strings.TrimSpace(r); trimmed != "" {
+			s.allowedRules[trimmed] = true
+		}
+	}
+	if opts.OnAllowRule != nil {
+		s.onAllowRule = opts.OnAllowRule
+	}
+	s.permRulesMu.Unlock()
 }
 
 func (s *CoreSession) Core() *SessionCore { return s.core }
@@ -508,15 +577,48 @@ func (s *CoreSession) RespondPermission(ctx context.Context, requestID string, d
 	if !ok {
 		return Rejected(RejectionUnknownRequest, fmt.Sprintf("no permission request `%s` is waiting", requestID))
 	}
-	if err := s.driver.RespondPermission(ctx, requestID, decision); err != nil {
+	s.permRulesMu.Lock()
+	meta := s.pendingPermRules[requestID]
+	var addedRule bool
+	var allowHook func(string)
+	if decision.Kind == DecisionAllowAlways && meta.ruleKey != "" && !s.allowedRules[meta.ruleKey] {
+		s.allowedRules[meta.ruleKey] = true
+		addedRule = true
+		allowHook = s.onAllowRule
+	}
+	s.permRulesMu.Unlock()
+	if err := RespondPermissionWithFallback(ctx, s.driver.RespondPermission, requestID, decision); err != nil {
+		if addedRule {
+			s.permRulesMu.Lock()
+			delete(s.allowedRules, meta.ruleKey)
+			s.permRulesMu.Unlock()
+		}
 		return err
 	}
+	s.permRulesMu.Lock()
+	delete(s.pendingPermRules, requestID)
+	s.permRulesMu.Unlock()
 	d := decision
 	s.core.Emit(path, EventKind{
 		Type:               EventPermissionResolved,
 		RequestID:          requestID,
 		PermissionDecision: &d,
 	})
+	if decision.Kind == DecisionAllowAlways && meta.ruleKey != "" {
+		if addedRule && allowHook != nil {
+			allowHook(meta.ruleKey)
+		}
+		for _, sib := range s.takeMatchingPendingPermReqs(meta.ruleKey, requestID) {
+			if RespondPermissionWithFallback(ctx, s.driver.RespondPermission, sib.id, AllowAlways()) == nil {
+				sd := decision
+				s.core.Emit(sib.path, EventKind{
+					Type:               EventPermissionResolved,
+					RequestID:          sib.id,
+					PermissionDecision: &sd,
+				})
+			}
+		}
+	}
 	return nil
 }
 

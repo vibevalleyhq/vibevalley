@@ -96,6 +96,21 @@ func (o *Orchestration) Start(tickCrons bool) {
 		o.channel.SetOnChannelEnvChanged(func(envCtx context.Context, chID string) {
 			o.agent.ResetChannelSessionsForChannel(envCtx, chID, "")
 		})
+		o.channel.SetOnChannelPermChanged(func(permCtx context.Context, chID string, mode protocol.SessionPermissionMode) {
+			if o.store == nil || o.store.SQL == nil || o.store.SQL.Session == nil {
+				return
+			}
+			sessions, err := o.store.SQL.Session.ListByOwner(permCtx, "channel", chID)
+			if err != nil {
+				return
+			}
+			for _, sess := range sessions {
+				if sess.Phase.Tag == protocol.PhaseKindClosed {
+					continue
+				}
+				_ = o.agent.SetChannelSessionPermissionMode(permCtx, sess.Id, mode)
+			}
+		})
 	}
 	o.connector.SetHost(o)
 	o.channel.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {

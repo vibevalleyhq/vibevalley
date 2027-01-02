@@ -92,7 +92,7 @@ func TestWave2DurablePendingActionEnqueuesAndClearsUserInbox(t *testing.T) {
 		t.Fatalf("SessionOpenWorkspace: %v", apiErr)
 	}
 
-	w := newSessionStreamWriter(svc, ws.Id, "run-1", 0)
+	w := newSessionStreamWriter(svc, ws.Id, "run-1")
 	w.onPermissionRequest(protocol.SessionPermissionRequest{
 		RequestId: "perm-99",
 		Summary:   "Run rm -rf",

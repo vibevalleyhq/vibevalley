@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
 
@@ -306,6 +307,33 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 	return nil
 }
 
+func (a *Service) prepareTurnExecution(
+	ctx context.Context,
+	s *protocol.Session,
+	cfg *store.SessionConfig,
+	prof *protocol.Agent,
+	runID string,
+	startSeq int64,
+	prompt string,
+	attachmentIDs []string,
+	forceQuestions *bool,
+	appendSys *string,
+	includeMCPURL bool,
+) (LiveTurnRequest, *sessionStreamWriter) {
+	openReq := a.buildLiveSessionOpen(
+		ctx, s, cfg, prof, startSeq,
+		forceQuestions, appendSys, includeMCPURL,
+	)
+	writer := newSessionStreamWriter(a, s.Id, runID)
+	liveAtts := a.resolveLiveAttachments(ctx, attachmentIDs)
+	return LiveTurnRequest{
+		Open:        openReq,
+		RunID:       runID,
+		Prompt:      prompt,
+		Attachments: liveAtts,
+	}, writer
+}
+
 func (a *Service) startTurn(
 	ctx context.Context,
 	rt RuntimePort,
@@ -324,22 +352,11 @@ func (a *Service) startTurn(
 	}
 	a.mu.Unlock()
 	appendSys := sessionInstructions(prof, req.InteractiveUI, a.interactivePrompt)
-	openReq := a.buildLiveSessionOpen(
-		ctx, s, cfg, prof, startSeq,
-		protocol.SessionPermissionModeBypass,
-		nil, appendSys, false,
-	)
-	writer := newSessionStreamWriter(a, s.Id, runID, startSeq)
-	var liveAtts []LiveAttachment
+	var attIDs []string
 	if req.Attachments != nil && len(*req.Attachments) > 0 {
-		liveAtts = a.resolveLiveAttachments(ctx, *req.Attachments)
+		attIDs = *req.Attachments
 	}
-	turnReq := LiveTurnRequest{
-		Open:        openReq,
-		RunID:       runID,
-		Prompt:      req.Text,
-		Attachments: liveAtts,
-	}
+	turnReq, writer := a.prepareTurnExecution(ctx, s, cfg, prof, runID, startSeq, req.Text, attIDs, nil, appendSys, false)
 	if rt.IsFake() || a.tasks == nil {
 		_ = rt.SendTurn(ctx, turnReq, writer.sink())
 		return
@@ -349,36 +366,71 @@ func (a *Service) startTurn(
 	})
 }
 
-func (a *Service) recordPermissionResolution(
+func (a *Service) settlePermissionResolution(
 	ctx context.Context,
 	sessionID string,
-	permMeta protocol.SessionPermissionRequest,
+	requestID string,
 	decision protocol.SessionPermissionDecision,
 	message *string,
+	runID string,
 ) *protocol.ApiError {
-	approved := decision != protocol.SessionPermissionDecisionDeny
-	if err := a.appendSessionEvent(ctx, sessionID, func(seq int64) protocol.SessionEvent {
-		ev := protocol.NewSessionEvent(seq, 1, a.nowMS(), protocol.SessionEventTypePermissionResolved, string(decision))
+	a.resolveMu.Lock()
+	defer a.resolveMu.Unlock()
+	permMeta := protocol.SessionPermissionRequest{RequestId: requestID}
+	alreadyResolved := false
+	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, sessionID, "", 120); tailErr == nil {
+		for _, tev := range slices.Backward(tail) {
+			if tev.Type == protocol.SessionEventTypePermissionResolved && tev.Permission != nil && tev.Permission.RequestId == requestID {
+				alreadyResolved = true
+			}
+			if tev.Type == protocol.SessionEventTypePermissionRequest && tev.Permission != nil && tev.Permission.RequestId == requestID {
+				permMeta.Tool = tev.Permission.Tool
+				permMeta.Summary = tev.Permission.Summary
+				permMeta.Input = tev.Permission.Input
+			}
+		}
+	}
+	if !alreadyResolved {
+		approved := decision != protocol.SessionPermissionDecisionDeny
+		ev := protocol.NewSessionEvent(0, 1, a.nowMS(), protocol.SessionEventTypePermissionResolved, string(decision))
+		if runID != "" {
+			r := runID
+			ev.Run = &r
+		}
 		ev.Ok = &approved
 		metaCopy := permMeta
 		ev.Permission = &metaCopy
-		ev.Input = core.OptString(permMeta.RequestId)
+		ev.Input = core.OptString(requestID)
 		if message != nil && strings.TrimSpace(*message) != "" {
 			msg := strings.TrimSpace(*message)
 			ev.Output = &msg
 		}
-		return ev
-	}); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		if _, err := a.sessionRepo.AppendEvents(ctx, sessionID, []protocol.SessionEvent{ev}); err != nil {
+			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+		a.notifySessionEvent(sessionID)
 	}
-	if cur, gErr := a.sessionRepo.Get(ctx, sessionID); gErr == nil && cur != nil && cur.PendingAction != nil && *cur.PendingAction == protocol.SessionPendingActionApproval && (cur.PendingRequestId == nil || *cur.PendingRequestId == permMeta.RequestId) {
+	if cur, gErr := a.sessionRepo.Get(ctx, sessionID); gErr == nil && cur != nil && cur.PendingAction != nil && *cur.PendingAction == protocol.SessionPendingActionApproval && (cur.PendingRequestId == nil || *cur.PendingRequestId == requestID) {
 		_ = a.sessionRepo.SetPendingAction(ctx, sessionID, nil, nil)
 	}
 	if a.inboxRepo != nil {
 		resText := string(decision)
-		_ = a.inboxRepo.SettleByIdempotencyKey(ctx, "perm:"+sessionID+":"+permMeta.RequestId, store.InboxStatusDone, &resText, a.nowMS())
+		_ = a.inboxRepo.SettleByIdempotencyKey(ctx, "perm:"+sessionID+":"+requestID, store.InboxStatusDone, &resText, a.nowMS())
 	}
 	return nil
+}
+
+func (a *Service) persistSessionAllowedRule(ctx context.Context, sessionID, ruleKey string) {
+	trimmed := strings.TrimSpace(ruleKey)
+	if a == nil || a.sessionRepo == nil || sessionID == "" || trimmed == "" {
+		return
+	}
+	s, err := a.sessionRepo.Get(ctx, sessionID)
+	if err != nil || s == nil || slices.Contains(s.Policy.AllowedRules, trimmed) {
+		return
+	}
+	s.Policy.AllowedRules = append(s.Policy.AllowedRules, trimmed)
+	_ = a.sessionRepo.Put(ctx, s, false)
 }
 
 // SessionRespondPermission records a permission resolution event on a session.
@@ -393,36 +445,34 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 		}
 	}
-	permMeta := protocol.SessionPermissionRequest{RequestId: req.RequestId}
-	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, req.Id, "", 80); tailErr == nil {
-		for _, tev := range slices.Backward(tail) {
-			if tev.Type == protocol.SessionEventTypePermissionRequest && tev.Permission != nil && tev.Permission.RequestId == req.RequestId {
-				permMeta.Tool = tev.Permission.Tool
-				permMeta.Summary = tev.Permission.Summary
-				permMeta.Input = tev.Permission.Input
-				break
-			}
-		}
-	}
-	if apiErr := a.recordPermissionResolution(ctx, req.Id, permMeta, req.Decision, req.Message); apiErr != nil {
+	if apiErr := a.settlePermissionResolution(ctx, req.Id, req.RequestId, req.Decision, req.Message, ""); apiErr != nil {
 		return apiErr
 	}
 	if req.Decision == protocol.SessionPermissionDecisionAllowAlways {
-		if ruleKey := permissionAllowRuleKey(permMeta.Tool, permMeta.Summary, json.RawMessage(derefTrim(permMeta.Input))); ruleKey != "" {
+		var tool, summary string
+		var input json.RawMessage
+		if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, req.Id, "", 120); tailErr == nil {
+			for _, tev := range slices.Backward(tail) {
+				if tev.Type == protocol.SessionEventTypePermissionRequest && tev.Permission != nil && tev.Permission.RequestId == req.RequestId {
+					tool = tev.Permission.Tool
+					summary = tev.Permission.Summary
+					if tev.Permission.Input != nil {
+						input = json.RawMessage(*tev.Permission.Input)
+					}
+					break
+				}
+			}
+		}
+		if ruleKey := oarcore.PermissionRuleKey(tool, summary, input); ruleKey != "" {
+			a.persistSessionAllowedRule(ctx, req.Id, ruleKey)
 			for _, ap := range a.pendingPermissionApprovals(ctx, req.Id) {
 				if ap.ToolCallId == req.RequestId {
 					continue
 				}
-				if permissionAllowRuleKey(ap.ToolName, ap.Reason, json.RawMessage(ap.ArgumentsJson)) != ruleKey {
+				if oarcore.PermissionRuleKey(ap.ToolName, ap.Reason, json.RawMessage(ap.ArgumentsJson)) != ruleKey {
 					continue
 				}
-				sibInput := ap.ArgumentsJson
-				_ = a.recordPermissionResolution(ctx, req.Id, protocol.SessionPermissionRequest{
-					RequestId: ap.ToolCallId,
-					Tool:      ap.ToolName,
-					Summary:   ap.Reason,
-					Input:     &sibInput,
-				}, req.Decision, nil)
+				_ = a.settlePermissionResolution(ctx, req.Id, ap.ToolCallId, req.Decision, nil, "")
 			}
 		}
 	}
@@ -479,6 +529,46 @@ func (a *Service) clearSessionPendingQuestion(ctx context.Context, sessionID, re
 	}
 }
 
+func (a *Service) settleInteractionResolution(
+	ctx context.Context,
+	sessionID string,
+	requestID string,
+	accepted bool,
+	choice *string,
+	runID string,
+) *protocol.ApiError {
+	a.resolveMu.Lock()
+	defer a.resolveMu.Unlock()
+	alreadyResolved := false
+	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, sessionID, "", 120); tailErr == nil {
+		for _, tev := range slices.Backward(tail) {
+			if tev.Type == protocol.SessionEventTypeInteractionResolved && tev.InteractionResolution != nil && tev.InteractionResolution.RequestId == requestID {
+				alreadyResolved = true
+				break
+			}
+		}
+	}
+	if !alreadyResolved {
+		ev := protocol.NewSessionEvent(0, 1, a.nowMS(), protocol.SessionEventTypeInteractionResolved, requestID)
+		if runID != "" {
+			r := runID
+			ev.Run = &r
+		}
+		ev.Ok = &accepted
+		ev.InteractionResolution = &protocol.SessionInteractionResolution{
+			RequestId: requestID,
+			Accepted:  accepted,
+			Choice:    choice,
+		}
+		if _, err := a.sessionRepo.AppendEvents(ctx, sessionID, []protocol.SessionEvent{ev}); err != nil {
+			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+		a.notifySessionEvent(sessionID)
+	}
+	a.clearSessionPendingQuestion(ctx, sessionID, requestID, choice)
+	return nil
+}
+
 // SessionRespondInteraction records an interaction resolution event on a session.
 func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.SessionRespondInteractionInput) *protocol.ApiError {
 	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
@@ -498,20 +588,7 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 			return protocol.NewApiError(protocol.BizCodeSessionRefused, err.Error())
 		}
 	}
-	if err := a.appendSessionEvent(ctx, req.Id, func(seq int64) protocol.SessionEvent {
-		ev := protocol.NewSessionEvent(seq, 1, a.nowMS(), protocol.SessionEventTypeInteractionResolved, requestID)
-		ev.Ok = &accepted
-		ev.InteractionResolution = &protocol.SessionInteractionResolution{
-			RequestId: requestID,
-			Accepted:  accepted,
-			Choice:    choice,
-		}
-		return ev
-	}); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	a.clearSessionPendingQuestion(ctx, req.Id, requestID, choice)
-	return nil
+	return a.settleInteractionResolution(ctx, req.Id, requestID, accepted, choice, "")
 }
 
 // SessionChildTranscript returns child conversation steps for a session.
@@ -540,23 +617,17 @@ func (a *Service) SessionCompact(ctx context.Context, id string) (protocol.Sessi
 	if _, apiErr := a.SessionGet(ctx, id); apiErr != nil {
 		return protocol.SessionCompactResult{}, apiErr
 	}
-	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, id)
-	if err != nil {
-		return protocol.SessionCompactResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
 	summary := "compacted session history"
 	if rt := a.runtimePort(); rt != nil {
 		if liveSummary, cerr := rt.CompactSession(ctx, id); cerr == nil && strings.TrimSpace(liveSummary) != "" {
 			summary = liveSummary
 		}
 	}
-	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypeContextCompacted, summary)
-	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-		SessionID: id,
-		Events:    []protocol.SessionEvent{ev},
-	}}); err != nil {
+	ev := protocol.NewSessionEvent(0, 1, a.nowMS(), protocol.SessionEventTypeContextCompacted, summary)
+	if _, err := a.sessionRepo.AppendEvents(ctx, id, []protocol.SessionEvent{ev}); err != nil {
 		return protocol.SessionCompactResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.notifySessionEvent(id)
 	return protocol.SessionCompactResult{
 		Id:        id,
 		Compacted: true,

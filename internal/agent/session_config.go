@@ -457,13 +457,13 @@ func (a *Service) EnsureBotSession(ctx context.Context, spec BotSessionSpec) (st
 		if repoName != "" {
 			bindings = append(bindings, protocol.ContextRefRepository(repoName))
 		}
-		permMode = cmp.Or(spec.PermissionMode, defaultChannelPermissionMode(repoName, cwd))
+		permMode = cmp.Or(spec.PermissionMode, protocol.DefaultSessionPermissionMode)
 	} else {
 		id = fmt.Sprintf("sess_iss_%s_%s", spec.Subject.Id, spec.Agent.Id)
 		controller = protocol.SessionControllerIssueBoard
 		mode = protocol.SessionModeExecute
 		bindings = []protocol.ContextRef{}
-		permMode = cmp.Or(spec.PermissionMode, protocol.SessionPermissionModeBypass)
+		permMode = cmp.Or(spec.PermissionMode, protocol.DefaultSessionPermissionMode)
 	}
 	var primaryRepo *string
 	if repoName != "" {
@@ -551,7 +551,6 @@ func (a *Service) buildLiveSessionOpen(
 	cfg *store.SessionConfig,
 	prof *protocol.Agent,
 	startSeq int64,
-	defaultPerm protocol.SessionPermissionMode,
 	forceQuestions *bool,
 	appendSys *string,
 	includeMCPURL bool,
@@ -592,7 +591,8 @@ func (a *Service) buildLiveSessionOpen(
 		MachineID:          normalizeSessionMachine(s.Machine),
 		RuntimeID:          rtID,
 		Cwd:                cwd,
-		PermissionMode:     defaultPerm,
+		PermissionMode:     s.Policy.EffectivePermissionMode(),
+		AllowedRules:       slices.Clone(s.Policy.AllowedRules),
 		UserQuestions:      forceQuestions,
 		BinPath:            binPath,
 		Env:                envVars,
@@ -654,11 +654,7 @@ func (a *Service) appendEpochSwitchEvents(
 	if err != nil {
 		return
 	}
-	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, sessionID)
-	if err != nil {
-		return
-	}
-	if maxSeq == 0 && !hasHistory {
+	if len(tail) == 0 && !hasHistory {
 		return
 	}
 
@@ -678,7 +674,6 @@ func (a *Service) appendEpochSwitchEvents(
 	}
 
 	now := a.nowMS()
-	nextSeq := maxSeq + 1
 	var batch []protocol.SessionEvent
 
 	denied := false
@@ -690,7 +685,7 @@ func (a *Service) appendEpochSwitchEvents(
 				continue
 			}
 			resolvedPerm[rid] = true
-			resEv := protocol.NewSessionEvent(nextSeq, 1, now, protocol.SessionEventTypePermissionResolved, string(protocol.SessionPermissionDecisionDeny))
+			resEv := protocol.NewSessionEvent(0, 1, now, protocol.SessionEventTypePermissionResolved, string(protocol.SessionPermissionDecisionDeny))
 			resEv.Ok = &denied
 			permCopy := protocol.SessionPermissionRequest{
 				RequestId: rid,
@@ -701,35 +696,30 @@ func (a *Service) appendEpochSwitchEvents(
 			resEv.Input = core.OptString(rid)
 			resEv.Output = &cancelReason
 			batch = append(batch, resEv)
-			nextSeq++
 		} else if ev.Type == protocol.SessionEventTypeInteractionRequest && ev.Interaction != nil {
 			rid := strings.TrimSpace(ev.Interaction.RequestId)
 			if rid == "" || resolvedAsk[rid] {
 				continue
 			}
 			resolvedAsk[rid] = true
-			resEv := protocol.NewSessionEvent(nextSeq, 1, now, protocol.SessionEventTypeInteractionResolved, rid)
+			resEv := protocol.NewSessionEvent(0, 1, now, protocol.SessionEventTypeInteractionResolved, rid)
 			resEv.Ok = &denied
 			resEv.InteractionResolution = &protocol.SessionInteractionResolution{
 				RequestId: rid,
 				Accepted:  false,
 			}
 			batch = append(batch, resEv)
-			nextSeq++
 		}
 	}
 
-	if maxSeq > 0 || hasHistory {
+	if len(tail) > 0 || hasHistory {
 		notice := a.formatEpochSwitchNotice(prevRT, nextRT, prevMachine, nextMachine)
 		if notice != "" {
-			batch = append(batch, protocol.NewSessionEvent(nextSeq, 1, now, protocol.SessionEventTypeHookNotice, notice))
+			batch = append(batch, protocol.NewSessionEvent(0, 1, now, protocol.SessionEventTypeHookNotice, notice))
 		}
 	}
 	if len(batch) > 0 {
-		_ = a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-			SessionID: sessionID,
-			Events:    batch,
-		}})
+		_, _ = a.sessionRepo.AppendEvents(ctx, sessionID, batch)
 	}
 }
 

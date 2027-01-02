@@ -424,14 +424,14 @@ func (b *Bridge) RespondPermission(ctx context.Context, sessionID, requestID str
 		return nil
 	}
 	ruleKey := ms.getPendingPermRule(requestID)
-	if err := b.respondSessionPermWithFallback(ctx, ms.sess, requestID, toOARPermissionDecision(decision, message)); err != nil {
+	if err := oarcore.RespondPermissionWithFallback(ctx, ms.sess.RespondPermission, requestID, toOARPermissionDecision(decision, message)); err != nil {
 		return err
 	}
 	ms.deletePendingPermRule(requestID)
 	if decision == protocol.SessionPermissionDecisionAllowAlways && ruleKey != "" {
-		b.recordSessionToolAlwaysAllowed(sessionID, ruleKey)
+		b.persistSessionAllowedRule(sessionID, ruleKey)
 		for _, otherID := range ms.takeMatchingPendingPermReqs(ruleKey, requestID) {
-			_ = b.respondSessionPermWithFallback(ctx, ms.sess, otherID, oarcore.AllowAlways())
+			_ = oarcore.RespondPermissionWithFallback(ctx, ms.sess.RespondPermission, otherID, oarcore.AllowAlways())
 		}
 	}
 	return nil

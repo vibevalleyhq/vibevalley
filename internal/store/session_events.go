@@ -121,6 +121,78 @@ func (s *SessionRepo) UpsertEventsBatch(ctx context.Context, writes []SessionEve
 	})
 }
 
+// CommitStreamEvents atomically inserts newly allocated discrete events (pure INSERT, never overwriting
+// another row's seq) and updates existing stream blocks (scoped to matching session_id, seq, event_type).
+func (s *SessionRepo) CommitStreamEvents(ctx context.Context, sessionID string, writes []StreamEventWrite) ([]protocol.SessionEvent, error) {
+	if len(writes) == 0 {
+		return nil, nil
+	}
+	needAlloc := false
+	for _, w := range writes {
+		if w.AllocateSeq {
+			needAlloc = true
+			break
+		}
+	}
+	committed := make([]protocol.SessionEvent, len(writes))
+	err := s.db.WriteTx(ctx, protocol.SliceMaskSessions, nil, func(tx *Tx) error {
+		var nextSeq int64
+		if needAlloc {
+			maxSeq, err := sqliteQ(tx.raw).SessionMaxEventSeq(ctx, sessionID)
+			if err != nil {
+				return wrapErr("session.max_event_seq", err)
+			}
+			nextSeq = max(maxSeq+1, 1)
+		}
+		for i, w := range writes {
+			ev := w.Event
+			if w.AllocateSeq {
+				ev.Seq = nextSeq
+				nextSeq++
+				payload, err := encodeJSONString(ev)
+				if err != nil {
+					return wrapErr("session.commit_stream.encode", err)
+				}
+				if _, err := tx.raw.ExecContext(ctx,
+					"INSERT INTO session_event (session_id, seq, run_id, event_type, payload) VALUES (?, ?, ?, ?, ?)",
+					sessionID, ev.Seq, nullString(ev.Run), sql.NullString{String: string(ev.Type), Valid: true}, payload,
+				); err != nil {
+					return wrapErr("session.commit_stream.insert", err)
+				}
+			} else {
+				payload, err := encodeJSONString(ev)
+				if err != nil {
+					return wrapErr("session.commit_stream.encode", err)
+				}
+				if _, err := tx.raw.ExecContext(ctx,
+					"UPDATE session_event SET payload = ? WHERE session_id = ? AND seq = ? AND event_type = ?",
+					payload, sessionID, ev.Seq, string(ev.Type),
+				); err != nil {
+					return wrapErr("session.commit_stream.update", err)
+				}
+			}
+			committed[i] = ev
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return committed, nil
+}
+
+// AppendEvents atomically allocates monotonic sequence numbers and inserts events via pure INSERT.
+func (s *SessionRepo) AppendEvents(ctx context.Context, sessionID string, events []protocol.SessionEvent) ([]protocol.SessionEvent, error) {
+	if len(events) == 0 {
+		return nil, nil
+	}
+	writes := make([]StreamEventWrite, len(events))
+	for i, ev := range events {
+		writes[i] = StreamEventWrite{Event: ev, AllocateSeq: true}
+	}
+	return s.CommitStreamEvents(ctx, sessionID, writes)
+}
+
 func (s *SessionRepo) MaxEventSeq(ctx context.Context, sessionID string) (int64, error) {
 	maxSeq, err := sqliteQ(s.db.reader()).SessionMaxEventSeq(ctx, sessionID)
 	if err != nil {

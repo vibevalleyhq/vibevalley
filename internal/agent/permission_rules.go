@@ -2,59 +2,32 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
+	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-func permissionAllowRuleKey(tool, summary string, input json.RawMessage) string {
-	trimmedSummary := strings.TrimSpace(summary)
-	var fields map[string]json.RawMessage
-	if len(input) > 0 && json.Unmarshal(input, &fields) == nil {
-		server := firstJSONString(fields, "ServerName", "serverName", "server")
-		toolName := firstJSONString(fields, "ToolName", "toolName")
-		if server != "" && toolName != "" {
-			return "mcp:" + strings.ToLower(server) + "/" + toolName
+func (b *Bridge) seedSessionAllowedRules(sessionID string, rules []string) {
+	if b == nil || sessionID == "" || len(rules) == 0 {
+		return
+	}
+	b.alwaysAllowedMu.Lock()
+	if b.sessionAllowAlways == nil {
+		b.sessionAllowAlways = make(map[string]map[string]bool)
+	}
+	set := b.sessionAllowAlways[sessionID]
+	if set == nil {
+		set = make(map[string]bool, len(rules))
+		b.sessionAllowAlways[sessionID] = set
+	}
+	for _, r := range rules {
+		if trimmed := strings.TrimSpace(r); trimmed != "" {
+			set[trimmed] = true
 		}
 	}
-	if strings.HasPrefix(trimmedSummary, "MCP Tool ") {
-		return "mcp_title:" + trimmedSummary
-	}
-	lowTool := strings.ToLower(strings.TrimSpace(tool))
-	switch lowTool {
-	case "", "tool", "bash", "execute", "shell", "command", "run_command":
-		if cmd := firstJSONString(fields, "command", "cmd", "CommandLine", "commandLine"); cmd != "" {
-			return "cmd:" + cmd
-		}
-		if trimmedSummary != "" {
-			return "cmd_summary:" + lowTool + ":" + trimmedSummary
-		}
-		return ""
-	default:
-		return "tool:" + lowTool
-	}
-}
-
-func firstJSONString(fields map[string]json.RawMessage, keys ...string) string {
-	for _, key := range keys {
-		raw, ok := fields[key]
-		if !ok || len(raw) == 0 {
-			continue
-		}
-		var s string
-		if json.Unmarshal(raw, &s) == nil {
-			if trimmed := strings.TrimSpace(s); trimmed != "" {
-				return trimmed
-			}
-		}
-	}
-	return ""
-}
-
-func isAlwaysAutoAllowedRule(ruleKey string) bool {
-	return ruleKey == "mcp:vibevalley/vv_list_tools" || ruleKey == "mcp_title:MCP Tool vv_list_tools"
+	b.alwaysAllowedMu.Unlock()
 }
 
 func (b *Bridge) isSessionToolAlwaysAllowed(sessionID, ruleKey string) bool {
@@ -82,6 +55,24 @@ func (b *Bridge) recordSessionToolAlwaysAllowed(sessionID, ruleKey string) {
 	}
 	rules[ruleKey] = true
 	b.alwaysAllowedMu.Unlock()
+}
+
+func (b *Bridge) persistSessionAllowedRule(sessionID, ruleKey string) {
+	trimmed := strings.TrimSpace(ruleKey)
+	if b == nil || sessionID == "" || trimmed == "" {
+		return
+	}
+	b.recordSessionToolAlwaysAllowed(sessionID, trimmed)
+	if b.Store == nil || b.Store.Session == nil {
+		return
+	}
+	ctx := context.Background()
+	s, err := b.Store.Session.Get(ctx, sessionID)
+	if err != nil || s == nil || slices.Contains(s.Policy.AllowedRules, trimmed) {
+		return
+	}
+	s.Policy.AllowedRules = append(s.Policy.AllowedRules, trimmed)
+	_ = b.Store.Session.Put(ctx, s, false)
 }
 
 func (b *Bridge) clearSessionToolAlwaysAllowed(sessionID string) {
@@ -140,18 +131,10 @@ func (m *managedLiveSession) takeMatchingPendingPermReqs(ruleKey, excludeReqID s
 	return matched
 }
 
-func (b *Bridge) respondSessionPermWithFallback(ctx context.Context, sess oarcore.Session, requestID string, decision oarcore.PermissionDecision) error {
-	err := sess.RespondPermission(ctx, requestID, decision)
-	if err != nil && decision.Kind == oarcore.DecisionAllowAlways && isUnsupportedAgentError(err) {
-		return sess.RespondPermission(ctx, requestID, oarcore.AllowOnce())
-	}
-	return err
-}
-
 func (b *Bridge) handleLivePermissionRequested(ms *managedLiveSession, sessionID string, k oarcore.EventKind, sink LiveTurnSink) {
-	ruleKey := permissionAllowRuleKey(k.Tool, k.Summary, k.Input)
-	if ruleKey != "" && (isAlwaysAutoAllowedRule(ruleKey) || b.isSessionToolAlwaysAllowed(sessionID, ruleKey)) {
-		if err := b.respondSessionPermWithFallback(context.Background(), ms.sess, k.RequestID, oarcore.AllowAlways()); err == nil {
+	ruleKey := oarcore.PermissionRuleKey(k.Tool, k.Summary, k.Input)
+	if ruleKey != "" && (oarcore.IsReadOnlyDiscoveryRule(ruleKey) || b.isSessionToolAlwaysAllowed(sessionID, ruleKey)) {
+		if err := oarcore.RespondPermissionWithFallback(context.Background(), ms.sess.RespondPermission, k.RequestID, oarcore.AllowAlways()); err == nil {
 			return
 		}
 	}
@@ -169,4 +152,32 @@ func (b *Bridge) handleLivePermissionRequested(ms *managedLiveSession, sessionID
 			Input:     inStr,
 		})
 	}
+}
+
+func dispatchLivePermissionResolved(k oarcore.EventKind, sink LiveTurnSink) {
+	if sink.OnPermissionResolved == nil {
+		return
+	}
+	dec := protocol.SessionPermissionDecisionDeny
+	var msg *string
+	if k.PermissionDecision != nil {
+		switch k.PermissionDecision.Kind {
+		case oarcore.DecisionAllowAlways:
+			dec = protocol.SessionPermissionDecisionAllowAlways
+		case oarcore.DecisionAllowOnce:
+			dec = protocol.SessionPermissionDecisionAllowOnce
+		case oarcore.DecisionDeny:
+			dec = protocol.SessionPermissionDecisionDeny
+			msg = k.PermissionDecision.Message
+		}
+	}
+	sink.OnPermissionResolved(k.RequestID, dec, msg)
+}
+
+func dispatchLiveInteractionResolved(k oarcore.EventKind, sink LiveTurnSink) {
+	if sink.OnInteractionResolved == nil {
+		return
+	}
+	accepted := k.InteractionDecision == nil || k.InteractionDecision.Kind != oarcore.InteractionCancel
+	sink.OnInteractionResolved(k.RequestID, accepted, nil)
 }

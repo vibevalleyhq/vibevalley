@@ -119,7 +119,7 @@ func TestSessionStreamWriterProjectsToolActivity(t *testing.T) {
 	if apiErr != nil {
 		t.Fatal(apiErr)
 	}
-	sink := newSessionStreamWriter(svc, ws.Id, "run-tools", 0).sink()
+	sink := newSessionStreamWriter(svc, ws.Id, "run-tools").sink()
 	tests := []struct {
 		name, input string
 		action      protocol.ToolAction
@@ -173,7 +173,7 @@ func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
 	}
 
 	var batchWrites atomic.Int64
-	w := newSessionStreamWriter(svc, sess.Session.Id, "run-coalesce-1", 0)
+	w := newSessionStreamWriter(svc, sess.Session.Id, "run-coalesce-1")
 	w.onBatchWritten = func() { batchWrites.Add(1) }
 
 	for range 100 {
@@ -221,7 +221,7 @@ func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
 		t.Fatalf("SessionOpenWorkspace 2: %v", apiErr)
 	}
 	var midWrites atomic.Int64
-	w2 := newSessionStreamWriter(svc, sess2.Session.Id, "run-coalesce-2", 0)
+	w2 := newSessionStreamWriter(svc, sess2.Session.Id, "run-coalesce-2")
 	w2.onBatchWritten = func() { midWrites.Add(1) }
 	w2.onTextDelta("first ")
 	w2.onTextDelta("second")
@@ -381,7 +381,7 @@ func TestSessionStreamWriterPreservesSinceAndRichToolLabel(t *testing.T) {
 	if apiErr != nil {
 		t.Fatalf("SessionOpenWorkspace: %v", apiErr)
 	}
-	w := newSessionStreamWriter(svc, ws.Id, "run-1", 1)
+	w := newSessionStreamWriter(svc, ws.Id, "run-1")
 	startMS := clk.Now().UnixMilli()
 	w.setWorkingAction(protocol.SessionActionThinking, "thinking")
 

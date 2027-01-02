@@ -19,51 +19,6 @@ type liveStreamRegistry struct {
 type liveSessionStream struct {
 	thinking *protocol.SessionEvent
 	text     *protocol.SessionEvent
-	writer   *sessionStreamWriter
-}
-
-func (a *Service) registerLiveStreamWriter(sessionID string, w *sessionStreamWriter) {
-	if a == nil || sessionID == "" || w == nil {
-		return
-	}
-	a.liveStreams.mu.Lock()
-	if a.liveStreams.sessions == nil {
-		a.liveStreams.sessions = make(map[string]*liveSessionStream)
-	}
-	entry := a.liveStreams.sessions[sessionID]
-	if entry == nil {
-		entry = &liveSessionStream{}
-		a.liveStreams.sessions[sessionID] = entry
-	}
-	entry.writer = w
-	a.liveStreams.mu.Unlock()
-}
-
-func (a *Service) unregisterLiveStreamWriter(sessionID string, w *sessionStreamWriter) {
-	if a == nil || sessionID == "" || w == nil {
-		return
-	}
-	a.liveStreams.mu.Lock()
-	if entry := a.liveStreams.sessions[sessionID]; entry != nil && entry.writer == w {
-		entry.writer = nil
-		if entry.thinking == nil && entry.text == nil {
-			delete(a.liveStreams.sessions, sessionID)
-		}
-	}
-	a.liveStreams.mu.Unlock()
-}
-
-func (a *Service) activeLiveStreamWriter(sessionID string) *sessionStreamWriter {
-	if a == nil || sessionID == "" {
-		return nil
-	}
-	a.liveStreams.mu.RLock()
-	var w *sessionStreamWriter
-	if entry := a.liveStreams.sessions[sessionID]; entry != nil {
-		w = entry.writer
-	}
-	a.liveStreams.mu.RUnlock()
-	return w
 }
 
 func (a *Service) updateLiveStreamEvent(sessionID string, ev protocol.SessionEvent) {
@@ -96,13 +51,7 @@ func (a *Service) clearLiveStream(sessionID string) {
 		return
 	}
 	a.liveStreams.mu.Lock()
-	if entry := a.liveStreams.sessions[sessionID]; entry != nil {
-		entry.thinking = nil
-		entry.text = nil
-		if entry.writer == nil {
-			delete(a.liveStreams.sessions, sessionID)
-		}
-	}
+	delete(a.liveStreams.sessions, sessionID)
 	a.liveStreams.mu.Unlock()
 }
 
@@ -111,6 +60,22 @@ func (a *Service) notifySessionEvent(sessionID string) {
 		return
 	}
 	a.notifySessionEvFn(sessionID)
+}
+
+func mergeLiveStreamEntry(out []protocol.SessionEvent, ev protocol.SessionEvent) ([]protocol.SessionEvent, bool) {
+	for j := len(out) - 1; j >= 0; j-- {
+		if out[j].Seq == ev.Seq {
+			if out[j].Type == ev.Type && ev.Revision >= out[j].Revision {
+				out[j] = ev
+				return out, true
+			}
+			return out, false
+		}
+		if out[j].Seq < ev.Seq {
+			break
+		}
+	}
+	return append(out, ev), true
 }
 
 func (a *Service) overlayLiveStreamEvents(req protocol.SessionEventListInput, persisted []protocol.SessionEvent, limit int) []protocol.SessionEvent {
@@ -139,45 +104,30 @@ func (a *Service) overlayLiveStreamEvents(req protocol.SessionEventListInput, pe
 	if req.Run != nil {
 		runFilter = *req.Run
 	}
-
-	out := persisted
-	cloned := false
-	ensureCloned := func() {
-		if !cloned {
-			out = append([]protocol.SessionEvent(nil), persisted...)
-			cloned = true
-		}
+	provisionalSeq := int64(0)
+	if len(persisted) > 0 && persisted[len(persisted)-1].Seq >= 0 {
+		provisionalSeq = persisted[len(persisted)-1].Seq
 	}
 
+	out := append([]protocol.SessionEvent(nil), persisted...)
+	changed := false
 	for i := range n {
 		ev := live[i]
 		if runFilter != "" && (ev.Run == nil || *ev.Run != runFilter) {
 			continue
 		}
+		if ev.Seq < 0 {
+			provisionalSeq++
+			ev.Seq = provisionalSeq
+		}
 		if req.AfterSeq != nil && ev.Seq <= *req.AfterSeq {
 			continue
 		}
-		replaced := false
-		for j := len(out) - 1; j >= 0; j-- {
-			if out[j].Seq == ev.Seq {
-				if ev.Revision >= out[j].Revision {
-					ensureCloned()
-					out[j] = ev
-				}
-				replaced = true
-				break
-			}
-			if out[j].Seq < ev.Seq {
-				break
-			}
-		}
-		if !replaced {
-			ensureCloned()
-			out = append(out, ev)
-		}
+		var updated bool
+		out, updated = mergeLiveStreamEntry(out, ev)
+		changed = changed || updated
 	}
-
-	if !cloned {
+	if !changed {
 		return persisted
 	}
 	slices.SortFunc(out, func(a, b protocol.SessionEvent) int {
