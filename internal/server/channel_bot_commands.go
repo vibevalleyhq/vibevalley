@@ -29,7 +29,7 @@ func (o *Orchestration) buildChannelTurnSystemContext(
 	if repoName != "" {
 		fmt.Fprintf(&sb, " Linked repository: %s.", repoName)
 	}
-	sb.WriteString(" VibeValley MCP tools (issue_*, note_*, channel_*, cron_list, cron_create, cron_update, cron_delete, memory_list, memory_save, memory_delete) are available.")
+	sb.WriteString(" VibeValley MCP tools are mounted via vv_list_tools and vv_call_tool (namespaces: issue [issue_get accepts #number or id, issue_list, issue_create, issue_update, issue_status, issue_comment, ...], note, channel [channel_send, ...], cron, memory, crew, browser, computer).")
 	sb.WriteString(" For long tasks you may call channel_send mid-turn for brief progress updates; otherwise your final reply is posted automatically.")
 
 	if chRow != nil && chRow.Type == protocol.ChannelTypeThread && chRow.ParentID != nil && *chRow.ParentID != "" && chRow.RootNumber != nil && *chRow.RootNumber > 0 {

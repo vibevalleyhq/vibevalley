@@ -242,6 +242,7 @@ func (pg *Page) renderChannelNoteCard(s *state.App, p design.Palette, note *prot
 			style.Padding(10, 12, 10, 12),
 			style.Gap(12),
 			style.Align(style.Center),
+			style.Justify(style.Start),
 			style.Radius(design.DefaultRadii.LG),
 			style.Background(p.Page),
 			style.BorderWidth(1),

@@ -170,6 +170,7 @@ type LiveSessionOpen struct {
 	AppendSystemPrompt    *string
 	HandoffContext        func() string
 	AdditionalDirectories []string
+	McpServers            []protocol.MCPServer
 }
 
 // LiveTurnRequest executes one user prompt turn on a persistent live OAR session.

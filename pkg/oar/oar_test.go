@@ -1905,7 +1905,7 @@ func TestMcpServerConfigRoundTrip(t *testing.T) {
 	if back.Name != "vibevalley" || back.Transport.URL != "http://127.0.0.1:8789/mcp" || !back.Transport.Stateless {
 		t.Fatalf("round-trip mismatch: %+v", back)
 	}
-	if back.Transport.Headers["Authorization"] != "Bearer tok-xyz" || back.Transport.Headers[mcp.HeaderProtocolVersion] != mcp.ProtocolStateless {
+	if back.Transport.Headers["Authorization"] != "Bearer tok-xyz" || back.Transport.Headers[mcp.HeaderProtocolVersion] != "" {
 		t.Fatalf("headers mismatch: %+v", back.Transport.Headers)
 	}
 	stdio := core.NewStdioMcpServer("local-tools", "/usr/local/bin/vibevalley", []string{"mcp"}, nil, nil)

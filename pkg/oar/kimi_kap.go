@@ -457,6 +457,9 @@ func toKapMcpServers(servers []core.McpServer) map[string]json.RawMessage {
 		if srv.Kind == core.McpServerHttp || (srv.Kind == 0 && srv.URL != "") {
 			hdrs := make(map[string]string, len(srv.Headers))
 			for _, h := range srv.Headers {
+				if strings.EqualFold(h.Key, "MCP-Protocol-Version") {
+					continue
+				}
 				hdrs[h.Key] = h.Value
 			}
 			b, _ := json.Marshal(struct {

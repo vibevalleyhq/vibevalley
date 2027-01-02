@@ -637,6 +637,7 @@ func PermissionPolicyMenu(
 						style.Padding(6, 8, 6, 8),
 						style.Gap(8),
 						style.Align(style.Start),
+						style.Justify(style.Start),
 						style.Radius(6),
 						style.Background(bg),
 						style.Cursor(style.CursorPointer),

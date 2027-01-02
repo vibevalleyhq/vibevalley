@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
+	"vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
 const (
@@ -197,6 +198,15 @@ func (r *piRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 	}
 
 	args := buildPiSpawnArgs(opts)
+	var secretsDir string
+	if len(opts.McpServers) > 0 {
+		dir, extPath, err := writePiMcpExtension(opts.McpServers)
+		if err != nil {
+			return nil, err
+		}
+		secretsDir = dir
+		args = append(args, "--extension", extPath)
+	}
 	sessionID := "pi-" + uuid.New().String()[:8]
 	var rec *core.Recorder
 	if opts.RecordTo != "" {
@@ -216,6 +226,7 @@ func (r *piRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 		core:          sc,
 		cwd:           opts.Cwd,
 		hostQuestions: opts.HostsUserQuestions(),
+		secretsDir:    secretsDir,
 		pendingRPC:    make(map[string]chan piRPCResp),
 		pendingUI:     make(map[string]piPendingUI),
 		toolFilePaths: make(map[string]string),
@@ -231,6 +242,7 @@ func (r *piRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 		Options: &opts,
 	}, drv.handleLine, drv.handleExit)
 	if err != nil {
+		drv.cleanupSecrets()
 		return nil, err
 	}
 	drv.child = child
@@ -279,6 +291,7 @@ func (r *piRuntime) Open(ctx context.Context, opts core.SessionOptions) (core.Se
 		reqModel := strings.TrimSpace(*opts.Model)
 		if !piModelMatchesConfirmation(reqModel, initModel) {
 			child.Kill(context.Background())
+			drv.cleanupSecrets()
 			return nil, &core.ModelConfirmationError{
 				Requested:          reqModel,
 				Reported:           initModel,
@@ -356,6 +369,8 @@ type piDriver struct {
 	cwd           string
 	hostQuestions bool
 	child         *core.LineChild
+	secretsDir    string
+	secretsOnce   sync.Once
 
 	reqSeq atomic.Uint64
 
@@ -737,10 +752,81 @@ func resolvePiOptionValue(options []string, optionID string) string {
 	return optionID
 }
 
+func writePiMcpExtension(servers []core.McpServer) (secretsDir, extPath string, err error) {
+	dir, err := core.PrivateDir("oar-pi-")
+	if err != nil {
+		return "", "", err
+	}
+	var sb strings.Builder
+	sb.WriteString("export default function (pi) {\n")
+	for _, s := range servers {
+		if strings.TrimSpace(s.Name) == "" {
+			continue
+		}
+		nameJSON, err := json.Marshal(s.Name)
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return "", "", err
+		}
+		var cfgJSON []byte
+		if s.Kind == core.McpServerHttp || (s.Kind == 0 && s.URL != "") {
+			hdrs := make(map[string]string, len(s.Headers))
+			for _, h := range s.Headers {
+				if strings.EqualFold(h.Key, mcp.HeaderProtocolVersion) {
+					continue
+				}
+				hdrs[h.Key] = h.Value
+			}
+			cfgJSON, err = json.Marshal(struct {
+				URL      string            `json:"url"`
+				Headers  map[string]string `json:"headers,omitempty"`
+				Exposure string            `json:"exposure"`
+			}{URL: s.URL, Headers: hdrs, Exposure: "direct"})
+		} else {
+			env := make(map[string]string, len(s.Env))
+			for _, e := range s.Env {
+				env[e.Key] = e.Value
+			}
+			args := s.Args
+			if args == nil {
+				args = []string{}
+			}
+			cfgJSON, err = json.Marshal(struct {
+				Command  string            `json:"command"`
+				Args     []string          `json:"args"`
+				Env      map[string]string `json:"env,omitempty"`
+				Cwd      *string           `json:"cwd,omitempty"`
+				Exposure string            `json:"exposure"`
+			}{Command: s.Command, Args: args, Env: env, Cwd: s.Cwd, Exposure: "direct"})
+		}
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return "", "", err
+		}
+		fmt.Fprintf(&sb, "  pi.registerMcpServer(%s, %s);\n", string(nameJSON), string(cfgJSON))
+	}
+	sb.WriteString("}\n")
+	extPath, err = core.WriteSecretFile(dir, "vv-mcp.mjs", []byte(sb.String()))
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return "", "", err
+	}
+	return dir, extPath, nil
+}
+
+func (d *piDriver) cleanupSecrets() {
+	d.secretsOnce.Do(func() {
+		if d.secretsDir != "" {
+			_ = os.RemoveAll(d.secretsDir)
+		}
+	})
+}
+
 func (d *piDriver) Dispose(ctx context.Context) {
 	if d.child != nil {
 		d.child.Kill(ctx)
 	}
+	d.cleanupSecrets()
 }
 
 func (d *piDriver) SignalDispose() {

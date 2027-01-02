@@ -147,6 +147,9 @@ func codexOpenRequest(opts *core.SessionOptions) (string, json.RawMessage) {
 			if s.Kind == core.McpServerHttp || (s.Kind == 0 && s.URL != "") {
 				hdrs := make(map[string]string, len(s.Headers))
 				for _, h := range s.Headers {
+					if strings.EqualFold(h.Key, "MCP-Protocol-Version") {
+						continue
+					}
 					hdrs[h.Key] = h.Value
 				}
 				servers[s.Name] = mustMarshalRaw(struct {

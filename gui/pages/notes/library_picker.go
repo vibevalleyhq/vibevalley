@@ -52,7 +52,7 @@ func (st *Page) renderLibraryPicker(p design.Palette, s *state.App, id string, c
 				}
 				for _, item := range files {
 					a := item.Attachment
-					design.ActionButton(a.Name, design.ButtonGhost, p).Label("notes-pick-asset-" + a.Id).OnClick(func() {
+					design.ActionButton(a.Name, design.ButtonGhost, p).Label("notes-pick-asset-" + a.Id).Style(style.Width(style.Percent(100)), style.Justify(style.Start)).OnClick(func() {
 						open.Set(false)
 						if id == st.SelectedNoteID.Peek() {
 							st.importAttachmentRPC(s, id, a, cover, nil)

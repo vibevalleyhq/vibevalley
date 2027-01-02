@@ -151,6 +151,25 @@ func TestSEP2575StatelessDiscoverAndMetaCallWithoutInitialize(t *testing.T) {
 	if !slices.Equal(discoverRes.SupportedProtocolVersions, mcp.SupportedProtocols) {
 		t.Fatalf("expected supported protocols %v, got %v", mcp.SupportedProtocols, discoverRes.SupportedProtocolVersions)
 	}
+	if !slices.Equal(discoverRes.SupportedVersions, mcp.SupportedProtocols) {
+		t.Fatalf("expected supportedVersions %v, got %v", mcp.SupportedProtocols, discoverRes.SupportedVersions)
+	}
+	var metaInfo mcp.ServerInfo
+	if err := json.Unmarshal(discoverRes.Meta[mcp.MetaServerInfo], &metaInfo); err != nil || metaInfo.Name != "vibevalley-test" || metaInfo.Version != "1.2.3" {
+		t.Fatalf("unexpected discover _meta serverInfo: raw=%s err=%v", string(discoverRes.Meta[mcp.MetaServerInfo]), err)
+	}
+	for _, wantVer := range []string{"2025-11-25", "2025-06-18", "2025-03-26"} {
+		initReq := fmt.Sprintf(`{"jsonrpc":"2.0","id":"init-%s","method":"initialize","params":{"protocolVersion":%q}}`, wantVer, wantVer)
+		initReply := mcp.DispatchHTTP(ctx, handler, mcp.HttpHeaders{}, "", initReq)
+		if initReply.Status != http.StatusOK || initReply.Headers.ProtocolVersion != wantVer {
+			t.Fatalf("initialize(%s) unexpected status=%d hdr=%q body=%s", wantVer, initReply.Status, initReply.Headers.ProtocolVersion, initReply.Body)
+		}
+		var initResp mcp.RpcResponse
+		var initRes mcp.InitializeResult
+		if err := json.Unmarshal([]byte(initReply.Body), &initResp); err != nil || json.Unmarshal(initResp.Result, &initRes) != nil || initRes.ProtocolVersion != wantVer {
+			t.Fatalf("initialize(%s) result mismatch: %s", wantVer, initReply.Body)
+		}
+	}
 	var skillsExt struct {
 		DirectoryRead bool `json:"directoryRead"`
 	}
@@ -356,17 +375,20 @@ func TestInitializeNotificationsAndPingStandardizeOnStateless(t *testing.T) {
 	ctx := context.Background()
 	handler := newDemoHandler(mcp.NewSkillCatalog())
 
-	for _, initReq := range []string{
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28"}}`,
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+	for _, tc := range []struct {
+		req  string
+		want string
+	}{
+		{`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, mcp.ProtocolStateless},
+		{`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28"}}`, mcp.ProtocolStateless},
+		{`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`, "2025-03-26"},
 	} {
-		initReply := mcp.DispatchHTTP(ctx, handler, mcp.HttpHeaders{}, "", initReq)
+		initReply := mcp.DispatchHTTP(ctx, handler, mcp.HttpHeaders{}, "", tc.req)
 		if initReply.Status != http.StatusOK {
 			t.Fatalf("expected 200, got %d", initReply.Status)
 		}
-		if initReply.Headers.ProtocolVersion != mcp.ProtocolStateless {
-			t.Fatalf("expected header protocolVersion %q, got %q", mcp.ProtocolStateless, initReply.Headers.ProtocolVersion)
+		if initReply.Headers.ProtocolVersion != tc.want {
+			t.Fatalf("expected header protocolVersion %q, got %q", tc.want, initReply.Headers.ProtocolVersion)
 		}
 		var initResp mcp.RpcResponse
 		if err := json.Unmarshal([]byte(initReply.Body), &initResp); err != nil {
@@ -376,8 +398,8 @@ func TestInitializeNotificationsAndPingStandardizeOnStateless(t *testing.T) {
 		if err := json.Unmarshal(initResp.Result, &initRes); err != nil {
 			t.Fatalf("unmarshal init result: %v", err)
 		}
-		if initRes.ProtocolVersion != mcp.ProtocolStateless {
-			t.Fatalf("expected result protocolVersion %q, got %q", mcp.ProtocolStateless, initRes.ProtocolVersion)
+		if initRes.ProtocolVersion != tc.want {
+			t.Fatalf("expected result protocolVersion %q, got %q", tc.want, initRes.ProtocolVersion)
 		}
 		if initRes.ServerInfo.Name != "vibevalley-test" {
 			t.Fatalf("expected serverInfo.name vibevalley-test, got %q", initRes.ServerInfo.Name)

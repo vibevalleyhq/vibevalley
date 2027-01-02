@@ -36,6 +36,7 @@ var (
 		style.Padding(10, 12),
 		style.Gap(10),
 		style.Align(style.Center),
+		style.Justify(style.Start),
 		style.Radius(DefaultRadii.LG),
 		style.BorderWidth(1),
 		style.Cursor(style.CursorPointer),
@@ -62,6 +63,7 @@ var (
 		style.Gap(8),
 		style.Radius(DefaultRadii.MD),
 		style.Align(style.Center),
+		style.Justify(style.Start),
 		style.Cursor(style.CursorPointer),
 	)
 )

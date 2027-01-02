@@ -478,14 +478,15 @@ const (
 
 // McpServer represents an MCP server passed into a session.
 type McpServer struct {
-	Kind    McpServerKind
-	Name    string
-	Command string
-	Args    []string
-	Env     []EnvVar
-	Cwd     *string
-	URL     string
-	Headers []EnvVar
+	Kind      McpServerKind
+	Name      string
+	Command   string
+	Args      []string
+	Env       []EnvVar
+	Cwd       *string
+	URL       string
+	Headers   []EnvVar
+	Stateless bool
 }
 
 func NewStdioMcpServer(name, command string, args []string, env []EnvVar, cwd *string) McpServer {
@@ -503,11 +504,12 @@ func (s McpServer) MarshalJSON() ([]byte, error) {
 			hdrs[i] = [2]string{h.Key, h.Value}
 		}
 		type wire struct {
-			Name    string      `json:"name"`
-			URL     string      `json:"url"`
-			Headers [][2]string `json:"headers"`
+			Name      string      `json:"name"`
+			URL       string      `json:"url"`
+			Headers   [][2]string `json:"headers"`
+			Stateless bool        `json:"stateless,omitempty"`
 		}
-		return json.Marshal(wire{Name: s.Name, URL: s.URL, Headers: hdrs})
+		return json.Marshal(wire{Name: s.Name, URL: s.URL, Headers: hdrs, Stateless: s.Stateless})
 	}
 	env := make([][2]string, len(s.Env))
 	for i, e := range s.Env {
@@ -529,13 +531,14 @@ func (s McpServer) MarshalJSON() ([]byte, error) {
 
 func (s *McpServer) UnmarshalJSON(data []byte) error {
 	var raw struct {
-		Name    string      `json:"name"`
-		Command *string     `json:"command"`
-		Args    []string    `json:"args"`
-		Env     [][2]string `json:"env"`
-		Cwd     *string     `json:"cwd"`
-		URL     *string     `json:"url"`
-		Headers [][2]string `json:"headers"`
+		Name      string      `json:"name"`
+		Command   *string     `json:"command"`
+		Args      []string    `json:"args"`
+		Env       [][2]string `json:"env"`
+		Cwd       *string     `json:"cwd"`
+		URL       *string     `json:"url"`
+		Headers   [][2]string `json:"headers"`
+		Stateless bool        `json:"stateless"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -561,10 +564,11 @@ func (s *McpServer) UnmarshalJSON(data []byte) error {
 			hdrs[i] = EnvVar{Key: p[0], Value: p[1]}
 		}
 		*s = McpServer{
-			Kind:    McpServerHttp,
-			Name:    raw.Name,
-			URL:     *raw.URL,
-			Headers: hdrs,
+			Kind:      McpServerHttp,
+			Name:      raw.Name,
+			URL:       *raw.URL,
+			Headers:   hdrs,
+			Stateless: raw.Stateless,
 		}
 		return nil
 	}
@@ -576,6 +580,9 @@ func (s McpServer) ConfigEntry() json.RawMessage {
 	if s.Kind == McpServerHttp || (s.Kind == 0 && s.URL != "") {
 		hdrs := make(map[string]string, len(s.Headers))
 		for _, h := range s.Headers {
+			if strings.EqualFold(h.Key, mcp.HeaderProtocolVersion) {
+				continue
+			}
 			hdrs[h.Key] = h.Value
 		}
 		type wire struct {
@@ -605,23 +612,26 @@ func (s McpServer) ConfigEntry() json.RawMessage {
 }
 
 // McpServerFromConfig converts a pure mcp.McpServerConfig into an OAR session McpServer.
+// It stores stateless mode on McpServer.Stateless rather than injecting a static
+// MCP-Protocol-Version header, which would collide with standard MCP initialize handshakes.
 func McpServerFromConfig(cfg *mcp.McpServerConfig) McpServer {
-	pairs := make([]EnvVar, 0, len(cfg.Transport.Headers)+1)
-	hasProto := false
+	pairs := make([]EnvVar, 0, len(cfg.Transport.Headers))
+	stateless := cfg.Transport.Stateless
 	for k, v := range cfg.Transport.Headers {
 		if strings.EqualFold(k, mcp.HeaderProtocolVersion) {
-			hasProto = true
+			if strings.TrimSpace(v) == mcp.ProtocolStateless {
+				stateless = true
+			}
+			continue
 		}
 		pairs = append(pairs, EnvVar{Key: k, Value: v})
 	}
-	if cfg.Transport.Stateless && !hasProto {
-		pairs = append(pairs, EnvVar{Key: mcp.HeaderProtocolVersion, Value: mcp.ProtocolStateless})
-	}
 	return McpServer{
-		Kind:    McpServerHttp,
-		Name:    cfg.Name,
-		URL:     cfg.Transport.URL,
-		Headers: pairs,
+		Kind:      McpServerHttp,
+		Name:      cfg.Name,
+		URL:       cfg.Transport.URL,
+		Headers:   pairs,
+		Stateless: stateless,
 	}
 }
 
@@ -631,12 +641,15 @@ func (s McpServer) ToMcpConfig() *mcp.McpServerConfig {
 		return nil
 	}
 	hdrs := make(map[string]string, len(s.Headers))
-	stateless := false
+	stateless := s.Stateless
 	for _, h := range s.Headers {
-		hdrs[h.Key] = h.Value
-		if strings.EqualFold(h.Key, mcp.HeaderProtocolVersion) && strings.TrimSpace(h.Value) == mcp.ProtocolStateless {
-			stateless = true
+		if strings.EqualFold(h.Key, mcp.HeaderProtocolVersion) {
+			if strings.TrimSpace(h.Value) == mcp.ProtocolStateless {
+				stateless = true
+			}
+			continue
 		}
+		hdrs[h.Key] = h.Value
 	}
 	return &mcp.McpServerConfig{
 		Name: s.Name,

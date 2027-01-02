@@ -34,7 +34,7 @@ func TestAcpMcpForwardingPreservesHeadersStatelessMetaAndStdioV1V2(t *testing.T)
 	if roundTripped == nil || roundTripped.Name != "vibevalley" || !roundTripped.Transport.Stateless ||
 		roundTripped.Transport.URL != "http://127.0.0.1:8789/mcp" ||
 		roundTripped.Transport.Headers["Authorization"] != "Bearer tok-xyz" ||
-		roundTripped.Transport.Headers[mcp.HeaderProtocolVersion] != mcp.ProtocolStateless {
+		roundTripped.Transport.Headers[mcp.HeaderProtocolVersion] != "" {
 		t.Fatalf("unexpected round-trip: %+v", roundTripped)
 	}
 	if localStdio.ToMcpConfig() != nil {
@@ -82,7 +82,8 @@ func TestAcpMcpForwardingPreservesHeadersStatelessMetaAndStdioV1V2(t *testing.T)
 			t.Fatalf("missing skills scheme _meta: %s", string(raw))
 		}
 	}
-	checkHTTP(v2[0], true)
+	// ACP v2 (Antigravity): HTTP preserves auth/custom headers + stateless/skills _meta without static MCP-Protocol-Version; stdio gets `"type":"stdio"`.
+	checkHTTP(v2[0], false)
 	if typ, _ := strOf(v2[1], "type"); typ != "stdio" {
 		t.Fatalf("v2 stdio must include type=stdio, got %s", string(v2[1]))
 	}
@@ -250,9 +251,11 @@ for raw in sys.stdin:
 	if err := json.Unmarshal(srvs[0], &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(parsed.Headers, acpKVWire{Name: "Authorization", Value: "Bearer vv-acp-token"}) ||
-		!slices.Contains(parsed.Headers, acpKVWire{Name: mcp.HeaderProtocolVersion, Value: mcp.ProtocolStateless}) {
-		t.Fatalf("headers missing: %+v", parsed.Headers)
+	if !slices.Contains(parsed.Headers, acpKVWire{Name: "Authorization", Value: "Bearer vv-acp-token"}) {
+		t.Fatalf("Authorization header missing: %+v", parsed.Headers)
+	}
+	if slices.ContainsFunc(parsed.Headers, func(h acpKVWire) bool { return strings.EqualFold(h.Name, mcp.HeaderProtocolVersion) }) {
+		t.Fatalf("static MCP-Protocol-Version must not be emitted in ACP headers: %+v", parsed.Headers)
 	}
 }
 

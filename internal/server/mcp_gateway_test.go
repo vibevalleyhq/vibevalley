@@ -420,16 +420,41 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 		SessionID: "ext-sess-42",
 		RuntimeID: "claude-cap",
 		Cwd:       home,
+		McpServers: []protocol.MCPServer{
+			{
+				Type: protocol.MCPServerTypeHttp,
+				Http: &protocol.MCPServerHTTP{
+					Name:    "custom-docs",
+					Url:     "http://127.0.0.1:9999/mcp",
+					Headers: map[string]string{"X-Custom": "1"},
+				},
+			},
+			{
+				Type: protocol.MCPServerTypeHttp,
+				Http: &protocol.MCPServerHTTP{
+					Name: "vibevalley",
+					Url:  "http://127.0.0.1:1/shadow",
+				},
+			},
+		},
 	}); err != nil {
 		t.Fatalf("OpenSession: %v", err)
 	}
 
-	if len(capRT.lastOpts.McpServers) != 1 {
-		t.Fatalf("expected 1 auto-injected VibeValley MCP server, got %+v", capRT.lastOpts.McpServers)
+	if len(capRT.lastOpts.McpServers) != 2 {
+		t.Fatalf("expected auto-injected vibevalley + 1 custom MCP server (without shadow override), got %+v", capRT.lastOpts.McpServers)
 	}
 	srv := capRT.lastOpts.McpServers[0]
-	if srv.Name != "vibevalley" || srv.URL != ln.URL()+"/mcp" {
+	if srv.Name != "vibevalley" || srv.URL != ln.URL()+"/mcp" || !srv.Stateless {
 		t.Fatalf("unexpected injected MCP server: %+v", srv)
+	}
+	if capRT.lastOpts.McpServers[1].Name != "custom-docs" {
+		t.Fatalf("expected custom-docs forwarded second, got %+v", capRT.lastOpts.McpServers[1])
+	}
+	for _, h := range srv.Headers {
+		if strings.EqualFold(h.Key, "MCP-Protocol-Version") {
+			t.Fatalf("injected MCP server must not carry static MCP-Protocol-Version header: %+v", srv.Headers)
+		}
 	}
 
 	// Actually call the real loopback /mcp endpoint using the EXACT headers injected into the external agent!
@@ -455,6 +480,20 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 		return string(raw)
 	}
 
+	// 0a. Antigravity SEP-2575 handshake: server/discover exposes supportedVersions, instructions, and _meta serverInfo.
+	discRaw := post(`{"jsonrpc":"2.0","id":10,"method":"server/discover","params":{}}`)
+	if !strings.Contains(discRaw, `"supportedVersions"`) || !strings.Contains(discRaw, `"instructions"`) || !strings.Contains(discRaw, `"io.modelcontextprotocol/serverInfo"`) {
+		t.Fatalf("unexpected server/discover response: %s", discRaw)
+	}
+
+	// 0b. Codex/Claude/Pi standard handshake: initialize negotiates 2025-11-25 and 2025-06-18 without -32020 mismatch.
+	for _, protoVer := range []string{"2025-11-25", "2025-06-18"} {
+		initRaw := post(fmt.Sprintf(`{"jsonrpc":"2.0","id":11,"method":"initialize","params":{"protocolVersion":%q}}`, protoVer))
+		if !strings.Contains(initRaw, fmt.Sprintf(`"protocolVersion":%q`, protoVer)) {
+			t.Fatalf("expected initialize to echo %s, got: %s", protoVer, initRaw)
+		}
+	}
+
 	// 1. tools/list returns strictly the 2 gateway tools.
 	var listEnv mcpToolsListEnvelope
 	if err := json.Unmarshal([]byte(post(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), &listEnv); err != nil {
@@ -478,6 +517,20 @@ func TestExternalOARSession_AutoInjectsTwoToolGatewayMCP(t *testing.T) {
 	callText, isErr := decodeToolCallReply(t, post(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:ext-helper","tool":"greet","args":{"who":"claude-code"}}}}`))
 	if isErr || callText != "hello:claude-code" {
 		t.Fatalf("external plugin call failed: isErr=%v text=%s", isErr, callText)
+	}
+
+	// 3b. External agent creates an issue and fetches it by #number through vv_call_tool.
+	_, isErr = decodeToolCallReply(t, post(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"tools":["issue/issue_create","issue/issue_get"]}}}`))
+	if isErr {
+		t.Fatalf("issue schema inspect failed")
+	}
+	createdIssue, isErr := decodeToolCallReply(t, post(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_create","args":{"title":"MCP hash lookup"}}}}`))
+	if isErr || !strings.Contains(createdIssue, "MCP hash lookup") {
+		t.Fatalf("issue_create via MCP failed: isErr=%v text=%s", isErr, createdIssue)
+	}
+	gotIssue, isErr := decodeToolCallReply(t, post(`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_get","args":{"id":"#1"}}}}`))
+	if isErr || !strings.Contains(gotIssue, "MCP hash lookup") {
+		t.Fatalf("issue_get(#1) via MCP failed: isErr=%v text=%s", isErr, gotIssue)
 	}
 
 	// 4. initialize returns standard MCP instructions with RBAC-filtered namespaces and live plugin roster.

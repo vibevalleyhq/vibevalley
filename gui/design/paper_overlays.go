@@ -258,6 +258,7 @@ func styleMenuRow(el myui.Element, iconName, label, shortcut string, danger bool
 	}
 	el = el.Label(label).Style(
 		style.Direction(style.Horizontal),
+		style.Width(style.Percent(100)),
 		style.Height(DefaultControlHeights.Control),
 		style.MinWidth(0),
 		style.PaddingX(8),
@@ -266,6 +267,7 @@ func styleMenuRow(el myui.Element, iconName, label, shortcut string, danger bool
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
 		style.Align(style.Center),
+		style.Justify(style.Start),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(hoverBg)),
 		style.Focused(style.Background(hoverBg)),
@@ -279,7 +281,9 @@ func styleMenuRow(el myui.Element, iconName, label, shortcut string, danger bool
 	}
 	return el.Children(func() {
 		if iconName != "" {
-			hg.Icon(iconName, IconSizeSM, fg)
+			myui.Box().Style(style.Width(16), style.Height(16), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				hg.Icon(iconName, IconSizeSM, fg)
+			})
 		}
 		myui.Text(label).Style(
 			style.Grow(1),
@@ -334,6 +338,7 @@ func (m *PaperMenu) OptionItem(selected bool, label string, onClick func()) myui
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
 		style.Align(style.Center),
+		style.Justify(style.Start),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(m.p.Hover)),
 		style.Focused(style.Background(m.p.Hover)),
@@ -387,6 +392,7 @@ func (m *PaperMenu) CheckItem(checked *myui.Signal[bool], label string, onToggle
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
 		style.Align(style.Center),
+		style.Justify(style.Start),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(m.p.Hover)),
 		style.Focused(style.Background(m.p.Hover)),
@@ -543,6 +549,7 @@ func (cb *PaperCombobox) Item(value, label, iconName string, onSelect func()) my
 		style.Gap(8),
 		style.Radius(DefaultRadii.MD),
 		style.Align(style.Center),
+		style.Justify(style.Start),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(cb.p.Hover)),
 		style.Focused(style.Background(cb.p.Selected)),

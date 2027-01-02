@@ -85,7 +85,7 @@ func TestMcpService(t *testing.T) {
 		t.Fatalf("stateless initialize negotiation unexpected: %+v", rStateless)
 	}
 	rOlder := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
-	if rOlder.Status != http.StatusOK || rOlder.ProtocolVersion != oarmcp.ProtocolStateless {
+	if rOlder.Status != http.StatusOK || rOlder.ProtocolVersion != "2025-03-26" {
 		t.Fatalf("older initialize negotiation unexpected: %+v", rOlder)
 	}
 

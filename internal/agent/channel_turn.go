@@ -19,11 +19,8 @@ func sessionPolicyRepo(s *protocol.Session) string {
 	return strings.TrimSpace(*s.Policy.Repo)
 }
 
-func defaultChannelPermissionMode(repoName, cwd string) protocol.SessionPermissionMode {
-	if strings.TrimSpace(repoName) != "" || strings.TrimSpace(cwd) != "" {
-		return protocol.SessionPermissionModeAcceptEdits
-	}
-	return protocol.SessionPermissionModePlan
+func defaultChannelPermissionMode(_, _ string) protocol.SessionPermissionMode {
+	return protocol.SessionPermissionModeAcceptEdits
 }
 
 func (a *Service) defaultChannelRuntime() string {

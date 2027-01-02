@@ -38,7 +38,7 @@ flowchart LR
 - **两步披露与压缩联动**：浏览态 `vv_list_tools({})` 不应返 `inputSchema`；会话未用 `tool` 或 `tools[]` 查 Schema 就调 `vv_call_tool` 时，网关应 Fail-Closed 拒绝。触发 `OnBeforeCompact` 或 `/plugins reload` 时同步清空披露集。
 - **解包审查真实目标**：`ResolveCallIdentity` 先解包出真实 `namespace/tool` 与内层参数。RBAC（`authorizeMcpTool`）、钩子（`before_tool`/`after_tool` 的 `resolvedName`/`resolvedArgs`）、轨迹（`EventToolCallStarted`）与审批（`EventPermissionRequested`）均按内层目标执行，不对外壳 `vv_call_tool` 记账。
 - **Actor 隔离、KV 与 SDK**：插件独占 `TaskGroup` 托管的 `pkg/js.Sandbox` 协程串行运行，受步数/超时与堆上限约束。无 `plugin.json` 单文件仅获默认能力（`tools`/`hooks`/`commands`/`sections`/`kv`/`ui`）；`vivian.kv` 按 `vivian.plugin.<name>` 写入 SQLite（`internal/store`），文件与浏览器/桌面能力应双向授权。沙箱内嵌 `vivian:sdk`（`vivian.d.ts`）并可由 `/plugins init <name>` 生成 TS 插件热加载，相对 `import` 不应越出插件目录。
-- **能力统一、深度分层**：外部环境经 `/mcp` 共用全部工具；内置 Vivian 进程内直挂，额外获得拦截钩子、斜杠命令与 `PluginUI`。
+- **能力统一、深度分层**：外部环境经 `/mcp` 共用全部工具（双协议协商：`SEP-2575` `server/discover` `2026-07-28` + 标准 `initialize` `2024-11-05`..`2025-11-25`，客户端配置不注入静态 `MCP-Protocol-Version` 头，`Pi` 经 `--extension` 注册，并透传 `Bot.McpServers`）；内置 Vivian 进程内直挂，额外获得拦截钩子、斜杠命令与 `PluginUI`。
 
 ## 为什么这样
 

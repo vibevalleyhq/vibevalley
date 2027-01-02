@@ -336,8 +336,8 @@ func TestChannelTurnDisablesUserQuestionsAndDefaultsRemoteRepoAcceptEdits(t *tes
 	if got := svc.ChannelSessionPermissionMode(ctx, "", "my-repo", ""); got != protocol.SessionPermissionModeAcceptEdits {
 		t.Fatalf("expected unsaved remote repo default acceptEdits, got %q", got)
 	}
-	if got := svc.ChannelSessionPermissionMode(ctx, "", "", ""); got != protocol.SessionPermissionModePlan {
-		t.Fatalf("expected unbound channel default plan, got %q", got)
+	if got := svc.ChannelSessionPermissionMode(ctx, "", "", ""); got != protocol.SessionPermissionModeAcceptEdits {
+		t.Fatalf("expected unbound channel default acceptEdits, got %q", got)
 	}
 
 	rt := &ssotCaptureRuntime{sendCh: make(chan LiveTurnRequest, 1)}

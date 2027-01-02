@@ -498,6 +498,7 @@ func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanel
 									style.PaddingX(8),
 									style.Gap(8),
 									style.Align(style.Center),
+									style.Justify(style.Start),
 									style.Radius(design.DefaultRadii.MD),
 									style.Background(bg),
 									style.Hover(style.Background(p.Hover)),

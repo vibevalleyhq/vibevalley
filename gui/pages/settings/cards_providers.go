@@ -192,6 +192,7 @@ func pmAddProvider(p design.Palette, props ModelProvidersPanelProps) {
 							style.PaddingX(8),
 							style.Gap(8),
 							style.Align(style.Center),
+							style.Justify(style.Start),
 							style.Radius(design.DefaultRadii.MD),
 							style.Background(style.Transparent),
 							style.Hover(style.Background(p.Hover)),
@@ -207,7 +208,7 @@ func pmAddProvider(p design.Palette, props ModelProvidersPanelProps) {
 						}).
 						Children(func() {
 							design.ProviderLogo(string(kind), 18, p)
-							design.Text(providerKindName(kind), design.RoleBody, p, style.SingleLine(true))
+							design.Text(providerKindName(kind), design.RoleBody, p, style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 						})
 				}
 			})

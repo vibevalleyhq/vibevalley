@@ -379,6 +379,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 									style.Padding(0, 8, 0, 6),
 									style.Gap(8),
 									style.Align(style.Center),
+									style.Justify(style.Start),
 									style.Radius(design.DefaultRadii.MD),
 									style.Background(bg),
 									style.Hover(style.Background(p.Hover)),

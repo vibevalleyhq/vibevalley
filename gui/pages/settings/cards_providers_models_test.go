@@ -181,13 +181,39 @@ func TestModelProvidersPanelRendersGroupsAndCards(t *testing.T) {
 		t.Fatalf("idle card should be rendered below active ones: active=%v idle=%v", activeY, idleY)
 	}
 
-	// Add Provider opens the 14-kind picker.
+	// Add Provider opens the 14-kind picker with left-aligned icons and labels.
 	pmClick(t, tt, "provider-add")
 	if !addOpen.Peek() {
 		t.Fatalf("add picker should be open")
 	}
+	img := tt.Image()
+	baseOff := -1
+	var baseKind protocol.ProviderKind
 	for _, k := range protocol.AllProviderKinds {
-		pmFind(t, tt, "provider-add-"+string(k))
+		r, ok := tt.Find("provider-add-" + string(k))
+		if !ok {
+			t.Fatalf("expected %q on screen", "provider-add-"+string(k))
+		}
+		off := -1
+		bg := img.RGBAAt(int(r.X)+1, int(r.Y)+int(r.H)/2)
+		for x := int(r.X) + 1; x < int(r.X+r.W)-1 && off < 0; x++ {
+			for y := int(r.Y) + 2; y < int(r.Y+r.H)-2; y++ {
+				c := img.RGBAAt(x, y)
+				dr, dg, db := int(c.R)-int(bg.R), int(c.G)-int(bg.G), int(c.B)-int(bg.B)
+				if dr*dr+dg*dg+db*db > 400 {
+					off = x - int(r.X)
+					break
+				}
+			}
+		}
+		if off < 0 {
+			t.Fatalf("expected painted content in provider-add-%s", k)
+		}
+		if baseOff < 0 {
+			baseOff, baseKind = off, k
+		} else if off-baseOff > 4 || baseOff-off > 4 {
+			t.Fatalf("expected provider-add picker rows left-aligned: %s off=%d vs %s off=%d", baseKind, baseOff, k, off)
+		}
 	}
 	pmClean(t, tt)
 }

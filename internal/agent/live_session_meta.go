@@ -223,10 +223,11 @@ func (m *managedLiveSession) reconcileConfig(ctx context.Context, req LiveSessio
 	needPerm := wantPerm != "" && m.appliedPerm != wantPerm
 	needQuestions := m.appliedQuestions != wantQuestions
 	needAppendSys := !sameOptString(m.appliedAppendSys, wantAppendSys)
+	needMcp := m.appliedMcpJSON != canonicalMcpServersJSON(req.McpServers)
 	busy := m.active != nil
 	m.mu.Unlock()
 
-	if (needQuestions || needAppendSys) && !busy {
+	if (needQuestions || needAppendSys || needMcp) && !busy {
 		return false
 	}
 	if !needModel && !needEffort && !needPerm {

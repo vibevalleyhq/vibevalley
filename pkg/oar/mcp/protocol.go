@@ -23,6 +23,9 @@ const (
 	// MetaClientCapabilities is the SEP-2575 `_meta` key declaring client capabilities.
 	MetaClientCapabilities = "io.modelcontextprotocol/clientCapabilities"
 
+	// MetaServerInfo is the SEP-2575 `_meta` key carrying serverInfo inside `server/discover`.
+	MetaServerInfo = "io.modelcontextprotocol/serverInfo"
+
 	// ExtSkills is the SEP-2640 capability extension key for Skills over MCP (`skill://`).
 	ExtSkills = "io.modelcontextprotocol/skills"
 
@@ -36,9 +39,19 @@ const (
 	HeaderName = "Mcp-Name"
 )
 
-// SupportedProtocols lists the MCP protocol versions accepted by this package.
+// SupportedProtocols lists the SEP-2575 stateless MCP protocol versions accepted by this package.
 var SupportedProtocols = []string{
 	ProtocolStateless,
+}
+
+// InitializeProtocols lists all MCP protocol versions accepted during `initialize` negotiation
+// (SEP-2575 stateless plus standard Streamable HTTP MCP releases).
+var InitializeProtocols = []string{
+	ProtocolStateless,
+	"2025-11-25",
+	"2025-06-18",
+	"2025-03-26",
+	"2024-11-05",
 }
 
 // Standard JSON-RPC 2.0 and MCP protocol error codes.
@@ -486,18 +499,31 @@ type InitializeResult struct {
 
 // ServerDiscoverResult is the SEP-2575 `server/discover` response payload.
 type ServerDiscoverResult struct {
-	SupportedProtocolVersions []string           `json:"supportedProtocolVersions"`
-	Capabilities              ServerCapabilities `json:"capabilities"`
-	ServerInfo                ServerInfo         `json:"serverInfo"`
-	Stateless                 bool               `json:"stateless"`
+	SupportedVersions         []string                   `json:"supportedVersions"`
+	SupportedProtocolVersions []string                   `json:"supportedProtocolVersions"`
+	Capabilities              ServerCapabilities         `json:"capabilities"`
+	ServerInfo                ServerInfo                 `json:"serverInfo"`
+	Instructions              string                     `json:"instructions,omitempty"`
+	Stateless                 bool                       `json:"stateless"`
+	Meta                      map[string]json.RawMessage `json:"_meta,omitempty"`
+}
+
+// ToolAnnotations conveys optional behavioral hints for an MCP tool definition.
+type ToolAnnotations struct {
+	Title           string `json:"title,omitempty"`
+	ReadOnlyHint    *bool  `json:"readOnlyHint,omitempty"`
+	DestructiveHint *bool  `json:"destructiveHint,omitempty"`
+	IdempotentHint  *bool  `json:"idempotentHint,omitempty"`
+	OpenWorldHint   *bool  `json:"openWorldHint,omitempty"`
 }
 
 // ToolDef is an MCP tool definition returned by `tools/list`.
 type ToolDef struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description"`
-	InputSchema  json.RawMessage `json:"inputSchema"`
-	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
+	Name         string           `json:"name"`
+	Description  string           `json:"description"`
+	InputSchema  json.RawMessage  `json:"inputSchema"`
+	OutputSchema json.RawMessage  `json:"outputSchema,omitempty"`
+	Annotations  *ToolAnnotations `json:"annotations,omitempty"`
 }
 
 // ToolCallParams carries parameters for `tools/call`.
@@ -715,7 +741,17 @@ func ErrorToolResult(message string) ToolCallResult {
 	}
 }
 
-// IsSupportedProtocol returns true when version is in SupportedProtocols.
+// NegotiateInitializeProtocol echoes requested when it is a recognized MCP protocol version,
+// otherwise falling back to ProtocolStateless.
+func NegotiateInitializeProtocol(requested string) string {
+	trimmed := strings.TrimSpace(requested)
+	if slices.Contains(InitializeProtocols, trimmed) {
+		return trimmed
+	}
+	return ProtocolStateless
+}
+
+// IsSupportedProtocol returns true when version is recognized for SEP-2575 or Streamable HTTP MCP.
 func IsSupportedProtocol(version string) bool {
-	return slices.Contains(SupportedProtocols, version)
+	return slices.Contains(InitializeProtocols, version)
 }

@@ -290,3 +290,87 @@ func TestPiRuntimeRealCLIIntegration(t *testing.T) {
 		t.Fatalf("expected non-empty model list from real pi CLI")
 	}
 }
+
+func TestPiRuntimeRegistersMcpServersViaExtensionAndCleansUp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fake pi script")
+	}
+	dir := t.TempDir()
+	argsLog := filepath.Join(dir, "args.txt")
+	extCopy := filepath.Join(dir, "ext.mjs")
+	script := `#!/usr/bin/env python3
+import json, os, shutil, sys
+if "--version" in sys.argv:
+    print("1.11.0"); sys.exit(0)
+with open(` + `"` + argsLog + `"` + `, "w") as f:
+    f.write("\n".join(sys.argv[1:]))
+if "--extension" in sys.argv:
+    idx = sys.argv.index("--extension")
+    shutil.copyfile(sys.argv[idx + 1], ` + `"` + extCopy + `"` + `)
+for raw in sys.stdin:
+    req = json.loads(raw)
+    t = req.get("type")
+    rid = req.get("id", "")
+    if t == "get_state":
+        sys.stdout.write(json.dumps({"id": rid, "type": "response", "command": "get_state", "success": True, "data": {"sessionId": "pi-mcp-1"}}) + "\n")
+    elif t == "get_available_models":
+        sys.stdout.write(json.dumps({"id": rid, "type": "response", "command": "get_available_models", "success": True, "data": {"models": []}}) + "\n")
+    sys.stdout.flush()
+`
+	bin := filepath.Join(dir, "fake-pi-mcp")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rt := newPiRuntime()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sess, err := rt.Open(ctx, core.SessionOptions{
+		Cwd:     dir,
+		BinPath: bin,
+		McpServers: []core.McpServer{
+			{
+				Kind:      core.McpServerHttp,
+				Name:      "vibevalley",
+				URL:       "http://127.0.0.1:8789/mcp",
+				Headers:   []core.EnvVar{{Key: "Authorization", Value: "Bearer tok"}, {Key: "MCP-Protocol-Version", Value: "2026-07-28"}},
+				Stateless: true,
+			},
+			core.NewStdioMcpServer("local-helper", "/usr/bin/env", []string{"helper"}, []core.EnvVar{{Key: "FOO", Value: "bar"}}, nil),
+		},
+	})
+	if err != nil {
+		t.Fatalf("Open with McpServers: %v", err)
+	}
+	rawArgs, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatalf("read args log: %v", err)
+	}
+	parts := strings.Split(string(rawArgs), "\n")
+	var extPath string
+	for i := 0; i < len(parts)-1; i++ {
+		if parts[i] == "--extension" {
+			extPath = parts[i+1]
+		}
+	}
+	if extPath == "" {
+		t.Fatalf("expected --extension passed to pi, got args=%q", string(rawArgs))
+	}
+	extBody, err := os.ReadFile(extCopy)
+	if err != nil {
+		t.Fatalf("read copied extension: %v", err)
+	}
+	src := string(extBody)
+	if !strings.Contains(src, `pi.registerMcpServer("vibevalley"`) ||
+		!strings.Contains(src, `"url":"http://127.0.0.1:8789/mcp"`) ||
+		!strings.Contains(src, `"exposure":"direct"`) ||
+		!strings.Contains(src, `"Authorization":"Bearer tok"`) ||
+		strings.Contains(src, "MCP-Protocol-Version") ||
+		!strings.Contains(src, `pi.registerMcpServer("local-helper"`) ||
+		!strings.Contains(src, `"command":"/usr/bin/env"`) {
+		t.Fatalf("unexpected generated pi MCP extension:\n%s", src)
+	}
+	sess.Dispose(context.Background())
+	if _, err := os.Stat(filepath.Dir(extPath)); !os.IsNotExist(err) {
+		t.Fatalf("expected pi MCP secrets dir removed on Dispose, stat err=%v", err)
+	}
+}

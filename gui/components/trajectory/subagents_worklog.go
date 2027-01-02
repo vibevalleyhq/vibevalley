@@ -109,7 +109,7 @@ func subagentThread(p design.Palette, props SubagentProgressProps, view Subagent
 		style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip),
 	).Children(func() {
 		myui.ButtonBase().Label("subagent-toggle-"+id).Style(
-			style.Direction(style.Vertical), style.Width(style.Percent(100)), style.Gap(2), style.Padding(8, 10, 8, 10),
+			style.Direction(style.Vertical), style.Align(style.Start), style.Width(style.Percent(100)), style.Gap(2), style.Padding(8, 10, 8, 10),
 			style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
 			style.FocusVisible(style.BorderColor(p.Focus)),
 		).OnClick(func() {

@@ -145,7 +145,7 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 						myui.ButtonBase().
 							Label("right-files-resume-open").
 							Style(style.Direction(style.Horizontal), style.Grow(1), style.MinWidth(0), style.Height(24), style.PaddingX(6),
-								style.Align(style.Center), style.Gap(5), style.Radius(6), style.Cursor(style.CursorPointer),
+								style.Align(style.Center), style.Justify(style.Start), style.Gap(5), style.Radius(6), style.Cursor(style.CursorPointer),
 								style.Hover(style.Background(p.Hover))).
 							OnClick(func() {
 								if props.OnSelectOpenFile != nil {
@@ -268,6 +268,7 @@ func renderFileTreeNodes(
 				style.Padding(0, 8, 0, fileTreeBasePadLeft+indent),
 				style.Gap(7),
 				style.Align(style.Center),
+				style.Justify(style.Start),
 				style.Radius(7),
 				style.Background(rowBg),
 				style.Cursor(style.CursorPointer),
