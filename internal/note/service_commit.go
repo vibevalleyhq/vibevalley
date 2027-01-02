@@ -3,6 +3,8 @@ package note
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -144,6 +146,45 @@ func snapshotFromMarkdownSeed(noteType protocol.NoteType, title, rawPayload stri
 		return nil, err
 	}
 	return doc.ExportSnapshot()
+}
+
+// ensureLiveDirectory verifies `<home>/note/<id>/` exists on disk, self-healing it from
+// the SQLite CRDT snapshot when available, or returning BizCodeNoteNotFound when both are missing.
+// Callers must NOT hold m.docLocks when invoking this helper.
+func (m *Service) ensureLiveDirectory(ctx context.Context, row *Row) error {
+	if exists, err := m.Storage.HasDirectory(string(row.ID)); err != nil {
+		return err
+	} else if exists {
+		return nil
+	}
+	unlock, err := m.docLocks.Lock(ctx, row.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if exists, err := m.Storage.HasDirectory(string(row.ID)); err != nil {
+		return err
+	} else if exists {
+		return nil
+	}
+	snapBytes, ok, err := m.host.CollabSnapshot(ctx, row.ID)
+	if err != nil {
+		return err
+	}
+	if !ok || len(snapBytes) == 0 {
+		return noteNotFoundErr(fmt.Sprintf("note %q (%s) backing storage is missing and has no CRDT snapshot", row.ID, row.Title))
+	}
+	cd, decErr := collabDocFromSnapshot(snapBytes)
+	if decErr != nil {
+		return internalErr("decode collab snapshot", decErr)
+	}
+	files := projectSnapshotToFiles(row.NoteType, cd.ProjectSnapshot(), nil)
+	if _, _, err := m.Storage.MaterializeDirectory(string(row.ID), row.NoteType, row.Title, files); err != nil {
+		return err
+	}
+	slog.Warn("self-healed missing note directory from collab snapshot", "noteId", row.ID)
+	return nil
 }
 
 // loadOrBootstrapDoc loads the hot CollabDoc from LRU cache or SQLite snapshot,

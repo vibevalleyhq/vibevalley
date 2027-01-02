@@ -16,6 +16,7 @@ import (
 	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -57,6 +58,32 @@ func (st *stubInProc) Call(_ context.Context, op string, payload json.RawMessage
 		resp, _ := json.Marshal(protocol.ConnectorOutboxClearResult{Id: input.Id})
 		return bridge.CallReply{Seq: seq, Payload: resp}, nil
 	}
+	if op == protocol.OpNoteFileGet.Op() {
+		var req protocol.NoteFileGetRequest
+		if err := json.Unmarshal(payload, &req); err == nil && req.Path == note.DocFilePath {
+			st.mu.Lock()
+			var match *protocol.Issue
+			for i := range st.bundle.Board.Issues {
+				if st.bundle.Board.Issues[i].BodyNoteId == req.ID {
+					cp := st.bundle.Board.Issues[i]
+					match = &cp
+					break
+				}
+			}
+			st.mu.Unlock()
+			if match != nil {
+				content := note.MarkdownEntryContent(protocol.NoteTypeDoc, match.Title, match.Description)
+				raw, _ := json.Marshal(protocol.NoteFileContent{
+					NoteId:   req.ID,
+					Path:     req.Path,
+					Encoding: protocol.NoteFileEncodingUtf8,
+					Content:  content,
+					Hash:     "h1",
+				})
+				return bridge.CallReply{Seq: seq, Payload: raw}, nil
+			}
+		}
+	}
 	return bridge.CallReply{Seq: seq}, nil
 }
 
@@ -84,6 +111,7 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *Shell, *stubInProc) {
 	agent := "laozhou"
 	iss1 := protocol.NewIssue("iss-1", 101, "Implement native Kanban", 1_700_000_000_000)
 	iss1.Status = protocol.IssueStatusTodo
+	iss1.BodyNoteId = "note-iss-1"
 	iss1.Priority = protocol.PriorityHigh
 	iss1.Repo = &repo
 	iss1.AssignedAgent = &agent
@@ -99,6 +127,7 @@ func newSeededWorkbench(t *testing.T) (*Workbench, *Shell, *stubInProc) {
 
 	iss2 := protocol.NewIssue("iss-2", 102, "Ship voice status bar", 1_700_000_010_000)
 	iss2.Status = protocol.IssueStatusInProgress
+	iss2.BodyNoteId = "note-iss-2"
 	iss2.Repo = &repo
 
 	unread := int64(2)

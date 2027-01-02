@@ -130,14 +130,10 @@ func (pg *Page) renderInspectorPrimaryAction(
 					ex.bumpModalMeta(s)
 				}).Label("issue-draft-toggle")
 			}
-			if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
+			if iss.BodyNoteId != "" {
 				menu.Item("notes", locales.BoardOpenBodyNote(), "", false, func() {
 					_ = pg.OpenOrCreateIssueBodyNote(s, iss)
 				}).Label("issue-body-note-open")
-			} else {
-				menu.Item("notes", locales.BoardCreateBodyNote(), "", false, func() {
-					_ = pg.OpenOrCreateIssueBodyNote(s, iss)
-				}).Label("issue-body-note-create")
 			}
 			if normStatus != protocol.IssueStatusCanceled {
 				menu.Separator()

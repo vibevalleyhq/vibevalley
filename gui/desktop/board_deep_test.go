@@ -216,7 +216,12 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 
 	iss := protocol.NewIssue("iss-rev", 99, "Review task", 1700000000000)
 	iss.Status = protocol.IssueStatusInReview
+	iss.BodyNoteId = "note-iss-rev"
 	iss.Description = body
+	stub.mu.Lock()
+	stub.bundle.Board.Issues = append(stub.bundle.Board.Issues, iss)
+	stub.mu.Unlock()
+	sh.Bridge.ApplyBundle(protocol.SliceMaskBoard, stub.SnapshotBundle())
 
 	if !wb.Board.ToggleIssueChecklistItem(sh.App, iss, 0) {
 		t.Fatalf("expected ToggleIssueChecklistItem to succeed")
@@ -231,7 +236,7 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 	wb.Board.DispatchIssueToAgent(sh.App, iss)
 
 	assertOpsContain(t, stub.CallOps(),
-		protocol.OpIssueUpdate.ID(),
+		protocol.OpNoteFileWrite.ID(),
 		protocol.OpIssueStatusUpdate.ID(),
 		protocol.OpIssueReview.ID(),
 	)
@@ -240,19 +245,16 @@ func TestBoardMarkdownChecklistToggleAndReviewDispatchActions(t *testing.T) {
 func TestBoardIssueDetailDrawerSubIssuesDependenciesTrajectoryAndAttachments(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	sh.Navigate(string(state.RouteBoard))
-	wb.Board.SetSelectedIssue("iss-1")
+	wb.Board.SelectIssue(sh.App, "iss-1")
+	wb.Board.LoadIssueBodyDoc(sh.App, sh.Bridge.Board().Issues[0])
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
-	// Toggle body Markdown preview mode and trigger voice dictation hook.
-	if err := tester.Click("issue-body-mode-toggle"); err != nil {
-		t.Fatalf("click issue-body-mode-toggle: %v", err)
-	}
-	tester.Frame()
-	if !wb.Board.BodyPreviewMode() {
-		t.Fatalf("expected bodyPreviewMode=true after toggle")
+	// Verify unified BlockEditor body renders and trigger voice dictation hook.
+	if _, ok := tester.Find("issue-body-block-editor"); !ok {
+		t.Fatalf("expected issue-body-block-editor to render for iss-1")
 	}
 
 	if err := tester.Click("issue-voice-dictate"); err != nil {
@@ -395,33 +397,38 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 	wb, sh, stub := newSeededWorkbench(t)
 	sh.Navigate(string(state.RouteBoard))
 	wb.Board.SelectIssue(sh.App, "iss-1")
+	wb.Board.LoadIssueBodyDoc(sh.App, sh.Bridge.Board().Issues[0])
 	wb.Board.LoadIssueDetails(sh.App, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
 	tester.Frame()
 
-	// Verify multiline TextAreaBase body editor & body-note create button render cleanly and keep focus on sh.Bump().
-	if _, ok := tester.Find("issue-edit-desc"); !ok {
-		t.Fatalf("expected multiline issue-edit-desc TextAreaBase inside modal")
+	// Verify unified BlockEditor & body-note open action render cleanly and title edit keeps focus on sh.Bump().
+	if _, ok := tester.Find("issue-body-block-editor"); !ok {
+		t.Fatalf("expected issue-body-block-editor inside modal")
 	}
 	if err := tester.Click("issue-primary-more"); err != nil {
 		t.Fatalf("open primary overflow menu: %v", err)
 	}
 	tester.Frame()
-	if _, ok := tester.Find("issue-body-note-create"); !ok {
-		t.Fatalf("expected issue-body-note-create item inside primary overflow menu when BodyNoteId is empty")
+	if _, ok := tester.Find("issue-body-note-open"); !ok {
+		t.Fatalf("expected issue-body-note-open item inside primary overflow menu")
 	}
 	tester.Key(0, myui.KeyEscape)
 	tester.Frame()
-	if err := tester.Focus("issue-edit-desc"); err != nil {
-		t.Fatalf("focus issue-edit-desc: %v", err)
+	if err := tester.Click("issue-title-trigger"); err != nil {
+		t.Fatalf("click issue-title-trigger: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Focus("issue-edit-title"); err != nil {
+		t.Fatalf("focus issue-edit-title: %v", err)
 	}
 	tester.Frame()
 	sh.Bump()
 	tester.Frame()
-	if !tester.Focused("issue-edit-desc") {
-		t.Fatalf("expected sh.Bump() to preserve focus inside issue-edit-desc")
+	if !tester.Focused("issue-edit-title") {
+		t.Fatalf("expected sh.Bump() to preserve focus inside issue-edit-title")
 	}
 
 	// Toggle split sub-issues composer and submit child issue split.
@@ -437,6 +444,7 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 
 	// Exercise review accept / request-changes + triage confirm/dismiss + body note creation RPCs.
 	inReview := protocol.NewIssue("iss-rev", 77, "Review target", 1_700_000_000_000)
+	inReview.BodyNoteId = "note-iss-rev"
 	inReview.Status = protocol.IssueStatusInReview
 	inReview.Stage = protocol.IssueStage{State: protocol.IssueStageKindReviewing, Acts: []protocol.IssueAction{
 		protocol.IssueActionMove(protocol.IssueActComplete, protocol.IssueStatusDone, protocol.ActWordsNone),
@@ -455,7 +463,7 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 		protocol.OpIssueDiffGet.ID(),
 		protocol.OpIssueCreate.ID(),
 		protocol.OpIssueReview.ID(),
-		protocol.OpNoteCreate.ID(),
+		protocol.OpNoteFileGet.ID(),
 		protocol.OpIssueTriageList.ID(),
 		protocol.OpIssueTriageConfirm.ID(),
 		protocol.OpIssueTriageDismiss.ID(),

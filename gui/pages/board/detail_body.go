@@ -1,7 +1,6 @@
 package board
 
 import (
-	"fmt"
 	"maps"
 	"strings"
 	"time"
@@ -10,7 +9,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/note"
@@ -18,16 +16,13 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// renderIssueBodySection renders I1:
-// - When iss.BodyNoteId is materialized (not synthetic): open suggestions banner + blockeditor.RenderBlockTree + RenderBaseEmbed mounting AcceptanceTable & AcceptanceProgressMark.
-// - When unmaterialized: rich.RenderMarkdown + clickable NoteLinkPills + inline edit toggle + one-click materialize button.
+// renderIssueBodySection renders the materialized BlockEditor body note for the selected issue
+// (including open suggestions banner and embedded AcceptanceTable / AcceptanceProgressMark).
 func (pg *Page) renderIssueBodySection(
 	s *state.App,
 	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
-	previewMemo *myui.Memo[bool],
-	autoSaveIssue func(),
 ) {
 	myui.DynamicOn(func() string {
 		_ = boardSliceGet(s)
@@ -36,26 +31,26 @@ func (pg *Page) renderIssueBodySection(
 		if iss == nil {
 			return ""
 		}
-		if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-			return "mat:" + string(iss.Id) + ":" + string(iss.BodyNoteId)
+		if iss.BodyNoteId == "" {
+			return "loading:" + string(iss.Id)
 		}
-		return "raw:" + string(iss.Id)
+		return "mat:" + string(iss.Id) + ":" + string(iss.BodyNoteId)
 	}, func(bodyKey string) {
 		if bodyKey == "" {
 			return
 		}
-		if strings.HasPrefix(bodyKey, "mat:") {
-			myui.Dynamic(func() {
-				_ = ex.modalMetaRev.Get()
-				iss, board, _, _ := lookupIssue()
-				if iss == nil {
-					return
-				}
-				pg.renderMaterializedBodyEditor(s, p, ex, *iss, board)
-			})
+		if strings.HasPrefix(bodyKey, "loading:") {
+			myui.Text(locales.BoardLoadingDescription()).Style(style.TextColor(p.Muted))
 			return
 		}
-		pg.renderUnmaterializedBodyEditor(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
+		myui.Dynamic(func() {
+			_ = ex.modalMetaRev.Get()
+			iss, board, _, _ := lookupIssue()
+			if iss == nil || iss.BodyNoteId == "" {
+				return
+			}
+			pg.renderMaterializedBodyEditor(s, p, ex, *iss, board)
+		})
 	})
 }
 
@@ -353,149 +348,6 @@ func (pg *Page) renderBodySuggestionsBanner(
 	})
 }
 
-func (pg *Page) renderUnmaterializedBodyEditor(
-	s *state.App,
-	p design.Palette,
-	ex *boardExtraState,
-	lookupIssue issueLookupFn,
-	previewMemo *myui.Memo[bool],
-	autoSaveIssue func(),
-) {
-	myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-		myui.Show(previewMemo, func() {
-			myui.Dynamic(func() {
-				previewBody := ex.editDesc.Get()
-				if strings.TrimSpace(previewBody) == "" {
-					previewBody = locales.BoardNoDescription()
-				}
-				myui.Column().Label("issue-body-preview").Style(
-					style.Width(style.Percent(100)),
-					style.Padding(8, 10),
-					style.Gap(8),
-					style.Radius(design.DefaultRadii.MD),
-					style.Background(p.Side),
-				).Children(func() {
-					rich.VvMarkdown(p, rich.VvMarkdownProps{
-						Source:    previewBody,
-						Size:      rich.MarkdownSizeDoc,
-						Cache:     s.Env.LayoutCache,
-						Highlight: design.ShikiHighlight,
-						OnLinkPress: func(ev rich.VvLinkPressEvent) {
-							s.OpenMarkdownLink(ev.URL)
-						},
-						OnNotePress: func(ev rich.VvNotePressEvent) {
-							if ev.ID != "" {
-								s.OpenTarget(state.RouteNotes, ev.ID)
-							}
-						},
-						OnIssuePress: func(ev rich.VvIssuePressEvent) {
-							if ev.Number > 0 {
-								if b := boardSlicePeek(s); b != nil {
-									for _, cand := range b.Issues {
-										if cand.Number == int64(ev.Number) {
-											pg.SelectIssue(s, cand.Id)
-											return
-										}
-									}
-								}
-							}
-						},
-					})
-					pg.renderNoteLinkPills(s, p, previewBody)
-				})
-			})
-		}, func() {
-			descIn := design.HeadlessTextArea(ex.editDesc)
-			descIn.Label("issue-edit-desc")
-			descIn.Lines(3, 14)
-			descIn.Placeholder(locales.BoardMarkdownBodySupportsChecklists())
-			descIn.Style(
-				style.Width(style.Percent(100)),
-				style.MinHeight(64),
-				style.Padding(6, 6),
-				style.Radius(design.DefaultRadii.SM),
-				style.Background(style.Transparent),
-				style.BorderWidth(0),
-				style.Hover(style.Background(p.Hover.Alpha(0.5))),
-				style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
-				design.FontSans(),
-				style.FontSize(13),
-				style.LineHeight(1.55),
-				style.TextColor(p.Ink),
-			)
-			descIn.OnFocusLeave(autoSaveIssue)
-		})
-
-		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			design.ActionButtonWithIcon("notes", locales.BoardMaterializeBodyNote(), design.ButtonSecondary, p).
-				Label("issue-materialize-body-note").
-				OnClick(func() {
-					if curIss, _, _, _ := lookupIssue(); curIss != nil {
-						_, _ = pg.MaterializeIssueBodyNote(s, *curIss)
-					}
-				})
-		})
-	})
-}
-
-func (pg *Page) renderNoteLinkPills(s *state.App, p design.Palette, markdown string) {
-	tokens := rich.ScanInlineEntities(markdown, false)
-	var pills []rich.InlineEntityToken
-	for _, tk := range tokens {
-		if tk.Kind == rich.InlineEntityNote || tk.Kind == rich.InlineEntityIssue {
-			pills = append(pills, tk)
-		}
-	}
-	if len(pills) == 0 {
-		return
-	}
-	myui.Row().Label("issue-note-link-pills").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-		for _, tk := range pills {
-			cur := tk
-			lbl := cur.NoteLabel
-			targetKey := cur.NoteID
-			if cur.Kind == rich.InlineEntityIssue {
-				lbl = fmt.Sprintf("#%d", cur.IssueNumber)
-				targetKey = fmt.Sprintf("issue-%d", cur.IssueNumber)
-			} else if lbl == "" {
-				lbl = cur.NoteID
-			}
-			myui.ButtonBase().
-				Label("note-link-pill-"+targetKey).
-				Style(
-					style.Direction(style.Horizontal),
-					style.Height(22),
-					style.PaddingX(8),
-					style.Gap(4),
-					style.Align(style.Center),
-					style.Radius(design.DefaultRadii.Full),
-					style.Background(p.Page),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Cursor(style.CursorPointer),
-					style.Hover(style.BorderColor(p.Accent)),
-				).
-				OnClick(func() {
-					if cur.Kind == rich.InlineEntityNote && cur.NoteID != "" {
-						s.OpenTarget(state.RouteNotes, cur.NoteID)
-					} else if cur.Kind == rich.InlineEntityIssue && cur.IssueNumber > 0 {
-						if b := boardSlicePeek(s); b != nil {
-							for _, cand := range b.Issues {
-								if cand.Number == int64(cur.IssueNumber) {
-									pg.SelectIssue(s, cand.Id)
-									return
-								}
-							}
-						}
-					}
-				}).
-				Children(func() {
-					design.TagWithIcon("notes", lbl, design.TagToneInfo, p)
-				})
-		}
-	})
-}
-
 func (pg *Page) renderIssueAcceptanceCard(
 	s *state.App,
 	p design.Palette,
@@ -543,64 +395,6 @@ func (pg *Page) renderIssueAcceptanceCard(
 				_ = pg.UpdateAcceptanceRowResult(s, iss, rowID, next)
 			},
 			OnStartReview: preview,
-		})
-	})
-}
-
-func (pg *Page) renderIssueChecklistBlock(
-	s *state.App,
-	p design.Palette,
-	ex *boardExtraState,
-	lookupIssue issueLookupFn,
-) {
-	myui.Dynamic(func() {
-		_ = boardSliceGet(s)
-		state.TrackLocal(ex.modalMetaRev)
-		checklist := ParseMarkdownChecklist(ex.editDesc.Get())
-		iss, _, _, _ := lookupIssue()
-		if len(checklist) == 0 || iss == nil || !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-			return
-		}
-		checkedCount := 0
-		for _, it := range checklist {
-			if it.Checked {
-				checkedCount++
-			}
-		}
-		pct := float32(checkedCount) / float32(len(checklist)) * 100.0
-		myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text(locales.BoardAcceptance()).Style(
-					design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
-				myui.Textf("%d/%d", checkedCount, len(checklist)).
-					Label("issue-checklist-progress").
-					Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Accent))
-			})
-			myui.Box().Style(style.Width(style.Percent(100)), style.Height(2), style.Radius(design.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
-				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(2), style.Radius(design.DefaultRadii.SM), style.Background(p.Accent))
-			})
-			issCopy := *iss
-			for _, item := range checklist {
-				cur := item
-				textCol := p.Ink
-				if cur.Checked {
-					textCol = p.Muted
-				}
-				myui.ButtonBase().
-					Label(fmt.Sprintf("issue-checklist-%d", cur.Index)).
-					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(3, 4),
-						style.Gap(6), style.Align(style.Start), style.Justify(style.Start),
-						style.Radius(design.DefaultRadii.MD), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-					OnClick(func() { pg.ToggleIssueChecklistItem(s, issCopy, cur.Index) }).
-					Children(func() {
-						design.TaskMark(p, cur.Checked)
-						textAttrs := []style.Attr{style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(textCol)}
-						if cur.Checked {
-							textAttrs = append(textAttrs, style.Strikethrough(true))
-						}
-						myui.Text(cur.Text).Style(textAttrs...)
-					})
-			}
 		})
 	})
 }

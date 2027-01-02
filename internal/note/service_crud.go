@@ -539,6 +539,10 @@ func (m *Service) Read(ctx context.Context, req protocol.NoteReadRequest) (proto
 		}
 		verNum = ver.Version
 		storageID = &ver.StorageID
+	} else {
+		if err := m.ensureLiveDirectory(ctx, row); err != nil {
+			return protocol.NoteContent{}, err
+		}
 	}
 	entryPath := protocol.TypeSpec(row.NoteType).EntryPath
 	fc, err := m.Storage.ReadFile(string(row.ID), row.Title, entryPath, storageID)

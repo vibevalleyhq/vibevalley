@@ -70,6 +70,7 @@ type boardOptimisticPatch struct {
 	Title       *string
 	Description *string
 	Priority    *protocol.Priority
+	Acceptance  *protocol.AcceptanceProgress
 	BaseSeq     int64
 }
 
@@ -120,8 +121,6 @@ type boardExtraState struct {
 	createDesc        *myui.Signal[string]
 	editIssueID       protocol.IssueId
 	editTitle         *myui.Signal[string]
-	editDesc          *myui.Signal[string]
-	bodyPreviewMode   bool
 	splitOpenSig      *myui.Signal[bool]
 	splitDraft        *myui.Signal[string]
 	commentPending    map[protocol.IssueId]pendingComment
@@ -187,7 +186,6 @@ func newBoardExtraState() *boardExtraState {
 		createTitle:       myui.NewSignal(""),
 		createDesc:        myui.NewSignal(""),
 		editTitle:         myui.NewSignal(""),
-		editDesc:          myui.NewSignal(""),
 		splitOpenSig:      myui.NewSignal(false),
 		splitDraft:        myui.NewSignal(""),
 		commentPending:    make(map[protocol.IssueId]pendingComment),
@@ -339,11 +337,6 @@ func (pg *Page) CreateOpen() bool {
 	return pg.ensureExtra().createOpenSig.Peek()
 }
 
-// BodyPreviewMode reports whether the issue detail modal body is in Markdown preview mode.
-func (pg *Page) BodyPreviewMode() bool {
-	return pg.ensureExtra().bodyPreviewMode
-}
-
 // LocalAttachmentCount returns the number of locally recorded attachments for issueID.
 func (pg *Page) LocalAttachmentCount(issueID protocol.IssueId) int {
 	return len(pg.ensureExtra().localAttachments[issueID])
@@ -428,11 +421,6 @@ func buildStartInProjectsPrompt(s *state.App, iss protocol.Issue) string {
 		fmt.Fprintf(&b, "\n\n%s", d)
 	}
 	return b.String()
-}
-
-func isSyntheticBodyNoteID(issID protocol.IssueId, bodyNoteID protocol.NoteId) bool {
-	s := string(bodyNoteID)
-	return s == "" || s == "issue-"+string(issID) || s == "note_iss_"+string(issID)
 }
 
 func filterOutTriage(items []protocol.BacklogTriageSuggestion, id string) []protocol.BacklogTriageSuggestion {

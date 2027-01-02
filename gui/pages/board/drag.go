@@ -147,22 +147,8 @@ func (pg *Page) effectiveBoardIssues(board *protocol.BoardSlice) []protocol.Issu
 		}
 		iss := raw
 		if patch, ok := ux.optimisticEdits[iss.Id]; ok {
-			if board.Seq > patch.BaseSeq &&
-				(patch.Title == nil || iss.Title == *patch.Title) &&
-				(patch.Description == nil || iss.Description == *patch.Description) &&
-				(patch.Priority == nil || iss.Priority == *patch.Priority) {
+			if applyOptimisticEditPatch(&iss, patch, board.Seq) {
 				delete(ux.optimisticEdits, iss.Id)
-			} else {
-				if patch.Title != nil {
-					iss.Title = *patch.Title
-				}
-				if patch.Description != nil {
-					iss.Description = *patch.Description
-					applyChecklistProgressOverlay(&iss, *patch.Description)
-				}
-				if patch.Priority != nil {
-					iss.Priority = *patch.Priority
-				}
 			}
 		}
 		if mv, ok := ux.optimisticMoves[iss.Id]; ok {
@@ -196,6 +182,30 @@ func (pg *Page) effectiveBoardIssues(board *protocol.BoardSlice) []protocol.Issu
 		}
 	}
 	return out
+}
+
+func applyOptimisticEditPatch(iss *protocol.Issue, patch boardOptimisticPatch, seq int64) bool {
+	if seq > patch.BaseSeq &&
+		(patch.Title == nil || iss.Title == *patch.Title) &&
+		(patch.Description == nil || iss.Description == *patch.Description) &&
+		(patch.Priority == nil || iss.Priority == *patch.Priority) &&
+		patch.Acceptance == nil {
+		return true
+	}
+	if patch.Title != nil {
+		iss.Title = *patch.Title
+	}
+	if patch.Description != nil {
+		iss.Description = *patch.Description
+		applyChecklistProgressOverlay(iss, *patch.Description)
+	}
+	if patch.Priority != nil {
+		iss.Priority = *patch.Priority
+	}
+	if patch.Acceptance != nil {
+		iss.Acceptance = patch.Acceptance
+	}
+	return false
 }
 
 func applyChecklistProgressOverlay(iss *protocol.Issue, desc string) {

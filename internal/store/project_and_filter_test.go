@@ -175,6 +175,7 @@ func TestIssueRepoListFilteredSQLAccuracy(t *testing.T) {
 		},
 	}
 	for i := range seed {
+		seedTestIssue(t, st, &seed[i])
 		if err := st.Issue.Put(ctx, &seed[i]); err != nil {
 			t.Fatalf("Put %s: %v", seed[i].Id, err)
 		}

@@ -35,9 +35,11 @@ func TestStoreOnDomainDirtyFiresOnCommitAndSkipsRollback(t *testing.T) {
 	}
 
 	// Rolled-back WriteTx must NOT fire OnDomainDirty or DomainStamps.
+	issRB := protocol.Issue{Id: "iss-rb", Number: 1, Title: "rollback test", Status: protocol.IssueStatusTodo, Priority: protocol.PriorityMedium, Deliver: protocol.DeliverableChange, CreatedAt: 1000}
+	seedTestIssue(t, st, &issRB)
+	reset()
 	err := st.WriteTx(ctx, protocol.SliceMaskBoard, []protocol.DomainStampKind{protocol.StampIssues}, func(tx *Tx) error {
-		iss := protocol.Issue{Id: "iss-rb", Number: 1, Title: "rollback test", Status: protocol.IssueStatusTodo, Priority: protocol.PriorityMedium, Deliver: protocol.DeliverableChange, CreatedAt: 1000}
-		if err := st.Issue.PutInTx(ctx, tx, &iss); err != nil {
+		if err := st.Issue.PutInTx(ctx, tx, &issRB); err != nil {
 			return err
 		}
 		return errors.New("abort")
@@ -70,6 +72,8 @@ func TestStoreOnDomainDirtyFiresOnCommitAndSkipsRollback(t *testing.T) {
 
 	// Committed Issue.Put fires SliceMaskBoard + StampIssues.
 	iss := protocol.Issue{Id: "iss-ok", Number: 2, Title: "commit test", Status: protocol.IssueStatusTodo, Priority: protocol.PriorityMedium, Deliver: protocol.DeliverableChange, CreatedAt: 1000}
+	seedTestIssue(t, st, &iss)
+	reset()
 	if err := st.Issue.Put(ctx, &iss); err != nil {
 		t.Fatalf("Issue.Put: %v", err)
 	}

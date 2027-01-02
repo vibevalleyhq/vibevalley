@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"math"
+	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
-	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 func issueEncodeOptJSON[T any](v *T) (sql.NullString, error) {
@@ -22,86 +22,9 @@ func issueEncodeOptJSON[T any](v *T) (sql.NullString, error) {
 	return sql.NullString{String: s, Valid: true}, nil
 }
 
-func previewForMarkdown(description string) protocol.NotePreview {
-	prev := markdown.ExtractPreview(description, 140)
-	var heading *string
-	if prev.Heading != "" {
-		h := prev.Heading
-		heading = &h
-	}
-	return protocol.NotePreview{
-		Tag: protocol.NotePreviewTagDoc,
-		Doc: &protocol.NotePreviewDoc{
-			Heading:    heading,
-			Excerpt:    prev.Excerpt,
-			BlockCount: uint32(prev.BlockCount),
-			SlideCount: 0,
-			Outline:    []protocol.NotePreviewOutlineItem{},
-		},
-	}
-}
-
-func ensureIssueBodyNotesImpl(ctx context.Context, exec db.Executor, issues []*protocol.Issue) error {
-	if len(issues) == 0 {
-		return nil
-	}
-	unique := make(map[string]*protocol.Issue, len(issues))
-	noteIDs := make([]string, 0, len(issues))
-	for _, iss := range issues {
-		if iss.BodyNoteId == "" {
-			iss.BodyNoteId = "issue-" + iss.Id
-		}
-		if _, ok := unique[iss.BodyNoteId]; !ok {
-			unique[iss.BodyNoteId] = iss
-			noteIDs = append(noteIDs, iss.BodyNoteId)
-		}
-	}
-	q := sqliteQ(exec)
-	existingSeq := make(map[string]int64, len(noteIDs))
-	for start := 0; start < len(noteIDs); start += maxSQLBindParams {
-		chunk := noteIDs[start:min(start+maxSQLBindParams, len(noteIDs))]
-		rows, err := q.IssueListNoteSeqByIDs(ctx, chunk)
-		if err != nil {
-			return wrapErr("issue.ensure_body_notes.select", err)
-		}
-		for _, r := range rows {
-			existingSeq[r.ID] = r.Seq
-		}
-	}
-
-	emptyTouched := mustJSONStringSlice(nil)
-	for _, noteID := range noteIDs {
-		iss := unique[noteID]
-		seq, exists := existingSeq[noteID]
-		if !exists {
-			previewJSON, err := db.EncodeJSON(previewForMarkdown(iss.Description))
-			if err != nil {
-				return wrapErr("issue.ensure_body_notes.preview", err)
-			}
-			if err := q.IssueInsertBodyNote(ctx, sqlitegen.IssueInsertBodyNoteParams{
-				ID:                noteID,
-				Title:             iss.Title,
-				NoteType:          string(protocol.NoteTypeDoc),
-				PreviewJson:       sql.NullString{String: previewJSON, Valid: true},
-				HumanTouchedPaths: emptyTouched,
-				CreatedAt:         iss.CreatedAt,
-				UpdatedAt:         iss.CreatedAt,
-			}); err != nil {
-				return wrapErr("issue.ensure_body_notes.insert", err)
-			}
-		} else if seq == 0 {
-			previewJSON, err := db.EncodeJSON(previewForMarkdown(iss.Description))
-			if err != nil {
-				return wrapErr("issue.ensure_body_notes.preview", err)
-			}
-			if err := q.IssueUpdateUntouchedBodyNote(ctx, sqlitegen.IssueUpdateUntouchedBodyNoteParams{
-				Title:       iss.Title,
-				PreviewJson: sql.NullString{String: previewJSON, Valid: true},
-				ID:          noteID,
-			}); err != nil {
-				return wrapErr("issue.ensure_body_notes.update", err)
-			}
-		}
+func requireIssueBodyNoteID(iss *protocol.Issue) error {
+	if strings.TrimSpace(iss.BodyNoteId) == "" {
+		return errCustom("issue body_note_id is required")
 	}
 	return nil
 }
@@ -289,8 +212,8 @@ func syncIssueSessionOwnersImpl(ctx context.Context, exec db.Executor, t *protoc
 
 func putIssueImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) error {
 	cp := *t
-	if err := ensureIssueBodyNotesImpl(ctx, exec, []*protocol.Issue{&cp}); err != nil {
-		return err
+	if err := requireIssueBodyNoteID(&cp); err != nil {
+		return wrapErr("issue.put", err)
 	}
 	params, err := issueBuildUpsertParams(&cp)
 	if err != nil {
@@ -299,14 +222,13 @@ func putIssueImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) erro
 	if err := sqliteQ(exec).IssueUpsert(ctx, params); err != nil {
 		return wrapErr("issue.put", err)
 	}
-	t.BodyNoteId = cp.BodyNoteId
 	return syncIssueSessionOwnersImpl(ctx, exec, &cp)
 }
 
 func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issue, expectedRev int64) (int64, error) {
 	cp := *t
-	if err := ensureIssueBodyNotesImpl(ctx, exec, []*protocol.Issue{&cp}); err != nil {
-		return 0, err
+	if err := requireIssueBodyNoteID(&cp); err != nil {
+		return 0, wrapErr("issue cas update", err)
 	}
 	params, err := issueBuildUpdateCheckedParams(&cp, expectedRev)
 	if err != nil {
@@ -326,7 +248,6 @@ func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issu
 	if err := syncIssueSessionOwnersImpl(ctx, exec, &cp); err != nil {
 		return 0, err
 	}
-	t.BodyNoteId = cp.BodyNoteId
 	return nextRev, nil
 }
 
@@ -396,8 +317,10 @@ func (s *IssueRepo) PutBatch(ctx context.Context, issues []protocol.Issue) error
 				deduped = append(deduped, &cp)
 			}
 		}
-		if err := ensureIssueBodyNotesImpl(ctx, tx.raw, deduped); err != nil {
-			return err
+		for _, item := range deduped {
+			if err := requireIssueBodyNoteID(item); err != nil {
+				return wrapErr("issue.put_batch", err)
+			}
 		}
 		q := sqliteQ(tx.raw)
 		for _, item := range deduped {

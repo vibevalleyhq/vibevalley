@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +29,9 @@ type issueDeps struct {
 	OnDone            func(ctx context.Context, issueID string)
 	OnIssueAssigned   func()
 	OnIssueComment    func(ctx context.Context, iss protocol.Issue, author protocol.ActorRef, commentID, body string)
+	CreateBodyNote    func(ctx context.Context, title, markdown string) (string, error)
+	AttachBodyNote    func(ctx context.Context, noteID, issueID string) error
+	DeleteBodyNote    func(ctx context.Context, noteID string) error
 	SyncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	NextSeq           func(ctx context.Context) int64
 }
@@ -47,6 +51,9 @@ type issueService struct {
 	onDone            func(ctx context.Context, issueID string)
 	onIssueAssigned   func()
 	onIssueComment    func(ctx context.Context, iss protocol.Issue, author protocol.ActorRef, commentID, body string)
+	createBodyNote    func(ctx context.Context, title, markdown string) (string, error)
+	attachBodyNote    func(ctx context.Context, noteID, issueID string) error
+	deleteBodyNote    func(ctx context.Context, noteID string) error
 	syncBodyNote      func(ctx context.Context, issueID, title, existingBodyNoteID, markdown string) (string, error)
 	nextSeqFn         func(ctx context.Context) int64
 	nextNum           atomic.Int64
@@ -72,6 +79,9 @@ func openIssueService(ctx context.Context, deps issueDeps) *issueService {
 		onDone:            deps.OnDone,
 		onIssueAssigned:   deps.OnIssueAssigned,
 		onIssueComment:    deps.OnIssueComment,
+		createBodyNote:    deps.CreateBodyNote,
+		attachBodyNote:    deps.AttachBodyNote,
+		deleteBodyNote:    deps.DeleteBodyNote,
 		syncBodyNote:      deps.SyncBodyNote,
 		nextSeqFn:         deps.NextSeq,
 		triage:            make(map[string]protocol.BacklogTriageSuggestion),
@@ -218,8 +228,23 @@ func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 		deliver = *req.Deliver
 	}
 	bodyNote := ""
-	if req.BodyNoteId != nil {
-		bodyNote = *req.BodyNoteId
+	createdNoteID := ""
+	if req.BodyNoteId != nil && strings.TrimSpace(*req.BodyNoteId) != "" {
+		bodyNote = strings.TrimSpace(*req.BodyNoteId)
+	} else {
+		if s.createBodyNote == nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, "body note creator unavailable")
+		}
+		noteID, err := s.createBodyNote(ctx, title, desc)
+		if err != nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+		noteID = strings.TrimSpace(noteID)
+		if noteID == "" {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, "created body note ID is empty")
+		}
+		createdNoteID = noteID
+		bodyNote = noteID
 	}
 	owner := resolveIssueOwner(req.Owner, req.Agent)
 	autoPR := req.AutoSubmitPr != nil && *req.AutoSubmitPr
@@ -253,6 +278,11 @@ func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 		iss.Relations = *req.Relations
 	}
 	if err := s.issueRepo.Put(ctx, &iss); err != nil {
+		if createdNoteID != "" && s.deleteBodyNote != nil {
+			if delErr := s.deleteBodyNote(ctx, createdNoteID); delErr != nil {
+				slog.Warn("failed to compensate body note after issue insert error", "noteId", createdNoteID, "issueId", iss.Id, "err", delErr)
+			}
+		}
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if req.Relations != nil && s.linkRepo != nil {
@@ -260,12 +290,9 @@ func (s *issueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
-	if req.BodyNoteId == nil {
-		if syncBody := s.syncBodyNote; syncBody != nil {
-			if noteID, err := syncBody(ctx, iss.Id, iss.Title, iss.BodyNoteId, desc); err == nil && noteID != "" {
-				iss.BodyNoteId = noteID
-				_ = s.issueRepo.Put(ctx, &iss)
-			}
+	if createdNoteID != "" && s.attachBodyNote != nil {
+		if err := s.attachBodyNote(ctx, createdNoteID, iss.Id); err != nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
 	s.enqueueBotAssignmentIfNeeded(ctx, protocol.Issue{}, iss, now)
@@ -647,7 +674,11 @@ func (s *issueService) SetBodyNote(ctx context.Context, id, noteID string) (prot
 	if apiErr != nil {
 		return protocol.Issue{}, apiErr
 	}
-	iss.BodyNoteId = strings.TrimSpace(noteID)
+	trimmed := strings.TrimSpace(noteID)
+	if trimmed == "" {
+		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "body note ID cannot be empty")
+	}
+	iss.BodyNoteId = trimmed
 	if err := s.issueRepo.Put(ctx, &iss); err != nil {
 		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}

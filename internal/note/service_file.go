@@ -19,6 +19,9 @@ func (m *Service) ListFiles(ctx context.Context, req protocol.NoteFileListReques
 	if err != nil {
 		return protocol.NoteFileListResult{}, err
 	}
+	if err := m.ensureLiveDirectory(ctx, row); err != nil {
+		return protocol.NoteFileListResult{}, err
+	}
 	prefix := ""
 	if req.Prefix != nil {
 		prefix = *req.Prefix
@@ -55,6 +58,10 @@ func (m *Service) GetFile(ctx context.Context, req protocol.NoteFileGetRequest) 
 			)
 		}
 		storageID = &ver.StorageID
+	} else {
+		if err := m.ensureLiveDirectory(ctx, row); err != nil {
+			return protocol.NoteFileContent{}, err
+		}
 	}
 	return m.Storage.ReadFile(string(row.ID), row.Title, req.Path, storageID)
 }

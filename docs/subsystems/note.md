@@ -49,9 +49,9 @@ flowchart LR
 
 - 工作区宽度不足 980 时，打开审阅栏会暂时收起页面树，切换侧栏保留正文编辑状态。历史与文件抽屉互斥，打开时暂时收起审阅栏。建议操作区在正文下方单独占位。动效预览的说明按可用宽度换行。
 - 多维表看板横向浏览各列，卡片在列内独立滚动，列头与视图工具栏保持可见。画廊按行对齐卡片。
-- 分享卡片取当前文档的非空段落，空文档、多维表与白板使用当前标题。预览与 2 倍 PNG 导出共用画布和固定行高，预览仅等比缩放。图片与页脚先占位，超高正文按剩余完整行数省略。
-- **3+1 原语与目录护栏**：`doc`、`base`、`canvas`、`media` 存为托管目录（`manifest.json`、`structure/`、`asset/`），经临时文件原子 `rename` 提交，`expected_hash` 冲突返 `NoteRefused`。`.` 开头缓存（`.preview.json`、`.cover-*`）不进 CRDT 与 `seq`。
-- **行内文字划线评论（`note_comment`）**：评论独立存于 `note_comment` 表，不污染文档修订号或误触 `note_suggestion` 分流；经 `pkg/crdt` `AnchorTextRange`（`cursor_start`/`cursor_end`）锚定块内区间，并发增删正文时偏移自动跟随，原文整段删除时标 `orphaned = true` 并保留 `quote` 快照与回复讨论串。
+- 分享卡片取文档非空段落，空文档/表/白板取标题；预览与 2x PNG 共享画布与行高，超高按完整行省略。
+- **3+1 原语与目录护栏**：`doc`/`base`/`canvas`/`media` 存为托管目录（`manifest.json`、`structure/`、`asset/`），原子 `rename` 提交，`expected_hash` 冲突返 `NoteRefused`；`.` 开头缓存不进 CRDT。`internal/note` 唯一写 `note` 表（`[note-single-writer]`）；实时读缺失目录时先从 `note_collab` 自愈，快照亦缺返 `BizCodeNoteNotFound`，禁静默空返回。
+- **行内评论（`note_comment`）**：独立表不升修订号；以 `AnchorTextRange` 跟随正文偏移，删段后标 `orphaned` 留 `quote` 快照。
 - **防覆盖、内联词级 Diff 与按 `origin` 撤销**：人类编辑过的路径收到非人类改写时，分流为锚定 CRDT 区间的 `note_suggestion`，桌面端渲染红删绿增词级对比并与 `CommentRail` 联动采纳/拒绝。`OriginWriteBatcher` 不跨 `origin` 合并，`undoOrigin` 仅剥离单一来源改动。
 - **树文一体与无头白板**：`pkg/crdt` 在单份 OpLog 内维护防环块树移动、属性 LWW 与富文本。`pkg/canvas` 解耦几何、命中、排布与 `pkg/canvas/paint` 绘制，兼顾 GPU 交互、Agent 操控与 SVG/PNG 导出。
 - **纯 Go 投影、表锁与沙箱 HTML**：Markdown 无损往返（含 `$math$`、图片描述、`#issue` 与 `[[wikilink]]`）、`Base` 公式与四视图、单文件 `exporthtml` 全在 Go 完成。工单隐藏 `Base` 验收表派活后锁标准行，勾选同事务同步进度；HTML `preview` 块禁 `allow-same-origin` 并设 `connect-src 'none'`。

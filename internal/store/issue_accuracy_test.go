@@ -18,6 +18,7 @@ func TestIssueStatusCountsAndDriftRepair(t *testing.T) {
 	issDone.Status = protocol.IssueStatusBacklog
 	issDone.ClosedAt = &now
 	issDone.Delivered = &merged
+	seedTestIssue(t, svc, &issDone)
 	if err := svc.Issue.Put(ctx, &issDone); err != nil {
 		t.Fatalf("Put delivered issue: %v", err)
 	}
@@ -32,11 +33,13 @@ func TestIssueStatusCountsAndDriftRepair(t *testing.T) {
 	// 2. Simulate legacy drifted rows directly in SQLite and verify RepairDriftedStatus + CountByEffectiveStatus.
 	issOpen := protocol.NewIssue("iss-open", 2, "Open issue", now+1)
 	issOpen.Status = protocol.IssueStatusTodo
+	seedTestIssue(t, svc, &issOpen)
 	if err := svc.Issue.Put(ctx, &issOpen); err != nil {
 		t.Fatalf("Put open issue: %v", err)
 	}
 	issDrifted := protocol.NewIssue("iss-drifted", 3, "Legacy drifted", now+2)
 	issDrifted.Status = protocol.IssueStatusBacklog
+	seedTestIssue(t, svc, &issDrifted)
 	if err := svc.Issue.Put(ctx, &issDrifted); err != nil {
 		t.Fatalf("Put drifted seed: %v", err)
 	}

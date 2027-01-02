@@ -229,11 +229,6 @@ func (pg *Page) renderIssueSheetAndDrawer(
 	isFullPage bool,
 	closeOrBack func(),
 ) {
-	previewMemo := myui.NewMemo(func() bool {
-		_ = boardSliceGet(s)
-		state.TrackLocal(ex.modalMetaRev)
-		return ex.bodyPreviewMode
-	})
 	splitMemo := myui.NewMemo(func() bool {
 		return ex.splitOpenSig.Get()
 	})
@@ -258,16 +253,6 @@ func (pg *Page) renderIssueSheetAndDrawer(
 			if err := pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Title: &title}); err != nil {
 				ex.editTitle.Set(iss.Title)
 			}
-		}
-	}
-	saveDescription := func() {
-		iss, _, _, _ := lookupIssue()
-		if iss == nil || iss.Id != ex.editIssueID || !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-			return
-		}
-		description := ex.editDesc.Peek()
-		if description != iss.Description {
-			_ = pg.UpdateBoardIssue(s, protocol.IssueUpdateInput{Id: iss.Id, Description: &description})
 		}
 	}
 
@@ -300,7 +285,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 							pg.renderIssueSheetHeading(s, p, ex, saveTitle)
 						},
 						Main: func() {
-							pg.renderIssueSheetMain(s, p, ex, currentIssID, lookupIssue, previewMemo, splitMemo, saveDescription)
+							pg.renderIssueSheetMain(s, p, ex, currentIssID, lookupIssue, splitMemo)
 						},
 						Side: func() {
 							pg.renderIssueInspectorSide(s, p, ex, lookupIssue, closeOrBack)
@@ -420,32 +405,13 @@ func (pg *Page) renderIssueSheetMain(
 	ex *boardExtraState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
-	previewMemo *myui.Memo[bool],
 	splitMemo *myui.Memo[bool],
-	autoSaveIssue func(),
 ) {
 	myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-		// Persistent Body Editor (focus-preserved across reactive refreshes) + Checklist + Toolbar.
-		pg.renderIssueBodySection(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
-		pg.renderIssueChecklistBlock(s, p, ex, lookupIssue)
+		// Persistent Body Editor (focus-preserved across reactive refreshes) + Toolbar.
+		pg.renderIssueBodySection(s, p, ex, lookupIssue)
 
 		myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			myui.Dynamic(func() {
-				iss, _, _, _ := lookupIssue()
-				if iss == nil || !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-					return
-				}
-				modeLbl := locales.BoardPreview()
-				modeIcon := "show"
-				if previewMemo.Get() {
-					modeLbl = locales.CommonEdit()
-					modeIcon = "edit"
-				}
-				design.ActionButtonWithIcon(modeIcon, modeLbl, design.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
-					ex.bodyPreviewMode = !ex.bodyPreviewMode
-					ex.bumpModalMeta(s)
-				})
-			})
 			design.IconButton("notes", locales.BoardOpenDescriptionInNotes(), false, p).Label("issue-open-document").OnClick(func() {
 				if iss, _, _, _ := lookupIssue(); iss != nil {
 					pg.flushBody(s, ex, true)

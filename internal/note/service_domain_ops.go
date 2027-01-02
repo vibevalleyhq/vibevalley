@@ -19,9 +19,15 @@ func (m *Service) DocView(ctx context.Context, noteID protocol.NoteId) (protocol
 	if row.NoteType != protocol.NoteTypeDoc {
 		return protocol.DocView{}, noteRefusedErr(fmt.Sprintf("note %q is %s, expected doc", noteID, row.NoteType))
 	}
+	if err := m.ensureLiveDirectory(ctx, row); err != nil {
+		return protocol.DocView{}, err
+	}
 	files, err := m.Storage.ReadStructureFiles(string(row.ID), nil)
 	if err != nil {
 		return protocol.DocView{}, err
+	}
+	if _, ok := files[DocFilePath]; !ok {
+		return protocol.DocView{}, noteNotFoundErr(fmt.Sprintf("file %q not found in note %q", DocFilePath, row.Title))
 	}
 	return projectDocView(row.ID, row.Title, files), nil
 }
@@ -125,6 +131,9 @@ func (m *Service) BaseView(ctx context.Context, req protocol.BaseViewRequest) (p
 	}
 	if row.NoteType != protocol.NoteTypeBase {
 		return protocol.BaseViewSnapshot{}, noteRefusedErr(fmt.Sprintf("note %q is %s, expected base", req.ID, row.NoteType))
+	}
+	if err := m.ensureLiveDirectory(ctx, row); err != nil {
+		return protocol.BaseViewSnapshot{}, err
 	}
 	files, err := m.Storage.ReadStructureFiles(string(row.ID), nil)
 	if err != nil {

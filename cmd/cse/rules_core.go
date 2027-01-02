@@ -30,6 +30,8 @@ func registerVibeValleyCoreRules(reg *cse.Registry) {
 		cse.RuleSpec{ID: "no-raw-vibevalley-env", Dimension: cse.DimRuntime, Scope: "internal/*, gui/*, cmd/* (except internal/env, pkg/*, gui/design)", AllowTag: "raw-vibevalley-env", Description: "Routes VIBEVALLEY_* and DEEPSEEK_* env reads exclusively through internal/env."},
 		cse.RuleSpec{ID: "no-raw-settings-secret", Dimension: cse.DimRuntime, Scope: "all packages (except internal/setting, internal/protocol)", AllowTag: "raw-settings-secret", Description: "Forbids reading protocol Settings/Provider/MediaAccount API key fields outside internal/setting."},
 		cse.RuleSpec{ID: "no-assigned-agent-ui", Dimension: cse.DimRuntime, Scope: "internal/server/*, domain engines, gui/*", AllowTag: "assigned-agent-ui", Description: "Forbids accessing retired protocol.Issue.AssignedAgent under the Owner-only issue model."},
+		cse.RuleSpec{ID: "note-single-writer", Dimension: cse.DimRuntime, Scope: "internal/store", Description: "Forbids retired Issue*BodyNote queries and direct note writes from internal/store/issue*.go."},
+		cse.RuleSpec{ID: "no-ignored-repo-put", Dimension: cse.DimRuntime, Scope: "internal/server", AllowTag: "ignored-repo-put", Description: "Forbids silently discarding error returns from Put/PutInTx/PutBatch/PutChecked/SetBodyNote calls in internal/server."},
 	)
 }
 
@@ -68,6 +70,7 @@ type coreFileScope struct {
 	checkServerMap bool
 	checkStoreTx   bool
 	checkPurego    bool
+	checkNoteOwner bool
 }
 
 func buildCoreFileScope(rp string) coreFileScope {
@@ -88,6 +91,7 @@ func buildCoreFileScope(rp string) coreFileScope {
 		checkServerMap: cse.IsPkgOrSub(rp, "internal/server"),
 		checkStoreTx:   cse.IsPkgOrSub(rp, "internal/store") || cse.IsPkgOrSub(rp, "internal/server"),
 		checkPurego:    !isSelf && !cse.IsPkgOrSub(rp, "pkg/nativeabi"),
+		checkNoteOwner: rp == "internal/store",
 	}
 }
 
@@ -150,6 +154,10 @@ func inspectCoreASTNodes(
 			out = append(out, checkGoStmtNode(pkg, node, rel, sc, allows)...)
 		case *ast.CallExpr:
 			out = append(out, checkCoreCallNode(pkg, node, rel, sc, isStoreCoreFile, aliases, allows)...)
+		case *ast.AssignStmt:
+			if sc.checkServerMap {
+				out = append(out, checkIgnoredRepoPutAssign(pkg, node, rel, allows)...)
+			}
 		case *ast.SelectorExpr:
 			if sc.checkSecret || sc.checkAssigned {
 				out = append(out, checkSSOTSelectorNode(pkg, node, rel, sc, allows)...)
@@ -233,11 +241,14 @@ func checkCoreCallNode(
 	aliases map[string]string,
 	allows cse.AllowSet,
 ) []cse.Finding {
+	var out []cse.Finding
+	if sc.checkNoteOwner {
+		out = append(out, checkNoteSingleWriterCall(pkg, call, rel)...)
+	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
-		return nil
+		return out
 	}
-	var out []cse.Finding
 	if sc.checkStoreTx && !isStoreCoreFile && isRawTxMethod(sel.Sel.Name) {
 		out = append(out, cse.Finding{
 			Rule: "no-raw-store-tx", Dimension: cse.DimRuntime, Package: pkg.PkgPath, File: rel,
@@ -261,6 +272,76 @@ func checkCoreCallNode(
 
 func isRawTxMethod(name string) bool {
 	return name == "RunTx" || name == "RunTxRetry" || name == "BeginTx"
+}
+
+func checkNoteSingleWriterCall(pkg *packages.Package, call *ast.CallExpr, rel string) []cse.Finding {
+	name := ""
+	switch fn := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		name = fn.Sel.Name
+	case *ast.Ident:
+		name = fn.Name
+	default:
+		return nil
+	}
+	line := pkg.Fset.Position(call.Pos()).Line
+	if name == "IssueInsertBodyNote" || name == "IssueUpdateUntouchedBodyNote" {
+		return []cse.Finding{{
+			Rule: "note-single-writer", Dimension: cse.DimRuntime, Package: pkg.PkgPath, File: rel, Line: line,
+			Message: fmt.Sprintf("retired fake-note query %s bypasses internal/note single-writer invariant", name),
+			Fix:     "Create real directory-backed notes via internal/note before inserting issues.",
+		}}
+	}
+	base := filepath.Base(rel)
+	if !strings.HasPrefix(base, "issue") {
+		return nil
+	}
+	forbidden := strings.HasPrefix(name, "NoteInsert") ||
+		strings.HasPrefix(name, "NoteUpdate") ||
+		strings.HasPrefix(name, "NoteUpsert") ||
+		strings.HasPrefix(name, "NoteDelete") ||
+		name == "addNoteImpl" ||
+		strings.HasPrefix(name, "setNote")
+	if !forbidden {
+		return nil
+	}
+	return []cse.Finding{{
+		Rule: "note-single-writer", Dimension: cse.DimRuntime, Package: pkg.PkgPath, File: rel, Line: line,
+		Message: fmt.Sprintf("direct note write %s inside %s violates internal/note single-writer invariant", name, base),
+		Fix:     "Write note rows exclusively through internal/note and store.CreateNoteCommit.",
+	}}
+}
+
+func checkIgnoredRepoPutAssign(pkg *packages.Package, stmt *ast.AssignStmt, rel string, allows cse.AllowSet) []cse.Finding {
+	if len(stmt.Rhs) != 1 || len(stmt.Lhs) == 0 {
+		return nil
+	}
+	lastLHS, ok := stmt.Lhs[len(stmt.Lhs)-1].(*ast.Ident)
+	if !ok || lastLHS.Name != "_" {
+		return nil
+	}
+	call, ok := stmt.Rhs[0].(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	switch sel.Sel.Name {
+	case "Put", "PutInTx", "PutBatch", "PutChecked", "SetBodyNote":
+	default:
+		return nil
+	}
+	line := pkg.Fset.Position(stmt.Pos()).Line
+	if allows.Allows(line, "ignored-repo-put") {
+		return nil
+	}
+	return []cse.Finding{{
+		Rule: "no-ignored-repo-put", Dimension: cse.DimRuntime, Package: pkg.PkgPath, File: rel, Line: line,
+		Message: fmt.Sprintf("silently discarding error from %s(...) hides persistence failures", sel.Sel.Name),
+		Fix:     "Handle and return the error, or add //cse:allow ignored-repo-put with rationale.",
+	}}
 }
 
 func checkRawEnvCall(

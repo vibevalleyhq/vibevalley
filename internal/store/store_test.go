@@ -12,6 +12,7 @@ import (
 	domaincore "vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/db"
+	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 func openTestStore(t *testing.T) *Store {
@@ -26,6 +27,66 @@ func openTestStore(t *testing.T) *Store {
 		}
 	})
 	return svc
+}
+
+func seedTestIssueBodyNote(tb testing.TB, svc *Store, noteID, title, description string) {
+	tb.Helper()
+	var preview *protocol.NotePreview
+	if description != "" {
+		prev := markdown.ExtractPreview(description, 140)
+		var heading *string
+		if prev.Heading != "" {
+			h := prev.Heading
+			heading = &h
+		}
+		p := protocol.NotePreview{
+			Tag: protocol.NotePreviewTagDoc,
+			Doc: &protocol.NotePreviewDoc{
+				Heading:    heading,
+				Excerpt:    prev.Excerpt,
+				BlockCount: uint32(prev.BlockCount),
+				Outline:    []protocol.NotePreviewOutlineItem{},
+			},
+		}
+		preview = &p
+	}
+	if err := svc.CreateNoteCommit(context.Background(), NoteCreateCommit{
+		Note: NewNote{
+			ID:        noteID,
+			Title:     title,
+			NoteType:  protocol.NoteTypeDoc,
+			InTree:    false,
+			Preview:   preview,
+			ByID:      "user:self",
+			ByName:    "User",
+			Version:   1,
+			CreatedAt: 1000,
+		},
+		Version: NewVersion{
+			NoteID:    noteID,
+			Version:   1,
+			StorageID: "v1-" + noteID,
+			Size:      int64(len(description)),
+			Note:      "seed",
+			ByID:      "user:self",
+			ByName:    "User",
+			CreatedAt: 1000,
+		},
+		DocSnapshot: []byte("test-snap"),
+		Actor:       "user:self",
+		Paths:       []string{"structure/doc.json"},
+		At:          1000,
+	}); err != nil {
+		tb.Fatalf("seedTestIssueBodyNote(%s): %v", noteID, err)
+	}
+}
+
+func seedTestIssue(tb testing.TB, svc *Store, iss *protocol.Issue) {
+	tb.Helper()
+	if strings.TrimSpace(iss.BodyNoteId) == "" {
+		iss.BodyNoteId = "note_" + iss.Id
+	}
+	seedTestIssueBodyNote(tb, svc, iss.BodyNoteId, iss.Title, iss.Description)
 }
 
 func makeTestIssue(id string, num int64, title string, createdAt int64) protocol.Issue {
@@ -45,7 +106,7 @@ func makeTestIssue(id string, num int64, title string, createdAt int64) protocol
 		Findings:    []protocol.Finding{},
 		Questions:   []protocol.Question{},
 		Stage:       protocol.IssueStageDraft(createdAt),
-		BodyNoteId:  "issue-" + id,
+		BodyNoteId:  "note_" + id,
 	}
 }
 
@@ -104,7 +165,9 @@ func TestBatchChunkingExceedsSQLBindParamLimit(t *testing.T) {
 	// 2. >75 issues batch upsert (35 cols * 80 = 2800 params -> chunked) + dedup last-write-wins.
 	issues := make([]protocol.Issue, 0, 81)
 	for i := 1; i <= 80; i++ {
-		issues = append(issues, makeTestIssue(fmt.Sprintf("iss-b-%03d", i), int64(i), fmt.Sprintf("Batch %d", i), int64(i*10)))
+		iss := makeTestIssue(fmt.Sprintf("iss-b-%03d", i), int64(i), fmt.Sprintf("Batch %d", i), int64(i*10))
+		seedTestIssue(t, svc, &iss)
+		issues = append(issues, iss)
 	}
 	dup := makeTestIssue("iss-b-001", 1, "Batch 1 Overwritten", 10)
 	issues = append(issues, dup)
@@ -217,6 +280,7 @@ func TestOptimisticLockingCASAndHooksRollback(t *testing.T) {
 
 	// 1. Issue optimistic locking.
 	iss := makeTestIssue("iss-rev-1", 1, "Initial title", 1000)
+	seedTestIssue(t, svc, &iss)
 	if err := svc.Issue.Put(ctx, &iss); err != nil {
 		t.Fatalf("Issue.Put: %v", err)
 	}
@@ -326,7 +390,9 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 	svc := openTestStore(t)
 
 	iss1 := makeTestIssue("i1", 1, "Issue 1", 10)
+	seedTestIssue(t, svc, &iss1)
 	iss2 := makeTestIssue("i2", 2, "Issue 2", 20)
+	seedTestIssue(t, svc, &iss2)
 	if err := svc.Issue.Put(ctx, &iss1); err != nil {
 		t.Fatalf("Put i1: %v", err)
 	}
@@ -428,6 +494,7 @@ func TestIssueCommentsActivitiesAndSessionOwnerSpine(t *testing.T) {
 	}
 
 	issOwner := makeTestIssue("iss-owner-1", 10, "Owner spine", 1000)
+	seedTestIssue(t, svc, &issOwner)
 	issOwner.Assignments = []protocol.Assignment{{
 		Id: "asg-1", Issue: "iss-owner-1", Agent: "coder", AssignedAt: 1000,
 		Executions: []protocol.Execution{
@@ -763,5 +830,59 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestIssuePutRequiresExistingBodyNote(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc := openTestStore(t)
+
+	// 1. Empty BodyNoteId is rejected without inserting any note row.
+	empty := makeTestIssue("iss-empty-note", 1, "Empty note", 1000)
+	empty.BodyNoteId = ""
+	if err := svc.Issue.Put(ctx, &empty); err == nil {
+		t.Fatal("expected error for empty BodyNoteId")
+	}
+	if stubs, err := svc.Note.ListSyntheticStubs(ctx); err != nil || len(stubs) != 0 {
+		t.Fatalf("expected 0 synthetic note rows after empty BodyNoteId Put, got len=%d err=%v", len(stubs), err)
+	}
+
+	// 2. Non-existent BodyNoteId fails SQLite foreign key check without fabricating a note row.
+	missing := makeTestIssue("iss-missing-note", 2, "Missing note", 1000)
+	missing.BodyNoteId = "note_does_not_exist"
+	if err := svc.Issue.Put(ctx, &missing); err == nil {
+		t.Fatal("expected FK error for non-existent BodyNoteId")
+	}
+	if got, err := svc.Note.Get(ctx, missing.BodyNoteId); err != nil || got != nil {
+		t.Fatalf("expected no note row fabricated for %q, got %+v err=%v", missing.BodyNoteId, got, err)
+	}
+
+	// 3. Updating an issue via Issue.Put never mutates its backing note row.
+	iss := makeTestIssue("iss-immutable-note", 3, "Original title", 1000)
+	iss.Description = "Original body text"
+	seedTestIssue(t, svc, &iss)
+	before, err := svc.Note.Get(ctx, iss.BodyNoteId)
+	if err != nil || before == nil {
+		t.Fatalf("Note.Get before: %+v err=%v", before, err)
+	}
+	if err := svc.Issue.Put(ctx, &iss); err != nil {
+		t.Fatalf("Issue.Put initial: %v", err)
+	}
+	iss.Title = "Mutated issue title"
+	iss.Description = "Mutated description must not overwrite note preview"
+	if err := svc.Issue.Put(ctx, &iss); err != nil {
+		t.Fatalf("Issue.Put update: %v", err)
+	}
+	after, err := svc.Note.Get(ctx, iss.BodyNoteId)
+	if err != nil || after == nil {
+		t.Fatalf("Note.Get after: %+v err=%v", after, err)
+	}
+	if after.Title != before.Title || after.Seq != before.Seq || after.UpdatedAt != before.UpdatedAt {
+		t.Fatalf("Issue.Put mutated note row: before=%+v after=%+v", before, after)
+	}
+	if before.Preview == nil || after.Preview == nil || before.Preview.Doc == nil || after.Preview.Doc == nil ||
+		after.Preview.Doc.Excerpt != before.Preview.Doc.Excerpt {
+		t.Fatalf("Issue.Put mutated note preview: before=%+v after=%+v", before.Preview, after.Preview)
 	}
 }

@@ -115,7 +115,7 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 		t.Fatalf("UpdateAcceptanceRowResult: %v", err)
 	}
 
-	// Switch to unmaterialized iss-2 with wikilink markdown & test preview + materialize
+	// Switch to iss-2 and verify it also renders via the unified BlockEditor.
 	tr.mu.Lock()
 	tr.bundle.Board.Issues[1].Description = "See [[note:doc-9|Design Doc]] and #101"
 	tr.mu.Unlock()
@@ -123,23 +123,11 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 
 	iss2 := s.Bridge.Board().Issues[1]
 	pg.SelectIssue(s, iss2.Id)
-	ex := pg.ensureExtra()
-	ex.bodyPreviewMode = true
-	ex.bumpModalMeta(s)
+	pg.LoadIssueBodyDoc(s, iss2)
 	tt.Frame()
 
-	if _, ok := tt.Find("issue-body-preview"); !ok {
-		t.Fatal("expected unmaterialized markdown preview")
-	}
-	if _, ok := tt.Find("issue-note-link-pills"); !ok {
-		t.Fatal("expected clickable NoteLinkPills")
-	}
-	if _, ok := tt.Find("issue-materialize-body-note"); !ok {
-		t.Fatal("expected one-click materialize button")
-	}
-	matID, err := pg.MaterializeIssueBodyNote(s, iss2)
-	if err != nil || matID != "note-mat-2" {
-		t.Fatalf("MaterializeIssueBodyNote = (%q, %v), want note-mat-2", matID, err)
+	if _, ok := tt.Find("issue-body-block-editor"); !ok {
+		t.Fatal("expected unified blockeditor to render for iss-2")
 	}
 
 	assertOpsContain(t, tr.CallOps(),
@@ -149,7 +137,6 @@ func TestI1BodyEditorSuggestionsAcceptanceAndUnmaterialized(t *testing.T) {
 		protocol.OpNoteSuggestionReject.ID(),
 		protocol.OpNoteFileWrite.ID(),
 		protocol.OpNoteDocApplyOps.ID(),
-		protocol.OpNoteCreate.ID(),
 	)
 	if len(tt.Untracked()) != 0 {
 		t.Fatalf("expected zero untracked reads, got %v", tt.Untracked())

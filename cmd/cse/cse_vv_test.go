@@ -393,3 +393,58 @@ func Run() error { return exec.Command("git", "status").Run() }
 		}
 	}
 }
+
+func TestNoteSingleWriterAndNoIgnoredRepoPut(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/noteguard\n\ngo 1.27\n")
+	writeTestFile(t, dir, "internal/store/issue_bad.go", `package store
+type q struct{}
+func (q) IssueInsertBodyNote() {}
+func (q) NoteInsertRow() {}
+func bad(x q) { x.IssueInsertBodyNote(); x.NoteInsertRow() }
+`)
+	writeTestFile(t, dir, "internal/store/note_ok.go", `package store
+type nq struct{}
+func (nq) NoteInsertOk() {}
+func ok(x nq) { x.NoteInsertOk() }
+`)
+	writeTestFile(t, dir, "internal/server/put_check.go", `package server
+type repo struct{}
+func (repo) Put() error { return nil }
+func (repo) SetBodyNote() (int, error) { return 0, nil }
+func bad(r repo) error {
+	_ = r.Put()
+	_, _ = r.SetBodyNote()
+	return r.Put()
+}
+`)
+
+	cfg := VibeValleyDefaultConfig()
+	cfg.ModulePrefix = "example.com/noteguard"
+	cfg.Topology.EntrypointPrefixes = nil
+	reg := BuildVibeValleyRegistry()
+
+	rep, err := RunGuard(dir, []string{"./internal/..."}, cfg, reg)
+	if err != nil {
+		t.Fatalf("RunGuard: %v", err)
+	}
+	var noteWriterHits, ignoredPutHits int
+	for _, f := range rep.Violations {
+		if strings.HasPrefix(f.File, "internal/store/note_ok.go") {
+			t.Fatalf("internal/store/note_ok.go must have 0 violations, got %s", f.String())
+		}
+		switch f.Rule {
+		case "note-single-writer":
+			noteWriterHits++
+		case "no-ignored-repo-put":
+			ignoredPutHits++
+		}
+	}
+	if noteWriterHits != 2 {
+		t.Fatalf("expected 2 note-single-writer violations, got %d: %+v", noteWriterHits, rep.Violations)
+	}
+	if ignoredPutHits != 2 {
+		t.Fatalf("expected 2 no-ignored-repo-put violations, got %d: %+v", ignoredPutHits, rep.Violations)
+	}
+}

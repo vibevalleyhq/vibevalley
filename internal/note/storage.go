@@ -85,6 +85,22 @@ func (s *Storage) NoteDir(noteID string) (string, error) {
 	return dir, nil
 }
 
+// HasDirectory reports whether the live directory `<home>/note/<id>/` currently exists on disk.
+func (s *Storage) HasDirectory(noteID string) (bool, error) {
+	dir, err := s.NoteDir(noteID)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, internalErr("stat note directory", err)
+	}
+	return info.IsDir(), nil
+}
+
 // SHA256Hex returns the lowercase hex SHA-256 digest of data.
 func sHA256HexImpl(data []byte) string {
 	sum := sha256.Sum256(data)
