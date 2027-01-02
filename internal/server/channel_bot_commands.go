@@ -301,10 +301,14 @@ func handleChannelBotModeCmd(ctx context.Context, o *Orchestration, cc *channelB
 		_ = o.store.SQL.Channel.SetPermissionMode(ctx, cc.channelID, &mode)
 	}
 	chTitle := o.channel.ChannelTitle(ctx, cc.channelID)
-	sessID, apiErr := o.agent.EnsureChannelResidentSession(ctx, agent.ChannelResidentSessionSpec{
+	title := cc.ag.Name
+	if strings.TrimSpace(chTitle) != "" {
+		title = cc.ag.Name + " · #" + strings.TrimSpace(chTitle)
+	}
+	sessID, apiErr := o.agent.EnsureBotSession(ctx, agent.BotSessionSpec{
 		ExistingSessionID: existingSessID,
-		ChannelID:         cc.channelID,
-		ChannelTitle:      chTitle,
+		Subject:           protocol.SessionSubjectChannel(cc.channelID),
+		Title:             title,
 		RepoName:          cc.repoName,
 		Cwd:               cc.cwd,
 		MachineID:         cc.machineID,

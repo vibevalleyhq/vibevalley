@@ -294,3 +294,139 @@ func waitForSessionPhaseResting(t *testing.T, ctx context.Context, db *store.Sto
 	}
 	t.Fatalf("timed out waiting for session %s to return to resting", id)
 }
+
+func TestBotSessionLeaseRebindUnifiesChannelAndIssue(t *testing.T) {
+	ctx := t.Context()
+	svc, db, _, _, _ := openTestAgentService(t)
+	rt := &handoffTestRuntime{}
+	svc.mu.Lock()
+	svc.runtime = rt
+	svc.mu.Unlock()
+
+	bot, apiErr := svc.Create(ctx, protocol.Agent{
+		Name:    "Fullstack",
+		Runtime: "claude",
+		Model:   "claude-sonnet",
+		Effort:  "high",
+		Enabled: true,
+	})
+	if apiErr != nil {
+		t.Fatalf("Create bot: %v", apiErr)
+	}
+
+	// 1. Open canonical channel and issue sessions through EnsureBotSession.
+	chSessID, apiErr := svc.EnsureBotSession(ctx, BotSessionSpec{
+		Subject: protocol.SessionSubjectChannel("ch-general"),
+		Title:   "Fullstack · #general",
+		Agent:   bot,
+	})
+	if apiErr != nil || chSessID == "" {
+		t.Fatalf("EnsureBotSession channel: id=%q err=%v", chSessID, apiErr)
+	}
+	issSessID, apiErr := svc.EnsureBotSession(ctx, BotSessionSpec{
+		Subject: protocol.SessionSubjectIssue("iss-99"),
+		Title:   "Fullstack · #99 Fix hang",
+		Agent:   bot,
+	})
+	if apiErr != nil || issSessID != "sess_iss_iss-99_"+bot.Id {
+		t.Fatalf("EnsureBotSession issue: id=%q err=%v", issSessID, apiErr)
+	}
+
+	// 2. Run Turn 1 on channel session and seed native resume leases on both.
+	if _, apiErr := svc.RunChannelTurnSync(ctx, chSessID, bot, "Investigate sidebar menu", "", nil, nil); apiErr != nil {
+		t.Fatalf("RunChannelTurnSync turn 1: %v", apiErr)
+	}
+	waitForTurnCount(t, rt, 1)
+	waitForSessionPhaseResting(t, ctx, db, chSessID)
+
+	issNative := "claude-iss-99"
+	if err := db.Session.PutExtra(ctx, issSessID, store.SessionExtra{AgentSession: &issNative}); err != nil {
+		t.Fatalf("PutExtra issue: %v", err)
+	}
+
+	// 3. Updating Bot runtime immediately rebinds idle channel + issue sessions in place,
+	// preserving sess_* identity, clearing agent_session, and recording epoch switch notice.
+	bot.Runtime = "antigravity"
+	bot.Model = "gemini-pro"
+	bot.Effort = "medium"
+	if _, apiErr := svc.Update(ctx, bot); apiErr != nil {
+		t.Fatalf("Update bot runtime: %v", apiErr)
+	}
+
+	for _, tc := range []struct {
+		name string
+		id   string
+	}{
+		{"channel", chSessID},
+		{"issue", issSessID},
+	} {
+		got, err := db.Session.Get(ctx, tc.id)
+		if err != nil || got == nil {
+			t.Fatalf("get %s session: %v %v", tc.name, got, err)
+		}
+		if got.Runtime != "antigravity" {
+			t.Fatalf("%s session runtime = %q, want antigravity", tc.name, got.Runtime)
+		}
+		extra, err := db.Session.Extra(ctx, tc.id)
+		if err != nil || (extra != nil && extra.AgentSession != nil) {
+			t.Fatalf("%s session expected cleared AgentSession lease, got %+v (err=%v)", tc.name, extra, err)
+		}
+		cfg, err := db.Session.Config(ctx, tc.id)
+		if err != nil || cfg == nil || cfg.Model == nil || *cfg.Model != "gemini-pro" || cfg.Effort == nil || *cfg.Effort != "medium" {
+			t.Fatalf("%s session expected synced model/effort, got %+v (err=%v)", tc.name, cfg, err)
+		}
+	}
+
+	// EnsureBotSession reuses the exact same canonical session IDs (never creates duplicates).
+	if reusedCh, err := svc.EnsureBotSession(ctx, BotSessionSpec{
+		Subject: protocol.SessionSubjectChannel("ch-general"),
+		Agent:   bot,
+	}); err != nil || reusedCh != chSessID {
+		t.Fatalf("reused channel session = %q (err=%v), want %q", reusedCh, err, chSessID)
+	}
+
+	// 4. Next turn on channel session runs on antigravity with Resume=nil and HandoffContext carrying Turn 1.
+	if _, apiErr := svc.RunChannelTurnSync(ctx, chSessID, bot, "Continue on antigravity", "", nil, nil); apiErr != nil {
+		t.Fatalf("RunChannelTurnSync turn 2: %v", apiErr)
+	}
+	waitForTurnCount(t, rt, 2)
+	rt.mu.Lock()
+	turn2 := rt.turns[1]
+	rt.mu.Unlock()
+	if turn2.Open.RuntimeID != "antigravity" || turn2.Open.Resume != nil {
+		t.Fatalf("turn2 expected antigravity with Resume=nil, got rt=%q resume=%v", turn2.Open.RuntimeID, turn2.Open.Resume)
+	}
+	if turn2.Open.HandoffContext == nil || !strings.Contains(turn2.Open.HandoffContext(), "Investigate sidebar menu") {
+		t.Fatalf("expected turn2 handoff context to preserve Turn 1")
+	}
+
+	// 5. Simulate a stale runtime lease (written while Bot was busy) and confirm store.Put atomically clears Extra
+	// and syncs PermissionMode, and EnsureBotSession self-heals on idle re-entry.
+	stale := "stale-claude-lease"
+	if err := db.Session.PutExtra(ctx, issSessID, store.SessionExtra{AgentSession: &stale}); err != nil {
+		t.Fatalf("PutExtra stale: %v", err)
+	}
+	issSess, _ := db.Session.Get(ctx, issSessID)
+	issSess.Runtime = "codex"
+	issSess.Policy.PermissionMode = protocol.SessionPermissionModePlan
+	if err := db.Session.Put(ctx, issSess, false); err != nil {
+		t.Fatalf("Put direct runtime+perm change: %v", err)
+	}
+	if ex, _ := db.Session.Extra(ctx, issSessID); ex != nil && ex.AgentSession != nil {
+		t.Fatalf("expected store.Put runtime change to clear AgentSession atomically, got %+v", ex)
+	}
+	if gotIss, _ := db.Session.Get(ctx, issSessID); gotIss.Policy.PermissionMode != protocol.SessionPermissionModePlan {
+		t.Fatalf("expected store.Put to sync permission_mode column, got %q", gotIss.Policy.PermissionMode)
+	}
+
+	// 6. Deleting the Bot detaches session.profile cleanly without deleting history.
+	if apiErr := svc.Delete(ctx, bot.Id); apiErr != nil {
+		t.Fatalf("Delete bot: %v", apiErr)
+	}
+	if gotCh, _ := db.Session.Get(ctx, chSessID); gotCh == nil || gotCh.Profile != nil {
+		t.Fatalf("expected channel session profile detached after Bot delete, got %+v", gotCh)
+	}
+	if gotIss, _ := db.Session.Get(ctx, issSessID); gotIss == nil || gotIss.Profile != nil {
+		t.Fatalf("expected issue session profile detached after Bot delete, got %+v", gotIss)
+	}
+}

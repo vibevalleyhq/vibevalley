@@ -680,10 +680,14 @@ func (o *Orchestration) runChannelBatchTurn(ctx context.Context, laneKey string,
 		}
 	}
 	chTitle := o.channel.ChannelTitle(ctx, channelID)
-	sessID, apiErr := o.agent.EnsureChannelResidentSession(ctx, agent.ChannelResidentSessionSpec{
+	title := ag.Name
+	if strings.TrimSpace(chTitle) != "" {
+		title = ag.Name + " · #" + strings.TrimSpace(chTitle)
+	}
+	sessID, apiErr := o.agent.EnsureBotSession(ctx, agent.BotSessionSpec{
 		ExistingSessionID: existingSessID,
-		ChannelID:         channelID,
-		ChannelTitle:      chTitle,
+		Subject:           protocol.SessionSubjectChannel(channelID),
+		Title:             title,
 		RepoName:          repoName,
 		Cwd:               cwd,
 		MachineID:         effectiveMachine,
@@ -910,16 +914,8 @@ func (o *Orchestration) buildIssueBotSystemContext(ctx context.Context, iss prot
 }
 
 func (o *Orchestration) ensureIssueBotSession(ctx context.Context, iss protocol.Issue, ag protocol.Agent) string {
-	if o.store == nil || o.store.SQL == nil || o.store.SQL.Session == nil {
+	if o.agent == nil {
 		return ""
-	}
-	existing, err := o.store.SQL.Session.ListByOwner(ctx, "issue", iss.Id)
-	if err == nil {
-		for _, s := range existing {
-			if s.Phase.Tag != protocol.PhaseKindClosed && s.Profile != nil && strings.EqualFold(*s.Profile, ag.Id) {
-				return s.Id
-			}
-		}
 	}
 	machineID := protocol.LocalMachineId
 	if iss.MachineId != nil && strings.TrimSpace(*iss.MachineId) != "" {
@@ -927,36 +923,28 @@ func (o *Orchestration) ensureIssueBotSession(ctx context.Context, iss protocol.
 	} else if ag.MachineId != nil && strings.TrimSpace(*ag.MachineId) != "" {
 		machineID = strings.TrimSpace(*ag.MachineId)
 	}
-	var cwdPtr *string
-	if machineID == protocol.LocalMachineId && iss.Repo != nil && *iss.Repo != "" && o.repo != nil {
-		if p, ok := o.repo.ResolvePath(*iss.Repo); ok {
-			cwdPtr = &p
+	var repoName, cwd string
+	if iss.Repo != nil {
+		repoName = strings.TrimSpace(*iss.Repo)
+	}
+	if machineID == protocol.LocalMachineId && repoName != "" && o.repo != nil {
+		if p, ok := o.repo.ResolvePath(repoName); ok {
+			cwd = p
 		}
 	}
-	role := protocol.AgentRoleWorker
-	mode := protocol.SessionModeExecute
-	subj := protocol.SessionSubjectIssue(iss.Id)
-	profileID := ag.Id
-	sess := protocol.Session{
-		Id:         fmt.Sprintf("sess_iss_%s_%s", iss.Id, ag.Id),
-		Controller: protocol.SessionControllerIssueBoard,
-		Role:       &role,
-		Subject:    &subj,
-		Mode:       &mode,
-		Name:       fmt.Sprintf("%s · #%d %s", ag.Name, iss.Number, core.Cut(iss.Title, 40)),
-		Profile:    &profileID,
-		Runtime:    agent.NormalizeRuntimeAlias(ag.Runtime),
-		Cwd:        cwdPtr,
-		Policy:     protocol.ExecutionPolicyDirectCwd(iss.Repo, protocol.SessionPermissionModeAcceptEdits),
-		Bindings:   []protocol.ContextRef{},
-		HiredAt:    o.store.NowMS(),
-		Machine:    &machineID,
-		Phase:      protocol.NewPhaseResting(),
-	}
-	if err := o.store.SQL.Session.Put(ctx, &sess, false); err != nil {
+	sessID, apiErr := o.agent.EnsureBotSession(ctx, agent.BotSessionSpec{
+		Subject:        protocol.SessionSubjectIssue(iss.Id),
+		Title:          fmt.Sprintf("%s · #%d %s", ag.Name, iss.Number, core.Cut(iss.Title, 40)),
+		RepoName:       repoName,
+		Cwd:            cwd,
+		MachineID:      machineID,
+		Agent:          ag,
+		PermissionMode: protocol.SessionPermissionModeAcceptEdits,
+	})
+	if apiErr != nil {
 		return ""
 	}
-	return sess.Id
+	return sessID
 }
 
 func inboxRowIDs(rows []store.InboxRow) []string {

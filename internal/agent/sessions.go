@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -316,9 +315,7 @@ func (a *Service) startTurn(
 	startSeq int64,
 	req protocol.SessionSendInput,
 ) {
-	rtID := NormalizeRuntimeAlias(s.Runtime)
 	a.mu.Lock()
-	rtSettings := a.runtimeSettings[rtID]
 	var prof *protocol.Agent
 	if s.Profile != nil && strings.TrimSpace(*s.Profile) != "" {
 		if p, ok := a.getAgentLocked(strings.TrimSpace(*s.Profile)); ok {
@@ -326,75 +323,12 @@ func (a *Service) startTurn(
 		}
 	}
 	a.mu.Unlock()
-	extra, _ := a.sessionRepo.Extra(ctx, s.Id)
-	var resumeID *string
-	if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
-		rid := strings.TrimSpace(*extra.AgentSession)
-		resumeID = &rid
-	}
-	cwd := ""
-	if s.Cwd != nil {
-		cwd = *s.Cwd
-	}
-	if cwd == "" && prof != nil && strings.TrimSpace(prof.Workdir) != "" {
-		cwd = strings.TrimSpace(prof.Workdir)
-	}
-	var binPath *string
-	if strings.TrimSpace(rtSettings.BinPath) != "" {
-		bp := strings.TrimSpace(rtSettings.BinPath)
-		binPath = &bp
-	}
-	envVars := make(map[string]string, len(rtSettings.Env))
-	maps.Copy(envVars, rtSettings.Env)
-	if prof != nil {
-		maps.Copy(envVars, prof.Env)
-	}
 	appendSys := sessionInstructions(prof, req.InteractiveUI, a.interactivePrompt)
-	machineID := protocol.LocalMachineId
-	if s.Machine != nil && strings.TrimSpace(*s.Machine) != "" {
-		machineID = strings.TrimSpace(*s.Machine)
-	}
-	sessID := s.Id
-	openReq := LiveSessionOpen{
-		SessionID:          sessID,
-		MachineID:          machineID,
-		RuntimeID:          rtID,
-		Cwd:                cwd,
-		PermissionMode:     protocol.SessionPermissionModeBypass,
-		BinPath:            binPath,
-		Env:                envVars,
-		Resume:             resumeID,
-		AppendSystemPrompt: appendSys,
-	}
-	if startSeq > 1 {
-		openReq.HandoffContext = func() string {
-			return a.buildSessionHandoffForTurn(context.Background(), sessID, rtID, startSeq)
-		}
-	}
-	if cfg != nil {
-		openReq.UserQuestions = cfg.UserQuestions
-		openReq.Model = cfg.Model
-		openReq.Effort = cfg.Effort
-		if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
-			openReq.PermissionMode = *cfg.PermissionMode
-		}
-	}
-	if openReq.Model == nil && prof != nil && strings.TrimSpace(prof.Model) != "" {
-		m := strings.TrimSpace(prof.Model)
-		openReq.Model = &m
-	}
-	if openReq.Effort == nil && prof != nil && strings.TrimSpace(prof.Effort) != "" {
-		e := strings.TrimSpace(prof.Effort)
-		openReq.Effort = &e
-	}
-	if openReq.Model == nil && strings.TrimSpace(rtSettings.DefaultModel) != "" {
-		dm := strings.TrimSpace(rtSettings.DefaultModel)
-		openReq.Model = &dm
-	}
-	if openReq.Effort == nil && strings.TrimSpace(rtSettings.DefaultEffort) != "" {
-		de := strings.TrimSpace(rtSettings.DefaultEffort)
-		openReq.Effort = &de
-	}
+	openReq := a.buildLiveSessionOpen(
+		ctx, s, cfg, prof, startSeq,
+		protocol.SessionPermissionModeBypass,
+		nil, appendSys, false,
+	)
 	writer := newSessionStreamWriter(a, s.Id, runID, startSeq)
 	var liveAtts []LiveAttachment
 	if req.Attachments != nil && len(*req.Attachments) > 0 {

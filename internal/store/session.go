@@ -178,6 +178,8 @@ func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, 
 		return wrapErr("session.put", err)
 	}
 
+	prevRow, prevErr := sqliteQ(exec).SessionGetByDeparted(ctx, sqlitegen.SessionGetByDepartedParams{Departed: false, ID: s.Id})
+
 	p := sqlitegen.SessionUpsertParams{
 		ID: s.Id, Controller: string(s.Controller), Role: nullString(roleStr),
 		Name: s.Name, Profile: nullString(s.Profile), Runtime: s.Runtime,
@@ -194,7 +196,49 @@ func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, 
 	} else {
 		err = sqliteQ(exec).SessionUpsert(ctx, p)
 	}
-	return wrapErr("session.put", err)
+	if err != nil {
+		return wrapErr("session.put", err)
+	}
+	return reconcileSessionPostUpsert(ctx, exec, prevRow, prevErr, s)
+}
+
+func reconcileSessionPostUpsert(ctx context.Context, exec db.Executor, prevRow sqlitegen.Session, prevErr error, s *protocol.Session) error {
+	if prevErr == nil && sessionEpochChanged(prevRow, s) {
+		if err := removeExtraImpl(ctx, exec, s.Id); err != nil {
+			return err
+		}
+	}
+	if s.Policy.PermissionMode != "" && (prevErr != nil || !prevRow.PermissionMode.Valid || prevRow.PermissionMode.String != string(s.Policy.PermissionMode)) {
+		cfgParams := sqlitegen.SessionPutConfigParams{
+			PermissionMode: sql.NullString{String: string(s.Policy.PermissionMode), Valid: true},
+			ID:             s.Id,
+		}
+		if prevErr == nil {
+			cfgParams.Title = prevRow.Title
+			cfgParams.Model = prevRow.Model
+			cfgParams.Effort = prevRow.Effort
+			cfgParams.UserQuestions = prevRow.UserQuestions
+		}
+		if err := sqliteQ(exec).SessionPutConfig(ctx, cfgParams); err != nil {
+			return wrapErr("session.put_config", err)
+		}
+	}
+	return nil
+}
+
+func sessionEpochChanged(prev sqlitegen.Session, next *protocol.Session) bool {
+	if !strings.EqualFold(strings.TrimSpace(prev.Runtime), strings.TrimSpace(next.Runtime)) {
+		return true
+	}
+	prevMachine := protocol.LocalMachineId
+	if prev.Machine.Valid && strings.TrimSpace(prev.Machine.String) != "" {
+		prevMachine = strings.TrimSpace(prev.Machine.String)
+	}
+	nextMachine := protocol.LocalMachineId
+	if next.Machine != nil && strings.TrimSpace(*next.Machine) != "" {
+		nextMachine = strings.TrimSpace(*next.Machine)
+	}
+	return prevMachine != nextMachine
 }
 
 func setSessionOwnerImpl(ctx context.Context, exec db.Executor, sessionID, ownerType, ownerID string) error {
@@ -443,7 +487,7 @@ func (s *SessionRepo) PutCrew(ctx context.Context, id string, snap *protocol.Ses
 
 func putExtraImpl(ctx context.Context, exec db.Executor, sessionID string, extra SessionExtra) error {
 	err := sqliteQ(exec).SessionPutExtra(ctx, sqlitegen.SessionPutExtraParams{
-		AgentSession: nullString(extra.AgentSession), Run: nullString(extra.Run), ID: sessionID,
+		AgentSession: nullString(extra.AgentSession), Run: sql.NullString{}, ID: sessionID,
 	})
 	return wrapErr("session.put_extra", err)
 }
@@ -472,13 +516,13 @@ func extraImpl(ctx context.Context, exec db.Executor, sessionID string) (*Sessio
 	if err != nil {
 		return nil, wrapErr("session.extra", err)
 	}
-	if !row.AgentSession.Valid && !row.Run.Valid {
-		return &SessionExtra{}, nil
+	if !row.AgentSession.Valid {
+		return nil, nil
 	}
-	return &SessionExtra{AgentSession: optStringPtr(row.AgentSession), Run: optStringPtr(row.Run)}, nil
+	return &SessionExtra{AgentSession: optStringPtr(row.AgentSession)}, nil
 }
 
-// Extra returns the persisted agent_session and run pointers for a single session.
+// Extra returns the persisted external runtime lease (`agent_session`) for a single session.
 func (s *SessionRepo) Extra(ctx context.Context, sessionID string) (*SessionExtra, error) {
 	return extraImpl(ctx, s.db.reader(), sessionID)
 }

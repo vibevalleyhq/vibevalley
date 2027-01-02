@@ -1,15 +1,32 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/pkg/core"
+	xid "vibevalley.dev/vibevalley/pkg/x/id"
 )
+
+func derefTrim(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return strings.TrimSpace(*p)
+}
+
+func normalizeSessionMachine(m *string) string {
+	if v := derefTrim(m); v != "" {
+		return v
+	}
+	return protocol.LocalMachineId
+}
 
 func cleanOptConfigPtr(p *string) *string {
 	if p == nil {
@@ -218,12 +235,10 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	}
 
 	if epochChanged {
-		if rt != nil {
-			rt.EvictIdleSession(req.Id)
+		if apiErr := a.commitEpochSwitch(ctx, &s, next, curRT, nextRT, curMachine, nextMachine); apiErr != nil {
+			return apiErr
 		}
-		if err := a.sessionRepo.RemoveExtra(ctx, req.Id); err != nil {
-			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-		}
+		return nil
 	}
 	if sessionMutated {
 		if err := a.sessionRepo.Put(ctx, &s, false); err != nil {
@@ -233,10 +248,396 @@ func (a *Service) SessionSetConfig(ctx context.Context, req protocol.SessionSetC
 	if err := a.sessionRepo.PutConfig(ctx, req.Id, next); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	return nil
+}
+
+// commitEpochSwitch is the single runtime/machine lease transition kernel:
+// it evicts the idle runtime process, clears the replaceable `agent_session` lease,
+// persists updated session & config rows, and appends switch/cleanup events so the
+// next turn automatically seeds `<session_handoff>` from `session_event`.
+func (a *Service) commitEpochSwitch(
+	ctx context.Context,
+	s *protocol.Session,
+	nextCfg store.SessionConfig,
+	prevRT, nextRT, prevMachine, nextMachine string,
+) *protocol.ApiError {
+	if rt := a.runtimePort(); rt != nil {
+		rt.EvictIdleSession(s.Id)
+	}
+	if err := a.sessionRepo.RemoveExtra(ctx, s.Id); err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if err := a.sessionRepo.Put(ctx, s, false); err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if err := a.sessionRepo.PutConfig(ctx, s.Id, nextCfg); err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	a.appendEpochSwitchEvents(ctx, s.Id, prevRT, nextRT, prevMachine, nextMachine, s.Runs > 0)
+	return nil
+}
+
+func (a *Service) rebindBotSessionIdle(
+	ctx context.Context,
+	s *protocol.Session,
+	ag protocol.Agent,
+	repoName, cwd, machineID string,
+	syncRepo bool,
+) bool {
+	if s == nil || a.sessionRepo == nil || s.Phase.Tag == protocol.PhaseKindClosed {
+		return false
+	}
+	rt := a.runtimePort()
+	if (rt != nil && rt.HasActiveTurn(s.Id)) || s.Phase.Tag == protocol.PhaseKindWorking {
+		return false
+	}
+	curRT := NormalizeRuntimeAlias(s.Runtime)
+	targetRT := NormalizeRuntimeAlias(ag.Runtime)
+	if targetRT == "" {
+		targetRT = curRT
+	}
+	if targetRT == "" {
+		targetRT = a.defaultChannelRuntime()
+	}
+	curMachine := normalizeSessionMachine(s.Machine)
+	targetMachine := cmp.Or(strings.TrimSpace(machineID), curMachine, protocol.LocalMachineId)
+
+	cfg, _ := a.sessionRepo.Config(ctx, s.Id)
+	nextCfg := store.SessionConfig{}
+	if cfg != nil {
+		nextCfg = *cfg
+	}
+	targetModel := cleanOptConfigPtr(&ag.Model)
+	targetEffort := cleanOptConfigPtr(&ag.Effort)
+
+	runtimeChanged := !strings.EqualFold(curRT, targetRT)
+	machineChanged := curMachine != targetMachine
+	epochChanged := runtimeChanged || machineChanged
+
+	sessionDirty := false
+	cfgDirty := false
+	if runtimeChanged {
+		s.Runtime = targetRT
+		sessionDirty = true
+	}
+	if machineChanged {
+		mCopy := targetMachine
+		s.Machine = &mCopy
+		sessionDirty = true
+	}
+	if trimmedCwd := strings.TrimSpace(cwd); trimmedCwd != "" && (s.Cwd == nil || *s.Cwd != trimmedCwd) {
+		cCopy := trimmedCwd
+		s.Cwd = &cCopy
+		sessionDirty = true
+	}
+	if syncRepo && updateSessionChannelRepo(s, strings.TrimSpace(repoName)) {
+		sessionDirty = true
+	}
+	if !optStringEqual(nextCfg.Model, targetModel) {
+		nextCfg.Model = targetModel
+		cfgDirty = true
+	}
+	if !optStringEqual(nextCfg.Effort, targetEffort) {
+		nextCfg.Effort = targetEffort
+		cfgDirty = true
+	}
+
 	if epochChanged {
-		a.appendEpochSwitchEvents(ctx, s.Id, curRT, nextRT, curMachine, nextMachine, s.Runs > 0)
+		if err := a.commitEpochSwitch(ctx, s, nextCfg, curRT, targetRT, curMachine, targetMachine); err != nil {
+			return false
+		}
+		return true
+	}
+	if sessionDirty {
+		_ = a.sessionRepo.Put(ctx, s, false)
+	}
+	if cfgDirty {
+		_ = a.sessionRepo.PutConfig(ctx, s.Id, nextCfg)
+	}
+	return sessionDirty || cfgDirty
+}
+
+func updateSessionChannelRepo(s *protocol.Session, wantRepo string) bool {
+	if sessionPolicyRepo(s) == wantRepo {
+		return false
+	}
+	var primaryRepo *string
+	bindings := make([]protocol.ContextRef, 0, 2)
+	if s.Subject != nil && s.Subject.Kind == protocol.SessionSubjectKindChannel && s.Subject.Id != "" {
+		bindings = append(bindings, protocol.ContextRefChannel(s.Subject.Id))
+	}
+	if wantRepo != "" {
+		rCopy := wantRepo
+		primaryRepo = &rCopy
+		bindings = append(bindings, protocol.ContextRefRepository(rCopy))
+	}
+	s.Policy.Repo = primaryRepo
+	s.Bindings = bindings
+	return true
+}
+
+func (a *Service) findExistingBotSession(ctx context.Context, spec BotSessionSpec, repoName, machineID string) *protocol.Session {
+	if a.sessionRepo == nil {
+		return nil
+	}
+	isUsable := func(s *protocol.Session) bool {
+		return s != nil &&
+			s.Phase.Tag != protocol.PhaseKindClosed &&
+			s.Archived == nil &&
+			s.Profile != nil && strings.EqualFold(strings.TrimSpace(*s.Profile), spec.Agent.Id) &&
+			s.Subject != nil && s.Subject.Kind == spec.Subject.Kind && s.Subject.Id == spec.Subject.Id
+	}
+	if existingID := strings.TrimSpace(spec.ExistingSessionID); existingID != "" {
+		if existing, err := a.sessionRepo.Get(ctx, existingID); err == nil && isUsable(existing) {
+			return existing
+		}
+	}
+	switch spec.Subject.Kind {
+	case protocol.SessionSubjectKindChannel:
+		if cid := a.FindChannelSession(ctx, spec.Subject.Id, spec.Agent.Id, repoName, machineID); cid != "" {
+			if existing, err := a.sessionRepo.Get(ctx, cid); err == nil && isUsable(existing) {
+				return existing
+			}
+		}
+	case protocol.SessionSubjectKindIssue:
+		if list, err := a.sessionRepo.ListByOwner(ctx, "issue", spec.Subject.Id); err == nil {
+			for i := range list {
+				if isUsable(&list[i]) {
+					return &list[i]
+				}
+			}
+		}
+		if existing, err := a.sessionRepo.Get(ctx, fmt.Sprintf("sess_iss_%s_%s", spec.Subject.Id, spec.Agent.Id)); err == nil && isUsable(existing) {
+			return existing
+		}
 	}
 	return nil
+}
+
+// EnsureBotSession opens, reuses, or rebinds in place the canonical VibeValley Session
+// (`owner_type` = "channel" or "issue") bound to spec.Agent, preserving `sess_*` identity
+// and retiring stale external `agent_session` leases whenever runtime or machine changes.
+func (a *Service) EnsureBotSession(ctx context.Context, spec BotSessionSpec) (string, *protocol.ApiError) {
+	if spec.Subject.Kind != protocol.SessionSubjectKindChannel && spec.Subject.Kind != protocol.SessionSubjectKindIssue {
+		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "bot session subject must be channel or issue")
+	}
+	spec.Subject.Id = strings.TrimSpace(spec.Subject.Id)
+	spec.Agent.Id = strings.TrimSpace(spec.Agent.Id)
+	if spec.Subject.Id == "" || spec.Agent.Id == "" {
+		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "bot session subject id and agent id are required")
+	}
+	rt := NormalizeRuntimeAlias(spec.Agent.Runtime)
+	if rt == "" {
+		rt = a.defaultChannelRuntime()
+	}
+	repoName := strings.TrimSpace(spec.RepoName)
+	cwd := cmp.Or(strings.TrimSpace(spec.Cwd), strings.TrimSpace(spec.Agent.Workdir))
+	machineID := cmp.Or(strings.TrimSpace(spec.MachineID), derefTrim(spec.Agent.MachineId), protocol.LocalMachineId)
+
+	if existing := a.findExistingBotSession(ctx, spec, repoName, machineID); existing != nil {
+		spec.Agent.Runtime = rt
+		a.rebindBotSessionIdle(ctx, existing, spec.Agent, repoName, cwd, machineID, spec.Subject.Kind == protocol.SessionSubjectKindChannel)
+		return existing.Id, nil
+	}
+
+	role := spec.Agent.Role
+	if role == "" {
+		role = protocol.AgentRoleWorker
+	}
+	var id string
+	var controller protocol.SessionController
+	var mode protocol.SessionMode
+	var bindings []protocol.ContextRef
+	var permMode protocol.SessionPermissionMode
+	if spec.Subject.Kind == protocol.SessionSubjectKindChannel {
+		id = xid.Prefixed("sess")
+		controller = protocol.SessionControllerChannel
+		mode = protocol.SessionModeInteractive
+		bindings = []protocol.ContextRef{protocol.ContextRefChannel(spec.Subject.Id)}
+		if repoName != "" {
+			bindings = append(bindings, protocol.ContextRefRepository(repoName))
+		}
+		permMode = cmp.Or(spec.PermissionMode, defaultChannelPermissionMode(repoName, cwd))
+	} else {
+		id = fmt.Sprintf("sess_iss_%s_%s", spec.Subject.Id, spec.Agent.Id)
+		controller = protocol.SessionControllerIssueBoard
+		mode = protocol.SessionModeExecute
+		bindings = []protocol.ContextRef{}
+		permMode = cmp.Or(spec.PermissionMode, protocol.SessionPermissionModeAcceptEdits)
+	}
+	var primaryRepo *string
+	if repoName != "" {
+		rCopy := repoName
+		primaryRepo = &rCopy
+	}
+	var cwdPtr *string
+	if cwd != "" {
+		cCopy := cwd
+		cwdPtr = &cCopy
+	}
+	title := cmp.Or(strings.TrimSpace(spec.Title), strings.TrimSpace(spec.Agent.Name), spec.Agent.Id)
+	profileID := spec.Agent.Id
+	machine := machineID
+	subj := spec.Subject
+	sess := protocol.Session{
+		Id:         id,
+		Controller: controller,
+		Role:       &role,
+		Subject:    &subj,
+		Mode:       &mode,
+		Name:       title,
+		Profile:    &profileID,
+		Runtime:    rt,
+		Cwd:        cwdPtr,
+		Policy:     protocol.ExecutionPolicyDirectCwd(primaryRepo, permMode),
+		Bindings:   bindings,
+		HiredAt:    a.nowMS(),
+		Machine:    &machine,
+		Phase:      protocol.NewPhaseResting(),
+	}
+	if err := a.sessionRepo.Put(ctx, &sess, false); err != nil {
+		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	_ = a.sessionRepo.PutConfig(ctx, id, store.SessionConfig{
+		Title:          &title,
+		Model:          cleanOptConfigPtr(&spec.Agent.Model),
+		Effort:         cleanOptConfigPtr(&spec.Agent.Effort),
+		PermissionMode: &permMode,
+	})
+	return id, nil
+}
+
+func (a *Service) syncBotBoundSessions(ctx context.Context, ag protocol.Agent) {
+	if a.sessionRepo == nil {
+		return
+	}
+	sessions, err := a.sessionRepo.All(ctx)
+	if err != nil {
+		return
+	}
+	for i := range sessions {
+		s := &sessions[i]
+		if s.Phase.Tag == protocol.PhaseKindClosed || s.Profile == nil || !strings.EqualFold(strings.TrimSpace(*s.Profile), ag.Id) {
+			continue
+		}
+		if s.Subject == nil || (s.Subject.Kind != protocol.SessionSubjectKindChannel && s.Subject.Kind != protocol.SessionSubjectKindIssue) {
+			continue
+		}
+		a.rebindBotSessionIdle(ctx, s, ag, sessionPolicyRepo(s), "", normalizeSessionMachine(s.Machine), false)
+	}
+}
+
+func (a *Service) detachDeletedBotSessions(ctx context.Context, botID string) {
+	if a.sessionRepo == nil {
+		return
+	}
+	sessions, err := a.sessionRepo.All(ctx)
+	if err != nil {
+		return
+	}
+	for i := range sessions {
+		s := &sessions[i]
+		if s.Profile == nil || !strings.EqualFold(strings.TrimSpace(*s.Profile), botID) {
+			continue
+		}
+		s.Profile = nil
+		_ = a.sessionRepo.Put(ctx, s, false)
+	}
+}
+
+func (a *Service) buildLiveSessionOpen(
+	ctx context.Context,
+	s *protocol.Session,
+	cfg *store.SessionConfig,
+	prof *protocol.Agent,
+	startSeq int64,
+	defaultPerm protocol.SessionPermissionMode,
+	forceQuestions *bool,
+	appendSys *string,
+	includeMCPURL bool,
+) LiveSessionOpen {
+	rtID := NormalizeRuntimeAlias(s.Runtime)
+	a.mu.Lock()
+	rtSettings := a.runtimeSettings[rtID]
+	mcpURLFn := a.mcpURL
+	a.mu.Unlock()
+
+	var resumeID *string
+	if extra, err := a.sessionRepo.Extra(ctx, s.Id); err == nil && extra != nil && extra.AgentSession != nil {
+		if rid := strings.TrimSpace(*extra.AgentSession); rid != "" {
+			resumeID = &rid
+		}
+	}
+	cwd := derefTrim(s.Cwd)
+	if cwd == "" && prof != nil {
+		cwd = strings.TrimSpace(prof.Workdir)
+	}
+	var binPath *string
+	if bp := strings.TrimSpace(rtSettings.BinPath); bp != "" {
+		binPath = &bp
+	}
+	envVars := make(map[string]string, len(rtSettings.Env)+1)
+	maps.Copy(envVars, rtSettings.Env)
+	if prof != nil {
+		maps.Copy(envVars, prof.Env)
+	}
+	if includeMCPURL && mcpURLFn != nil {
+		if u := strings.TrimSpace(mcpURLFn()); u != "" {
+			envVars["VIBEVALLEY_MCP_URL"] = u
+		}
+	}
+	sessID := s.Id
+	openReq := LiveSessionOpen{
+		SessionID:          sessID,
+		MachineID:          normalizeSessionMachine(s.Machine),
+		RuntimeID:          rtID,
+		Cwd:                cwd,
+		PermissionMode:     defaultPerm,
+		UserQuestions:      forceQuestions,
+		BinPath:            binPath,
+		Env:                envVars,
+		Resume:             resumeID,
+		AppendSystemPrompt: appendSys,
+	}
+	if startSeq > 1 {
+		openReq.HandoffContext = func() string {
+			return a.buildSessionHandoffForTurn(context.Background(), sessID, rtID, startSeq)
+		}
+	}
+	if cfg != nil && forceQuestions == nil {
+		openReq.UserQuestions = cfg.UserQuestions
+	}
+	applyLiveModelAndEffortDefaults(&openReq, cfg, prof, rtSettings)
+	return openReq
+}
+
+func firstNonEmptyOpt(values ...string) *string {
+	for _, v := range values {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return &trimmed
+		}
+	}
+	return nil
+}
+
+func applyLiveModelAndEffortDefaults(openReq *LiveSessionOpen, cfg *store.SessionConfig, prof *protocol.Agent, rtSettings protocol.RuntimeSettings) {
+	if cfg != nil {
+		openReq.Model = cfg.Model
+		openReq.Effort = cfg.Effort
+		if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
+			openReq.PermissionMode = *cfg.PermissionMode
+		}
+	}
+	var profModel, profEffort string
+	if prof != nil {
+		profModel, profEffort = prof.Model, prof.Effort
+	}
+	if openReq.Model == nil {
+		openReq.Model = firstNonEmptyOpt(profModel, rtSettings.DefaultModel)
+	}
+	if openReq.Effort == nil {
+		openReq.Effort = firstNonEmptyOpt(profEffort, rtSettings.DefaultEffort)
+	}
 }
 
 // appendEpochSwitchEvents closes out any dangling permission/question cards from the retired

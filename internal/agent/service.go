@@ -367,43 +367,48 @@ func (a *Service) Create(ctx context.Context, req protocol.Agent) (protocol.Agen
 	return req, nil
 }
 
-// Update modifies an existing agent profile.
+// Update modifies an existing agent profile and rebinds idle Bot-owned sessions in place.
 func (a *Service) Update(ctx context.Context, req protocol.Agent) (protocol.Agent, *protocol.ApiError) {
-	_ = ctx
 	if !safeAgentFileID(req.Id) {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid agent id")
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if _, ok := a.getAgentLocked(req.Id); !ok {
+		a.mu.Unlock()
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
 	}
 	if strings.TrimSpace(req.Name) == "" {
+		a.mu.Unlock()
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeAgentRefused, "agent name is required")
 	}
 	normalizeAgentDefaults(&req)
 	if err := a.saveAgentLocked(req); err != nil {
+		a.mu.Unlock()
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.mu.Unlock()
+	a.syncBotBoundSessions(ctx, req)
 	return req, nil
 }
 
-// Delete removes an agent profile.
+// Delete removes an agent profile and detaches its profile pointer from existing sessions.
 func (a *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
-	_ = ctx
 	if !safeAgentFileID(id) {
 		return protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid agent id")
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if _, ok := a.getAgentLocked(id); !ok {
+		a.mu.Unlock()
 		return protocol.NewApiError(protocol.BizCodeAgentNotFound, "agent not found")
 	}
 	if a.botRepo != nil {
 		if _, err := a.botRepo.Delete(ctx, id); err != nil {
+			a.mu.Unlock()
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
+	a.mu.Unlock()
+	a.detachDeletedBotSessions(ctx, id)
 	return nil
 }
 

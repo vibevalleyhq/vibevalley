@@ -658,13 +658,13 @@ func TestMcpChannelSendStampsSessionAgentIdentity(t *testing.T) {
 		Name:    "mcp-stamp-room",
 		Members: []string{coder.Id},
 	})
-	sessID, apiErr := app.router.d.agent.EnsureChannelResidentSession(context.Background(), agent.ChannelResidentSessionSpec{
-		ChannelID:    chID,
-		ChannelTitle: "mcp-stamp-room",
-		Agent:        coder,
+	sessID, apiErr := app.router.d.agent.EnsureBotSession(context.Background(), agent.BotSessionSpec{
+		Subject: protocol.SessionSubjectChannel(chID),
+		Title:   coder.Name + " · #mcp-stamp-room",
+		Agent:   coder,
 	})
 	if apiErr != nil || sessID == "" {
-		t.Fatalf("EnsureChannelResidentSession failed: %v", apiErr)
+		t.Fatalf("EnsureBotSession failed: %v", apiErr)
 	}
 
 	mcp := app.Ports().MCP.(*McpService)
