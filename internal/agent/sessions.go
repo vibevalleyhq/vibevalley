@@ -349,6 +349,38 @@ func (a *Service) startTurn(
 	})
 }
 
+func (a *Service) recordPermissionResolution(
+	ctx context.Context,
+	sessionID string,
+	permMeta protocol.SessionPermissionRequest,
+	decision protocol.SessionPermissionDecision,
+	message *string,
+) *protocol.ApiError {
+	approved := decision != protocol.SessionPermissionDecisionDeny
+	if err := a.appendSessionEvent(ctx, sessionID, func(seq int64) protocol.SessionEvent {
+		ev := protocol.NewSessionEvent(seq, 1, a.nowMS(), protocol.SessionEventTypePermissionResolved, string(decision))
+		ev.Ok = &approved
+		metaCopy := permMeta
+		ev.Permission = &metaCopy
+		ev.Input = core.OptString(permMeta.RequestId)
+		if message != nil && strings.TrimSpace(*message) != "" {
+			msg := strings.TrimSpace(*message)
+			ev.Output = &msg
+		}
+		return ev
+	}); err != nil {
+		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if cur, gErr := a.sessionRepo.Get(ctx, sessionID); gErr == nil && cur != nil && cur.PendingAction != nil && *cur.PendingAction == protocol.SessionPendingActionApproval && (cur.PendingRequestId == nil || *cur.PendingRequestId == permMeta.RequestId) {
+		_ = a.sessionRepo.SetPendingAction(ctx, sessionID, nil, nil)
+	}
+	if a.inboxRepo != nil {
+		resText := string(decision)
+		_ = a.inboxRepo.SettleByIdempotencyKey(ctx, "perm:"+sessionID+":"+permMeta.RequestId, store.InboxStatusDone, &resText, a.nowMS())
+	}
+	return nil
+}
+
 // SessionRespondPermission records a permission resolution event on a session.
 func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.SessionRespondPermissionInput) *protocol.ApiError {
 	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
@@ -361,41 +393,38 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 			return protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 		}
 	}
-	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, req.Id)
-	if err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	approved := req.Decision != protocol.SessionPermissionDecisionDeny
 	permMeta := protocol.SessionPermissionRequest{RequestId: req.RequestId}
 	if tail, tailErr := a.sessionRepo.ListEventsTail(ctx, req.Id, "", 80); tailErr == nil {
 		for _, tev := range slices.Backward(tail) {
 			if tev.Type == protocol.SessionEventTypePermissionRequest && tev.Permission != nil && tev.Permission.RequestId == req.RequestId {
 				permMeta.Tool = tev.Permission.Tool
 				permMeta.Summary = tev.Permission.Summary
+				permMeta.Input = tev.Permission.Input
 				break
 			}
 		}
 	}
-	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypePermissionResolved, string(req.Decision))
-	ev.Ok = &approved
-	ev.Permission = &permMeta
-	ev.Input = core.OptString(req.RequestId)
-	if req.Message != nil && strings.TrimSpace(*req.Message) != "" {
-		msg := strings.TrimSpace(*req.Message)
-		ev.Output = &msg
+	if apiErr := a.recordPermissionResolution(ctx, req.Id, permMeta, req.Decision, req.Message); apiErr != nil {
+		return apiErr
 	}
-	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-		SessionID: req.Id,
-		Events:    []protocol.SessionEvent{ev},
-	}}); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if cur, gErr := a.sessionRepo.Get(ctx, req.Id); gErr == nil && cur != nil && cur.PendingAction != nil && *cur.PendingAction == protocol.SessionPendingActionApproval && (cur.PendingRequestId == nil || *cur.PendingRequestId == req.RequestId) {
-		_ = a.sessionRepo.SetPendingAction(ctx, req.Id, nil, nil)
-	}
-	if a.inboxRepo != nil {
-		resText := string(req.Decision)
-		_ = a.inboxRepo.SettleByIdempotencyKey(ctx, "perm:"+req.Id+":"+req.RequestId, store.InboxStatusDone, &resText, a.nowMS())
+	if req.Decision == protocol.SessionPermissionDecisionAllowAlways {
+		if ruleKey := permissionAllowRuleKey(permMeta.Tool, permMeta.Summary, json.RawMessage(derefTrim(permMeta.Input))); ruleKey != "" {
+			for _, ap := range a.pendingPermissionApprovals(ctx, req.Id) {
+				if ap.ToolCallId == req.RequestId {
+					continue
+				}
+				if permissionAllowRuleKey(ap.ToolName, ap.Reason, json.RawMessage(ap.ArgumentsJson)) != ruleKey {
+					continue
+				}
+				sibInput := ap.ArgumentsJson
+				_ = a.recordPermissionResolution(ctx, req.Id, protocol.SessionPermissionRequest{
+					RequestId: ap.ToolCallId,
+					Tool:      ap.ToolName,
+					Summary:   ap.Reason,
+					Input:     &sibInput,
+				}, req.Decision, nil)
+			}
+		}
 	}
 	return nil
 }
@@ -455,10 +484,6 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
-	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, req.Id)
-	if err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
 	accepted := req.Cancelled == nil || !*req.Cancelled
 	requestID := strings.TrimSpace(req.RequestId)
 	if requestID == "" || requestID == "ask" {
@@ -473,17 +498,16 @@ func (a *Service) SessionRespondInteraction(ctx context.Context, req protocol.Se
 			return protocol.NewApiError(protocol.BizCodeSessionRefused, err.Error())
 		}
 	}
-	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypeInteractionResolved, requestID)
-	ev.Ok = &accepted
-	ev.InteractionResolution = &protocol.SessionInteractionResolution{
-		RequestId: requestID,
-		Accepted:  accepted,
-		Choice:    choice,
-	}
-	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
-		SessionID: req.Id,
-		Events:    []protocol.SessionEvent{ev},
-	}}); err != nil {
+	if err := a.appendSessionEvent(ctx, req.Id, func(seq int64) protocol.SessionEvent {
+		ev := protocol.NewSessionEvent(seq, 1, a.nowMS(), protocol.SessionEventTypeInteractionResolved, requestID)
+		ev.Ok = &accepted
+		ev.InteractionResolution = &protocol.SessionInteractionResolution{
+			RequestId: requestID,
+			Accepted:  accepted,
+			Choice:    choice,
+		}
+		return ev
+	}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	a.clearSessionPendingQuestion(ctx, req.Id, requestID, choice)

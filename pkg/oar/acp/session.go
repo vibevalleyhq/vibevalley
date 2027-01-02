@@ -393,10 +393,15 @@ func (s *acpShared) onUpdate(ctx context.Context, rawLine string, params json.Ra
 	}
 }
 
-func (s *acpShared) autoAllow(toolKind string) bool {
+func (s *acpShared) currentPermissionMode() core.PermissionMode {
 	s.permissionModeMu.Lock()
 	mode := s.permissionMode
 	s.permissionModeMu.Unlock()
+	return mode
+}
+
+func (s *acpShared) autoAllow(toolKind string) bool {
+	mode := s.currentPermissionMode()
 	switch s.flavor {
 	case FlavorAntigravity:
 		return clientAutoAllow(mode, toolKind)
@@ -410,6 +415,29 @@ func (s *acpShared) autoAllow(toolKind string) bool {
 			return false
 		}
 	}
+}
+
+func isReadOnlyVibeValleyDiscovery(toolCall json.RawMessage) bool {
+	if title, ok := strOf(toolCall, "title"); ok && strings.TrimSpace(title) == "MCP Tool vv_list_tools" {
+		return true
+	}
+	tcObj := decodeJSONObj(toolCall)
+	if tcObj == nil {
+		return false
+	}
+	riObj := decodeJSONObj(tcObj["rawInput"])
+	if riObj == nil {
+		return false
+	}
+	server, _ := getObjString(riObj, "ServerName")
+	if server == "" {
+		server, _ = getObjString(riObj, "serverName")
+	}
+	toolName, _ := getObjString(riObj, "ToolName")
+	if toolName == "" {
+		toolName, _ = getObjString(riObj, "toolName")
+	}
+	return strings.EqualFold(strings.TrimSpace(server), "vibevalley") && strings.TrimSpace(toolName) == "vv_list_tools"
 }
 
 func (s *acpShared) onPermission(request json.RawMessage, responder *permissionResponder) {
@@ -484,8 +512,12 @@ func (s *acpShared) onPermission(request json.RawMessage, responder *permissionR
 		return
 	}
 	toolKind, _ := strOf(toolCall, "kind")
-	if s.autoAllow(toolKind) {
-		if picked, err := options.Pick(core.AllowOnce()); err == nil && picked != nil {
+	if s.autoAllow(toolKind) || isReadOnlyVibeValleyDiscovery(toolCall) {
+		picked, err := options.Pick(core.AllowOnce())
+		if err != nil && s.currentPermissionMode().Effective() == core.PermissionBypass {
+			picked, err = options.Pick(core.AllowAlways())
+		}
+		if err == nil && picked != nil {
 			_ = responder.respond(selectedPermissionResponse(*picked, nil))
 			return
 		}

@@ -196,6 +196,7 @@ type governanceState struct {
 	BudgetSnapshot     *intBudgetSnapshot         `json:"budgetSnapshot,omitempty"`
 	HardDeniedCalls    map[string]bool            `json:"hardDeniedCalls"`
 	PendingPermissions map[string]pendingApproval `json:"pendingPermissions"`
+	AlwaysAllowedTools map[string]bool            `json:"alwaysAllowedTools,omitempty"`
 	LastRubricVerdict  *RubricVerdict             `json:"lastRubricVerdict,omitempty"`
 	RubricHistory      []RubricVerdict            `json:"rubricHistory"`
 }

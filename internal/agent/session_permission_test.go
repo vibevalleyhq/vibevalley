@@ -330,14 +330,14 @@ func TestChannelTurnDisablesUserQuestionsAndDefaultsRemoteRepoAcceptEdits(t *tes
 	if apiErr != nil {
 		t.Fatalf("EnsureBotSession: %v", apiErr)
 	}
-	if got := svc.ChannelSessionPermissionMode(ctx, sessID, "my-repo", ""); got != protocol.SessionPermissionModeAcceptEdits {
-		t.Fatalf("expected remote repo channel default acceptEdits, got %q", got)
+	if got := svc.ChannelSessionPermissionMode(ctx, sessID, "my-repo", ""); got != protocol.SessionPermissionModeBypass {
+		t.Fatalf("expected remote repo channel default bypass, got %q", got)
 	}
-	if got := svc.ChannelSessionPermissionMode(ctx, "", "my-repo", ""); got != protocol.SessionPermissionModeAcceptEdits {
-		t.Fatalf("expected unsaved remote repo default acceptEdits, got %q", got)
+	if got := svc.ChannelSessionPermissionMode(ctx, "", "my-repo", ""); got != protocol.SessionPermissionModeBypass {
+		t.Fatalf("expected unsaved remote repo default bypass, got %q", got)
 	}
-	if got := svc.ChannelSessionPermissionMode(ctx, "", "", ""); got != protocol.SessionPermissionModeAcceptEdits {
-		t.Fatalf("expected unbound channel default acceptEdits, got %q", got)
+	if got := svc.ChannelSessionPermissionMode(ctx, "", "", ""); got != protocol.SessionPermissionModeBypass {
+		t.Fatalf("expected unbound channel default bypass, got %q", got)
 	}
 
 	rt := &ssotCaptureRuntime{sendCh: make(chan LiveTurnRequest, 1)}
@@ -353,15 +353,15 @@ func TestChannelTurnDisablesUserQuestionsAndDefaultsRemoteRepoAcceptEdits(t *tes
 		if turn.Open.UserQuestions == nil || *turn.Open.UserQuestions {
 			t.Fatalf("expected UserQuestions=false for unattended channel turn, got %v", turn.Open.UserQuestions)
 		}
-		if turn.Open.PermissionMode != protocol.SessionPermissionModeAcceptEdits {
-			t.Fatalf("expected acceptEdits for remote repo channel turn, got %q", turn.Open.PermissionMode)
+		if turn.Open.PermissionMode != protocol.SessionPermissionModeBypass {
+			t.Fatalf("expected bypass for remote repo channel turn, got %q", turn.Open.PermissionMode)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for channel SendTurn")
 	}
 
 	sess, err := db.Session.Get(ctx, sessID)
-	if err != nil || sess == nil || sess.Policy.PermissionMode != protocol.SessionPermissionModeAcceptEdits {
-		t.Fatalf("expected persisted acceptEdits policy, got %+v err=%v", sess, err)
+	if err != nil || sess == nil || sess.Policy.PermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("expected persisted bypass policy, got %+v err=%v", sess, err)
 	}
 }

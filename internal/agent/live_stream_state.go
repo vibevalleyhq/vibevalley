@@ -19,6 +19,51 @@ type liveStreamRegistry struct {
 type liveSessionStream struct {
 	thinking *protocol.SessionEvent
 	text     *protocol.SessionEvent
+	writer   *sessionStreamWriter
+}
+
+func (a *Service) registerLiveStreamWriter(sessionID string, w *sessionStreamWriter) {
+	if a == nil || sessionID == "" || w == nil {
+		return
+	}
+	a.liveStreams.mu.Lock()
+	if a.liveStreams.sessions == nil {
+		a.liveStreams.sessions = make(map[string]*liveSessionStream)
+	}
+	entry := a.liveStreams.sessions[sessionID]
+	if entry == nil {
+		entry = &liveSessionStream{}
+		a.liveStreams.sessions[sessionID] = entry
+	}
+	entry.writer = w
+	a.liveStreams.mu.Unlock()
+}
+
+func (a *Service) unregisterLiveStreamWriter(sessionID string, w *sessionStreamWriter) {
+	if a == nil || sessionID == "" || w == nil {
+		return
+	}
+	a.liveStreams.mu.Lock()
+	if entry := a.liveStreams.sessions[sessionID]; entry != nil && entry.writer == w {
+		entry.writer = nil
+		if entry.thinking == nil && entry.text == nil {
+			delete(a.liveStreams.sessions, sessionID)
+		}
+	}
+	a.liveStreams.mu.Unlock()
+}
+
+func (a *Service) activeLiveStreamWriter(sessionID string) *sessionStreamWriter {
+	if a == nil || sessionID == "" {
+		return nil
+	}
+	a.liveStreams.mu.RLock()
+	var w *sessionStreamWriter
+	if entry := a.liveStreams.sessions[sessionID]; entry != nil {
+		w = entry.writer
+	}
+	a.liveStreams.mu.RUnlock()
+	return w
 }
 
 func (a *Service) updateLiveStreamEvent(sessionID string, ev protocol.SessionEvent) {
@@ -51,7 +96,13 @@ func (a *Service) clearLiveStream(sessionID string) {
 		return
 	}
 	a.liveStreams.mu.Lock()
-	delete(a.liveStreams.sessions, sessionID)
+	if entry := a.liveStreams.sessions[sessionID]; entry != nil {
+		entry.thinking = nil
+		entry.text = nil
+		if entry.writer == nil {
+			delete(a.liveStreams.sessions, sessionID)
+		}
+	}
 	a.liveStreams.mu.Unlock()
 }
 

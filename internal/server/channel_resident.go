@@ -939,7 +939,7 @@ func (o *Orchestration) ensureIssueBotSession(ctx context.Context, iss protocol.
 		Cwd:            cwd,
 		MachineID:      machineID,
 		Agent:          ag,
-		PermissionMode: protocol.SessionPermissionModeAcceptEdits,
+		PermissionMode: protocol.SessionPermissionModeBypass,
 	})
 	if apiErr != nil {
 		return ""

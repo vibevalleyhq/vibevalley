@@ -468,9 +468,10 @@ func (d *workerDriver) RespondPermission(ctx context.Context, requestID string, 
 		reason = *decision.Message
 	}
 	if err := resolve(ctx, d.execution.Store(), d.execution.Scheduler, d.conversation, taskID, intDecision{
-		ToolCallID: requestID,
-		Approved:   approved,
-		Reason:     reason,
+		ToolCallID:  requestID,
+		Approved:    approved,
+		AllowAlways: decision.Kind == oarcore.DecisionAllowAlways,
+		Reason:      reason,
 	}); err != nil {
 		return failedStoreErr(err)
 	}

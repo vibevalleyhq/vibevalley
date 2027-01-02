@@ -60,13 +60,13 @@ func channelPermModeShortLabel(mode protocol.SessionPermissionMode) string {
 	case protocol.SessionPermissionModeBypass:
 		return "bypass"
 	default:
-		return "edits"
+		return "bypass"
 	}
 }
 
 func resolveChannelLivePermMode(activeCh *protocol.Channel, sessions []protocol.SessionView) (protocol.SessionPermissionMode, bool, bool) {
 	if activeCh == nil {
-		return protocol.SessionPermissionModePlan, false, false
+		return protocol.SessionPermissionModeBypass, false, false
 	}
 	var boundMode protocol.SessionPermissionMode
 	isWorking := false
@@ -83,11 +83,7 @@ func resolveChannelLivePermMode(activeCh *protocol.Channel, sessions []protocol.
 		}
 	}
 	if boundMode == "" {
-		if activeCh.Repo != nil && strings.TrimSpace(*activeCh.Repo) != "" {
-			boundMode = protocol.SessionPermissionModeAcceptEdits
-		} else {
-			boundMode = protocol.SessionPermissionModePlan
-		}
+		boundMode = protocol.SessionPermissionModeBypass
 	}
 	return boundMode, isWorking, isWaiting
 }

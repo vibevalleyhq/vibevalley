@@ -64,13 +64,72 @@ type sessionStreamWriter struct {
 }
 
 func newSessionStreamWriter(a *Service, sessionID, runID string, startSeq int64) *sessionStreamWriter {
-	return &sessionStreamWriter{
+	w := &sessionStreamWriter{
 		agent:         a,
 		sessionID:     sessionID,
 		runID:         runID,
 		nextSeq:       startSeq,
 		toolSeqByCall: make(map[string]int64),
 	}
+	if a != nil && sessionID != "" {
+		a.registerLiveStreamWriter(sessionID, w)
+	}
+	return w
+}
+
+func (w *sessionStreamWriter) tryAppendExternalEvent(build func(seq int64, runID string) protocol.SessionEvent) (bool, error) {
+	w.flushMu.Lock()
+	w.mu.Lock()
+	if w.finished {
+		w.mu.Unlock()
+		w.flushMu.Unlock()
+		return false, nil
+	}
+	w.nextSeq++
+	ev := build(w.nextSeq, w.runID)
+	w.mu.Unlock()
+
+	err := w.agent.sessionRepo.UpsertEventsBatch(context.Background(), []store.SessionEventBatch{{
+		SessionID: w.sessionID,
+		Events:    []protocol.SessionEvent{ev},
+	}})
+	if err == nil && w.onBatchWritten != nil {
+		w.onBatchWritten()
+	}
+	w.flushMu.Unlock()
+	if err != nil {
+		return true, err
+	}
+	w.agent.notifySessionEvent(w.sessionID)
+	return true, nil
+}
+
+func (a *Service) appendSessionEvent(ctx context.Context, sessionID string, build func(seq int64) protocol.SessionEvent) error {
+	if w := a.activeLiveStreamWriter(sessionID); w != nil {
+		handled, err := w.tryAppendExternalEvent(func(seq int64, runID string) protocol.SessionEvent {
+			ev := build(seq)
+			if ev.Run == nil && runID != "" {
+				r := runID
+				ev.Run = &r
+			}
+			return ev
+		})
+		if handled {
+			return err
+		}
+	}
+	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if err := a.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
+		SessionID: sessionID,
+		Events:    []protocol.SessionEvent{build(maxSeq + 1)},
+	}}); err != nil {
+		return err
+	}
+	a.notifySessionEvent(sessionID)
+	return nil
 }
 
 func (w *sessionStreamWriter) sink() LiveTurnSink {
@@ -572,6 +631,7 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 	w.mu.Unlock()
 
 	w.upsertBatch(append(pending, ev))
+	w.agent.unregisterLiveStreamWriter(w.sessionID, w)
 	w.agent.clearLiveStream(w.sessionID)
 	w.flushMu.Unlock()
 	w.agent.notifySessionEvent(w.sessionID)

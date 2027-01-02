@@ -92,6 +92,7 @@ type managedLiveSession struct {
 	titleWatchStop      context.CancelFunc
 	pendingSystemPrefix string
 	pendingHandoff      string
+	pendingPermRules    map[string]string
 }
 
 type activeTurnState struct {
@@ -397,6 +398,7 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req LiveSessionOpe
 		appliedMcpJSON:      canonicalMcpServersJSON(req.McpServers),
 		pendingSystemPrefix: inlineSysPrefix,
 		pendingHandoff:      pendingHandoff,
+		pendingPermRules:    make(map[string]string),
 	}
 
 	b.liveMu.Lock()
@@ -461,19 +463,7 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 				sink.OnToolCallEnd(k.ID, k.Name, k.OK, k.Output)
 			}
 		case oarcore.EventPermissionRequested:
-			if sink.OnPermissionRequest != nil {
-				var inStr *string
-				if len(k.Input) > 0 {
-					s := string(k.Input)
-					inStr = &s
-				}
-				sink.OnPermissionRequest(protocol.SessionPermissionRequest{
-					RequestId: k.RequestID,
-					Tool:      k.Tool,
-					Summary:   k.Summary,
-					Input:     inStr,
-				})
-			}
+			b.handleLivePermissionRequested(ms, ms.sessionID, k, sink)
 		case oarcore.EventPlanProposed:
 			if sink.OnPlanProposed != nil {
 				sink.OnPlanProposed(k.RequestID, k.Plan)
@@ -795,6 +785,7 @@ func (b *Bridge) CloseSession(ctx context.Context, sessionID string) error {
 	delete(b.liveSessions, sessionID)
 	b.liveMu.Unlock()
 	b.clearRuntimeConv(sessionID)
+	b.clearSessionToolAlwaysAllowed(sessionID)
 	b.notifySessionClosed(sessionID)
 	if ms == nil || ms.sess == nil {
 		return nil

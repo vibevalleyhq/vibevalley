@@ -463,7 +463,7 @@ func (a *Service) EnsureBotSession(ctx context.Context, spec BotSessionSpec) (st
 		controller = protocol.SessionControllerIssueBoard
 		mode = protocol.SessionModeExecute
 		bindings = []protocol.ContextRef{}
-		permMode = cmp.Or(spec.PermissionMode, protocol.SessionPermissionModeAcceptEdits)
+		permMode = cmp.Or(spec.PermissionMode, protocol.SessionPermissionModeBypass)
 	}
 	var primaryRepo *string
 	if repoName != "" {

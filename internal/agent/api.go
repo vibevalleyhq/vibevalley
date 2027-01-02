@@ -97,6 +97,8 @@ type Bridge struct {
 
 	liveMu                 sync.Mutex
 	liveSessions           map[string]*managedLiveSession
+	alwaysAllowedMu        sync.Mutex
+	sessionAllowAlways     map[string]map[string]bool
 	runtimeConvMu          sync.RWMutex
 	runtimeConvToSessionID map[string]string
 	crewMu           sync.Mutex

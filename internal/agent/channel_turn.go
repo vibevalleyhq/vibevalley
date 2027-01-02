@@ -20,7 +20,7 @@ func sessionPolicyRepo(s *protocol.Session) string {
 }
 
 func defaultChannelPermissionMode(_, _ string) protocol.SessionPermissionMode {
-	return protocol.SessionPermissionModeAcceptEdits
+	return protocol.SessionPermissionModeBypass
 }
 
 func (a *Service) defaultChannelRuntime() string {

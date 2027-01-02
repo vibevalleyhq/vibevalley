@@ -70,11 +70,10 @@ print_counts() {
       FROM session
      WHERE (permission_mode IS NOT NULL AND permission_mode != '' AND coalesce(json_extract(policy, '$.permissionMode'), '') != permission_mode)
         OR ((permission_mode IS NULL OR permission_mode = '') AND coalesce(json_extract(policy, '$.permissionMode'), '') != '');
-    SELECT 'bot_plan_mode_sessions', COUNT(*)
+    SELECT 'bot_non_bypass_sessions', COUNT(*)
       FROM session
      WHERE profile IS NOT NULL
-       AND (owner_type = 'channel' OR controller = 'channel')
-       AND permission_mode = 'plan';
+       AND coalesce(permission_mode, '') IN ('', 'plan', 'acceptEdits');
   " | awk -v lbl="$label" -F'\t' '{printf "  [%s] %s: %s\n", lbl, $1, $2}'
 }
 
@@ -173,13 +172,12 @@ UPDATE session
  WHERE (permission_mode IS NULL OR permission_mode = '')
    AND coalesce(json_extract(policy, '$.permissionMode'), '') != '';
 
--- 5. Upgrade Bot-bound channel sessions stuck on legacy plan default to acceptEdits.
+-- 5. Upgrade Bot-bound sessions stuck on legacy empty/plan/acceptEdits defaults to bypass.
 UPDATE session
-   SET permission_mode = 'acceptEdits',
-       policy = json_set(policy, '$.permissionMode', 'acceptEdits')
+   SET permission_mode = 'bypass',
+       policy = json_set(policy, '$.permissionMode', 'bypass')
  WHERE profile IS NOT NULL
-   AND (owner_type = 'channel' OR controller = 'channel')
-   AND permission_mode = 'plan';
+   AND coalesce(permission_mode, '') IN ('', 'plan', 'acceptEdits');
 
 COMMIT;
 SQL
